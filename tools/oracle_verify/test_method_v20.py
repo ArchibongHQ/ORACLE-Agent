@@ -35,7 +35,7 @@ def _score(P, ev, recal=lambda x: x):
 # --- version / profiles ------------------------------------------------------------------------
 
 def test_version_and_profiles(P, ref_derived):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-14.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.1"
     assert resolve_profile(P, "normative")["corners_slip"] and not resolve_profile(P, "reference")["corners_slip"]
     assert P["slips"]["kinds"][-2:] == ["CORNERS", "BHU15_NO"]
     assert "CORNERS" not in ref_derived["slips"]  # §20: reference profile keeps CORNERS off (10-09 reproduction)
@@ -257,6 +257,6 @@ def test_older_version_without_corners_is_safety_only(full, sidecar, P_w1):
     v = checks.verify(s, sidecar, P_w1, NOW, "normative")
     assert v["mode"] == "SAFETY_ONLY" and not v["all_checks_pass"]
     assert not any("CORNERS" in a for a in v["alerts"])
-    s["METHOD_VERSION"] = "2026-10-14.2"
+    s["METHOD_VERSION"] = "2026-10-15.1"
     v = checks.verify(s, sidecar, P_w1, NOW, "normative")
     assert any(a == "SLIP_KIND_MISSING(CORNERS)" for a in v["alerts"])

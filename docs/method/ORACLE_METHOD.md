@@ -1,6 +1,6 @@
 # ORACLE Method Specification
 
-**METHOD_VERSION:** `2026-10-14.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4; WP1 = 2026-10-13.1: §4.8 new rows, §8.1 Under narrowing + draw bans, §18 slip 13, §19.9 notes, §21 PROPOSED; post-mortem goal = 2026-10-14.1: §4.10 consistency, §4.11 team gates, §8.4, §18 OVER15 narrow + LONGSHOTS/ELITE bars + DC12 1.01/C8≤2, §20.8 corners game-state, cup exclusion) (must equal `METHOD_VERSION` in `contract/method_params.json`)
+**METHOD_VERSION:** `2026-10-15.1` (§1–§15 = 2026-10-09.1 base; §16 = 2026-10-11.1; §17 = 2026-10-12.1; §18–§19.7 = 2026-10-12.2; §20 = 2026-10-12.3; §19.8 = 2026-10-12.4; WP1 = 2026-10-13.1: §4.8 new rows, §8.1 Under narrowing + draw bans, §18 slip 13, §19.9 notes, §21 PROPOSED; post-mortem goal = 2026-10-14.1: §4.10 consistency, §4.11 team gates, §8.4, §18 OVER15 narrow + LONGSHOTS/ELITE bars + DC12 1.01/C8≤2, §20.8 corners game-state, cup exclusion; §23 = 2026-10-15.1: allowed markets, seven slips, no price gates) (must equal `METHOD_VERSION` in `contract/method_params.json`)
 **Status:** normative. The analysis engine (`tools/oracle_engine`) and the verification engine (`tools/oracle_verify`) are each implemented from this document and `contract/method_params.json` alone. They MUST NOT share code (D20).
 **Reference run:** `docs/evidence/directive/2026-10-09/` (frozen per D22). The reference script is `session_scripts/myindep.py`, the reference output is `session_outputs/myindep.json`, and the slip builder is `session_scripts/myslips.py`.
 **Approved decisions:** D1–D24 in the 2026-10-09 plan ("Approved decisions"). Where the reference script and an approved decision differ, the decision is normative here and the difference is listed in §13.
@@ -352,6 +352,8 @@ Push markets are therefore compared with their two-way fair price on a no-push b
 
 ### 4.8 The selectable universe (D11) and canonical order
 
+*Superseded live by §23 (2026-10-15.1).*
+
 Candidates are generated in this canonical order. The order is the final within-fixture tie-break (§9.2), so it MUST be preserved. Rows 1–18 are the reference markets in reference order. `ref` marks markets the reference scored.
 
 | # | id | cat / side (display; de-bias type = `cat + " " + side`) | priced from (`allMarkets` name, specifier → selection / partner) | class | ref |
@@ -387,7 +389,7 @@ Candidates are generated in this canonical order. The order is the final within-
 | 34 | `ou_u35` | Over/Under / Under 3.5 (shippable, §8.1) | `Over/Under`, `total=3.5` → `Under 3.5` / `Over 3.5` | G | |
 | 35 | `ou_u45` | Over/Under / Under 4.5 (shippable, §8.1) | `Over/Under`, `total=4.5` → `Under 4.5` / `Over 4.5` | G | |
 | — | `ou_o05` alt | `Goal Bounds` `1-5+` (match 1–5 goals) is the alt price of row 32 | | | |
-| — | `fh_o05` alts | `Goal Bounds - Home` `2-5+` ≡ Home Over 1.5 and `Goal Bounds - Away` `2-5+` ≡ Away Over 1.5 are alt prices of the matching team-total Over 1.5 rows (§5.5 better-price rule) | | | |
+| — | `fh_o05` alts | `Goal Bounds - Home` `2-3+` ≡ Home Over 1.5 and `Goal Bounds - Away` `2-3+` ≡ Away Over 1.5 are alt prices of the matching team-total Over 1.5 rows (§5.5 better-price rule) | | | |
 | — | `ou_o15` alt | `Goal Bounds` `2-5+` is the alt price of row 1 | | | |
 | 31… | AH Home rungs | Asian Handicap / Home (fmt k), for each ladder key k with `P.ah_ladder.min ≤ k ≤ P.ah_ladder.max`, ascending k | `odds.ahLadder[k].home` / `.away` | R | only k = +1 |
 | … | AH Away rungs | Asian Handicap / Away (fmt −k), for each key with `min ≤ −k ≤ max`, ascending −k | `odds.ahLadder[k].away` / `.home` | R | only key −1 |
@@ -578,6 +580,8 @@ Not STRONG, and all of: `|app| ≥ P.gates.supported_min_applicable` (2), `|grn|
 
 ## §8 Restricted markets and the AH pivot
 
+*Superseded live by §23 (2026-10-15.1).*
+
 ### 8.1 Restricted list (D9/10, D24)
 
 `P.restricted.markets` lists patterns `"<market name>:<outcome desc glob>"`:
@@ -740,6 +744,8 @@ Goal-rich is used for ranking (priority) and the Goal-rich slip only (D14). It n
 ---
 
 ## §10 Slips (D19) and booking safety (D17)
+
+*Superseded live by §23 (2026-10-15.1).*
 
 ### 10.1 Pools
 
@@ -1190,7 +1196,9 @@ Flags, groups, restricted markets, AH pivot, caps, Shin fair, Benter `c` blend, 
 
 ---
 
-## §18 Eleven daily booking slips (METHOD_VERSION 2026-10-12.2; owner-approved 2026-10-12)
+## §18 Eleven daily booking slips
+
+*Superseded live by §23 (2026-10-15.1).* (METHOD_VERSION 2026-10-12.2; owner-approved 2026-10-12)
 
 Supersedes §10.1–§10.6 and §17.3 for the normative profile: the five old slips (BANKERS, GOALS, GOALRICH, ACCA39, FULL) are replaced by the eleven below. From METHOD_VERSION 2026-10-12.3 a twelfth slip, CORNERS (§20), is added; from 2026-10-13.1 a thirteenth slip, BHU15_NO (§18.6), is added, so **thirteen** daily slips are booked; §18 governs the eleven plus BHU15_NO and §20 the twelfth. All are booked by default (one code each, ≤ `caps.max_picks` = 39 legs). Reference profile unchanged.
 
@@ -1245,7 +1253,9 @@ Motivation / cup-knockout / relegation / dead-rubber context is **not** modelled
 
 ---
 
-## §19 Selection-bias corrections (METHOD_VERSION 2026-10-12.2; owner-approved 2026-10-12 after the audit `docs/audit/2026-10-12_engine_report_audit.md`)
+## §19 Selection-bias corrections
+
+*Superseded live by §23 (2026-10-15.1).* (METHOD_VERSION 2026-10-12.2; owner-approved 2026-10-12 after the audit `docs/audit/2026-10-12_engine_report_audit.md`)
 
 Normative profile only. The reference profile keeps its 2026-10-09 behaviour (switches `reference_profile.identity_votes`, `ev_gate_picks`, `strength_gap`, `odds_floor_goalrich_over`, `km_lowest_odds`, `kf_market_chance` all false-valued as in the params). Evidence: the §16.4 recalibration pulled every vote toward 50% (b ≈ 0.66 on 10-11) while the market price was untouched, so long-odds sides looked like value and short-odds sides like over-priced; 53% of picks were at odds ≥ 2.0 and Over 1.5 failed 135 of 140 times.
 
@@ -1333,6 +1343,8 @@ Among a fixture's qualifying candidates choose the maximum of `K_c = (|green_gro
 **Team-vs-total game-state rule.** A home/away team-total Over ships only when the backed team is not a strong favorite: that team's 1X2 Shin fair (home fair for a home line, away fair for an away line, de-vigged with `P.devig.method`) MUST be below `P.corners.fav_fair_max` (0.60). A strong favorite that leads early parks the bus and kills its own team line, while the match total keeps running through the chasing side. So when the `K_c`-winning candidate is a favorite-backed team line, the fixture ships its qualifying total-line Over at the same line when offered, else the nearest line (ties by `K_c`, canonical first), instead; when no total-line Over qualifies the fixture yields no corner leg (`team_vs_total.reason = GAME_STATE`, reported on the record's corners block). A fixture with no fully-priced 1X2 book is exempt (rule na: the team line stands as before).
 
 ### 20.9 Slip ranking and size
+
+*Superseded live by §23 (2026-10-15.1).*
 Sort the chosen legs ascending by `(−|green_groups|, −group_share, odds, −g, −p_vote, eventId)` and keep at most `max_legs` (= `P.caps.max_picks`, 39). No per-market-type cap (the slip is one market family). Fewer legs or none when fewer qualify; an empty slip gets no booking code.
 
 ### 20.10 Output
@@ -1379,3 +1391,54 @@ Normative profile only; reference profile unchanged. Evidence: settled review of
 - **§18:** OVER15 = Over 1.5 + Asian Over 2.0 at 1.20–1.50 only (sub-1.20 legs to GOALS_FAV); LONGSHOTS 1.60–2.60 with `g ≥ 0.05` and DQ ≥ 0.70; ELITE adds consistency + cup exclusion; DC12 floor 1.01 with C8 ≤ 2; 39 is a maximum on every slip, never padded.
 - **§20.8:** team-total corner Overs ship only for non-favorites (1X2 fair < 0.60), else the total line (`GAME_STATE`).
 - **§9.5/cup:** cup fixtures (`senior.cup_pattern`) are ineligible for goal slips; Over 3.5 ships only top-3 home attack vs bottom-3 away defense (`NO_ASYMMETRY` otherwise).
+
+---
+
+## §23 Allowed markets, seven slips, no price gates (METHOD_VERSION 2026-10-15.1; owner request 2026-10-15)
+
+Normative. Overrides §§4.8–4.9, 4.11 item 3, 8, 10, 16.11 live re-check, 18, 19.2, 19.5, 19.6, 19.9, 20.7(b), 20.8 "lowest odds", 20.9 where they conflict. Reference profile (§13.1) is unchanged and keeps the frozen 2026-10-09 replay bit-exact.
+
+### 23.1 Allowed universe
+
+The live profile scores, picks, books and reports ONLY the markets in `P.allowed_markets` (14 goal/BTTS ids + 3 corner prefixes):
+
+- Match totals: `ou_o15` (Over 1.5), `ou_o2` (Asian Over 2, refund on exactly 2), `ou_o25` (Over 2.5), `ou_o3` (Asian Over 3, refund on exactly 3), `ou_u35` (Under 3.5), `ou_u45` (Under 4.5).
+- Team totals: `tth_o05` (Home Over 0.5), `tta_o05` (Away Over 0.5), `tth_o15` (Home Over 1.5), `tta_o15` (Away Over 1.5).
+- Side-or-total: `orh25` (Home or Over 2.5), `ora25` (Away or Over 2.5).
+- Halves: `bhu15_no` (Both Halves Under 1.5 – No, i.e. at least one half has 2+ goals).
+- BTTS: `btts_yes` (GG/NG Yes).
+- Corners: `cor_t_o{d}` (Total Corners Over L), `cor_h_o{d}` (Home Corners Over L), `cor_a_o{d}` (Away Corners Over L), where `{d}` is `%g`(L) without the dot (6.5 → `65`). Corner lines: `P.corners.slip.total_lines` = [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5], `P.corners.slip.team_lines` = [1.5, 2.5, 3.5, 4.5, 5.5, 6.5]; a line is a candidate only when both Over and Under are priced.
+
+Removed from the live universe: 1X2, Double Chance, DNB, Win Either Half, 2nd-half markets, AH rungs, Over 0.5, 1st-half Over 0.5, Over 3.5, team Over 2.5/3.5, all restricted rows, the `cor75` single row (superseded by `cor_t_o75`). Goal Bounds twins (A1): match `2-5+` twins Over 1.5, `3-5+` twins Over 2.5, team `1-3+` twins team Over 0.5, team `2-3+` twins team Over 1.5; when the twin pays more, book the twin (§5.5 better-price rule).
+
+### 23.2 No odds window + pick-time floor
+
+There is no odds window live. Candidates are admitted with odds > 1.0 (not `P.gates.odds_min ≤ o ≤ P.gates.odds_max`); the reference replay keeps 1.25–3.20. No Bankers ≤ 1.65 ceiling, no per-slip low floor, no drift drop, no live value re-check. Every leg books at whatever live price SportyBet shows. Each booked leg records `oddsAnalysed`, `oddsLive`, `drift = oddsLive/oddsAnalysed − 1` (display). Single exception (owner A2): Over 1.5, Home Over 0.5 and Away Over 0.5 are only picked when analysed `book_as.odds` is strictly above 1.25 (`P.allowed_markets.pick_odds_floor_exclusive`).
+
+### 23.3 No restricted rows / AH / pivot live
+
+Asian Handicap is not allowed, so the Under → AH pivot, AH rungs and scoring of banned rows leave the live profile. NO-BET `RESTRICTED_NO_PIVOT` is never emitted live (reversible B1).
+
+### 23.4 Eligibility, within-fixture choice, rank key
+
+An eligible candidate satisfies ALL of §7.1: allowed market; odds > 1.0, fair > 0, kickoff > `P.kickoff.analysis_min_minutes` (25) away; `floor_ok`; `|g| ≤ P.gates.veto_abs_gap` (0.15), `g ≥ P.gates.edge_min` (0.03), `p_vote ≥ P.gates.p_min` (0.50); STRONG or SUPPORTED with 0 opposing; goal ids `sop_ok` + `team_gate_ok`, corner ids corners-eligible + game-state ok; `direction_ok`; analyst action ≠ VETO. One ascending sort tuple `R = (−tier_rank, −|green_groups|, −group_share, −g, −p_vote, −priority, −DQ, eventId, canonical_index)` drives the within-fixture choice, the board and every slip (A3: flags, then edge; lowest-odds and market-chance keys removed).
+
+### 23.5 Seven slips + removed slips
+
+The thirteen old slips (§1C: ELITE, GOALS_RICH, OVER15, AH, INSURANCE, MORNING, EVENING, LONGSHOTS, RANDOM, GOALS_FAV, DC12, CORNERS, BHU15_NO) are deleted live; the reference profile keeps its five. The seven new slips (`P.slips7`, kinds/labels/max_legs) are: Elite / Bankers (max 15), Top best 39, BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs (max 39 each). Each is a maximum, never padded or backfilled; one leg per fixture per slip; no per-market-type cap. Board = TOP39 legs. Elite needs all applicable groups green with ≥ `P.slips7.elite.min_applicable` (2) applicable, `p_vote ≥ P.slips7.elite.p_vote_min` (0.70), `g ≥ P.slips7.elite.g_min` (0.05), senior men's non-cup fixture, analyst ≠ DOWNGRADE. BTTS/GG takes only `btts_yes`; Goals only `P.allowed_markets.goal_ids` (cup included per owner override of B5: `P.slips7.goals.exclude_cup` = false — the 2026-10-13 "cup off goal slips" rule now applies only to cagy cup finals, handled by the analyst); Corners only corner Overs; Morning = kickoff UTC in [`P.slips7.morning.start_utc`, `P.slips7.morning.end_utc`) = [10:00, 14:00); Evening = kickoff UTC ≥ `P.slips7.evening.start_utc` (14:00). Slip order everywhere: Elite / Bankers, Top best 39, BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs.
+
+### 23.6 SOP screens, direction rule, corners NB
+
+Every goal candidate passes its per-market SOP screen (`P.sop`), binding on the board and every slip: Over-low lines need both attacks alive; Over 2.5/3.5 reuse §4.10 rules 2–3; Unders reuse §4.10 rule 4; team Over 0.5 needs the backed side scoring in ≥ `P.sop.team_over05.backed_scored_min` (4) of last 5 with opponent clean sheets ≤ `P.sop.team_over05.opp_clean_sheets_max` (2); Home Over 1.5 reuses §4.10 rule 1; Away Over 1.5 reuses §4.11 rules 1–2 (price bar dropped); X-or-Over needs either route plausible (1X2 fair ≥ `P.sop.or_over.side_fair_min` (0.40) or Over 2.5 fair ≥ `P.sop.or_over.over25_fair_min` (0.50)); BTTS needs both sides scoring AND conceding at ≥ `P.sop.btts` (0.60) rates; corners need the game-state rule. Every goal id also passes the empirical rule ("does the real recent record contradict this price?"): `emp = (hits + k·fair)/(n + k)` with `k = P.sop.empirical.k_prior` (4); fail iff `n ≥ P.sop.empirical.min_rows` (6) and `emp ≤ fair − P.sop.empirical.contradict_margin` (0.10). Short data is na (pass-through). **Totals-direction rule:** a fixture never carries both a total-goals Over and a total-goals Under leg; the side whose best candidate ranks higher by `R` wins (computed once on the final eligible set). Corner probabilities use the negative-binomial model with `phi` from `method_state.json` (`n ≥ P.corners.slip.var_ratio_fit_min_n` (200)) else `P.corners.slip.var_ratio` (1.20), clamped to `P.corners.slip.var_ratio_clamp`.
+
+### 23.7 Opus 5.5 review and verifier consumption
+
+Live Opus 5.5 review (analyst-v3) is ON by default, veto-only: it reviews every leg of every provisional slip (KEEP / DOWNGRADE / VETO with cited stats), never adds a leg or changes a number; outage or budget = pass-through (unreviewed = KEEP). DOWNGRADE excludes from Elite only (badge + Elite exclusion, no ranking effect). The verifier re-derives §23.1–§23.6 independently (no engine imports) and applies analyst verdicts as input data (VETO = ineligible, DOWNGRADE = Elite exclusion).
+
+### 23.8 Booking without price checks
+
+Booking keeps every non-price drop (kickoff < `P.kickoff.booking_min_minutes` (10), market not offered / suspended / unmappable, wrong market bound, unbookable, not submitted). A leg whose live price cannot be fetched is kept and booked at the live price SportyBet binds (B11). `priceWindowDrop`, `LIVE_VALUE_GONE`, `LIVE_UNVERIFIED_THIN` and the board EV-floor-by-odds-band do not run on directive legs. `skipPriceGuard` is set (no `modelProb` forwarded) so the binder cannot refuse on price.
+
+### 23.9 Output fields + settlement
+
+Method output adds `method.slips` (seven keys only), `slips_meta`, `seven = true`, `allowed_markets` echo, `analyst {status, reviewed, verdicts}`, and per-candidate `floor_ok, sop_ok, sop_reasons, sop_detail, direction_ok, game_state_ok, analyst`. The report shows only allowed markets and the seven slips in order, with `Booked @`, `Drift %`, Opus badge and SOP reasons on closest. Settlement grades the seven kinds (old kinds kept for history); `btts_yes` grading and team-corner stems already exist — only new total/team corner lines are added. `fit_method_state.py` writes `corners_var_ratio = {phi, n}` from settled corner legs.

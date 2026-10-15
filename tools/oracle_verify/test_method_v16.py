@@ -19,7 +19,7 @@ from tools.oracle_verify.devig import fair_three_way, shin_book, shin_two_way
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-14.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.1"
 
 
 # --- §16.5 Shin ------------------------------------------------------------------
