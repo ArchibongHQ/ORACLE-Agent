@@ -26,15 +26,21 @@ def resolve_profile(params: dict, profile: str) -> dict:
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r} (expected one of {PROFILES})")
     if profile == "normative":
+        seven = bool(params.get("seven", False))
         return {
             "name": "normative",
+            # §23 (2026-10-15.1): the live seven-switch. When on, the old odds
+            # windows, banker pools, AH/restricted rows, DC12, eleven/twelve
+            # slips and lowest-odds ranking leave the live path (§7.0).
+            "seven": seven,
             "ah_rungs": None,  # every offered rung in [ah_ladder.min, ah_ladder.max]
             "restricted_pivot": True,
             "extra_markets": True,
             "context_family": True,
-            "rank_key": "normative",
+            "rank_key": "seven" if seven else "normative",
             "supported_fill": True,
-            "type_caps": True,
+            # §23 (2026-10-15.1): no per-market-type cap on the seven slips.
+            "type_caps": False if seven else True,
             "league_mu_group": params["families"]["league_mu_group"],
             "team_name_senior_check": True,
             "goal_rich": "tournament_id",
@@ -53,26 +59,31 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "shrink_to_market": True,
             "ah_class": True,
             # §18 (METHOD_VERSION 2026-10-12.2)
-            "eleven_slips": bool((params.get("slips") or {}).get("eleven", False)),
-            "dc12": isinstance(params.get("dc12"), dict),
+            "eleven_slips": False if seven else bool((params.get("slips") or {}).get("eleven", False)),
+            "dc12": False if seven else isinstance(params.get("dc12"), dict),
             # §19 (same METHOD_VERSION 2026-10-12.2)
             "identity_votes": (params["recalibration"].get("interim_source") == "identity"),
             "ev_gate_picks": bool(params["benter"].get("ev_gate_picks", True)),
             "strength_gap": bool(params["calibration"].get("kappa_grid")),
-            "odds_floor_goalrich_over": params["gates"].get("odds_min_goalrich_over") is not None,
-            "km_lowest_odds": True,
-            "kf_market_chance": True,
+            # §23 (2026-10-15.1): the goal-rich Over floor is gone live; no
+            # inference from key presence anymore.
+            "odds_floor_goalrich_over": False if seven else (params["gates"].get("odds_min_goalrich_over") is not None),
+            "km_lowest_odds": False if seven else True,
+            "kf_market_chance": False if seven else True,
             # §19.7: single-pick edge gate and p floor on p_vote
             "pick_edge_on_vote": params["gates"].get("pick_edge_on") == "p_vote",
             # §20 (METHOD_VERSION 2026-10-12.3): twelfth slip CORNERS
-            "corners_slip": bool((params.get("slips") or {}).get("twelve", False))
-            and isinstance((params.get("corners") or {}).get("slip"), dict),
+            # §23 (2026-10-15.1): corner scoring stays on under `seven`,
+            # independent of the deleted `slips.twelve`.
+            "corners_slip": True if seven else (bool((params.get("slips") or {}).get("twelve", False))
+             and isinstance((params.get("corners") or {}).get("slip"), dict)),
             # §2.4 (owner 2026-10-14): normative analyses from played>=1.
             "season_games_min": params["minimums"]["season_games_min"],
         }
     rp = params["reference_profile"]
     return {
         "name": "reference",
+        "seven": bool(rp.get("seven", False)),
         "ah_rungs": list(rp["ah_rungs"]),
         "restricted_pivot": bool(rp["restricted_pivot"]),
         "extra_markets": bool(rp["extra_markets"]),

@@ -206,6 +206,42 @@ def total_over05_row():
                 _ou_over(0.5))
 
 
+#: §23 (2026-10-15.1) live universe order (= contract allowed_markets.ids, §2 rows 1–14).
+SEVEN_GOAL_ORDER = ("ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05",
+                    "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes")
+
+
+def btts_yes_row():
+    """§23 row 14: BTTS/GG (win iff home >= 1 and away >= 1)."""
+    return _row("btts_yes", "GG/NG", "Yes", "G", _two("GG/NG", "", "Yes", "No"),
+                lambda g: (gr.btts_yes(g["G"]), 0.0))
+
+
+def seven_goal_rows(P=None) -> list:
+    """§23 live goal universe: allowed ids only (+ btts_yes), in contract order.
+    No AH rungs, no restricted rows, no other markets."""
+    ids = list(SEVEN_GOAL_ORDER)
+    if isinstance(P, dict):
+        ids = list(((P.get("allowed_markets") or {}).get("ids")) or ids)
+    by_id = {r["id"]: r for r in base_rows(True)}
+    by_id["btts_yes"] = btts_yes_row()
+    return [by_id[i] for i in ids if i in by_id]
+
+
+def allowed_ids(P) -> list:
+    return list(((P.get("allowed_markets") or {}).get("ids")) or [])
+
+
+def allowed_prefixes(P) -> list:
+    return list(((P.get("allowed_markets") or {}).get("corner_prefixes")) or [])
+
+
+def is_allowed_id(market_id, P) -> bool:
+    if (market_id or "") in allowed_ids(P):
+        return True
+    return any((market_id or "").startswith(p) for p in allowed_prefixes(P))
+
+
 def extension_rows() -> list:
     """§18.1 / §18.2 slips 3, 10 and 11 (DC12): rows scored with the low odds floor (slips10.low_odds_floor ≤ o <
     gates.odds_min) for the slip pool. (Total Over 0.5 is also WP1 row 32 of the single-pick
@@ -263,8 +299,18 @@ def ah_rows(ladder: dict, prof: dict, P: dict) -> list:
     return rows
 
 
-def is_restricted(cat: str, side: str, P: dict) -> bool:
-    for r in P["restricted"]["markets"]:
+def _restricted_markets(P: dict, prof=None) -> list:
+    """Reference profile reads reference_profile.restricted (§13.1); live reads
+    the top-level block (identical values until the Wave 2 deletion)."""
+    if (prof or {}).get("name") == "reference":
+        rp = P.get("reference_profile") or {}
+        if isinstance(rp.get("restricted"), dict) and isinstance(rp["restricted"].get("markets"), list):
+            return rp["restricted"]["markets"]
+    return P["restricted"]["markets"]
+
+
+def is_restricted(cat: str, side: str, P: dict, prof=None) -> bool:
+    for r in _restricted_markets(P, prof):
         if re.search(r["category_pattern"], cat, re.IGNORECASE) and re.search(r["side_pattern"], side, re.IGNORECASE):
             return True
     return False
@@ -278,11 +324,11 @@ def is_restricted(cat: str, side: str, P: dict) -> bool:
 WP1_SHIPPABLE_UNDER_SIDES = frozenset({"Under 3.5", "Under 4.5"})
 
 
-def is_restricted_wp1(cat: str, side: str, P: dict) -> bool:
+def is_restricted_wp1(cat: str, side: str, P: dict, prof=None) -> bool:
     """§8.1 restriction honouring the WP1 Under narrowing (see ``WP1_SHIPPABLE_UNDER_SIDES``)."""
     if (side or "") in WP1_SHIPPABLE_UNDER_SIDES:
         return False
-    return is_restricted(cat, side, P)
+    return is_restricted(cat, side, P, prof)
 
 
 #: ── WP5 goal-slip gates (normative-only; reference profile never calls these) ──
@@ -911,16 +957,23 @@ def shrink_value(p_raw, fair, w, P):
     return sigmoid(lf + w * (logit(_clip(p_raw, lo, hi)) - lf))
 
 
-def single_window(r, row, P, lo_gr, gro):
+def single_window(r, row, P, lo_gr, gro, prof=None):
     """WP1 single-pool split for the main candidate loop (mirrors the engine's ``_single``).
 
     Returns the ``(lo, hi, inclusive)`` odds window scoring the row into ``r["cands"]``,
     or ``None`` when the row is slip-pool-only (Total / 1st Half Over 0.5 outside the
-    goal-rich low floor: scored with the low odds floor below, never for single picks)."""
+    goal-rich low floor: scored with the low odds floor below, never for single picks).
+    The reference profile reads its window from reference_profile (§13.1)."""
     if row["id"] in ("ou_o05", "fh_o05") and not (r.get("goal_rich") and row["id"] in gro):
         return None
     if r.get("goal_rich") and row["id"] in gro:
+        if (prof or {}).get("name") == "reference":
+            rp = P.get("reference_profile") or {}
+            return (lo_gr, rp.get("odds_max", P["gates"]["odds_max"]), True)
         return (lo_gr, P["gates"]["odds_max"], True)
+    if (prof or {}).get("name") == "reference":
+        rp = P.get("reference_profile") or {}
+        return (rp.get("odds_min", P["gates"]["odds_min"]), rp.get("odds_max", P["gates"]["odds_max"]), True)
     return (P["gates"]["odds_min"], P["gates"]["odds_max"], True)
 
 
@@ -951,8 +1004,12 @@ def ah_ladder_blocked(ev) -> bool:
     return False
 
 
-def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) -> dict:
+def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
+           analyst_verdicts=None) -> dict:
+    """analyst_verdicts: {"<eventId>|<type_key>": {action, reason}} read as input
+    data from the engine's method file (§9/§23.7; seven path only)."""
     prof = resolve_profile(P, profile)
+    seven = bool(prof.get("seven"))
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
     disp, h2h_drop = display_only_families(P, prof, state)
     now = parse_iso(now_iso)
@@ -1047,38 +1104,58 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
     rows_fixed = base_rows(prof["extra_markets"])
     rrows = restricted_rows() if prof["restricted_pivot"] else []
     all_cands = []
-    for r in analysed:
-        rows = list(rows_fixed) + ah_rows(r["ladder"], prof, P) + rrows
-        cands = []
-        for order, row in enumerate(rows):
-            win = single_window(r, row, P, lo_gr, gro)
-            if win is None:
-                continue  # WP1 slip-pool-only (ou_o05 / fh_o05): scored with the low floor below
-            c = score_row(r, row, P, prof, disp, window=win)
-            if c is not None:
+    if seven:
+        # §23.6 step 2 (§7.6): the allowed goal universe only — no odds window
+        # (score_row's seven branch admits odds > 1.0), no AH/restricted rows.
+        # The A2 pick-time floor rides on each candidate (floor_ok), not here.
+        from . import sop as _sop
+        srows = seven_goal_rows(P)
+        for r in analysed:
+            cands = []
+            for order, row in enumerate(srows):
+                c = score_row(r, row, P, prof, disp)
+                if c is None:
+                    continue
                 c["order"] = order
-                if prof.get("km_lowest_odds"):
-                    c["km19"] = True
-                    c["gp"] = 1 if (r.get("goal_rich") and is_goal_over(c)) else 0
-                if c["market_id"] == "dc_12" and r.get("dc12") is not None:
-                    c["dc12_screen"] = r["dc12"]
+                c["floor_ok"] = _sop.floor_ok(row["id"], (c.get("book_as") or {}).get("odds"), P)
                 cands.append(c)
-        if prof["extra_markets"]:
-            c = score_corners(r, P, prof)
-            if c is not None:
-                c["order"] = len(rows_fixed) - 0.5  # §4.8 row 30: after row 29, before the AH rungs
-                if prof.get("km_lowest_odds"):
-                    c["km19"], c["gp"] = True, 0
-                cands.append(c)
-                cands.sort(key=lambda x: x["order"])
-        r["cands"] = cands
-        all_cands.extend(cands)
-        if ah_ladder_blocked(r["ev"]):
-            # WP1: the fixture's AH ladder fails spec §5.4 (label identity / monotonicity);
-            # every AH rung is blocked from the single pools and the slips (choose + in_pool).
-            for c in cands:
-                if c["cat"] == "Asian Handicap":
-                    c["ah_blocked"] = True
+            if is_cup_fixture(r["ev"].get("league"), P):
+                r["cup"] = True
+            r["cands"] = cands
+            all_cands.extend(cands)
+    else:
+        for r in analysed:
+            rows = list(rows_fixed) + ah_rows(r["ladder"], prof, P) + rrows
+            cands = []
+            for order, row in enumerate(rows):
+                win = single_window(r, row, P, lo_gr, gro, prof)
+                if win is None:
+                    continue  # WP1 slip-pool-only (ou_o05 / fh_o05): scored with the low floor below
+                c = score_row(r, row, P, prof, disp, window=win)
+                if c is not None:
+                    c["order"] = order
+                    if prof.get("km_lowest_odds"):
+                        c["km19"] = True
+                        c["gp"] = 1 if (r.get("goal_rich") and is_goal_over(c)) else 0
+                    if c["market_id"] == "dc_12" and r.get("dc12") is not None:
+                        c["dc12_screen"] = r["dc12"]
+                    cands.append(c)
+            if prof["extra_markets"]:
+                c = score_corners(r, P, prof)
+                if c is not None:
+                    c["order"] = len(rows_fixed) - 0.5  # §4.8 row 30: after row 29, before the AH rungs
+                    if prof.get("km_lowest_odds"):
+                        c["km19"], c["gp"] = True, 0
+                    cands.append(c)
+                    cands.sort(key=lambda x: x["order"])
+            r["cands"] = cands
+            all_cands.extend(cands)
+            if ah_ladder_blocked(r["ev"]):
+                # WP1: the fixture's AH ladder fails spec §5.4 (label identity / monotonicity);
+                # every AH rung is blocked from the single pools and the slips (choose + in_pool).
+                for c in cands:
+                    if c["cat"] == "Asian Handicap":
+                        c["ah_blocked"] = True
 
     # WP5 (normative-only): cup flag + Over 3.5 asymmetric verdicts. The candidates stay
     # scored for closest/NO-BET reporting; the goal slips filter on these below.
@@ -1115,6 +1192,55 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         c["selectable"] = o["selectable"]
         c["offset"] = o["offset"]
         finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
+
+    if seven:
+        # §7.6 steps 2 (SOP + floor flags already on the candidates), 4–9:
+        # team gates (no price bar), corner scoring + merge, provisional
+        # eligibility, analyst verdicts, direction rule — all in one place.
+        from . import slips20 as _s20
+        from . import slips7 as _s7
+        from . import sop as _sop2
+        for r in analysed:
+            for c in r["cands"]:
+                s = _sop2.screen(c, r["ev"], P, now_ts)
+                c["sop_ok"] = s["ok"]
+                c["sop_reasons"] = s["reasons"]
+                c["sop_detail"] = s["detail"]
+                ok, reason = team_gate_ok(r["ev"], c.get("market_id"), c.get("edge_vote"),
+                                         c.get("odds"), c.get("fair"),
+                                         "Table" in (c.get("green") or []), P, use_price=False)
+                c["team_gate_ok"] = ok
+                c["team_gate_reason"] = reason
+        # §7.6 step 5: corners need recal["C"] + shrink["C"] (fit above on the
+        # goal slate, so C is identity interim unless method_state fits it).
+        f_c = fns.get("C") or recal_fn({"a": 0.0, "b": 1.0}, P)
+        w_c = shr["C"]["w_used"] if shr and "C" in shr else None
+        phi = _s20.corner_phi(P, state)
+        for r in analysed:
+            cr = _s20.score_fixture({"eventId": r["eventId"], "ev": r["ev"], "mk": r["mk"]},
+                                    P, prof["devig"], f_c, w_c, phi=phi, seven=True)
+            base = len(r["cands"])
+            for cc in cr["candidates"]:
+                mc = seven_corner_candidate(r, cc, P, base, bent, prof)
+                mc["w"] = w_c
+                mc["corners_eligible"] = bool(cr["eligible"])
+                r["cands"].append(mc)
+        # §7.6 steps 7–8: provisional eligibility (items 1–6 of §7.1), then the
+        # provisional seven slips define the analyst shortlist.
+        for r in analysed:
+            for c in r["cands"]:
+                c["direction_ok"] = True
+                c["analyst"] = None
+                c["prov_eligible"] = _s7.is_eligible(c, r, P)
+        _prov_slips, _ = _s7.build_seven(analysed, P)
+        shortlist = set()
+        for legs in _prov_slips.values():
+            for leg in legs:
+                shortlist.add(str(leg["eventId"]) + "|" + leg["type_key"])
+        apply_analyst_verdicts(analysed, shortlist, analyst_verdicts, P)
+        # §7.6 step 9: direction rule on the final eligible set, computed once.
+        for r in analysed:
+            _sop2.apply_direction(r["cands"], r, P)
 
     if prof.get("eleven_slips"):
         # §18.1: slips 3 and 10 lower the odds floor. Those candidates are scored here with the same
@@ -1158,11 +1284,9 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
             c["rcls"] = recal_class(c)
             finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
 
-    # §8 selection per fixture
-    for r in analysed:
-        select_fixture(r, P, prof)
-
-    # labels, DQ, priority (§2.5, §9.5, §9.6); goal-rich labels were set before scoring
+    # labels, DQ, priority (§2.5, §9.5, §9.6); goal-rich labels were set before
+    # scoring. The seven path chooses by R, which reads priority/DQ, so labels
+    # are stamped before selection in every profile (no selection dependency).
     for r in fx:
         r["thin"] = _thin(r["ev"], P, prof)
         r["senior"] = not r["thin"]
@@ -1170,18 +1294,41 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
             r["dq"] = dq_of(r, P)
         r["priority"] = 2 if r.get("goal_rich") else (1 if r["senior"] else 0)
 
+    if seven:
+        # §8 selection per fixture (§7.4).
+        for r in analysed:
+            seven_choose(r, P)
+    else:
+        # §8 selection per fixture
+        for r in analysed:
+            select_fixture(r, P, prof)
+
     picks = [r for r in analysed if r.get("pick")]
-    ranked = rank(picks, prof)
+    if seven:
+        ranked = seven_ranked(analysed, P)
+    else:
+        ranked = rank(picks, prof)
     for pos, r in enumerate(ranked):
         r["rank_pos"] = pos + 1
-    if prof.get("corners_slip"):
+    if seven:
+        from . import slips7 as _s7b
+        slips, slips_meta = _s7b.build_seven(analysed, P)
+        analyst_info = {"status": "input" if isinstance(analyst_verdicts, dict) and analyst_verdicts else "off",
+                        "reviewed": len(analyst_verdicts) if isinstance(analyst_verdicts, dict) else 0,
+                        "verdicts": analyst_verdicts if isinstance(analyst_verdicts, dict) else {}}
+    elif prof.get("corners_slip"):
         # §20: corner candidates per analysed fixture (class-C vote map and shrink weight)
         from .slips20 import score_fixture
         f_c = fns.get("C") or recal_fn({"a": 0.0, "b": 1.0}, P)
         w_c = shr["C"]["w_used"] if shr and "C" in shr else None
         for r in analysed:
             r["corners"] = score_fixture(r, P, prof["devig"], f_c, w_c)
-    if prof.get("eleven_slips"):
+        if prof.get("eleven_slips"):
+            from .slips18 import build_eleven
+            slips, slips_meta = build_eleven(analysed, P, prof, now_iso, disp)
+        else:
+            slips, slips_meta = build_slips(analysed, ranked, P, prof)
+    elif prof.get("eleven_slips"):
         from .slips18 import build_eleven
         slips, slips_meta = build_eleven(analysed, P, prof, now_iso, disp)
     else:
@@ -1197,10 +1344,11 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
             census["NO_BET"] += 1
     census["ANALYSED"] = len(analysed)
 
-    return {
+    out = {
         "METHOD_VERSION": P["METHOD_VERSION"],
         "NOW": now_iso,
         "profile": prof["name"],
+        "seven": seven,
         "calibration": {k: cal[k] for k in ("H", "rho", "S", "target_n", "M_H", "M_D", "M_O", "model_H", "model_D", "model_O",
                                             "kappa", "kappa_fit") if k in cal},
         "gmu": gmu,
@@ -1218,6 +1366,12 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None) 
         "slips": slips,
         "slips_meta": slips_meta,
     }
+    if seven:
+        AM = P.get("allowed_markets") or {}
+        out["allowed_markets"] = {"ids": list(AM.get("ids") or []),
+                                  "corner_prefixes": list(AM.get("corner_prefixes") or [])}
+        out["analyst"] = analyst_info
+    return out
 
 
 def kappa_split(lh, la, kappa):
@@ -1376,6 +1530,15 @@ def score_row(r, row, P, prof=None, disp=frozenset(), window=None):
         inside = (window[0] <= o <= window[1]) if len(window) > 2 and window[2] else (window[0] <= o < window[1])
         if not inside:
             return None
+    elif (prof or {}).get("seven"):
+        # §23: no odds window live; the row is scored when priced above evens.
+        # The A2 pick-time floor is applied at selection (floor_ok), not here.
+        if o is None or not o > 1.0:
+            return None
+    elif (prof or {}).get("name") == "reference":
+        rp = P.get("reference_profile") or {}
+        if not (rp.get("odds_min", G_["odds_min"]) <= o <= rp.get("odds_max", G_["odds_max"])):
+            return None
     elif not (G_["odds_min"] <= o <= G_["odds_max"]):
         return None
     allowed = CLASS_FAMILIES[row["cls"]]
@@ -1406,7 +1569,7 @@ def score_row(r, row, P, prof=None, disp=frozenset(), window=None):
         num_ += w * per[n]
         qn += w * pushes[n]
         den += w
-    restricted = (row["restricted"] or is_restricted_wp1(row["cat"], row["side"], P))
+    restricted = (row["restricted"] or is_restricted_wp1(row["cat"], row["side"], P, prof))
     c = {"market_id": row["id"], "cat": row["cat"], "side": row["side"], "type_key": row["cat"] + " " + row["side"],
          "cls": row["cls"], "restricted": restricted, "odds": o, "fair": fair, "fair_method": method,
          "fair_prop": fair_prop, "book_as": book, "p_raw": num_ / den, "push": qn / den,
@@ -1873,11 +2036,26 @@ def ah_best(cs):
     return best_km([c for c in ahs if c["vg"] == m])
 
 
+def _ref_slips_block(P):
+    """reference_profile's copies of the replay keys (§13.1), or None."""
+    rp = P.get("reference_profile") or {}
+    return rp if isinstance(rp, dict) else {}
+
+
 def build_slips(analysed, ranked, P, prof):
     caps_on = prof["type_caps"]
-    cmax = P["caps"]["max_same_market_per_slip"]
+    if prof.get("name") == "reference":
+        rp = _ref_slips_block(P)
+        cmax = rp.get("type_cap", P["caps"]["max_same_market_per_slip"])
+    else:
+        cmax = P["caps"]["max_same_market_per_slip"]
     lim = P["caps"]["max_picks"]
-    B = P["slips"]["bankers"]
+    if prof.get("name") == "reference":
+        B = _ref_slips_block(P).get("bankers", P["slips"]["bankers"])
+        agree = True
+    else:
+        B = P["slips"]["bankers"]
+        agree = P["slips"].get("bankers_require_all_families_agree", True)
     strong = [(r, r["pick"]) for r in ranked if r["pick"]["tier"] == "STRONG"]
     supported = [(r, r["pick"]) for r in ranked if r["pick"]["tier"] == "SUPPORTED"]
     bk = []
@@ -1885,7 +2063,7 @@ def build_slips(analysed, ranked, P, prof):
         if c["p"] < B["p_min"] or c["odds"] > B["odds_max"]:
             continue
         # all applicable groups green <=> all applicable (voting) families green (§16.3 GREEN rule)
-        if P["slips"].get("bankers_require_all_families_agree", True) and len(c["green"]) != len(c["applicable"]):
+        if agree and len(c["green"]) != len(c["applicable"]):
             continue
         if B["senior_only"] and not r["senior"]:
             continue
@@ -1933,9 +2111,12 @@ LONG_SHOT_SLIPS = ("ACCA39", "FULL")
 
 def slip_limits(P, prof) -> dict:
     """Leg limits per slip: §9.4/§10 (reference) and §17.3 GOALS/GOALRICH = slips.<kind>.max_legs
-    (39 = caps.max_picks since the owner change of 2026-10-12), never above caps.max_picks."""
+    (39 = caps.max_picks since the owner change of 2026-10-12), never above caps.max_picks.
+    The reference profile reads its bankers copy from reference_profile (§13.1)."""
     lim = P["caps"]["max_picks"]
     S = P["slips"]
+    if prof.get("name") == "reference":
+        S = dict(S, bankers=_ref_slips_block(P).get("bankers", S["bankers"]))
     v17 = prof.get("shrink_to_market")
     return {
         "BANKERS": min(S["bankers"]["max_legs"], lim),
@@ -1956,8 +2137,12 @@ def slip_meta(kind, legs, P, prof) -> dict:
         for c in legs:
             fj *= c["fair"]
             pj *= c["p"]
+    if prof.get("name") == "reference":
+        ls = _ref_slips_block(P).get("long_shots", (P.get("slips") or {}).get("long_shots") or {})
+    else:
+        ls = P["slips"]["long_shots"]
     return {"max_legs": slip_limits(P, prof)[kind], "optional_long_shot": long_shot,
-            "book_by_default": bool(P["slips"]["long_shots"]["book_by_default"]) if long_shot else True,
+            "book_by_default": bool(ls.get("book_by_default")) if long_shot else True,
             "fair_joint": fj, "p_joint": pj}
 
 
@@ -2000,7 +2185,22 @@ def cand_record(c, with_rows=True):
         out["over35_ok"] = c["over35_ok"]
     if c.get("goal_slip_exclusion"):  # WP5: CUP_FIXTURE / NO_ASYMMETRY (normative only)
         out["goal_slip_exclusion"] = c["goal_slip_exclusion"]
+    # §23 (2026-10-15.1) seven fields: pick floor, SOP, team gate, direction,
+    # game state, analyst verdict. Present on seven candidates only.
+    for k in ("floor_ok", "sop_ok", "sop_reasons", "sop_detail", "team_gate_ok", "team_gate_reason",
+              "direction_ok", "direction_reason", "game_state_ok", "game_state_reason",
+              "corners_eligible", "prov_eligible", "eligible_pre_direction"):
+        if k in c:
+            out[k] = c[k]
+    if c.get("analyst") is not None:
+        out["analyst"] = c["analyst"]
     return out
+
+
+def seven_rank_list(r, c, prof) -> list:
+    """R as a JSON-safe list (eventId str + canonical index travel along)."""
+    from .slips7 import rank_key
+    return list(rank_key(r, c))
 
 
 def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
@@ -2009,6 +2209,7 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
         for leg in legs:
             slip_of.setdefault((leg["eventId"], leg["type_key"]), []).append(name)
     prof = resolve_profile(P, d["profile"])
+    seven = bool(prof.get("seven"))
     recs = []
     for r in d["fixtures"]:
         ev = r["ev"]
@@ -2035,38 +2236,55 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
             c = r["pick"]
             pr = cand_record(c)
             pr["tier"] = c["tier"]
-            pr["pivot"] = c["pivot"]
-            pr["rank"] = {"key": list(kf_of(c, r, prof)), "position": r.get("rank_pos")}
+            if seven:
+                pr["rank"] = {"key": seven_rank_list(r, c, prof), "position": r.get("rank_pos")}
+            else:
+                pr["pivot"] = c["pivot"]
+                pr["rank"] = {"key": list(kf_of(c, r, prof)), "position": r.get("rank_pos")}
             pr["slips"] = slip_of.get((r["eventId"], c["type_key"]), [])
             rec["pick"] = pr
             rec["no_bet"] = None
         else:
             rec["pick"] = None
             cl = r["no_bet"]["closest"]
+            cc = None if cl is None else {
+                k: cl[k] for k in ("cat", "side", "odds", "fair", "p", "edge", "green", "opposing", "applicable",
+                                   "p_vote", "w", "shrink_class", "edge_val",
+                                   "green_groups", "opposing_groups", "applicable_groups", "ev_gate",
+                                   "why_rejected") if k in cl}
+            if seven and cl is not None:
+                # seven_choose already stored why_rejected + the §7.4 closest
+                # codes; here only the identifying flags travel along.
+                cc.update({k: cl[k] for k in ("market_id", "floor_ok", "sop_ok", "sop_reasons",
+                                             "direction_ok", "game_state_ok", "analyst") if k in cl})
             rec["no_bet"] = {"reason": r["no_bet"]["reason"], "detail": None,
-                             "closest_candidate": None if cl is None else {
-                                 k: cl[k] for k in ("cat", "side", "odds", "fair", "p", "edge", "green", "opposing", "applicable",
-                                                    "p_vote", "w", "shrink_class", "edge_val",
-                                                    "green_groups", "opposing_groups", "applicable_groups", "ev_gate",
-                                                    "why_rejected") if k in cl}}
+                             "closest_candidate": cc}
         if include_candidates:
             rec["candidates"] = [cand_record(c) for c in list(r["cands"]) + list(r.get("xcands") or [])]
         if r.get("corners") is not None:
             from .slips20 import record_out
             rec["corners"] = record_out(r["corners"], include_candidates)
         recs.append(rec)
-    return {
+    top = {
         "METHOD_VERSION": d["METHOD_VERSION"], "NOW": d["NOW"], "profile": d["profile"], "engine": "oracle_verify",
+        "seven": seven,
         "calibration": d["calibration"], "offsets": d["offsets"], "census": d["census"],
         "recalibration": d["recalibration"], "benter": d["benter"], "shrink": d["shrink"], "devig": d["devig"],
         "display_only_families": d["display_only_families"], "h2h_auto_drop": d["h2h_auto_drop"],
         "method_state_sha256": d["method_state_sha256"],
         "picks": [{"eventId": r["eventId"], "type_key": r["pick"]["type_key"], "tier": r["pick"]["tier"],
-                   "rank": list(kf_of(r["pick"], r, prof))} for r in d["ranked"]],
+                   "rank": seven_rank_list(r, r["pick"], prof) if seven else list(kf_of(r["pick"], r, prof))}
+                  for r in d["ranked"]],
         "slips": d["slips"],
         "slips_meta": d["slips_meta"],
         "records": recs,
     }
+    if seven:
+        AM = P.get("allowed_markets") or {}
+        top["allowed_markets"] = {"ids": list(AM.get("ids") or []),
+                                  "corner_prefixes": list(AM.get("corner_prefixes") or [])}
+        top["analyst"] = d.get("analyst") or {"status": "off", "reviewed": 0, "verdicts": {}}
+    return top
 
 
 # ── WP3 goals-consistency screen (normative-only mirrors) ────────────────────
@@ -2315,8 +2533,11 @@ def away_over_form_ok(ev, P: dict) -> bool:
     return hits >= need
 
 
-def away_over_ok(ev, market_id: str, edge_vote, odds, P: dict) -> tuple:
-    """WP4 full-bar mirror for tta_o15/tta_o25, else ``(True, None)``."""
+def away_over_ok(ev, market_id: str, edge_vote, odds, P: dict, use_price: bool = True) -> tuple:
+    """WP4 full-bar mirror for tta_o15/tta_o25, else ``(True, None)``.
+
+    §23 (seven): rule 3 of §4.11 (booked odds <= away_over_odds_max) is dropped,
+    so the live path calls this with use_price=False (form + edge only)."""
     if market_id not in WP4_GATED_IDS:
         return True, None
     if _tg_short(ev, P):
@@ -2330,12 +2551,13 @@ def away_over_ok(ev, market_id: str, edge_vote, odds, P: dict) -> tuple:
         edge_ok = False
     if not edge_ok:
         return False, AWAY_FORM
-    try:
-        odds_ok = odds is not None and odds <= float(cfg["away_over_odds_max"])
-    except (TypeError, ValueError):
-        odds_ok = False
-    if not odds_ok:
-        return False, AWAY_FORM
+    if use_price:
+        try:
+            odds_ok = odds is not None and odds <= float(cfg["away_over_odds_max"])
+        except (TypeError, ValueError):
+            odds_ok = False
+        if not odds_ok:
+            return False, AWAY_FORM
     return True, None
 
 
@@ -2396,12 +2618,158 @@ def h2_underdog_ok(market_id: str, fair, edge_vote, P: dict) -> tuple:
     return (True, None) if ok else (False, H2_UNDERDOG)
 
 
-def team_gate_ok(ev, market_id: str | None, edge_vote, odds, fair, table_green, P: dict) -> tuple:
-    """WP4+WP7 dispatcher mirror: first failing bar wins, else ``(True, None)``."""
-    ok, reason = away_over_ok(ev, market_id or "", edge_vote, odds, P)
+def team_gate_ok(ev, market_id: str | None, edge_vote, odds, fair, table_green, P: dict,
+                 use_price: bool = True) -> tuple:
+    """WP4+WP7 dispatcher mirror: first failing bar wins, else ``(True, None)``.
+
+    §23 (seven): the price bar is dropped live (use_price=False)."""
+    ok, reason = away_over_ok(ev, market_id or "", edge_vote, odds, P, use_price)
     if not ok:
         return ok, reason
     ok, reason = dnb_away_ok(ev, market_id or "", table_green, P)
     if not ok:
         return ok, reason
     return h2_underdog_ok(market_id or "", fair, edge_vote, P)
+
+
+# ── §23 seven-path selection (METHOD_VERSION 2026-10-15.1) ──────────────────
+# Independent re-derivation of §7.1–§7.6 (no engine imports). The live path
+# scores the allowed universe only, screens every goal candidate (SOP + floor),
+# merges corner candidates into the main pool, applies analyst verdicts read as
+# input data, settles the totals-direction rule once, then chooses by R.
+
+def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
+    """§7.2: map a slips20 corner candidate to the full general-candidate shape."""
+    G_ = P["gates"]
+    prof = prof or {}
+    app = list(cc.get("per_group") or {})
+    per = {k: cc["per_group"][k]["p_raw"] for k in app}
+    phat = {k: cc["per_group"][k]["p_vote"] for k in app}
+    green = list(cc.get("green_groups") or [])
+    opp = list(cc.get("opposing_groups") or [])
+    vg, vo, va = len(green), len(opp), len(app)
+    p_val, p_vote, g = cc["p"], cc["p_vote"], cc["g"]
+    gate_p = p_vote >= G_["p_min"]
+    gate_edge = g >= G_["edge_min"]
+    gate_veto = abs(g) <= G_["veto_abs_gap"]
+    gates = gate_p and gate_edge and gate_veto
+    cc_map = {"c": None, "ev_gate": None, "gate_ev": True}
+    if prof.get("ev_gate"):
+        # §16.6/§17.1: c from the value probability and the Shin fair, EV_gate at
+        # the booked odds; a pick gate only with benter.ev_gate_picks (§19.3).
+        a_, b_ = (bent["alpha"], bent["beta"]) if (prof.get("benter") and bent) else (1.0, 0.0)
+        cc_map["c"] = benter_c(p_val, cc["fair"], a_, b_)
+        o_book = (cc.get("book_as") or {}).get("odds") or cc["odds"]
+        cc_map["ev_gate"] = cc_map["c"] * o_book - 1
+        cc_map["gate_ev"] = cc_map["ev_gate"] >= G_["ev_min"]
+        if prof.get("ev_gate_picks", True):
+            gates = gates and cc_map["gate_ev"]
+    fs, fp = flag_tiers(vg, vo, va, P, True)
+    strong, supported = (fs and gates), ((not (fs and gates)) and fp and gates)
+    why = []
+    if vo > 0:
+        why.append(f"OPPOSING({vo})")
+    fs0, fp0 = flag_tiers(vg, 0, va, P, True)
+    if not fs0 and not fp0:
+        why.append(f"FLAGS({vg} of {va})")
+    if not gate_edge:
+        why.append(f"EDGE(<{G_['edge_min']:g})")
+    if not gate_veto:
+        why.append(f"VETO(|edge|>{G_['veto_abs_gap']:g})")
+    if not gate_p:
+        why.append(f"P(<{G_['p_min']:.2f})")
+    if prof.get("ev_gate") and prof.get("ev_gate_picks", True) and not cc_map["gate_ev"]:
+        why.append("EV_NEGATIVE")
+    c = {"market_id": cc["market_id"], "cat": cc["cat"], "side": cc["side"],
+         "type_key": cc["type_key"], "cap_type": cc["cap_type"], "cls": "C",
+         "restricted": False, "odds": cc["odds"], "fair": cc["fair"],
+         "fair_method": "two_way", "fair_prop": cc.get("fair_prop"),
+         "book_as": dict(cc["book_as"]), "p_raw": cc["p_raw"], "offset": None,
+         "p": p_val, "push": 0.0, "p_vote": p_vote, "edge_vote": g, "edge": g,
+         "edge_val": p_val - cc["fair"], "ev": cc["ev"],
+         "per": per, "p_hat": phat, "per_display": {},
+         "applicable": app, "green": green, "opposing": opp,
+         "groups": [{"group": k, "members": [k], "vote": cc["per_group"][k]["vote"]} for k in app],
+         "green_groups": green, "opposing_groups": opp, "applicable_groups": app,
+         "vg": vg, "vo": vo, "va": va,
+         "gate_p": gate_p, "gate_edge": gate_edge, "gate_veto": gate_veto,
+         "strong": strong, "supported": supported, "why_rejected": why,
+         "rcls": "C", "shrink_class": "C", "w": None,
+         "selectable": True,  # §6.5 counts bind goal ids only; corners exempt
+         "floor_ok": True, "sop_ok": True, "sop_reasons": [], "sop_detail": {"corner": True},
+         "team_gate_ok": True, "team_gate_reason": None,
+         "game_state_ok": bool(cc.get("game_state_ok", True)),
+         "game_state_reason": cc.get("game_state_reason"),
+         "corners_eligible": True, "direction_ok": True, "analyst": None,
+         "order": order_base + cc.get("order", 0), "gate_on": "p_vote", "bind": None,
+         "price": {"kind": "two", "name": cc["market_name"], "spec": cc["specifier"],
+                   "sel": cc["selection_desc"],
+                   "partner": "Under " + str(cc["selection_desc"])[len("Over "):]
+                   if str(cc["selection_desc"]).startswith("Over ") else None, "gb": None}}
+    if prof.get("ev_gate"):
+        c.update(c=cc_map["c"], ev_gate=cc_map["ev_gate"])
+    return c
+
+
+def seven_why_extra(c) -> list:
+    """§7.4 closest-candidate codes on top of the gate why_rejected (no BANKER_* live)."""
+    out = []
+    if not c.get("floor_ok", True):
+        out.append("PICK_FLOOR(<=1.25)")
+    out.extend(c.get("sop_reasons") or [])
+    if not c.get("direction_ok", True):
+        out.append("DIRECTION")
+    if not c.get("game_state_ok", True):
+        out.append("GAME_STATE")
+    an = c.get("analyst") if isinstance(c.get("analyst"), dict) else {}
+    if (an.get("action") or "KEEP") == "VETO":
+        out.append("ANALYST_VETO")
+    return out
+
+
+def seven_choose(r, P):
+    """§7.4 choose(): pool = eligible by §7.1; pick = min by R. Live NO-BET
+    reasons: BETTING_CLOSED / INSUFFICIENT_DATA (fixture level) here only
+    DATA_DISAGREEMENT / NO_MARKET_PASSES."""
+    from .slips7 import is_eligible, rank_key
+    pool = [c for c in r["cands"] if is_eligible(c, r, P)]
+    r["pick"], r["no_bet"] = None, None
+    if pool:
+        top = min(pool, key=lambda c: rank_key(r, c))
+        r["pick"] = dict(top, tier="STRONG" if top.get("strong") else "SUPPORTED")
+        return
+    allowed = [c for c in r["cands"] if is_allowed_id(c.get("market_id"), P)]
+    closest = min(allowed, key=lambda c: rank_key(r, c)) if allowed else None
+    if closest is not None:
+        closest = dict(closest, why_rejected=list(closest.get("why_rejected") or [])
+                       + seven_why_extra(closest))
+    if closest is not None and closest["why_rejected"] == [f"VETO(|edge|>{P['gates']['veto_abs_gap']:g})"]:
+        reason = "DATA_DISAGREEMENT"
+    else:
+        reason = "NO_MARKET_PASSES"
+    r["no_bet"] = {"reason": reason, "closest": closest}
+
+
+def seven_ranked(analysed, P):
+    """Board order: R over the fixture picks."""
+    from .slips7 import rank_key
+    picks = [r for r in analysed if r.get("pick")]
+    return sorted(picks, key=lambda r: rank_key(r, r["pick"]))
+
+
+def apply_analyst_verdicts(analysed, shortlist, verdicts, P):
+    """§7.6 step 8: verdicts keyed "<eventId>|<type_key>" read as input data.
+    VETO = ineligible; DOWNGRADE = Elite exclusion only. Unreviewed, unknown or
+    analyst-unavailable legs count as KEEP; a verdict for a leg outside the
+    provisional shortlist (ineligible or never shortlisted) is ignored."""
+    verdicts = verdicts if isinstance(verdicts, dict) else {}
+    for r in analysed:
+        for c in r["cands"]:
+            key = str(r["eventId"]) + "|" + c["type_key"]
+            v = verdicts.get(key) if key in shortlist else None
+            if isinstance(v, dict) and v.get("action") in ("KEEP", "DOWNGRADE", "VETO"):
+                c["analyst"] = {"action": v["action"], "reason": v.get("reason")}
+            else:
+                c["analyst"] = None
+            an_ok = (c["analyst"] or {}).get("action", "KEEP") != "VETO"
+            c["eligible_pre_direction"] = bool(c.get("prov_eligible") and an_ok)

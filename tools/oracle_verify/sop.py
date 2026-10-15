@@ -1,0 +1,430 @@
+"""§23.6 (METHOD_VERSION 2026-10-15.1) per-market SOP screens + totals-direction rule.
+
+Independent re-derivation from docs/method/ORACLE_METHOD.md §23.6 and
+contract/method_params.json (`sop`, `allowed_markets`, `minimums`,
+`families`, `senior`, `devig`) only. Never imports tools/oracle_engine (D20);
+it may use tools/oracle_verify.method helpers (same program).
+
+Each rule returns pass | fail | na; na = short data (fewer than
+`minimums.recent_records_min` recent rows on either side; missing scores
+count as a miss) -> pass-through. `screen()["ok"]` = no rule failed.
+Failing candidates stay scored with `sop_reasons` but are not eligible.
+"""
+
+from __future__ import annotations
+
+from . import method as mt
+from .data import num
+from .devig import shin_two_way
+
+LOW_SCORING = "LOW_SCORING"
+CONSISTENCY = "CONSISTENCY"
+SLUMP = "SLUMP"
+TEAM_BLANKS = "TEAM_BLANKS"
+AWAY_FORM = "AWAY_FORM"
+ROUTE_WEAK = "ROUTE_WEAK"
+BTTS_FORM = "BTTS_FORM"
+GAME_STATE = "GAME_STATE"
+EMPIRICAL = "EMPIRICAL"
+DIRECTION = "DIRECTION"
+ANALYST_VETO = "ANALYST_VETO"
+PICK_FLOOR = "PICK_FLOOR"
+NOT_ALLOWED_MARKET = "NOT_ALLOWED_MARKET"
+
+
+def _recent(ev, side, n=5):
+    try:
+        return list(mt.recent_rows(ev, side, n))
+    except Exception:
+        return []
+
+
+def _short(ev, P) -> bool:
+    """na gate: either side below minimums.recent_records_min rows."""
+    try:
+        rmin = int((P.get("minimums") or {}).get("recent_records_min", 4))
+    except (TypeError, ValueError, AttributeError):
+        rmin = 4
+    return len(_recent(ev, "home")) < rmin or len(_recent(ev, "away")) < rmin
+
+
+def _gf(row):
+    try:
+        return num((row or {}).get("gf"))
+    except Exception:
+        return None
+
+
+def _ga(row):
+    try:
+        return num((row or {}).get("ga"))
+    except Exception:
+        return None
+
+
+def scored_rate(rows) -> float:
+    """Share of rows with gf >= 1 (all venues); missing scores count as a miss."""
+    if not rows:
+        return 0.0
+    return sum(1 for m in rows if (_gf(m) is not None and _gf(m) >= 1)) / len(rows)
+
+
+def conceded_rate(rows) -> float:
+    """Share of rows with ga >= 1; missing scores count as a miss."""
+    if not rows:
+        return 0.0
+    return sum(1 for m in rows if (_ga(m) is not None and _ga(m) >= 1)) / len(rows)
+
+
+def _h2h_oriented(ev, P, now_ts=None):
+    """Oriented H2H (upcoming-home, upcoming-away) goal pairs within the window."""
+    import time
+    F = P.get("families") or {}
+    try:
+        window = int(F.get("h2h_max_years", 6)) * 365 * 86400
+    except (TypeError, ValueError, AttributeError):
+        window = 6 * 365 * 86400
+    if now_ts is None:
+        now_ts = time.time()
+    stop = set((P.get("labels") or {}).get("h2h_name_stopwords") or [])
+    home, away = ev.get("home") or "", ev.get("away") or ""
+    out = []
+    for m in mt._g(ev, "stats", "h2h", "matches") or []:
+        uts = num(m.get("uts"))
+        if uts is None or now_ts - uts > window:
+            continue
+        hg, ag = num(m.get("home_goals")), num(m.get("away_goals"))
+        if hg is None or ag is None:
+            continue
+        o = mt.h2h_orient(m.get("home_team"), m.get("away_team"), home, away, stop)
+        if o == 1:
+            out.append((hg, ag))
+        elif o == -1:
+            out.append((ag, hg))
+    return out
+
+
+def _ht(row):
+    """(htGf, htGa) or (None, None) when half-time scores are missing."""
+    try:
+        a, b = num((row or {}).get("htGf")), num((row or {}).get("htGa"))
+    except Exception:
+        a, b = None, None
+    return a, b
+
+
+def _empirical_rows(ev, P, market_id, backed_side=None, now_ts=None):
+    """(rows, test) for the empirical rule. rows = list of opaque row values the
+    test maps to hit True/False/None (None = excluded from n)."""
+    rh, ra = _recent(ev, "home"), _recent(ev, "away")
+    h2h = _h2h_oriented(ev, P, now_ts)
+    L = _line_of(market_id)
+    if market_id in ("ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45"):
+        rows = [("t", _gf(m), _ga(m)) for m in rh + ra] + [("t", a, b) for a, b in h2h]
+        return rows, ("total", market_id)
+    if market_id in ("tth_o05", "tth_o15", "tta_o05", "tta_o15"):
+        assert backed_side in ("home", "away")
+        mine = rh if backed_side == "home" else ra
+        theirs = ra if backed_side == "home" else rh
+        rows = ([("mine", _gf(m), _ga(m)) for m in mine]
+                + [("theirs", _gf(m), _ga(m)) for m in theirs]
+                + [("h2h", a, b) for a, b in h2h])
+        return rows, ("team", L, backed_side)
+    if market_id == "btts_yes":
+        rows = [("t", _gf(m), _ga(m)) for m in rh + ra] + [("t", a, b) for a, b in h2h]
+        return rows, ("btts",)
+    if market_id == "bhu15_no":
+        rows = [("h", m) for m in rh + ra]
+        return rows, ("bhu",)
+    if market_id in ("orh25", "ora25"):
+        rows = ([("mine", _gf(m), _ga(m)) for m in (rh if market_id == "orh25" else ra)]
+                + [("theirs", _gf(m), _ga(m)) for m in (ra if market_id == "orh25" else rh)]
+                + [("h2h", a, b) for a, b in h2h])
+        return rows, ("or_over", market_id)
+    return [], ("none",)
+
+
+def _line_of(market_id):
+    if market_id in ("tth_o05", "tta_o05"):
+        return 0.5
+    if market_id in ("tth_o15", "tta_o15"):
+        return 1.5
+    return None
+
+
+def _emp_hit(kind, row):
+    """True / False / None (excluded). Missing scores count as a miss (False),
+    except where the spec excludes the row (bhu missing HT, Asian pushes)."""
+    tag = kind[0]
+    if tag == "total":
+        _, mid = kind
+        _, f, c = row
+        if f is None or c is None:
+            return False
+        T = f + c
+        if mid == "ou_o15":
+            return T >= 2
+        if mid == "ou_o25":
+            return T >= 3
+        if mid == "ou_o2":
+            return None if T == 2 else T >= 3
+        if mid == "ou_o3":
+            return None if T == 3 else T >= 4
+        if mid == "ou_u35":
+            return T <= 3
+        if mid == "ou_u45":
+            return T <= 4
+        return False
+    if tag == "team":
+        _, L, _ = kind
+        who, f, c = row
+        if who == "mine":
+            return False if f is None else f > L
+        if who == "theirs":
+            return False if c is None else c > L
+        # H2H rows hit when the backed team's goals > L: (a, b) is
+        # (upcoming-home, upcoming-away); backed side decides the index.
+        a, b = f, c
+        g = a if kind[2] == "home" else b
+        return g > L
+    if tag == "btts":
+        _, f, c = row
+        if f is None or c is None:
+            return False
+        return f >= 1 and c >= 1
+    if tag == "bhu":
+        m = row[1]
+        a, b = _ht(m)
+        f, c = _gf(m), _ga(m)
+        if a is None or b is None:
+            return None
+        if f is None or c is None:
+            return False
+        return (a + b >= 2) or ((f - a) + (c - b) >= 2)
+    if tag == "or_over":
+        _, mid = kind
+        who, f, c = row
+        if f is None or c is None:
+            return False
+        if who == "mine":
+            return (f > c) or (f + c >= 3)
+        if who == "theirs":
+            return (c > f) or (f + c >= 3)
+        # H2H (a, b) = (upcoming-home, upcoming-away) goals.
+        if mid == "orh25":
+            return (f > c) or (f + c >= 3)
+        return (c > f) or (f + c >= 3)
+    return False
+
+
+def empirical(ev, market_id, fair, P, backed_side=None, now_ts=None) -> dict:
+    """emp = (hits + k·fair) / (n + k); fail iff n >= min_rows and emp <= fair - margin."""
+    E = (P.get("sop") or {}).get("empirical") or {}
+    try:
+        k = float(E.get("k_prior", 4))
+    except (TypeError, ValueError):
+        k = 4.0
+    try:
+        margin = float(E.get("contradict_margin", 0.10))
+    except (TypeError, ValueError):
+        margin = 0.10
+    try:
+        min_rows = int(E.get("min_rows", 6))
+    except (TypeError, ValueError):
+        min_rows = 6
+    rows, kind = _empirical_rows(ev, P, market_id, backed_side, now_ts)
+    hits = n = 0
+    for r in rows:
+        h = _emp_hit(kind, r)
+        if h is None:
+            continue
+        n += 1
+        hits += 1 if h else 0
+    emp = (hits + k * fair) / (n + k) if (n + k) > 0 else fair
+    fail = bool(n >= min_rows and emp <= fair - margin)
+    return {"hits": hits, "n": n, "emp": emp, "fair": fair, "fail": fail}
+
+
+def _fair_two(mk, name, spec, sel, partner, P):
+    """Shin two-way fair of a named book, or None when unpriced."""
+    m = mk.get((name, spec)) or {}
+    o, u = m.get(sel), m.get(partner)
+    if not o or not u:
+        return None
+    try:
+        dv = P.get("devig") or {}
+        return shin_two_way(o, u, dv.get("z_tol", 1e-12), dv.get("max_iter", 200))
+    except Exception:
+        return None
+
+
+def screen(c, ev, P, now_ts=None) -> dict:
+    """SOP screen for one live goal candidate. `c` needs market_id, fair and
+    (for tta_o15) edge_vote. Returns {"ok", "reasons", "detail"}."""
+    mid = c.get("market_id")
+    fair = c.get("fair")
+    reasons, detail = [], {}
+    if _short(ev, P):
+        return {"ok": True, "reasons": [], "detail": {"na": "short_data"}}
+    rh, ra = _recent(ev, "home"), _recent(ev, "away")
+    S = P.get("sop") or {}
+
+    def emp(backed=None):
+        d = empirical(ev, mid, fair, P, backed, now_ts)
+        detail["empirical"] = d
+        if d["fail"]:
+            reasons.append(EMPIRICAL)
+
+    if mid in ("ou_o15", "ou_o2"):
+        th = S.get("over_low") or {}
+        try:
+            s_min = float(th.get("strong_side_scored_rate_min", 0.8))
+        except (TypeError, ValueError):
+            s_min = 0.8
+        try:
+            o_min = float(th.get("other_side_scored_rate_min", 0.4))
+        except (TypeError, ValueError):
+            o_min = 0.4
+        a, b = scored_rate(rh), scored_rate(ra)
+        detail.update(scored_home=a, scored_away=b)
+        if not (max(a, b) >= s_min and min(a, b) >= o_min):
+            reasons.append(LOW_SCORING)
+        emp()
+    elif mid in ("ou_o25", "ou_o3"):
+        ok = mt.match_scored_ok(ev, P) and mt.match_concede_ok(ev, P)
+        if not ok:
+            reasons.append(CONSISTENCY)
+        emp()
+    elif mid in ("ou_u35", "ou_u45"):
+        if mt.slump_fires(ev, P):
+            reasons.append(SLUMP)
+        emp()
+    elif mid in ("tth_o05", "tta_o05"):
+        T = S.get("team_over05") or {}
+        try:
+            need = int(T.get("backed_scored_min", 4))
+        except (TypeError, ValueError):
+            need = 4
+        try:
+            max_cs = int(T.get("opp_clean_sheets_max", 2))
+        except (TypeError, ValueError):
+            max_cs = 2
+        backed = "home" if mid == "tth_o05" else "away"
+        mine = rh if backed == "home" else ra
+        theirs = ra if backed == "home" else rh
+        scored = sum(1 for m in mine if (_gf(m) is not None and _gf(m) >= 1))
+        clean = sum(1 for m in theirs if (_ga(m) is not None and _ga(m) == 0))
+        detail.update(backed_scored=scored, opp_clean_sheets=clean)
+        if not (scored >= need and clean <= max_cs):
+            reasons.append(TEAM_BLANKS)
+        emp(backed)
+    elif mid == "tth_o15":
+        if not mt.team_o15_ok(ev, "home", P):
+            reasons.append(CONSISTENCY)
+        emp("home")
+    elif mid == "tta_o15":
+        cfg = mt._tg_cfg(P)
+        edge = c.get("edge_vote", c.get("edge"))
+        try:
+            edge_ok = edge is not None and edge >= float(cfg["away_over_min_edge"])
+        except (TypeError, ValueError):
+            edge_ok = False
+        if not (mt.away_over_form_ok(ev, P) and edge_ok):
+            reasons.append(AWAY_FORM)
+        emp("away")
+    elif mid in ("orh25", "ora25"):
+        O = S.get("or_over") or {}
+        try:
+            s_min = float(O.get("side_fair_min", 0.40))
+        except (TypeError, ValueError):
+            s_min = 0.40
+        try:
+            o_min = float(O.get("over25_fair_min", 0.50))
+        except (TypeError, ValueError):
+            o_min = 0.50
+        mk = mt.market_index(ev)
+        side = "home" if mid == "orh25" else "away"
+        x = mk.get(("1X2", "")) or {}
+        from .devig import shin_book
+        try:
+            dv = P.get("devig") or {}
+            f = shin_book([x["Home"], x["Draw"], x["Away"]],
+                          dv.get("z_tol", 1e-12), dv.get("max_iter", 200))
+            side_fair = f[0][0] if side == "home" else f[0][2]
+        except Exception:
+            side_fair = None
+        over25 = _fair_two(mk, "Over/Under", "total=2.5", "Over 2.5", "Under 2.5", P)
+        detail.update(side_fair=side_fair, over25_fair=over25)
+        if side_fair is None or over25 is None:
+            detail["na"] = "unpriced_route"
+        elif not (side_fair >= s_min or over25 >= o_min):
+            reasons.append(ROUTE_WEAK)
+        emp()
+    elif mid == "btts_yes":
+        B = S.get("btts") or {}
+        try:
+            s_min = float(B.get("scored_rate_min", 0.6))
+        except (TypeError, ValueError):
+            s_min = 0.6
+        try:
+            c_min = float(B.get("conceded_rate_min", 0.6))
+        except (TypeError, ValueError):
+            c_min = 0.6
+        sh, sa = scored_rate(rh), scored_rate(ra)
+        ch, ca = conceded_rate(rh), conceded_rate(ra)
+        detail.update(scored_home=sh, scored_away=sa, conceded_home=ch, conceded_away=ca)
+        if not (min(sh, sa) >= s_min and min(ch, ca) >= c_min):
+            reasons.append(BTTS_FORM)
+        emp()
+    elif mid == "bhu15_no":
+        emp()
+    else:
+        # Non-goal / unknown ids pass through here (corners use the game-state flag).
+        detail["na"] = "not_a_goal_market"
+    return {"ok": not reasons, "reasons": reasons, "detail": detail}
+
+
+def floor_ok(market_id, book_odds, P) -> bool:
+    """A2 pick-time floor: strict > for the three named ids, else True."""
+    floors = ((P.get("allowed_markets") or {}).get("pick_odds_floor_exclusive") or {})
+    if market_id not in floors:
+        return True
+    try:
+        fl = float(floors[market_id])
+    except (TypeError, ValueError):
+        return True
+    return book_odds is not None and book_odds > fl
+
+
+def apply_direction(cands, r, P) -> None:
+    """§6.3 totals-direction rule, in place: among the fixture's final eligible
+    candidates (after SOP, floors, analyst vetoes) the best total-Over side and
+    the best total-Under side by R meet; every candidate on the lower-ranked
+    side gets direction_ok = False (reason DIRECTION). Computed once."""
+    from .slips7 import rank_key
+    if not ((P.get("sop") or {}).get("direction_rule", True)):
+        for c in cands:
+            c["direction_ok"] = True
+        return
+    AM = P.get("allowed_markets") or {}
+    overs = set(AM.get("total_over_ids") or [])
+    unders = set(AM.get("total_under_ids") or [])
+    pool = [c for c in cands if c.get("eligible_pre_direction")]
+    best_o = best_u = None
+    for c in pool:
+        if c.get("market_id") in overs and (best_o is None or rank_key(r, c) < rank_key(r, best_o)):
+            best_o = c
+        if c.get("market_id") in unders and (best_u is None or rank_key(r, c) < rank_key(r, best_u)):
+            best_u = c
+    lose = set()
+    if best_o is not None and best_u is not None:
+        if rank_key(r, best_o) <= rank_key(r, best_u):
+            lose = unders
+        else:
+            lose = overs
+    for c in cands:
+        if c.get("market_id") in lose and c.get("eligible_pre_direction"):
+            c["direction_ok"] = False
+            c["direction_reason"] = DIRECTION
+        else:
+            c["direction_ok"] = True

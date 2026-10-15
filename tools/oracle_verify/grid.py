@@ -170,6 +170,24 @@ def corners_over(lam: float, line: float) -> float:
     return 1 - s
 
 
+def nb_corners_over(lam: float, line: float, phi: float) -> float:
+    """§23.6 (2026-10-15.1) negative-binomial corner Over: mean λ, var = phi·λ.
+
+    phi ≤ 1 (+eps) is Poisson. Else r = λ/(phi−1), q = 1/phi,
+    P(X=c) = exp(lgamma(c+r) − lgamma(r) − lgamma(c+1) + r·ln q + c·ln(1−q)),
+    P(Over L) = 1 − Σ_{c=0}^{⌊L⌋} P(X=c)."""
+    if phi <= 1 + 1e-9:
+        return corners_over(lam, line)
+    lp = max(lam, 1e-6)
+    r = lp / (phi - 1)
+    q = 1 / phi
+    s = 0.0
+    for c in range(int(math.floor(line)) + 1):
+        s += math.exp(math.lgamma(c + r) - math.lgamma(r) - math.lgamma(c + 1)
+                      + r * math.log(q) + c * math.log(1 - q))
+    return 1 - s
+
+
 # ---- §16.7 coherent half-time / full-time model ------------------------------
 
 def convolve_halves(F: np.ndarray, S: np.ndarray) -> np.ndarray:

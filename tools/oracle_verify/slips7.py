@@ -1,0 +1,284 @@
+"""§23.5 (METHOD_VERSION 2026-10-15.1): the seven booking slips.
+
+Independent re-derivation from contract/method_params.json (`slips7`,
+`allowed_markets`, `senior`, `kickoff`) only. Never imports
+tools/oracle_engine (D20).
+
+Kinds, labels, maximums (never quotas), one leg per fixture per slip, no
+per-market-type cap, no backfill. A fixture may appear in several slips with
+different markets.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .data import parse_iso
+
+ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO")
+
+
+def kinds(P) -> tuple:
+    S = P.get("slips7") or {}
+    return tuple(S.get("kinds") or ORDER)
+
+
+def labels(P) -> dict:
+    return dict((P.get("slips7") or {}).get("labels") or {})
+
+
+def max_legs(P, kind) -> int:
+    S = P.get("slips7") or {}
+    try:
+        return int((S.get("max_legs") or {})[kind])
+    except (TypeError, ValueError, KeyError):
+        return int(P["caps"]["max_picks"])
+
+
+def _tier_rank(c) -> int:
+    return 2 if c.get("strong") else (1 if c.get("supported") else 0)
+
+
+def rank_key(r, c) -> tuple:
+    """§7.3 R (ascending sort key): most flags, then edge.
+
+    (−tier, −|green|, −share, −g, −p_vote, −priority, −DQ, eventId, canonical_index).
+    g = edge_vote = p_vote − fair. canonical_index = position in the fixture's
+    candidate list (goal rows in universe order, then corner rows in §20.4 order).
+    """
+    vg, va = c.get("vg", 0), max(c.get("va", 0), 1)
+    dq = r.get("dq") if isinstance(r.get("dq"), dict) else None
+    dqv = (dq or {}).get("score", 0.0)
+    try:
+        dqv = float(dqv)
+    except (TypeError, ValueError):
+        dqv = 0.0
+    g = c.get("edge_vote", c.get("edge", 0.0))
+    pv = c.get("p_vote", c.get("p", 0.0))
+    return (-_tier_rank(c), -vg, -(vg / va), -g, -pv, -r.get("priority", 0),
+            -dqv, str(r.get("eventId")), c.get("order", 0))
+
+
+def km_seven(c) -> tuple:
+    """Live k_m: the first five components of R, descending (no odds anywhere)."""
+    vg, va = c.get("vg", 0), max(c.get("va", 0), 1)
+    g = c.get("edge_vote", c.get("edge", 0.0))
+    return (_tier_rank(c), vg, vg / va, g, c.get("p_vote", c.get("p", 0.0)))
+
+
+def kickoff_hm(ev):
+    """Minutes after 00:00 UTC of the kickoff (time of day), or None."""
+    try:
+        t = parse_iso(ev.get("kickoff_utc"))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return t.hour * 60 + t.minute + t.second / 60
+
+
+def _hm(s):
+    h, m = str(s).split(":")
+    return int(h) * 60 + int(m)
+
+
+def is_thin(ev, P) -> bool:
+    """Senior check from P.senior (widened 2026-10-15 regexes, not hard copies)."""
+    try:
+        if re.search(P["senior"]["non_senior_league_pattern"], ev.get("league") or "", re.IGNORECASE):
+            return True
+    except re.error:
+        pass
+    try:
+        pat = P["senior"]["non_senior_team_pattern"]
+        if re.search(pat, ev.get("home") or "", re.IGNORECASE) or \
+                re.search(pat, ev.get("away") or "", re.IGNORECASE):
+            return True
+    except (re.error, KeyError, TypeError):
+        pass
+    return False
+
+
+def is_cup(league, P) -> bool:
+    try:
+        return bool(re.search((P.get("senior") or {}).get("cup_pattern", "cup"),
+                              league or "", re.IGNORECASE))
+    except re.error:
+        return False
+
+
+def _corner_ok(market_id, P) -> bool:
+    pfx = ((P.get("allowed_markets") or {}).get("corner_prefixes") or [])
+    return any((market_id or "").startswith(p) for p in pfx)
+
+
+def is_eligible(c, r, P) -> bool:
+    """§7.1 eligibility mirror over derive-computed flags (no re-scoring).
+
+    ALL must hold: allowed market; odds > 1.0, fair > 0; floor_ok; |g| ≤ veto,
+    g ≥ edge_min, p_vote ≥ p_min; STRONG or SUPPORTED (0 opposing); goal ids:
+    sop_ok and team_gate_ok; corner ids: corners-eligible, game_state_ok;
+    direction_ok; analyst action != VETO.
+    """
+    G_ = P["gates"]
+    AM = P.get("allowed_markets") or {}
+    mid = c.get("market_id")
+    if mid not in (AM.get("ids") or []) and not _corner_ok(mid, P):
+        return False
+    o, fair = c.get("odds"), c.get("fair")
+    if o is None or not o > 1.0 or fair is None or not fair > 0:
+        return False
+    if not c.get("floor_ok", True):
+        return False
+    g = c.get("edge_vote", c.get("edge"))
+    pv = c.get("p_vote", c.get("p"))
+    if g is None or abs(g) > G_["veto_abs_gap"] or g < G_["edge_min"]:
+        return False
+    if pv is None or pv < G_["p_min"]:
+        return False
+    if not (c.get("strong") or c.get("supported")):
+        return False
+    if _corner_ok(mid, P):
+        if not c.get("corners_eligible", True):
+            return False
+        if not c.get("game_state_ok", True):
+            return False
+    else:
+        if not c.get("sop_ok", True):
+            return False
+        if not c.get("team_gate_ok", True):
+            return False
+    if not c.get("direction_ok", True):
+        return False
+    an = c.get("analyst") if isinstance(c.get("analyst"), dict) else {}
+    if (an.get("action") or "KEEP") == "VETO":
+        return False
+    return True
+
+
+def elite_exclusion(r, c, P):
+    """Elite refusal reason (None = passes): thin / cup / DOWNGRADE / gates."""
+    E = ((P.get("slips7") or {}).get("elite") or {})
+    ev = r.get("ev") if isinstance(r.get("ev"), dict) else {}
+    league = ev.get("league") if ev else r.get("league")
+    if E.get("exclude_thin", True) and (r.get("thin") or is_thin(ev if ev else {}, P)):
+        return "THIN_FIXTURE"
+    if E.get("exclude_cup", True) and (r.get("cup") or is_cup(league, P)):
+        return "CUP_FIXTURE"
+    an = c.get("analyst") if isinstance(c.get("analyst"), dict) else {}
+    if E.get("exclude_downgraded", True) and (an.get("action") or "KEEP") == "DOWNGRADE":
+        return "ANALYST_DOWNGRADE"
+    try:
+        p_min = float(E.get("p_vote_min", 0.70))
+    except (TypeError, ValueError):
+        p_min = 0.70
+    try:
+        g_min = float(E.get("g_min", 0.05))
+    except (TypeError, ValueError):
+        g_min = 0.05
+    try:
+        min_app = int(E.get("min_applicable", 2))
+    except (TypeError, ValueError):
+        min_app = 2
+    g = c.get("edge_vote", c.get("edge"))
+    pv = c.get("p_vote", c.get("p"))
+    if not (c.get("vg", 0) == c.get("va", 0) and (c.get("va", 0) or 0) >= min_app
+            and (c.get("vo", 1) or 0) == 0):
+        return "ELITE_FLAGS"
+    if pv is None or pv < p_min:
+        return "ELITE_P"
+    if g is None or g < g_min:
+        return "ELITE_EDGE"
+    return None
+
+
+def qualifies(kind, r, c, P, hm=None) -> bool:
+    """Slip-specific rule on top of eligible (§7.5 table)."""
+    S7 = P.get("slips7") or {}
+    AM = P.get("allowed_markets") or {}
+    mid = c.get("market_id")
+    if kind == "ELITE_BANKERS":
+        return elite_exclusion(r, c, P) is None
+    if kind == "TOP39":
+        return True
+    if kind == "BTTS_GG":
+        if mid != "btts_yes":
+            return False
+        if ((S7.get("btts_gg") or {}).get("exclude_cup", False)) and r.get("cup"):
+            return False
+        return True
+    if kind == "GOALS_ONLY":
+        if mid not in (AM.get("goal_ids") or []):
+            return False
+        if ((S7.get("goals") or {}).get("exclude_cup", False)) and r.get("cup"):
+            return False
+        return True
+    if kind == "CORNERS_OVER":
+        return _corner_ok(mid, P)
+    if kind in ("MORNING_KO", "EVENING_KO"):
+        if hm is None:
+            hm = kickoff_hm(r.get("ev") or {})
+        if hm is None:
+            return False
+        if kind == "MORNING_KO":
+            M = (S7.get("morning") or {})
+            return _hm(M.get("start_utc", "10:00")) <= hm < _hm(M.get("end_utc", "14:00"))
+        E = (S7.get("evening") or {})
+        return hm >= _hm(E.get("start_utc", "14:00"))
+    raise ValueError(kind)
+
+
+def leg_record(r, c):
+    an = c.get("analyst") if isinstance(c.get("analyst"), dict) else None
+    leg = {"eventId": r["eventId"], "type_key": c["type_key"], "market_id": c["market_id"],
+           "cat": c["cat"], "side": c["side"], "cap_type": c.get("cap_type"),
+           "odds": c["odds"], "fair": c["fair"], "p": c["p"], "p_vote": c["p_vote"],
+           "g": c.get("edge_vote", c.get("edge")), "ev": c.get("ev"),
+           "tier": "STRONG" if c.get("strong") else ("SUPPORTED" if c.get("supported") else None),
+           "green_groups": list(c.get("green_groups") or []),
+           "opposing_groups": list(c.get("opposing_groups") or []),
+           "applicable_groups": list(c.get("applicable_groups") or []),
+           "kickoff_utc": (r.get("ev") or {}).get("kickoff_utc"),
+           "book_as": dict(c.get("book_as") or {})}
+    if an is not None:
+        leg["analyst"] = {"action": an.get("action"), "reason": an.get("reason")}
+    if c.get("fair_prop") is not None:
+        leg["fair_prop"] = c["fair_prop"]
+    return leg
+
+
+def build_seven(analysed, P) -> tuple:
+    """§7.5 -> (slips {kind: [leg]}, slips_meta {kind: {...}}).
+
+    Per fixture the best qualifying candidate by R; sort by R; stop at
+    slips7.max_legs[kind]; no per-type cap; no backfill.
+    """
+    hms = {r["eventId"]: kickoff_hm(r.get("ev") or {}) for r in analysed}
+    slips, meta = {}, {}
+    for kind in kinds(P):
+        best = []
+        for r in analysed:
+            cs = [c for c in (r.get("cands") or []) if is_eligible(c, r, P)
+                  and qualifies(kind, r, c, P, hms[r["eventId"]])]
+            if not cs:
+                continue
+            c = min(cs, key=lambda c_: rank_key(r, c_))
+            best.append((rank_key(r, c), r, c))
+        best.sort(key=lambda t: t[0])
+        out = [leg_record(r, c) for _, r, c in best[:max_legs(P, kind)]]
+        slips[kind] = out
+        meta[kind] = slip_meta(kind, out, P)
+    return slips, meta
+
+
+def slip_meta(kind, legs, P):
+    """Per-slip report values: max_legs, label, joints (None when empty)."""
+    fj = pj = to = None
+    if legs:
+        fj = pj = to = 1.0
+        for leg in legs:
+            fj *= leg["fair"]
+            pj *= leg["p"]
+            to *= leg["odds"]
+    return {"max_legs": max_legs(P, kind), "label": labels(P).get(kind, kind),
+            "legs": len(legs), "fair_joint": fj, "p_joint": pj, "total_odds": to,
+            "description": labels(P).get(kind, kind),
+            "book_by_default": bool((P.get("slips7") or {}).get("book_all_by_default", True))}

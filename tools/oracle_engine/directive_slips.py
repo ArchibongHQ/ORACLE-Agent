@@ -410,9 +410,15 @@ def rank_key(kind: str, c: dict, rec: dict, date: str | None = None, idx: int = 
 
 
 def _leg(rec: dict, c: dict) -> dict:
+    groups = c.get("groups") or {}
     return dict(eventId=rec["eventId"], type_key=c["type_key"], market_id=c["market_id"], cap_type=c["cap_type"],
                 tier={2: "STRONG", 1: "SUPPORTED"}.get(_tier_rank(c)), odds=c["odds"], fair=c["fair"], p=c["p"],
-                p_vote=c.get("p_vote", c["p"]), g=c.get("edge_vote", c["edge"]), kickoff_utc=rec.get("kickoff_utc"))
+                p_vote=c.get("p_vote", c["p"]), g=c.get("edge_vote", c["edge"]), kickoff_utc=rec.get("kickoff_utc"),
+                book_as=dict(c.get("book_as") or {}),
+                green_groups=list(c.get("green_groups") or []),
+                opposing_groups=list(c.get("opposing_groups") or []),
+                applicable_groups=list(groups.keys()),
+                analyst=dict(c.get("analyst") or {}))
 
 
 def build_slip(kind: str, records: list[dict], date: str | None = None) -> list[dict]:

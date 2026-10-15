@@ -645,7 +645,10 @@ def _corner_leg_fails_seven(leg: dict, rec: dict, ev: dict | None, devig: str) -
     fair = _devig([o, ou], 0, devig)
     if abs(fair - c["fair"]) > TOL or abs(fair - leg["fair"]) > TOL:
         return True
-    if any(abs(leg[k] - c[k]) > TOL for k in ("p", "p_vote")) or abs(leg["g"] - (c["p_vote"] - fair)) > TOL:
+    if any(abs(leg[k] - c[k]) > TOL for k in ("p", "p_vote")):
+        return True
+    _leg_g = leg.get("g", leg.get("edge_vote"))
+    if _leg_g is None or abs(_leg_g - (c["p_vote"] - fair)) > TOL:
         return True
     green = [k for k, v in c["per_group"].items() if v["p_vote"] >= fair + _FL["green_margin"]]
     opp = [k for k, v in c["per_group"].items() if v["p_vote"] <= fair - _FL["oppose_margin"]]
@@ -661,6 +664,9 @@ def _corner_pick_fails(pk: dict, rec: dict, ev: dict | None, devig: str) -> bool
     """§23 (2026-10-15.1, §7.7) check_pick branch for a corner pick: the
     ``_corner_leg_fails_seven`` re-derivation applied to the pick record."""
     return _corner_leg_fails_seven(pk, rec, ev, devig)
+
+
+def _corner_leg_fails(leg: dict, rec: dict, ev: dict | None, devig: str) -> bool:
     """§20.11 LEG for a CORNERS leg, re-derived from the sidecar: the record's corner candidate with the
     leg's ``type_key``, its Over price (= leg odds = book_as odds), two-way fair, ``g = p_vote - fair``,
     group votes from the stated per-group ``p_vote`` and the §20.7 rule."""
