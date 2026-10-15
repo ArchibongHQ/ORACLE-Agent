@@ -185,14 +185,13 @@ def passes_track(cand: dict, track: str) -> tuple[bool, str]:
     ev = ship_ev(cand)
     edge = _edge(cand)
     c = int(cand.get("c") or 0)
-    if not odds >= MIN_SHIPPABLE_ODDS:
-        return False, f"odds {odds:.2f} below the {MIN_SHIPPABLE_ODDS} floor"
+    # §23 (2026-10-15.1, B7): the MIN_SHIPPABLE_ODDS floor is removed (owner);
+    # legs book at whatever live price exists. Constant kept for imports.
     if edge is None:
         return False, "edge unmeasurable"
     dw_ok = cand.get("data_weight_positive", True) is not False
     if track == "value":
-        if odds > VALUE_ODDS_MAX:
-            return False, f"odds {odds:.2f} above the value band"
+        # §23 (B7): the Value odds band is removed (owner).
         if p < VALUE_MIN_PROB:
             return False, f"p {p:.1%} below {VALUE_MIN_PROB:.0%}"
         floor = value_ev_floor_for(odds)
@@ -209,8 +208,7 @@ def passes_track(cand: dict, track: str) -> tuple[bool, str]:
         if abs(p - q) > VALUE_MAX_DIVERGENCE_PP:
             return False, f"|p-q| {abs(p - q) * 100:.1f}pp above 15pp"
         return True, "value"
-    if odds > BANKER_ODDS_MAX:
-        return False, f"odds {odds:.2f} above the banker band"
+    # §23 (B7): the Banker odds band is removed (owner).
     if p < BANKER_MIN_PROB:
         return False, f"p {p:.1%} below {BANKER_MIN_PROB:.0%}"
     if ev < OD1_BANKER_EV_TOLERANCE:
@@ -448,10 +446,7 @@ def select_board(candidates: list[dict], ceiling: int = S4_BOARD_CEILING,
         c, x = int(cand.get("c") or 0), int(cand.get("x") or 0)
         if not supported_tier_eligible(c, x) or rule_block(cand) is not None:
             continue
-        # MIN_SHIPPABLE_ODDS is a ship rule common to every track (checked
-        # before the value/banker split in passes_track), not a value bar.
-        if not (_num(cand.get("odds")) or 0) >= MIN_SHIPPABLE_ODDS:
-            continue
+        # §23 (B7): MIN_SHIPPABLE_ODDS removed (owner).
         sup_by_fx.setdefault(fx, []).append(cand)
     sup_pool = [sorted(v, key=_supported_key)[0] for _, v in sorted(sup_by_fx.items())]
     sup_pool.sort(key=_supported_key)

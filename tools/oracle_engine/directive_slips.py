@@ -24,29 +24,21 @@ from .directive import METHOD_PARAMS
 
 _P = METHOD_PARAMS
 _SL, _DC, _G, _CAPS = _P["slips"], _P["dc12"], _P["gates"], _P["caps"]
+_S7 = _P["slips7"]
+_AM = _P["allowed_markets"]
 
-#: §18.2 slip keys in spec order (+ §20 CORNERS, built by ``corners_slip``).
-KINDS = tuple(_SL["kinds"])
-ELEVEN_KINDS = tuple(k for k in KINDS if k != "CORNERS")
-if "BHU15_NO" not in ELEVEN_KINDS and _SL.get("bhu15_no") is not None:
-    ELEVEN_KINDS = ELEVEN_KINDS + ("BHU15_NO",)
-#: Slips whose odds floor is ``slips.low_odds_floor`` (§18.1, §18.3) and that are exempt from the type cap.
-#: DC12 joins OVER15/GOALS_FAV: it covers two outcomes so is natively short-priced (owner 2026-10-13: floor 1.01).
-LOW_FLOOR_KINDS = ("OVER15", "GOALS_FAV", "DC12")
+#: §23.5 slip keys in spec order (owner order: Elite / Bankers, Top best 39,
+#: BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs).
+KINDS = tuple(_S7["kinds"])
+ELEVEN_KINDS = KINDS
 DESCRIPTIONS = {
-    "ELITE": "Elite Gate: every evidence group green, p_vote >= 0.70, vote edge >= 5 pts, odds <= 1.65, WP3 consistency pass, no cup fixtures; short or empty, never padded",
-    "GOALS_RICH": "Goal-rich leagues: Over 2.5/3/3.5 or team-total Overs with a vote edge >= 3 pts",
-    "OVER15": "Goal-rich leagues: Over 1.5, Over 2.0 or Both Halves Under 1.5 - No (odds floor 1.01)",
-    "AH": "Asian Handicap rungs with a vote edge >= 3 pts",
-    "INSURANCE": "Result-side cover (DC, DNB, 1X2, 2nd-half, X-or-Over Yes) with a vote edge >= 3 pts",
-    "MORNING": "Kick-off 10:00-14:00 UTC, any market with a vote edge >= 3 pts",
-    "EVENING": "Kick-off from 14:00 UTC, any market with a vote edge >= 3 pts",
-    "LONGSHOTS": "Odds 1.60-2.60 with a vote edge >= 5 pts and fixture DQ >= 0.70; short or empty, never padded",
-    "RANDOM": "Deterministic weighted draw (fair x (1 + green-group share)), vote edge >= 0",
-    "GOALS_FAV": "High-scoring favourites: Over 0.5/1.5 or the favourite's Over 0.5 at odds < 1.20",
-    "DC12": "Double Chance Home or Away passing the draw-risk screen, lowest draw chance first",
-    "BHU15_NO": "Both Halves Under 1.5 - No with a vote edge >= 3 pts",
-    "CORNERS": "Corners Only: corners-rich fixtures, the corner Over (total / home / away) with the most green groups",
+    "ELITE_BANKERS": "Elite / Bankers: every evidence group green (>= 2 applicable), p_vote >= 0.70, vote edge >= 5 pts, senior men's non-cup fixture, no DOWNGRADE; short or empty, never padded",
+    "TOP39": "Top best 39: any eligible leg, flags then edge; maximum 39, never padded",
+    "BTTS_GG": "BTTS/GG: BTTS Yes legs only; maximum 39, never padded",
+    "GOALS_ONLY": "Goals: goal-market legs only; maximum 39, never padded",
+    "CORNERS_OVER": "Corners: corner Over legs only (total / home / away); maximum 39, never padded",
+    "MORNING_KO": "Morning kickoffs 10:00-14:00 UTC, any eligible market; maximum 39, never padded",
+    "EVENING_KO": "Evening kickoffs from 14:00 UTC, any eligible market; maximum 39, never padded",
 }
 _INSURANCE_CATS = frozenset(("2nd Half - Double Chance", "2nd Half - Draw No Bet", "Double Chance",
                              "Draw No Bet", "1X2", "Home Team Or Over", "Away Team Or Over", "Draw Or Over"))
@@ -276,20 +268,14 @@ def random_key(date: str, event_id: str, c: dict) -> float:
     return math.log(random_u(date, event_id, c["type_key"])) / w
 
 
-def in_pool(c: dict, kind: str) -> bool:
-    """§18.1 shared pool rules (the floor depends on the slip).
+def in_pool(c: dict, kind: str, rec: dict | None = None) -> bool:
+    """§23.5 shared pool rule: the single eligible-leg definition (§7.1).
 
-    WP1: OVER15 reads its own window from ``slips.over15.{floor, ceiling}``
-    (1.20-1.50); every other slip keeps the shared floor/ceiling."""
-    if kind == "OVER15":
-        _o15 = _SL["over15"]
-        floor = _o15.get("floor", _SL["low_odds_floor"])
-        ceiling = _o15.get("ceiling", _G["odds_max"])
-    else:
-        floor = _SL["low_odds_floor"] if kind in LOW_FLOOR_KINDS else _G["odds_min"]
-        ceiling = _G["odds_max"]
-    return (not c["restricted"] and c["selectable"] and not c.get("ah_blocked")
-            and abs(c["edge_vote"]) <= _G["veto_abs_gap"] and floor <= c["odds"] <= ceiling)
+    ``rec`` is required (eligibility reads fixture labels); without it the
+    candidate-level checks alone are applied.
+    """
+    from .directive_select import is_eligible  # noqa: PLC0415 - import cycle
+    return is_eligible(c, rec if rec is not None else {"labels": {}})
 
 
 def _longshots_cfg() -> tuple:
@@ -344,154 +330,136 @@ def elite_exclusion(c: dict, rec: dict) -> str | None:
     return None
 
 
-def qualifies(kind: str, c: dict, rec: dict) -> bool:
-    """§18.2 slip rule for one pool candidate (``in_pool`` already true).
+def _is_cup(rec: dict) -> bool:
+    lab = (rec or {}).get("labels") or {}
+    return bool(lab.get("cup")) or MS.is_cup_fixture((rec or {}).get("league"))
 
-    WP2/WP8 no-fill: ELITE and LONGSHOTS return qualifying legs only (helpers
-    ``elite_exclusion`` / ``longshot_reason``); a short or empty slip is valid."""
-    g, gate, mid, cat = c["edge_vote"], _SL["gate_g_min"], c["market_id"], c["cat"]
-    lab = rec["labels"]
-    if kind == "ELITE":
-        e = _SL["elite"]
+
+def qualifies(kind: str, c: dict, rec: dict) -> bool:
+    """§23.5 slip rule for one eligible candidate (``is_eligible`` first).
+
+    ELITE_BANKERS: all applicable groups green, >= min_applicable applicable,
+    0 opposing, p_vote >= elite.p_vote_min, g >= elite.g_min, not thin, not
+    cup, analyst action != DOWNGRADE. TOP39: any eligible. BTTS_GG: btts_yes
+    only (cup excluded only when btts_gg.exclude_cup). GOALS_ONLY: goal_ids
+    only (cup excluded only when goals.exclude_cup). CORNERS_OVER: corner
+    prefixes. MORNING_KO: kickoff UTC in [start_utc, end_utc).
+    EVENING_KO: kickoff UTC >= start_utc.
+    """
+    from .directive_select import is_eligible  # noqa: PLC0415 - import cycle
+    if not is_eligible(c, rec):
+        return False
+    mid = c.get("market_id") or ""
+    lab = (rec or {}).get("labels") or {}
+    if kind == "ELITE_BANKERS":
+        e = _S7["elite"]
         gv = c.get("groups") or {}
-        if not (len(gv) >= e["min_applicable"] and len(c["green_groups"]) == len(gv) and not c["opposing_groups"]
-                and c["p_vote"] >= e["p_vote_min"] and g >= e["g_min"] and c["odds"] <= e["odds_max"]):
+        if not (len(gv) >= e["min_applicable"] and len(c.get("green_groups") or []) == len(gv)
+                and not c.get("opposing_groups")):
             return False
-        return elite_exclusion(c, rec) is None
-    if kind == "GOALS_RICH":
-        line = _over_line(c)
-        ok = ((cat == "Over/Under" and line in _SL["goals_rich"]["over_lines"])
-              or (cat in ("Home O/U", "Away O/U") and line is not None)
-              or mid in ("ou_o05", "fh_o05"))  # WP1: the low goal-rich Overs join the rich slip
-        return lab["goal_rich"] and ok and g >= gate
-    if kind == "OVER15":
-        # WP1: Over 1.5 (+ Asian Over 2.0) only at 1.20-1.50; BHU-No has its own slip.
-        o = _SL["over15"]
-        markets = tuple(o.get("markets", ("ou_o15", "ou_o2")))
-        floor = o.get("floor", 1.20)
-        ceiling = o.get("ceiling", 1.50)
-        return (lab["goal_rich"] and mid in markets and g >= o["g_min"]
-                and floor <= c["odds"] <= ceiling)
-    if kind == "AH":
-        return cat == "Asian Handicap" and g >= gate
-    if kind == "INSURANCE":
-        ok = cat in _INSURANCE_CATS or (cat == "2nd Half - 1X2" and c["side"] == "Draw") or mid == "bhu15_no"
-        return ok and g >= gate
-    if kind in ("MORNING", "EVENING"):
+        if (c.get("p_vote") if c.get("p_vote") is not None else 0) < e["p_vote_min"]:
+            return False
+        g = c.get("edge_vote", c.get("edge"))
+        if (g if g is not None else -1) < e["g_min"]:
+            return False
+        if e.get("exclude_thin") and lab.get("thin"):
+            return False
+        if e.get("exclude_cup") and _is_cup(rec):
+            return False
+        if e.get("exclude_downgraded") and (c.get("analyst") or {}).get("action") == "DOWNGRADE":
+            return False
+        return True
+    if kind == "TOP39":
+        return True
+    if kind == "BTTS_GG":
+        if mid != "btts_yes":
+            return False
+        if _S7.get("btts_gg", {}).get("exclude_cup") and _is_cup(rec):
+            return False
+        return True
+    if kind == "GOALS_ONLY":
+        if mid not in set(_AM["goal_ids"]):
+            return False
+        if _S7.get("goals", {}).get("exclude_cup") and _is_cup(rec):
+            return False
+        return True
+    if kind == "CORNERS_OVER":
+        return any(mid.startswith(p) for p in _AM["corner_prefixes"])
+    if kind == "MORNING_KO":
         t = _ko_minutes(rec)
         if t is None:
             return False
-        if kind == "MORNING":
-            ok = _hm(_SL["morning"]["start_utc"]) <= t < _hm(_SL["morning"]["end_utc"])
-        else:
-            ok = t >= _hm(_SL["evening"]["start_utc"])
-        return ok and g >= gate
-    if kind == "LONGSHOTS":
-        return longshot_reason(c, rec) is None
-    if kind == "RANDOM":
-        return g >= _SL["random"]["g_min"]
-    if kind == "GOALS_FAV":
-        # WP1: absorbs the displaced sub-1.20 Over 1.5 / Asian Over 2.0 legs; keeps existing <1.20 behaviour.
-        gf, lam = _SL["goals_fav"], rec.get("lambda")
-        if not lam or not (lam[lam["fav"]] > gf["lambda_fav_min"] or lam["total"] > gf["lambda_total_min"]):
+        m = _S7.get("morning", {})
+        return _hm(m.get("start_utc", "10:00")) <= t < _hm(m.get("end_utc", "14:00"))
+    if kind == "EVENING_KO":
+        t = _ko_minutes(rec)
+        if t is None:
             return False
-        fav_tt = "tth_o05" if lam["fav"] == "home" else "tta_o05"
-        return mid in ("ou_o15", "ou_o2", "ou_o05", fav_tt) and c["odds"] < gf["odds_max_exclusive"] and g >= gf["g_min"]
-    if kind == "DC12":
-        scr = c.get("dc12_screen")
-        return (mid == "dc_12" and c["odds"] > _DC["odds_min_exclusive"] and g >= _DC["g_min"]
-                and bool(scr and scr["passed"]))
-    if kind == "BHU15_NO":
-        b = _SL.get("bhu15_no") or {}
-        return mid == "bhu15_no" and g >= b.get("g_min", gate)
+        return t >= _hm(_S7.get("evening", {}).get("start_utc", "14:00"))
     raise ValueError(kind)
 
 
-def rank_key(kind: str, c: dict, rec: dict, date: str) -> tuple:
-    """Ascending sort key (smaller = better) of a qualifying leg (§18.2)."""
-    t = tie_key(c, rec)
-    if kind == "ELITE" or kind == "INSURANCE":
-        return (c["odds"], -c["edge_vote"]) + t
-    if kind == "AH":
-        return (-c["edge_vote"], c["odds"]) + t
-    if kind in ("MORNING", "EVENING", "LONGSHOTS"):
-        return (-c["edge_vote"],) + t
-    if kind == "RANDOM":
-        return (-random_key(date, rec["eventId"], c), rec["eventId"])
-    if kind == "DC12":
-        fd = (c.get("dc12_screen") or {}).get("fair_draw")
-        return (math.inf if fd is None else fd,) + t
-    if kind == "BHU15_NO":
-        # WP1: K_m order (K_m compares descending, so negate for the ascending key).
-        from .directive_select import k_m as _km   # noqa: PLC0415 - import cycle
-        return tuple(-x for x in _km(c)) + (rec["eventId"], c["type_key"])
-    return t                                           # GOALS_RICH, OVER15, GOALS_FAV
+def rank_key(kind: str, c: dict, rec: dict, date: str | None = None, idx: int = 0) -> tuple:
+    """Ascending sort key (smaller = better) of a qualifying leg (§23.4, A3).
 
-
-def type_cap_exempt(kind: str, market_id: str | None) -> bool:
-    """§18.1: slips 3, 4 (AH, ``slips.ah.uncapped``) and 10, every goal market and full-time DC12 skip
-    the per-type cap (and do not use it up). WP1: the BHU15_NO slip always counts the cap."""
-    from .directive_select import is_goal_market   # noqa: PLC0415 - import cycle
-    if kind == "BHU15_NO":
-        return False
-    return (kind in LOW_FLOOR_KINDS or kind == "CORNERS"                  # §20.9: no per-type cap
-            or (kind == "AH" and bool((_SL.get("ah") or {}).get("uncapped")))
-            or (_CAPS.get("goal_markets_uncapped") and is_goal_market(market_id))
-            or (_CAPS.get("dc12_uncapped") and market_id == "dc_12"))
+    One key for the within-fixture choice, the board and every slip: flags,
+    then edge. Odds appear in no live key.
+    """
+    from .directive_select import rank_R  # noqa: PLC0415 - import cycle
+    return rank_R(rec, c, idx)
 
 
 def _leg(rec: dict, c: dict) -> dict:
     return dict(eventId=rec["eventId"], type_key=c["type_key"], market_id=c["market_id"], cap_type=c["cap_type"],
                 tier={2: "STRONG", 1: "SUPPORTED"}.get(_tier_rank(c)), odds=c["odds"], fair=c["fair"], p=c["p"],
-                p_vote=c["p_vote"], g=c["edge_vote"], kickoff_utc=rec.get("kickoff_utc"))
+                p_vote=c.get("p_vote", c["p"]), g=c.get("edge_vote", c["edge"]), kickoff_utc=rec.get("kickoff_utc"))
 
 
-def build_slip(kind: str, records: list[dict], date: str) -> list[dict]:
-    """One slip: per fixture the best qualifying candidate by the slip's rank,
-    fixtures in rank order, at most ``slips.max_legs`` legs and
-    ``caps.max_same_market_per_slip`` per cap type (exemptions above).
-
-    No-fill (WP2): only qualifying legs are returned, never backfilled from any
-    pool; a short or empty slip (especially ELITE) is a valid outcome."""
+def build_slip(kind: str, records: list[dict], date: str | None = None) -> list[dict]:
+    """One slip: per fixture the best qualifying candidate by ``R``, fixtures
+    in ``R`` order, at most ``slips7.max_legs[kind]`` legs. No per-type cap,
+    no backfill: short or empty slips are valid outcomes.
+    """
+    from .directive_select import rank_R  # noqa: PLC0415 - import cycle
     best = []
     for rec in records:
-        qs = [c for c in rec.get("candidates") or [] if in_pool(c, kind) and qualifies(kind, c, rec)]
+        qs = []
+        for i, c in enumerate(rec.get("candidates") or []):
+            if qualifies(kind, c, rec):
+                qs.append((rank_R(rec, c, i), i, c))
         if qs:
-            ks = [(rank_key(kind, c, rec, date), i) for i, c in enumerate(qs)]
-            k, i = min(ks)
-            best.append((k, rec, qs[i]))
+            qs.sort(key=lambda x: x[0])
+            k, _, c = qs[0]
+            best.append((k, rec, c))
     best.sort(key=lambda x: x[0])
-    out, n_type = [], {}
-    for _, rec, c in best:
-        if len(out) >= _SL["max_legs"]:
-            break
-        t = c["cap_type"]
-        if not type_cap_exempt(kind, c["market_id"]):
-            # §18.1: exempt legs neither meet nor use up the per-type cap (DC12 shares "Double Chance|"
-            # with DC 1X / X2, which stay capped at 12 counted among themselves).
-            if n_type.get(t, 0) >= _CAPS["max_same_market_per_slip"]:
-                continue
-            n_type[t] = n_type.get(t, 0) + 1
-        out.append(_leg(rec, c))
-    return out
+    max_legs = (_S7.get("max_legs") or {}).get(kind, _CAPS["max_picks"])
+    return [_leg(rec, c) for _, rec, c in best[:max_legs]]
+
+
+def build_seven(records: list[dict], date: str | None = None) -> dict:
+    """The seven §23.5 slips in owner order."""
+    return {k: build_slip(k, records, date) for k in KINDS}
 
 
 def build_eleven(records: list[dict], date: str) -> dict:
-    return {k: build_slip(k, records, date) for k in ELEVEN_KINDS}
+    """Compat alias: the live builder is the seven slips."""
+    return build_seven(records, date)
 
 
 def slips_meta(slips: dict) -> dict:
-    """§18.4 ``{KIND: {max_legs, legs, n_legs, fair_joint, p_joint, total_odds,
-    description, book_by_default}}`` from the legs' own fair / p_val / odds
-    (None for an empty slip, which gets no code)."""
+    """§23.5 ``{KIND: {max_legs, label, legs, n_legs, fair_joint, p_joint,
+    total_odds, description, book_by_default}}`` from the legs' own fair /
+    p_val / odds (None for an empty slip, which gets no code)."""
     out = {}
     for kind, legs in slips.items():
         fj = math.prod(x["fair"] for x in legs) if legs else None
         pj = math.prod(x["p"] for x in legs) if legs else None
         ot = math.prod(x["odds"] for x in legs) if legs else None
-        out[kind] = dict(max_legs=_SL["max_legs"], legs=len(legs), n_legs=len(legs), fair_joint=fj, p_joint=pj,
+        out[kind] = dict(max_legs=(_S7.get("max_legs") or {}).get(kind, _CAPS["max_picks"]),
+                         label=(_S7.get("labels") or {}).get(kind, kind),
+                         legs=len(legs), n_legs=len(legs), fair_joint=fj, p_joint=pj,
                          total_odds=ot, description=DESCRIPTIONS.get(kind, ""),
-                         book_by_default=bool(_SL["book_all_by_default"]))
+                         book_by_default=bool(_S7.get("book_all_by_default", True)))
     return out
 
 
@@ -511,7 +479,7 @@ def stamp_memberships(result: dict) -> None:
             rec["pick"]["slips"] = by_ev.get(rec["eventId"], [])
 
 
-__all__ = ["is_goal_market_181", "KINDS", "ELEVEN_KINDS","LOW_FLOOR_KINDS", "DESCRIPTIONS", "fixture_lambdas", "dc12_screen", "draw_vote", "tie_key",
-           "random_u", "random_key", "in_pool", "qualifies", "rank_key", "type_cap_exempt", "build_slip",
-           "build_eleven", "slips_meta", "stamp_memberships",
+__all__ = ["is_goal_market_181", "KINDS", "ELEVEN_KINDS", "DESCRIPTIONS", "fixture_lambdas", "dc12_screen", "draw_vote", "tie_key",
+           "random_u", "random_key", "in_pool", "qualifies", "rank_key", "build_slip",
+           "build_eleven", "build_seven", "slips_meta", "stamp_memberships",
            "LONG_ODDS", "LONG_EDGE", "LONG_DQ", "CUP_FIXTURE", "longshot_reason", "elite_exclusion"]

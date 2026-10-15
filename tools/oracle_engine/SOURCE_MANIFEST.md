@@ -33,18 +33,30 @@ manifest being updated):
 - gates_protocol:     914eb055424211ac
 - gates_policy:       599be14d1c4aaa0e
 - pivot:              3496133aaffb4eac
-- selection:          e7af7310b2227ac9
+- selection:          a758fa4258adf83e
 - staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst:             495e8b1dd14aaf95
-- audit:               73bd2f7d28c27f34
+- analyst:             4fa10af9a57c1540
+- audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
-- run:                 70de22853d199361
+- run:                 9707323adfec083b
 
 Changelog (post-merge edits reflected above):
+- 2026-10-15 (METHOD_VERSION 2026-10-15.1, spec §23: allowed markets, seven
+  slips, no price gates). `selection` hash moves: the legacy fallback's Value
+  band (1.15–3.5), Banker band (1.15–1.45) and MIN_SHIPPABLE_ODDS are removed
+  (owner B7); all other legacy bars stay. `run` hash moves (directive branch
+  only): review_fn wiring into run_method (Opus review inside the method),
+  board-level analyst call skipped in directive mode (verdicts already
+  applied), legacy reserves list is [] in directive mode, viable/divergence/
+  catalogue outputs filtered to allowed contract types, engineMeta.method also
+  stamps seven/allowed_markets/analyst/board. `analyst` hash moves: analyst-v3
+  prompt (claude-opus-5-5, per-market checklist, GAME_STATE reason),
+  MAX_SHORTLIST 300, TOTAL_BUDGET_S 480, new review_method_legs stage.
+  `audit` hash moves: Under 3.5/4.5 exempt from the under_leak quarantine (B12).
 - 2026-10-13 (venueSplit gap-honesty fix). `candidates` and `run` hashes move;
   every other locked file is UNCHANGED. `candidates.py` no longer hardcodes
   `venueSplitUsed: None` - it reads `model.get("venueSplitUsed")` so fixtures

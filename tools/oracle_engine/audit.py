@@ -213,8 +213,11 @@ def _row_findings(
     label = _pick(row, "market", "label")
 
     # "Both Halves Under 1.5 - No" is an Over-type claim (owner market list), not an Under.
-    if is_under_goals(mtype) or (label is not None and _UNDER_LABEL.search(str(label))
-                                 and not _BH_UNDER_NO_LABEL.search(str(label))):
+    # §23 (2026-10-15.1, B12): Under 3.5 / Under 4.5 are allowed markets — exempt from the Under ban.
+    if (is_under_goals(mtype) and str(mtype) not in ("under35", "under45")) or (
+            label is not None and _UNDER_LABEL.search(str(label))
+            and not _BH_UNDER_NO_LABEL.search(str(label))
+            and "Under 3.5" not in str(label) and "Under 4.5" not in str(label)):
         out.append(("under_leak", f"Under-goals leg on the board ({mtype or label!r}); Unders pivot to AH"))
     if not mtype or str(mtype) not in market_types:
         out.append(("unmapped_market", f"marketType {mtype!r} is not in contract/market_types.json"))

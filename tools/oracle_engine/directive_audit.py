@@ -623,10 +623,44 @@ def _leg_fails(kind: str, leg: dict, rec: dict, DS) -> bool:
     same = all(abs(leg[k] - c[k]) <= TOL for k in ("odds", "fair", "p", "p_vote"))
     if not same or abs(leg["g"] - (c["p_vote"] - c["fair"])) > TOL:
         return True
-    return not (DS.in_pool(c, kind) and DS.qualifies(kind, c, rec))
+    return not (DS.in_pool(c, kind, rec) and DS.qualifies(kind, c, rec))
 
 
-def _corner_leg_fails(leg: dict, rec: dict, ev: dict | None, devig: str) -> bool:
+def _corner_leg_fails_seven(leg: dict, rec: dict, ev: dict | None, devig: str) -> bool:
+    """§23 (2026-10-15.1, §7.7) LEG for a corner leg on any seven slip: the
+    ``_corner_leg_fails`` re-derivation WITHOUT its odds clause (no price
+    gates live) — sidecar book prices, two-way fair, ``g = p_vote - fair``,
+    group votes from per-group ``p_vote``, §20.7 (c, d, e) and game-state."""
+    from . import corners_slip as CS  # noqa: PLC0415 - avoid an import cycle at load
+    cs = P["corners"]["slip"]
+    blk = rec.get("corners") or {}
+    c = next((c for c in blk.get("candidates") or [] if c.get("type_key") == leg.get("type_key")), None)
+    if ev is None or c is None or not blk.get("eligible") or not c.get("side", "").startswith("Over "):
+        return True
+    b = c["book_as"]
+    m = MS.market_book(ev).get((b["market_name"], b["specifier"])) or {}
+    o, ou = m.get(b["selection_desc"]), m.get("Under " + b["selection_desc"][len("Over "):])
+    if not o or not ou or abs(o - leg["odds"]) > TOL or abs(b["odds"] - o) > TOL or abs(c["odds"] - o) > TOL:
+        return True
+    fair = _devig([o, ou], 0, devig)
+    if abs(fair - c["fair"]) > TOL or abs(fair - leg["fair"]) > TOL:
+        return True
+    if any(abs(leg[k] - c[k]) > TOL for k in ("p", "p_vote")) or abs(leg["g"] - (c["p_vote"] - fair)) > TOL:
+        return True
+    green = [k for k, v in c["per_group"].items() if v["p_vote"] >= fair + _FL["green_margin"]]
+    opp = [k for k, v in c["per_group"].items() if v["p_vote"] <= fair - _FL["oppose_margin"]]
+    g = c["p_vote"] - fair
+    if not (sorted(green) == sorted(c["green_groups"]) and sorted(opp) == sorted(c["opposing_groups"])
+            and len(green) >= cs["min_green_groups"] and len(opp) <= cs["max_opposing"]
+            and g >= cs["g_min"] and abs(g) <= _G["veto_abs_gap"]):
+        return True
+    return (c.get("game_state_ok") is False)
+
+
+def _corner_pick_fails(pk: dict, rec: dict, ev: dict | None, devig: str) -> bool:
+    """§23 (2026-10-15.1, §7.7) check_pick branch for a corner pick: the
+    ``_corner_leg_fails_seven`` re-derivation applied to the pick record."""
+    return _corner_leg_fails_seven(pk, rec, ev, devig)
     """§20.11 LEG for a CORNERS leg, re-derived from the sidecar: the record's corner candidate with the
     leg's ``type_key``, its Over price (= leg odds = book_as odds), two-way fair, ``g = p_vote - fair``,
     group votes from the stated per-group ``p_vote`` and the §20.7 rule."""
@@ -654,31 +688,31 @@ def _corner_leg_fails(leg: dict, rec: dict, ev: dict | None, devig: str) -> bool
 
 
 def _trim_eleven(result: dict, by_id: dict, DS, ev_by_id: dict | None = None) -> list[dict]:
-    """§18.1: LEG trace, one leg per fixture, <= slips.max_legs, <= max_same_market_per_slip per cap
-    type except the exempt slips / markets (``directive_slips.type_cap_exempt``). §20.11: CORNERS
-    legs are traced by ``_corner_leg_fails``."""
+    """§23 (2026-10-15.1): LEG trace, one leg per fixture, per-kind
+    ``slips7.max_legs``. No per-type cap. Every corner leg in any slip is
+    traced by the corner check (without its odds clause)."""
+    from .directive_select import _is_corner_id  # noqa: PLC0415 - avoid an import cycle at load
+    seven = (P.get("slips7") or {})
+    max_legs = seven.get("max_legs") or {}
     out = []
     devig = (result.get("method") or {}).get("devig") or P["devig"]["method"]
     for name, legs in result["slips"].items():
-        kept, n_type, seen = [], {}, set()
+        kept, seen = [], set()
         for leg in legs:
             rec = by_id.get(leg["eventId"])
-            if name == "CORNERS":
-                bad = rec is None or _corner_leg_fails(leg, rec, (ev_by_id or {}).get(leg["eventId"]), devig)
+            if rec is None:
+                bad = True
+            elif _is_corner_id(leg.get("market_id")):
+                bad = _corner_leg_fails_seven(leg, rec, (ev_by_id or {}).get(leg["eventId"]), devig)
             else:
-                bad = rec is None or _leg_fails(name, leg, rec, DS)
+                bad = _leg_fails(name, leg, rec, DS)
             if bad:
                 out.append(dict(slip=name, eventId=leg["eventId"], check="LEG"))
                 continue
-            ct = _leg_cap_type(leg, rec)
-            exempt = DS.type_cap_exempt(name, _leg_market_id(leg, rec))
-            if (leg["eventId"] in seen or len(kept) >= P["slips"]["max_legs"]
-                    or (not exempt and n_type.get(ct, 0) >= _CAPS["max_same_market_per_slip"])):
+            if leg["eventId"] in seen or len(kept) >= max_legs.get(name, _CAPS["max_picks"]):
                 out.append(dict(slip=name, eventId=leg["eventId"], check="CAP"))
                 continue
             seen.add(leg["eventId"])
-            if not exempt:                           # exempt legs do not use up their type's cap
-                n_type[ct] = n_type.get(ct, 0) + 1
             kept.append(leg)
         result["slips"][name] = kept
     return out
@@ -706,8 +740,14 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
         ev = ev_by_id.get(rec["eventId"])
         if ev is not None and rec["eventId"] not in rows_by_ev:
             rows_by_ev[rec["eventId"]] = {r["id"]: r for r in MS.universe(ev, reference=profile == "reference")}
-        fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter,
-                           ban_draws=profile != "reference", now=now)
+        if result.get("seven") and (pk.get("market_id") or "").startswith(
+                tuple((P.get("allowed_markets") or {}).get("corner_prefixes", ()))) and ev is not None:
+            # §23 (§7.7): a corner pick traces to the record's corner candidate
+            # (the live universe carries no corner rows), without any odds clause.
+            fails = ["CORNER_LEG"] if _corner_pick_fails(pk, rec, ev, devig) else []
+        else:
+            fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter,
+                               ban_draws=profile != "reference", now=now)
         if rec["eventId"] in seen or pk.get("eventId", rec["eventId"]) != rec["eventId"]:
             fails.append("ONE_PER_FIXTURE")
         seen.add(rec["eventId"])

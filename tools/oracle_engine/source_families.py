@@ -41,8 +41,27 @@ FAMILY_ORDER = (SEASON, RECENT, XG, H2H, TABLE, CONTEXT)
 RESULTS_ONLY = frozenset((TABLE, CONTEXT))
 
 _STOP = frozenset(METHOD_PARAMS["labels"]["h2h_name_stopwords"])
-_THIN_LEAGUE = re.compile(METHOD_PARAMS["senior"]["non_senior_league_pattern"], re.IGNORECASE)
-_CUP_LEAGUE = re.compile(METHOD_PARAMS["senior"]["cup_pattern"], re.IGNORECASE)
+
+
+def _compile_senior(key: str, fallback: str) -> "re.Pattern":
+    """§23 (2026-10-15.1, B6): compile a ``senior.*`` regex from the contract.
+
+    The widened 2026-10-15.1 patterns (women/frauen/u-19/pokal/coppa/…,
+    continental cups) live in ``contract/method_params.json``; a bad pattern
+    falls back to the pre-widening default so import never fails."""
+    try:
+        pat = (METHOD_PARAMS.get("senior") or {}).get(key) or fallback
+    except (AttributeError, TypeError):
+        pat = fallback
+    try:
+        return re.compile(pat, re.IGNORECASE)
+    except re.error:  # pragma: no cover - invalid params pattern falls back to the default
+        return re.compile(fallback, re.IGNORECASE)
+
+
+_THIN_LEAGUE = _compile_senior("non_senior_league_pattern",
+                               "women|\\bw\\b|ladies|reserve|youth|junior|academy")
+_CUP_LEAGUE = _compile_senior("cup_pattern", "cup|copa|trophy|shield")
 #: §16.1: the team pattern is case-insensitive (normative); the 2026-10-09
 #: reference never ran the team check (``reference_profile.team_name_senior_check``).
 _THIN_TEAM = re.compile(METHOD_PARAMS["senior"]["non_senior_team_pattern"], re.IGNORECASE)

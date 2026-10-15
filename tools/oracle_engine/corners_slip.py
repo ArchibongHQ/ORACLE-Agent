@@ -45,9 +45,63 @@ def _clamp(x: float) -> float:
 def _fav_max() -> float:
     """§20.8 WP6 threshold: the backed team is a strong favorite at/above this 1X2 Shin fair."""
     try:
-        return float((_P.get("corners") or {}).get("fav_fair_max", 0.60))
+        corn = _P.get("corners") or {}
+        if isinstance(corn.get("slip"), dict) and corn["slip"].get("fav_fair_max") is not None:
+            return float(corn["slip"]["fav_fair_max"])
+        return float(corn.get("fav_fair_max", 0.60))
     except (TypeError, ValueError):
         return 0.60
+
+
+def _phi() -> float:
+    """§23 (2026-10-15.1) NB dispersion: fitted ``phi`` when
+    ``method_state.json → corners_var_ratio`` has ``n >= var_ratio_fit_min_n``,
+    else ``corners.slip.var_ratio``, clamped to ``var_ratio_clamp``.
+
+    The state file is absent until WS8 writes the first fit, so today this
+    returns the ``1.20`` default. Never raises (bad state → default)."""
+    try:
+        slip = (_P.get("corners") or {}).get("slip") or {}
+        default = float(slip.get("var_ratio", 1.20))
+    except (TypeError, ValueError):
+        default = 1.20
+    try:
+        clamp = tuple(((_P.get("corners") or {}).get("slip") or {}).get("var_ratio_clamp", [1.0, 2.0]))
+        clo, chi = float(clamp[0]), float(clamp[1])
+    except (TypeError, ValueError, IndexError):
+        clo, chi = 1.0, 2.0
+    try:
+        need = int(((_P.get("corners") or {}).get("slip") or {}).get("var_ratio_fit_min_n", 200))
+    except (TypeError, ValueError):
+        need = 200
+    phi = default
+    try:
+        from pathlib import Path as _Path
+        state_path = None
+        try:
+            from .directive import METHOD_PARAMS_PATH as _MPP
+            mpath = (_MPP.parents[1] / (_P.get("method_state") or {}).get("path",
+                                                                      "contract/method_state.json"))
+            state_path = mpath
+        except (AttributeError, TypeError, ValueError):
+            state_path = None
+        if state_path is not None:
+            try:
+                import json as _json
+                raw = _Path(state_path).read_bytes()
+                st = _json.loads(raw.decode("utf-8"))
+                cv = (st or {}).get("corners_var_ratio") or {}
+                if isinstance(cv, dict) and cv.get("phi") is not None and int(cv.get("n") or 0) >= need:
+                    phi = float(cv["phi"])
+            except (OSError, ValueError, TypeError):
+                pass
+    except (ImportError, AttributeError):
+        pass
+    try:
+        phi = float(phi)
+    except (TypeError, ValueError):
+        phi = default
+    return min(chi, max(clo, phi))
 
 
 def _fav_fairs(ev: dict) -> tuple[float | None, float | None]:
@@ -103,9 +157,38 @@ def corner_groups(ev: dict) -> dict:
 
 
 def pois_over(lam: float, line: float) -> float:
-    """§20.5 ``P(Poisson(lam) > line)`` for a half line."""
+    """§20.5 ``P(Poisson(lam) > line)`` for a half line (kept for history/tests)."""
     lam = max(lam, 1e-6)
     return 1 - sum(math.exp(-lam + c * math.log(lam) - math.lgamma(c + 1)) for c in range(int(math.floor(line)) + 1))
+
+
+def nb_over(lam: float, line: float, phi: float) -> float:
+    """§23 (2026-10-15.1) ``P(NB > line)`` for a half line.
+
+    Negative-binomial with mean ``lam`` and variance ``phi * lam``
+    (``phi`` = variance-to-mean ratio). ``phi <= 1 + 1e-9`` falls back to
+    Poisson. Else ``r = lam / (phi - 1)``, ``q = 1 / phi``,
+    ``P(X=c) = exp(lgamma(c+r) - lgamma(r) - lgamma(c+1) + r ln q + c ln(1-q))``,
+    ``P(Over L) = 1 - sum_{c=0}^{floor(L)} P(X=c)``. ``phi == 1`` is
+    bit-identical to :func:`pois_over` up to floating error."""
+    lam = max(lam, 1e-6)
+    try:
+        phi = float(phi)
+    except (TypeError, ValueError):
+        return pois_over(lam, line)
+    if not (phi > 1 + 1e-9):
+        return pois_over(lam, line)
+    r = lam / (phi - 1)
+    q = 1 / phi
+    try:
+        logq, log1mq = math.log(q), math.log(1 - q)
+    except ValueError:
+        return pois_over(lam, line)
+    total = 0.0
+    for c in range(int(math.floor(line)) + 1):
+        total += math.exp(math.lgamma(c + r) - math.lgamma(r) - math.lgamma(c + 1)
+                          + r * logq + c * log1mq)
+    return 1 - total
 
 
 def _rows() -> list[tuple]:
@@ -115,11 +198,13 @@ def _rows() -> list[tuple]:
 
 
 def why_not(c: dict, eligible: bool) -> str | None:
-    """§20.7 first failing letter, or None when the candidate qualifies."""
+    """§20.7 first failing letter, or None when the candidate qualifies.
+
+    §23 (2026-10-15.1): the odds clause (b) is removed — no price gates live.
+    Letters: a = fixture not corners-eligible; c = flag bar; d = g floor;
+    e = veto gap."""
     if not eligible:
         return "a"
-    if not (_CS["odds_min"] <= c["odds"] <= _G["odds_max"]):
-        return "b"
     if len(c["green_groups"]) < _CS["min_green_groups"] or len(c["opposing_groups"]) > _CS["max_opposing"]:
         return "c"
     if c["g"] < _CS["g_min"]:
@@ -147,6 +232,9 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
     eligible = reason is None
     ab = (recal_c["a"], recal_c["b"]) if recal_c else (0.0, 1.0)
     am = MS.market_book(ev)
+    phi = _phi()
+    fav_home, fav_away = _fav_fairs(ev)
+    fav_max = _fav_max()
     cands = []
     for subj, name, mid, L in _rows():
         ls = f"{L:g}"
@@ -159,7 +247,7 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
         for k in GROUPS:
             if k in grp:
                 lam = grp[k]["lt"] if subj == "T" else grp[k]["lh"] if subj == "H" else grp[k]["la"]
-                pr = pois_over(lam, L)
+                pr = nb_over(lam, L, phi)
                 pv = SC.recal(pr, ab)
                 vote = ("green" if pv >= fair + _FL["green_margin"] else
                         "opposing" if pv <= fair - _FL["oppose_margin"] else "neutral")
@@ -178,19 +266,33 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None)
                  g=p_vote - fair, ev=p_val * o - 1, per_group=per, groups=groups, green_groups=green,
                  opposing_groups=[k for k in GROUPS if groups.get(k) == "opposing"],
                  group_share=len(green) / len(per))
+        #: §23 (2026-10-15.1) game-state eligibility flag: a home/away
+        #: team-corners candidate is ineligible (``game_state_ok=False``,
+        #: reason ``GAME_STATE``) when the backed team's 1X2 Shin fair is
+        #: at/above ``fav_fair_max``; no 1X2 book → na (ok). Total lines are
+        #: always ok. The fixture's total-line Over then wins on ``K_c``.
+        if subj == "H":
+            c["game_state_ok"] = not (fav_home is not None and fav_home >= fav_max)
+        elif subj == "A":
+            c["game_state_ok"] = not (fav_away is not None and fav_away >= fav_max)
+        else:
+            c["game_state_ok"] = True
+        c["game_state_reason"] = None if c["game_state_ok"] else GAME_STATE
         c["why_not"] = why_not(c, eligible)
         c["qualifies"] = c["why_not"] is None
         cands.append(c)
     if eligible and not cands:
         reason = "no corner market"
-    fh, fa = _fav_fairs(ev)
+    fh, fa = fav_home, fav_away
     return dict(eligible=eligible, reason=reason, expected_total=E, groups=grp, candidates=cands,
-                fav_fair_home=fh, fav_fair_away=fa)
+                fav_fair_home=fh, fav_fair_away=fa, phi=phi)
 
 
 def k_c(c: dict) -> tuple:
-    """§20.8 within-fixture key, descending."""
-    return (len(c["green_groups"]), c["group_share"], -c["odds"], c["p_vote"])
+    """§23 (2026-10-15.1) within-fixture key, descending (A3: no odds).
+
+    ``K_c = (|green_groups|, group_share, g, p_vote)``."""
+    return (len(c["green_groups"]), c["group_share"], c["g"], c["p_vote"])
 
 
 def rank_key(c: dict, event_id: str) -> tuple:
@@ -249,5 +351,5 @@ def build_corners_slip(records: list[dict]) -> list[dict]:
 GAME_STATE = "GAME_STATE"
 
 
-__all__ = ["KIND", "DESCRIPTION", "GROUPS", "corner_groups", "pois_over", "why_not", "score_corners", "k_c",
+__all__ = ["KIND", "DESCRIPTION", "GROUPS", "corner_groups", "pois_over", "nb_over", "why_not", "score_corners", "k_c",
            "rank_key", "build_corners_slip", "GAME_STATE"]
