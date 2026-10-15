@@ -18,7 +18,7 @@
     "max_legs": {"ELITE_BANKERS": 15, "TOP39": 39, "BTTS_GG": 39, "GOALS_ONLY": 39, "CORNERS_OVER": 39, "MORNING_KO": 39, "EVENING_KO": 39},
     "book_all_by_default": true,
     "elite": {"p_vote_min": 0.7, "g_min": 0.05, "min_applicable": 2, "exclude_thin": true, "exclude_cup": true, "exclude_downgraded": true},
-    "goals": {"exclude_cup": false},
+    "goals": {"exclude_cup": true},
     "btts_gg": {"exclude_cup": false},
     "morning": {"start_utc": "10:00", "end_utc": "14:00"},
     "evening": {"start_utc": "14:00"}
