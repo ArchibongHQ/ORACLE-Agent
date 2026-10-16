@@ -28,7 +28,7 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-15.2",
+    "METHOD_VERSION": "2026-10-16.1",
     # §20 Corners Only slip (2026-10-12.3 + B5 phi-fit widening cce40ae):
     # total/team lines widened to the fitted grid; odds floor lives in
     # corners_slip call sites (no corners.slip.odds_min key in the contract).
@@ -36,6 +36,7 @@ APPROVED = {
     "corners.slip.team_lines": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
     "corners.slip.rich_min_total": 10.0,
     "corners.slip.min_samples": 5,
+    "corners.slip.season_shrink_min_played": 2,
     "corners.slip.g_min": 0.03,
     # §23 (2026-10-15.1, plan §4 Step 3): seven slips (renamed from slips7),
     # allow-list, profile switch; the old slips block is frozen at
@@ -101,6 +102,8 @@ APPROVED = {
     "data_hygiene.block_entity_mismatch": True,
     "data_hygiene.entity_mismatch_rule": "level_or_no_overlap",
     "benter.ev_gate_source": "auto",
+    # §23.11 (2026-10-16.1): the p_vote -> c flip needs owner approval.
+    "benter.ev_gate_flip_approved": False,
     "minimums.recent_records_min": 4,
     "kickoff.analysis_min_minutes": 25,
     "kickoff.booking_min_minutes": 10,

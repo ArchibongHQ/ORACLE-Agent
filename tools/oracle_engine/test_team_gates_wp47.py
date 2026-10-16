@@ -85,7 +85,7 @@ SHORT = _ev("short", [_row("home", 0, 3), _row("away", 0, 2)],
 
 # ── params ───────────────────────────────────────────────────────────────
 def test_params_block_exact_and_version_untouched():
-    assert P["METHOD_VERSION"] == "2026-10-15.2"
+    assert P["METHOD_VERSION"] == "2026-10-16.1"
     assert TG["away_over_min_scored"] == 3
     assert TG["away_over_min_edge"] == 0.05
     # [2026-10-15.1 §23, plan §6.1 item 5 / §4 step 3] the price bar (rule 3) is dropped: key retired.

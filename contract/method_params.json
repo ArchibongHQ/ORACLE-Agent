@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-15.2",
+  "METHOD_VERSION": "2026-10-16.1",
   "seven": true,
   "allowed_markets": {
     "_doc": "§23 (2026-10-15.1): the ONLY markets the live profile scores, picks, books and reports. Engine and verifier both read it.",
@@ -258,7 +258,8 @@
       "distribution": "negbin",
       "var_ratio": 1.2,
       "var_ratio_fit_min_n": 200,
-      "var_ratio_clamp": [1.0, 2.0]
+      "var_ratio_clamp": [1.0, 2.0],
+      "season_shrink_min_played": 2
     }
   },
   "disagreement": {
@@ -372,7 +373,9 @@
     "outcomes_min_n": 1500,
     "ev_gate_picks": true,
     "ev_gate_source": "auto",
-    "_ev_gate_source_doc": "Owner 2026-10-15 (replays showed EV on c kills every leg while the shrink is the interim 0.15): auto = the EV gate uses p_vote (p_vote(1-Q)odds + Q - 1 >= gates.ev_min: the leg beats its price incl. margin) until method_state.json carries a fitted Benter calibration with n >= outcomes_min_n; from then on it uses c.",
+    "ev_gate_flip_approved": false,
+    "_ev_gate_source_doc": "Owner 2026-10-15 (replays showed EV on c kills every leg while the shrink is the interim 0.15): auto = the EV gate uses p_vote (p_vote(1-Q)odds + Q - 1 >= gates.ev_min: the leg beats its price incl. margin) until method_state.json carries a fitted Benter calibration with n >= outcomes_min_n **and** ev_gate_flip_approved is true; from then on it uses c.",
+    "_ev_gate_flip_approved_doc": "Owner 2026-10-16: the p_vote -> c flip is gated on a replay check the owner approves. While false, auto keeps reading p_vote even when a 1500+ row Benter fit is present in method_state.json, so the gate, the stakes (display_stake / stakes_<date>.json) and census.ev_gate_source_used all stay on p_vote.",
     "_ev_gate_doc_2026_10_15_2": "Owner 2026-10-15: a leg is eligible only when its EV on the Benter gate probability c is >= gates.ev_min (0.0) at its analysed book_as odds (board and every slip). Ranking unchanged."
   },
   "devig": {

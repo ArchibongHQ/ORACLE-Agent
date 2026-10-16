@@ -73,6 +73,11 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "data_hygiene.block_entity_mismatch": bool,
     "data_hygiene.entity_mismatch_rule": str,
     "benter.ev_gate_source": str,
+    # §23.11 (2026-10-16.1): the p_vote -> c gate flip needs owner approval, and
+    # the thin-season corner table shrinks toward the league mean instead of
+    # being dropped.
+    "benter.ev_gate_flip_approved": bool,
+    "corners.slip.season_shrink_min_played": int,
     "kickoff.analysis_min_minutes": (int, float),
     "kickoff.booking_min_minutes": (int, float),
     "booking.max_rounds": int,
