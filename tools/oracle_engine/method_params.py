@@ -112,6 +112,24 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "reference_profile.slips.goals.max_legs": int,
     "reference_profile.slips.goalrich.max_legs": int,
     "reference_profile.slips.long_shots.book_by_default": bool,
+    # §23.11 (2026-10-17.1, PR C WS7): the SeasonVenue / ShotsProxy families,
+    # the direct league baseline, and the votes-only Context signal thresholds.
+    "families.venue_min_played": int,
+    "families.venue_weight": (int, float),
+    "families.league_direct_min_matches": int,
+    "families.shots_proxy_weight": (int, float),
+    "families.shots_proxy_min_matches": int,
+    "families.context_trend_gap": int,
+    "families.context_streak_gap": int,
+    "families.context_travel_km": (int, float),
+    "families.context_altitude_m": (int, float),
+    "families.context_altitude_low_m": (int, float),
+    "families.context_wind_kmh": (int, float),
+    "families.context_possession_gap": (int, float),
+    "families.context_press_gap": (int, float),
+    "families.context_missing_gap": int,
+    "sop.season_rates": bool,
+    "sop.season_rates_min_matches": int,
 }
 
 

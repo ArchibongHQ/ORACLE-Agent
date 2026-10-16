@@ -1,0 +1,222 @@
+{
+ "Aston Villa": [
+  {
+   "h_a": "a",
+   "date": "2026-08-23 13:00:00",
+   "xG": 0.275249,
+   "xGA": 4.00327,
+   "npxG": 0.275249,
+   "npxGA": 4.00327,
+   "ppda": {
+    "att": 355,
+    "def": 11
+   },
+   "ppda_allowed": {
+    "att": 127,
+    "def": 34
+   },
+   "deep": 0,
+   "deep_allowed": 13
+  },
+  {
+   "h_a": "h",
+   "date": "2026-08-31 19:00:00",
+   "xG": 0.281925,
+   "xGA": 1.52441,
+   "npxG": 0.281925,
+   "npxGA": 1.52441,
+   "ppda": {
+    "att": 300,
+    "def": 16
+   },
+   "ppda_allowed": {
+    "att": 169,
+    "def": 17
+   },
+   "deep": 5,
+   "deep_allowed": 8
+  },
+  {
+   "h_a": "a",
+   "date": "2026-09-05 16:30:00",
+   "xG": 1.63526,
+   "xGA": 0.812385,
+   "npxG": 1.63526,
+   "npxGA": 0.812385,
+   "ppda": {
+    "att": 115,
+    "def": 11
+   },
+   "ppda_allowed": {
+    "att": 346,
+    "def": 16
+   },
+   "deep": 7,
+   "deep_allowed": 3
+  },
+  {
+   "h_a": "h",
+   "date": "2026-09-12 14:00:00",
+   "xG": 1.08786,
+   "xGA": 2.79451,
+   "npxG": 1.08786,
+   "npxGA": 2.79451,
+   "ppda": {
+    "att": 195,
+    "def": 16
+   },
+   "ppda_allowed": {
+    "att": 224,
+    "def": 21
+   },
+   "deep": 8,
+   "deep_allowed": 9
+  },
+  {
+   "h_a": "a",
+   "date": "2026-09-19 11:30:00",
+   "xG": 1.7092,
+   "xGA": 1.72177,
+   "npxG": 1.7092,
+   "npxGA": 1.72177,
+   "ppda": {
+    "att": 276,
+    "def": 18
+   },
+   "ppda_allowed": {
+    "att": 214,
+    "def": 37
+   },
+   "deep": 4,
+   "deep_allowed": 12
+  },
+  {
+   "h_a": "h",
+   "date": "2026-10-10 14:00:00",
+   "xG": 1.83842,
+   "xGA": 1.28128,
+   "npxG": 1.83842,
+   "npxGA": 1.28128,
+   "ppda": {
+    "att": 215,
+    "def": 14
+   },
+   "ppda_allowed": {
+    "att": 195,
+    "def": 39
+   },
+   "deep": 15,
+   "deep_allowed": 5
+  }
+ ],
+ "Arsenal": [
+  {
+   "h_a": "h",
+   "date": "2026-08-21 19:00:00",
+   "xG": 1.85424,
+   "xGA": 0.558336,
+   "npxG": 1.85424,
+   "npxGA": 0.558336,
+   "ppda": {
+    "att": 164,
+    "def": 17
+   },
+   "ppda_allowed": {
+    "att": 327,
+    "def": 12
+   },
+   "deep": 18,
+   "deep_allowed": 2
+  },
+  {
+   "h_a": "a",
+   "date": "2026-08-31 19:00:00",
+   "xG": 1.52441,
+   "xGA": 0.281925,
+   "npxG": 1.52441,
+   "npxGA": 0.281925,
+   "ppda": {
+    "att": 169,
+    "def": 17
+   },
+   "ppda_allowed": {
+    "att": 300,
+    "def": 16
+   },
+   "deep": 8,
+   "deep_allowed": 5
+  },
+  {
+   "h_a": "h",
+   "date": "2026-09-06 15:30:00",
+   "xG": 2.80555,
+   "xGA": 0.430508,
+   "npxG": 2.80555,
+   "npxGA": 0.430508,
+   "ppda": {
+    "att": 187,
+    "def": 21
+   },
+   "ppda_allowed": {
+    "att": 177,
+    "def": 18
+   },
+   "deep": 17,
+   "deep_allowed": 5
+  },
+  {
+   "h_a": "a",
+   "date": "2026-09-12 19:00:00",
+   "xG": 1.98905,
+   "xGA": 2.07033,
+   "npxG": 1.22788,
+   "npxGA": 1.30916,
+   "ppda": {
+    "att": 147,
+    "def": 13
+   },
+   "ppda_allowed": {
+    "att": 218,
+    "def": 21
+   },
+   "deep": 5,
+   "deep_allowed": 5
+  },
+  {
+   "h_a": "a",
+   "date": "2026-09-19 14:00:00",
+   "xG": 1.23979,
+   "xGA": 2.11268,
+   "npxG": 1.23979,
+   "npxGA": 2.11268,
+   "ppda": {
+    "att": 177,
+    "def": 14
+   },
+   "ppda_allowed": {
+    "att": 291,
+    "def": 36
+   },
+   "deep": 10,
+   "deep_allowed": 6
+  },
+  {
+   "h_a": "h",
+   "date": "2026-10-10 11:30:00",
+   "xG": 2.32061,
+   "xGA": 1.19826,
+   "npxG": 2.32061,
+   "npxGA": 1.19826,
+   "ppda": {
+    "att": 224,
+    "def": 19
+   },
+   "ppda_allowed": {
+    "att": 233,
+    "def": 29
+   },
+   "deep": 11,
+   "deep_allowed": 1
+  }
+ ]
+}

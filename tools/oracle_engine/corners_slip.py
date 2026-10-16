@@ -190,13 +190,18 @@ def corner_groups(ev: dict) -> dict:
         out["Recent5"] = dict(lh=lh, la=la, lt=lh + la, w=_P["families"]["recent_weight"], n_home=nh, n_away=na)
     pv, sd = st.get("possessionValue") or {}, st.get("standings") or {}
     ch, ca = num((pv.get("home") or {}).get("corners_avg")), num((pv.get("away") or {}).get("corners_avg"))
-    ph, pa = num((sd.get("home") or {}).get("played")), num((sd.get("away") or {}).get("played"))
+    # §23.11 (E4): the true corner sample is D5's ``possessionValue.matches``;
+    # ``standings.played`` is the fallback when D5's sample is absent.
+    ph, pa = num((pv.get("home") or {}).get("matches")), num((pv.get("away") or {}).get("matches"))
+    if ph is None or pa is None:
+        ph, pa = num((sd.get("home") or {}).get("played")), num((sd.get("away") or {}).get("played"))
     if None not in (ch, ca, ph, pa):
         n = min(ph, pa)
         if n >= _CS["min_samples"]:
             lh, la, w, shr = _clamp(ch), _clamp(ca), _CS["season_weight"], False
         elif n >= _CS["season_shrink_min_played"]:
-            mu = CORNER_MU / 2                                    # per-team league mean
+            lg = league_corners_avg(ev)                           # §23.11 (E4) shrink target
+            mu = (lg if lg is not None else CORNER_MU) / 2        # per-team league mean
             lh, la = _clamp(dm_shrink(ch, ph, mu)), _clamp(dm_shrink(ca, pa, mu))
             w, shr = _CS["season_weight"] * n / _CS["min_samples"], True
         else:
@@ -204,6 +209,22 @@ def corner_groups(ev: dict) -> dict:
         if lh is not None:
             out["SeasonTable"] = dict(lh=lh, la=la, lt=lh + la, w=w, n_home=ph, n_away=pa, shrunk=shr)
     return out
+
+
+def league_corners_avg(ev: dict) -> float | None:
+    """§23.11 (E4) the LEAGUE corner average per match (``stats.league.corners_avg``), or None.
+
+    D4 stores the whole league's corners-per-match average (one doc covers the
+    league). The reason text shows it beside the fixture's expected total; absent
+    key → None and the reason is unchanged. (WS3's shrink TARGET, which uses this
+    as ``corners_avg/2`` per team, is a PR B dependency, not implemented here.)"""
+    try:
+        blk = (ev.get("stats") or {}).get("league") or {}
+    except AttributeError:
+        return None
+    if not isinstance(blk, dict):
+        return None
+    return num(blk.get("corners_avg"))
 
 
 def pois_over(lam: float, line: float) -> float:
@@ -282,12 +303,16 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
     ``analyst`` None (set by the review stage)."""
     grp = corner_groups(ev)
     E = sum(g["lt"] for g in grp.values()) / len(grp) if grp else None
+    # §23.11 (E4): the reason text also shows the league corner average when D4
+    # provides it (absent key → the reason string is unchanged).
+    lg = league_corners_avg(ev)
+    suffix = f" (league corners/match {lg:g})" if lg is not None else ""
     if not grp:
-        reason = "no corner data"
+        reason = "no corner data" + suffix
     elif len(grp) < _CS["min_groups"]:
-        reason = "corner data incomplete"
+        reason = "corner data incomplete" + suffix
     elif E < _CS["rich_min_total"]:
-        reason = "not corners rich"
+        reason = "not corners rich" + suffix
     else:
         reason = None
     eligible = reason is None

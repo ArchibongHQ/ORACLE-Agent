@@ -1,0 +1,541 @@
+{
+ "team": {
+  "_doc": "uniqueteam",
+  "_id": 1925,
+  "_rcid": 11,
+  "_sid": 1,
+  "name": "Ferencvarosi",
+  "mediumname": "Ferencvarosi Budapest",
+  "suffix": null,
+  "abbr": "FTC",
+  "nickname": null,
+  "teamtypeid": 0,
+  "iscountry": false,
+  "sex": "m",
+  "haslogo": true,
+  "founded": "1899",
+  "website": null
+ },
+ "matches": [
+  {
+   "_doc": "match",
+   "_doctype": "generic",
+   "_id": 72302640,
+   "_sid": 1,
+   "_rcid": 11,
+   "_tid": 50,
+   "_utid": 187,
+   "round": 10,
+   "week": 42,
+   "teams": {
+    "home": {
+     "_doc": "team",
+     "_id": 11052441,
+     "_sid": 1,
+     "uid": 25397,
+     "virtual": false,
+     "name": "Kisvarda FC",
+     "mediumname": "Kisvarda FC",
+     "abbr": "KIS",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    },
+    "away": {
+     "_doc": "team",
+     "_id": 7552,
+     "_sid": 1,
+     "uid": 1925,
+     "virtual": false,
+     "name": "Ferencvarosi",
+     "mediumname": "Ferencvarosi Budapest",
+     "abbr": "FTC",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    }
+   },
+   "tobeannounced": false,
+   "postponed": false,
+   "stadiumid": 13144,
+   "walkover": false,
+   "retired": false,
+   "comment": null,
+   "inlivescore": true,
+   "disqualified": false,
+   "neutralground": false,
+   "canceled": false,
+   "bestof": null,
+   "periods": null,
+   "result": {
+    "home": null,
+    "away": null,
+    "period": "nt",
+    "winner": null
+   },
+   "status": null,
+   "time": {
+    "_doc": "time",
+    "time": "16:00",
+    "date": "18/10/26",
+    "tz": "UTC",
+    "tzoffset": 0,
+    "uts": 1792339200
+   },
+   "numberofperiods": 2,
+   "_seasonid": 143156,
+   "roundname": {
+    "_doc": "tableround",
+    "_id": 10,
+    "name": 10
+   },
+   "matchdifficultyrating": {
+    "away": 3,
+    "home": 5
+   }
+  },
+  {
+   "_doc": "match",
+   "_doctype": "generic",
+   "_id": 74172988,
+   "_sid": 1,
+   "_rcid": 393,
+   "_tid": 151681,
+   "_utid": 679,
+   "round": 3,
+   "week": 43,
+   "teams": {
+    "home": {
+     "_doc": "team",
+     "_id": 121676,
+     "_sid": 1,
+     "uid": 1925,
+     "virtual": false,
+     "name": "Ferencvarosi",
+     "mediumname": "Ferencvarosi Budapest",
+     "abbr": "FTC",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    },
+    "away": {
+     "_doc": "team",
+     "_id": 29365401,
+     "_sid": 1,
+     "uid": 25787,
+     "virtual": false,
+     "name": "Torreense",
+     "mediumname": "SCU Torreense",
+     "abbr": "TOR",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    }
+   },
+   "tobeannounced": false,
+   "postponed": false,
+   "stadiumid": 15347,
+   "walkover": false,
+   "retired": false,
+   "comment": null,
+   "inlivescore": true,
+   "disqualified": false,
+   "neutralground": false,
+   "canceled": false,
+   "bestof": null,
+   "periods": null,
+   "result": {
+    "home": null,
+    "away": null,
+    "period": "nt",
+    "winner": null
+   },
+   "status": null,
+   "time": {
+    "_doc": "time",
+    "time": "16:45",
+    "date": "22/10/26",
+    "tz": "UTC",
+    "tzoffset": 0,
+    "uts": 1792687500
+   },
+   "numberofperiods": 2,
+   "_seasonid": 142776,
+   "roundname": {
+    "_doc": "tableround",
+    "_id": 3,
+    "name": 3
+   }
+  },
+  {
+   "_doc": "match",
+   "_doctype": "generic",
+   "_id": 72302656,
+   "_sid": 1,
+   "_rcid": 11,
+   "_tid": 50,
+   "_utid": 187,
+   "round": 11,
+   "week": 43,
+   "teams": {
+    "home": {
+     "_doc": "team",
+     "_id": 7552,
+     "_sid": 1,
+     "uid": 1925,
+     "virtual": false,
+     "name": "Ferencvarosi",
+     "mediumname": "Ferencvarosi Budapest",
+     "abbr": "FTC",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    },
+    "away": {
+     "_doc": "team",
+     "_id": 7558,
+     "_sid": 1,
+     "uid": 1915,
+     "virtual": false,
+     "name": "MTK Budapest",
+     "mediumname": "MTK Budapest",
+     "abbr": "MTK",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    }
+   },
+   "tobeannounced": false,
+   "postponed": false,
+   "stadiumid": 15347,
+   "walkover": false,
+   "retired": false,
+   "comment": null,
+   "inlivescore": true,
+   "disqualified": false,
+   "neutralground": false,
+   "canceled": false,
+   "bestof": null,
+   "periods": null,
+   "result": {
+    "home": null,
+    "away": null,
+    "period": "nt",
+    "winner": null
+   },
+   "status": null,
+   "time": {
+    "_doc": "time",
+    "time": "17:00",
+    "date": "25/10/26",
+    "tz": "UTC",
+    "tzoffset": 0,
+    "uts": 1792947600
+   },
+   "numberofperiods": 2,
+   "_seasonid": 143156,
+   "roundname": {
+    "_doc": "tableround",
+    "_id": 11,
+    "name": 11
+   },
+   "matchdifficultyrating": {
+    "away": 5,
+    "home": 2
+   }
+  },
+  {
+   "_doc": "match",
+   "_doctype": "generic",
+   "_id": 74759268,
+   "_sid": 1,
+   "_rcid": 11,
+   "_tid": 227,
+   "_utid": 305,
+   "round": 5,
+   "week": 44,
+   "teams": {
+    "home": {
+     "_doc": "team",
+     "_id": 9077584,
+     "_sid": 1,
+     "uid": 294114,
+     "virtual": false,
+     "name": "Bicskei Tc",
+     "mediumname": "Bicskei Tc",
+     "abbr": "BIC",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    },
+    "away": {
+     "_doc": "team",
+     "_id": 135772,
+     "_sid": 1,
+     "uid": 1925,
+     "virtual": false,
+     "name": "Ferencvarosi",
+     "mediumname": "Ferencvarosi Budapest",
+     "abbr": "FTC",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    }
+   },
+   "tobeannounced": false,
+   "postponed": false,
+   "stadiumid": 0,
+   "walkover": false,
+   "retired": false,
+   "comment": null,
+   "inlivescore": true,
+   "disqualified": false,
+   "neutralground": false,
+   "canceled": false,
+   "bestof": null,
+   "periods": null,
+   "result": {
+    "home": null,
+    "away": null,
+    "period": "nt",
+    "winner": null
+   },
+   "status": null,
+   "time": {
+    "_doc": "time",
+    "time": "11:30",
+    "date": "28/10/26",
+    "tz": "UTC",
+    "tzoffset": 0,
+    "uts": 1793187000
+   },
+   "numberofperiods": 2,
+   "_seasonid": 145986,
+   "roundname": {
+    "_doc": "cupround",
+    "_id": 5,
+    "displaynumber": null,
+    "name": "1/16",
+    "shortname": "R32",
+    "cuproundnumber": null,
+    "statisticssortorder": 6
+   },
+   "cuproundmatchnumber": "1",
+   "cuproundnumberofmatches": "1"
+  },
+  {
+   "_doc": "match",
+   "_doctype": "generic",
+   "_id": 72302662,
+   "_sid": 1,
+   "_rcid": 11,
+   "_tid": 50,
+   "_utid": 187,
+   "round": 12,
+   "week": 44,
+   "teams": {
+    "home": {
+     "_doc": "team",
+     "_id": 7552,
+     "_sid": 1,
+     "uid": 1925,
+     "virtual": false,
+     "name": "Ferencvarosi",
+     "mediumname": "Ferencvarosi Budapest",
+     "abbr": "FTC",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    },
+    "away": {
+     "_doc": "team",
+     "_id": 830364,
+     "_sid": 1,
+     "uid": 6059,
+     "virtual": false,
+     "name": "Paksi",
+     "mediumname": "Paksi FC",
+     "abbr": "PAK",
+     "nickname": null,
+     "iscountry": false,
+     "haslogo": true
+    }
+   },
+   "tobeannounced": false,
+   "postponed": false,
+   "stadiumid": 15347,
+   "walkover": false,
+   "retired": false,
+   "comment": null,
+   "inlivescore": true,
+   "disqualified": false,
+   "neutralground": false,
+   "canceled": false,
+   "bestof": null,
+   "periods": null,
+   "result": {
+    "home": null,
+    "away": null,
+    "period": "nt",
+    "winner": null
+   },
+   "status": null,
+   "time": {
+    "_doc": "time",
+    "time": "15:00",
+    "date": "01/11/26",
+    "tz": "UTC",
+    "tzoffset": 0,
+    "uts": 1793545200
+   },
+   "numberofperiods": 2,
+   "_seasonid": 143156,
+   "roundname": {
+    "_doc": "tableround",
+    "_id": 12,
+    "name": 12
+   },
+   "matchdifficultyrating": {
+    "away": 5,
+    "home": 2
+   }
+  }
+ ],
+ "tournaments": {
+  "50": {
+   "_doc": "tournament",
+   "_id": 50,
+   "_sid": 1,
+   "_rcid": 11,
+   "_isk": 1,
+   "_tid": 50,
+   "_utid": 187,
+   "_gender": "men",
+   "name": "NB I",
+   "abbr": "NI",
+   "livetable": 108928,
+   "friendly": false,
+   "ground": null,
+   "tournamentlevelorder": 1,
+   "tournamentlevelname": "1st level",
+   "outdated": false,
+   "roundbyround": true,
+   "seasontype": "21",
+   "seasontypename": "Regular Season",
+   "seasontypeunique": "68",
+   "seasonid": 143156,
+   "currentseason": 143156,
+   "year": "26/27"
+  },
+  "151681": {
+   "_doc": "tournament",
+   "_id": 151681,
+   "_sid": 1,
+   "_rcid": 393,
+   "_isk": 11,
+   "_tid": 151681,
+   "_utid": 679,
+   "_gender": "men",
+   "name": "UEFA Europa League",
+   "abbr": "",
+   "livetable": 108670,
+   "friendly": false,
+   "ground": null,
+   "tournamentlevelorder": 11002,
+   "tournamentlevelname": "",
+   "outdated": false,
+   "roundbyround": true,
+   "seasontype": "21",
+   "seasontypename": "Group stage",
+   "seasontypeunique": "91",
+   "seasonid": 142776,
+   "currentseason": 142776,
+   "year": "26/27"
+  },
+  "227": {
+   "_doc": "tournament",
+   "_id": 227,
+   "_sid": 1,
+   "_rcid": 11,
+   "_isk": 1000,
+   "_tid": 227,
+   "_utid": 305,
+   "_gender": "men",
+   "name": "Magyar Cup",
+   "abbr": "MC",
+   "livetable": false,
+   "friendly": false,
+   "ground": null,
+   "tournamentlevelorder": 10,
+   "tournamentlevelname": "",
+   "outdated": false,
+   "roundbyround": true,
+   "seasontype": "26",
+   "seasontypename": "Playoffs",
+   "seasontypeunique": "23",
+   "seasonid": 145986,
+   "currentseason": 145986,
+   "year": "26/27"
+  }
+ },
+ "uniquetournaments": {
+  "187": {
+   "_doc": "uniquetournament",
+   "_id": 187,
+   "_utid": 187,
+   "_sid": 1,
+   "_rcid": 11,
+   "name": "NB I",
+   "currentseason": 143156,
+   "friendly": false
+  },
+  "679": {
+   "_doc": "uniquetournament",
+   "_id": 679,
+   "_utid": 679,
+   "_sid": 1,
+   "_rcid": 393,
+   "name": "UEFA Europa League",
+   "currentseason": 142776,
+   "friendly": false
+  },
+  "305": {
+   "_doc": "uniquetournament",
+   "_id": 305,
+   "_utid": 305,
+   "_sid": 1,
+   "_rcid": 11,
+   "name": "Magyar Kupa",
+   "currentseason": 145986,
+   "friendly": false
+  }
+ },
+ "realcategories": {
+  "11": {
+   "_doc": "realcategory",
+   "_id": 11,
+   "_sid": 1,
+   "_rcid": 11,
+   "name": "Hungary",
+   "cc": {
+    "_doc": "countrycode",
+    "_id": 97,
+    "a2": "hu",
+    "name": "Hungary",
+    "a3": "HUN",
+    "ioc": "HUN",
+    "continentid": 1,
+    "continent": "Europe",
+    "population": 9797000
+   }
+  },
+  "393": {
+   "_doc": "realcategory",
+   "_id": 393,
+   "_sid": 1,
+   "_rcid": 393,
+   "name": "International Clubs",
+   "cc": null
+  }
+ }
+}

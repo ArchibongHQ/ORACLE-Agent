@@ -28,7 +28,26 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-16.1",
+    "METHOD_VERSION": "2026-10-17.1",
+    # §23.11 (2026-10-17.1, PR C WS7): SeasonVenue / ShotsProxy families, the
+    # direct league baseline, the season SOP evidence rows and the votes-only
+    # Context signal thresholds.
+    "families.venue_min_played": 3,
+    "families.venue_weight": 0.45,
+    "families.league_direct_min_matches": 20,
+    "families.shots_proxy_weight": 0.5,
+    "families.shots_proxy_min_matches": 5,
+    "families.context_trend_gap": 4,
+    "families.context_streak_gap": 4,
+    "families.context_travel_km": 1500,
+    "families.context_altitude_m": 1500,
+    "families.context_altitude_low_m": 500,
+    "families.context_wind_kmh": 40,
+    "families.context_possession_gap": 10.0,
+    "families.context_press_gap": 2.0,
+    "families.context_missing_gap": 2,
+    "sop.season_rates": True,
+    "sop.season_rates_min_matches": 5,
     # §20 Corners Only slip (2026-10-12.3 + B5 phi-fit widening cce40ae):
     # total/team lines widened to the fitted grid; odds floor lives in
     # corners_slip call sites (no corners.slip.odds_min key in the contract).

@@ -83,7 +83,7 @@ FIVE_AWAY = rows([(1, 2)] * 5, "away")
 # --- version / contract shape --------------------------------------------------------------------
 
 def test_version_and_contract_shape(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-16.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-17.1"
     assert "slips7" not in P  # renamed to `slips` in the contract
     assert P["slips"]["kinds"] == ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER",
                                    "MORNING_KO", "EVENING_KO"]

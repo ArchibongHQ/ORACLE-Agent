@@ -158,6 +158,97 @@ def build_table(window: int) -> dict[str, dict]:
     return table
 
 
+# [WS6 D10] Understat advanced metrics (fetch_xg.py --advanced-only) -> per-team
+# rolling means over the same `window` as the xG prior. Keys land in the sidecar
+# `xg.<side>` block unchanged (npxg, npxga, ppda, oppda, deep, deep_allowed).
+ADV_GLOB = "understat_adv_*.json"
+_ADV_DIV = {"EPL": "E0", "La_liga": "SP1", "Bundesliga": "D1", "Serie_A": "I1",
+            "Ligue_1": "F1", "RFPL": "RPL"}
+_ADV_OUT_KEYS = ("npxg", "npxga", "ppda", "oppda", "deep", "deep_allowed", "adv_n")
+
+
+def build_advanced(window: int, xg_dir: Optional[Path] = None) -> dict[str, dict]:
+    """Aggregate `.tmp/xg/understat_adv_*.json` into
+    `{normalised team: {xgf, xga, npxg, npxga, ppda, oppda, deep, deep_allowed,
+    adv_n, div, src}}`.
+
+    Each team's played matches (all cached seasons) are sorted newest-first and
+    the latest `window` are used. npxG / npxGA / deep / deep_allowed are
+    per-match means. PPDA is the pooled ratio sum(att)/sum(def) over the window
+    (a mean of per-match ratios would let one tiny-denominator match dominate);
+    OPPDA is the same for `ppda_allowed` (how hard opponents press this team). A
+    field with no usable data is omitted, never zero-filled. Only Understat's six
+    leagues can appear here.
+    """
+    base = xg_dir if xg_dir is not None else XG_DIR
+    rows_by_team: dict[str, dict] = {}
+    for path in sorted(base.glob(ADV_GLOB)):
+        slug = path.stem[len("understat_adv_"):].rsplit("_", 1)[0]
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for title, hist in data.items():
+            key = normalise(str(title))
+            if not key or not isinstance(hist, list):
+                continue
+            slot = rows_by_team.setdefault(key, {"div": _ADV_DIV.get(slug, ""), "rows": []})
+            slot["rows"].extend(h for h in hist if isinstance(h, dict) and h.get("date"))
+
+    def _f(v) -> Optional[float]:
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    out: dict[str, dict] = {}
+    for key, slot in rows_by_team.items():
+        recent = sorted(slot["rows"], key=lambda h: str(h["date"]), reverse=True)[:window]
+        if not recent:
+            continue
+        rec: dict = {"div": slot["div"], "src": "understat", "adv_n": len(recent)}
+        for src_field, out_field in (("xG", "xgf"), ("xGA", "xga"), ("npxG", "npxg"),
+                                     ("npxGA", "npxga"), ("deep", "deep"),
+                                     ("deep_allowed", "deep_allowed")):
+            vals = [x for x in (_f(h.get(src_field)) for h in recent) if x is not None]
+            if vals:
+                rec[out_field] = round(sum(vals) / len(vals), 4)
+        for src_field, out_field in (("ppda", "ppda"), ("ppda_allowed", "oppda")):
+            att = deff = 0.0
+            for h in recent:
+                blk = h.get(src_field)
+                a = _f(blk.get("att")) if isinstance(blk, dict) else None
+                d = _f(blk.get("def")) if isinstance(blk, dict) else None
+                if a is not None and d is not None:
+                    att += a
+                    deff += d
+            if deff > 0:
+                rec[out_field] = round(att / deff, 4)
+        out[key] = rec
+    return out
+
+
+def merge_advanced(table: dict[str, dict], adv: dict[str, dict]) -> int:
+    """Fold the Understat advanced fields into `table` in place. A team the CSV
+    prior already holds (src understat) keeps its xgf/xga and gains the advanced
+    fields; a team only the advanced fetch knows (e.g. the Russian Premier League,
+    which the CSV fetcher does not cover) is added whole, since Understat's
+    xG/xGA are real. Returns the number of teams touched."""
+    n = 0
+    for key, rec in adv.items():
+        fields = {k: rec[k] for k in _ADV_OUT_KEYS if k in rec}
+        if not any(k != "adv_n" for k in fields):
+            continue
+        cur = table.get(key)
+        if cur is not None and cur.get("src") == "understat":
+            cur.update(fields)
+            n += 1
+        elif cur is None and isinstance(rec.get("xgf"), (int, float)) and isinstance(rec.get("xga"), (int, float)):
+            table[key] = {"xgf": rec["xgf"], "xga": rec["xga"], "n": rec["adv_n"],
+                          "div": rec["div"], "src": "understat", **fields}
+            n += 1
+    return n
+
+
 def _load_fbref_xg() -> dict[str, dict]:
     """Season-aggregate FBref xG as a medium-confidence fallback prior.
 
@@ -296,6 +387,11 @@ def main() -> None:
 
     table = build_table(max(1, args.window))
     understat_n = len(table)
+    # [WS6 D10] npxG / PPDA / deep for Understat's six leagues (and the RFPL teams
+    # the CSV fetcher doesn't cover). Understat-only: no other tier carries these.
+    advanced_n = merge_advanced(table, build_advanced(max(1, args.window)))
+    if advanced_n:
+        print(f"[xg-table] understat advanced (npxG/PPDA/deep): {advanced_n} teams")
 
     # goals-market-analysis-prompt-v3 gap-closure merge order: Understat (best —
     # per-match, true xGA, venue split) > FotMob (1000+ competitions) > Sofascore

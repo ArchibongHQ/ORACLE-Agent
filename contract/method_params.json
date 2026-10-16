@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-16.1",
+  "METHOD_VERSION": "2026-10-17.1",
   "seven": true,
   "allowed_markets": {
     "_doc": "§23 (2026-10-15.1): the ONLY markets the live profile scores, picks, books and reports. Engine and verifier both read it.",
@@ -30,6 +30,9 @@
     "team_over05": {"backed_scored_min": 4, "opp_clean_sheets_max": 2},
     "or_over": {"side_fair_min": 0.4, "over25_fair_min": 0.5},
     "btts": {"scored_rate_min": 0.6, "conceded_rate_min": 0.6},
+    "_doc_23_11": "§23.11 (2026-10-17.1, PR C WS7 E2): season_rates adds the season scoring/conceding block (stats.scoringConceding.<venue>.{btts_rate, clean_sheet_rate, failed_to_score_rate}) as extra evidence rows on the BTTS / team-scoring screens, using the SAME pass/fail convention as the WP3 rate rows. The block is only read when its stored sample (matches) is at least season_rates_min_matches; otherwise the screen is unchanged.",
+    "season_rates": true,
+    "season_rates_min_matches": 5,
     "direction_rule": true
   },
   "flags": {
@@ -68,7 +71,7 @@
     "push_cap": 0.999
   },
   "families": {
-    "_doc": "D2 families. Lambda for a side = attack * opp_defence / mu * hfa (floor lambda_floor). Season/xG/H2H hfa=(home,away) multipliers below. Family weights: season=min(n,season_weight_cap_games)/cap; recent=recent_weight; xg=xg_weight; h2h=h2h_weight_base*min(n,h2h_weight_cap_meetings)/cap; table=table_weight. Shrink: (r*n + mu*k)/(n+k).",
+    "_doc": "D2 families. Lambda for a side = attack * opp_defence / mu * hfa (floor lambda_floor). Season/xG/H2H hfa=(home,away) multipliers below. Family weights: season=min(n,season_weight_cap_games)/cap; recent=recent_weight; xg=xg_weight; h2h=h2h_weight_base*min(n,h2h_weight_cap_meetings)/cap; table=table_weight. Shrink: (r*n + mu*k)/(n+k). §23.11 (2026-10-17.1) adds SeasonVenue (a side's own-venue GF/GA, venue_min_played) and ShotsProxy (shots-on-target x league conversion, shots_proxy_weight), the league-baseline mu (league_direct_min_matches) and the Context signals below.",
     "recent_n": 5,
     "recent_venue_weight": 2,
     "season_shrink_k": 4,
@@ -101,7 +104,22 @@
     "xg_nominal_n": 8,
     "context_tilt": 0.05,
     "context_weight": 0.0,
-    "league_mu_group": "leagueId"
+    "league_mu_group": "leagueId",
+    "_doc_23_11": "§23.11 (2026-10-17.1, PR C WS7). venue_min_played/venue_weight size the new SeasonVenue family (own-venue GF/GA, same shrink + lam_mult as Season, half of Season's cap); league_direct_min_matches gates the DIRECT league baseline mu_L = stats.league.goals_ft_avg/2; shots_proxy_weight and shots_proxy_min_matches size the ShotsProxy family (never labelled xG); the context_* keys threshold the new votes-only Context signals (trend, streak, travel, altitude, conditions, dominance, press, missing_starters, new_manager, rotation). A signal that is absent from the sidecar simply does not fire, so the frozen 2026-10-09 reference replay is unchanged.",
+    "venue_min_played": 3,
+    "venue_weight": 0.45,
+    "league_direct_min_matches": 20,
+    "shots_proxy_weight": 0.5,
+    "shots_proxy_min_matches": 5,
+    "context_trend_gap": 4,
+    "context_streak_gap": 4,
+    "context_travel_km": 1500,
+    "context_altitude_m": 1500,
+    "context_altitude_low_m": 500,
+    "context_wind_kmh": 40,
+    "context_possession_gap": 10.0,
+    "context_press_gap": 2.0,
+    "context_missing_gap": 2
   },
   "minimums": {
     "_doc": "D7 hard minimums per team. Owner 2026-10-14: season_games_min 5->1 (continental league-phases on MD1 and cup groups gated out despite full Recent5 + table rows); thin samples are down-weighted by shrink + w, not gated. The 2026-10-09 reference profile pins 5 (reference_profile.season_games_min).",

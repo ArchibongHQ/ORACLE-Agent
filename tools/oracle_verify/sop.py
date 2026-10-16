@@ -76,6 +76,68 @@ def conceded_rate(rows) -> float:
     return sum(1 for m in rows if (_ga(m) is not None and _ga(m) >= 1)) / len(rows)
 
 
+def _season_cfg(P):
+    """§23.11 (E2) ``(enabled, min_matches)`` for the season scoring block."""
+    S = P.get("sop") or {}
+    enabled = bool(S.get("season_rates", True))
+    try:
+        need = float(S.get("season_rates_min_matches", 5))
+    except (TypeError, ValueError, AttributeError):
+        need = 5.0
+    return enabled, need
+
+
+def _side_season_block(ev, side):
+    """The side's D3 ``stats.scoringConceding.<side>`` block for its own venue.
+
+    Reads the ``home`` sub-block for the home side and the ``away`` sub-block for
+    the away side, falling back to the flat pre-D3 shape."""
+    blk = mt._g(ev, "stats", "scoringConceding", side)
+    if not isinstance(blk, dict):
+        return None
+    venue = "home" if side == "home" else "away"
+    sub = blk.get(venue)
+    if isinstance(sub, dict):
+        out = dict(sub)
+        if out.get("matches") is None:
+            out["matches"] = blk.get("matches")
+        return out
+    return blk
+
+
+def season_rates(ev, side, P):
+    """§23.11 (E2) ``(scored_rate, concede_rate, n)`` from the season block, or None.
+
+    The season block measures the same quantity as the recent rows, so its
+    ``failed_to_score_rate`` maps to a scored rate (``1 - fts``) and its
+    ``clean_sheet_rate`` to a concede rate (``1 - cs``), letting each screen apply
+    its OWN bar. None when the block is absent, disabled, or under-sampled."""
+    enabled, need = _season_cfg(P)
+    if not enabled:
+        return None
+    blk = _side_season_block(ev, side)
+    if not blk:
+        return None
+    n = num(blk.get("matches"))
+    if n is None or n < need:
+        return None
+    fts, cs = num(blk.get("failed_to_score_rate")), num(blk.get("clean_sheet_rate"))
+    scored = None if fts is None else 1.0 - fts
+    conceded = None if cs is None else 1.0 - cs
+    if scored is None and conceded is None:
+        return None
+    return scored, conceded, n
+
+
+def _pool(recent_rate, recent_n, season, season_n):
+    """Pool a recent rate with the season evidence as one extra observation."""
+    if season is None:
+        return recent_rate
+    if recent_rate is None:
+        return season
+    return (recent_rate * recent_n + season * season_n) / (recent_n + season_n)
+
+
 def _h2h_oriented(ev, P, now_ts=None):
     """Oriented H2H (upcoming-home, upcoming-away) goal pairs within the window."""
     import time
@@ -298,7 +360,8 @@ def screen(c, ev, P, now_ts=None) -> dict:
             reasons.append(CONSISTENCY)
         emp()
     elif mid in ("ou_u35", "ou_u45"):
-        if mt.slump_fires(ev, P):
+        # §23.11 (E9): severe conditions pass the Under rather than veto it.
+        if not mt.conditions_under_vote(ev, P) and mt.slump_fires(ev, P):
             reasons.append(SLUMP)
         emp()
     elif mid in ("tth_o05", "tta_o05"):
@@ -312,12 +375,23 @@ def screen(c, ev, P, now_ts=None) -> dict:
         except (TypeError, ValueError):
             max_cs = 2
         backed = "home" if mid == "tth_o05" else "away"
+        other = "away" if backed == "home" else "home"
         mine = rh if backed == "home" else ra
         theirs = ra if backed == "home" else rh
         scored = sum(1 for m in mine if (_gf(m) is not None and _gf(m) >= 1))
         clean = sum(1 for m in theirs if (_ga(m) is not None and _ga(m) == 0))
         detail.update(backed_scored=scored, opp_clean_sheets=clean)
-        if not (scored >= need and clean <= max_cs):
+        fail = not (scored >= need and clean <= max_cs)
+        # §23.11 (E2): the side's season block is one extra observation per side.
+        s_back, s_opp = season_rates(ev, backed, P), season_rates(ev, other, P)
+        if not fail and s_back is not None and s_back[0] is not None and mine:
+            if _pool(scored / len(mine), len(mine), s_back[0], s_back[2]) < need / len(mine):
+                fail = True
+        if not fail and s_opp is not None and s_opp[1] is not None and theirs:
+            clean_season = 1.0 - s_opp[1]
+            if _pool(clean / len(theirs), len(theirs), clean_season, s_opp[2]) > max_cs / len(theirs):
+                fail = True
+        if fail:
             reasons.append(TEAM_BLANKS)
         emp(backed)
     elif mid == "tth_o15":
@@ -372,6 +446,15 @@ def screen(c, ev, P, now_ts=None) -> dict:
         sh, sa = scored_rate(rh), scored_rate(ra)
         ch, ca = conceded_rate(rh), conceded_rate(ra)
         detail.update(scored_home=sh, scored_away=sa, conceded_home=ch, conceded_away=ca)
+        # §23.11 (E2): the side's season block is one extra observation on both
+        # the scored and the conceded leg (same bars, sample-weighted).
+        s_h, s_a = season_rates(ev, "home", P), season_rates(ev, "away", P)
+        if s_h is not None:
+            sh = _pool(sh, len(rh), s_h[0], s_h[2])
+            ch = _pool(ch, len(rh), s_h[1], s_h[2])
+        if s_a is not None:
+            sa = _pool(sa, len(ra), s_a[0], s_a[2])
+            ca = _pool(ca, len(ra), s_a[1], s_a[2])
         if not (min(sh, sa) >= s_min and min(ch, ca) >= c_min):
             reasons.append(BTTS_FORM)
         emp()
