@@ -78,6 +78,8 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     # being dropped.
     "benter.ev_gate_flip_approved": bool,
     "corners.slip.season_shrink_min_played": int,
+    # §23.12 (2026-10-17.1): weight of the Recent10 corner group (default = families.recent_weight).
+    "corners.slip.recent10_weight": (int, float),
     "kickoff.analysis_min_minutes": (int, float),
     "kickoff.booking_min_minutes": (int, float),
     "booking.max_rounds": int,

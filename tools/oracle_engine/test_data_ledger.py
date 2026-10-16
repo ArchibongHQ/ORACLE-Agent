@@ -56,6 +56,9 @@ CONSUMER_RE = re.compile(
 #: the event-level keys the stats scrape writes next to ``stats``.
 EVENT_ROW_MARKER = "statscoverage"
 
+#: Functions that write the leaf keys of the event-level ``xg.<side>`` block.
+XG_BLOCK_PRODUCERS = ("_xg_for", "_xg_proxy_for")
+
 #: Keys the scan attributes but that are genuinely unscannable/out of contract,
 #: with the reason. Keep this list small: an entry here is a key that does NOT
 #: need a ledger entry. Empty is the healthy state — the scan only reports
@@ -97,6 +100,25 @@ def _parser_output_keys(fn: ast.FunctionDef) -> set[str]:
                     s = _literal_str(target.slice)
                     if s:
                         keys.add(s)
+        elif isinstance(node, ast.For) and isinstance(node.target, ast.Name):
+            # ``for k in ("npxg", "ppda"): out[k] = …`` — a loop over a literal
+            # tuple/list writes every literal in it (the xg advanced-metric keys
+            # are written exactly this way and were invisible to the scan).
+            if isinstance(node.iter, (ast.Tuple, ast.List)):
+                lits = [_literal_str(e) for e in node.iter.elts]
+                written = any(
+                    isinstance(sub, ast.Assign)
+                    and any(
+                        isinstance(t, ast.Subscript)
+                        and isinstance(t.slice, ast.Name)
+                        and t.slice.id == node.target.id
+                        for t in sub.targets
+                    )
+                    for sub in ast.walk(node)
+                )
+                if written:
+                    # home/away/total are record structure, not data keys.
+                    keys |= {x for x in lits if x and x not in {"home", "away", "total"}}
     return keys
 
 
@@ -160,6 +182,14 @@ def _parser_names(value: ast.AST, funcs: set[str]) -> set[str]:
     for node in ast.walk(value):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in funcs:
             out.add(node.func.id)
+        # [2026-10-17] A parser passed as a callable — ``_safe(_parse_x, doc)`` —
+        # is a producer too. The scan missed every ``_safe``-wrapped parser
+        # (``_parse_league_baselines`` among them), so ``stats.league.btts_matches``
+        # reached the sidecar with no ledger entry and no failing test.
+        if isinstance(node, ast.Call):
+            for arg in node.args:
+                if isinstance(arg, ast.Name) and arg.id in funcs:
+                    out.add(arg.id)
     return out
 
 
@@ -254,6 +284,16 @@ def scan_scraped_keys() -> dict[str, str]:
                     f"{block}.{leaf}",
                     f"output key of {name}() feeding {block} ({SCRAPER.name})",
                 )
+    # The event-level ``xg`` block is not a ``_parse_*`` output: it is built by
+    # ``_xg_for`` (the understat/fbref table) and ``_xg_proxy_for`` (the fitted
+    # goals proxy). Their keys are ledgered as ``xg.<side>.<key>`` (``<side>`` is
+    # literal: one entry covers home and away).
+    for name in XG_BLOCK_PRODUCERS:
+        fn = fn_by_name.get(name)
+        if fn is None:  # pragma: no cover - the scraper lost an xg producer
+            continue
+        for leaf in sorted(_parser_output_keys(fn) - {"home", "away"}):
+            out.setdefault(f"xg.<side>.{leaf}", f"output key of {name}() feeding the event xg block ({SCRAPER.name})")
     result = {k: v for k, v in out.items() if k not in SCAN_ALLOWLIST}
     globals()["_SCAN_CACHE"] = result
     return dict(result)
@@ -448,3 +488,52 @@ def test_report_reasons_are_short_one_liners():
             continue
         assert isinstance(reason, str) and reason.strip(), f"{entry['key']}: empty reason"
         assert "\n" not in reason, f"{entry['key']}: reason must be one line"
+
+
+# --- [2026-10-17] guard-the-guard: the two holes that hid xg.* and btts_matches ----------------
+
+_MUTANT_SCRAPER = '''
+def _parse_thing(doc):
+    out = {}
+    out["known"] = 1
+    for k in ("alpha", "beta"):
+        out[k] = 2
+    for side in ("home", "away"):
+        out[side] = {}
+    return out
+
+def _xg_for(table, team, venue=None):
+    out = {"xgf": 1.0}
+    for adv_key in ("npxg", "brand_new_metric"):
+        out[adv_key] = 1.0
+    return out
+
+def _fetch_fixture_detail(x):
+    thing = _safe(_parse_thing, doc)
+    stats["thing"] = thing
+'''
+
+
+def test_scan_sees_a_parser_passed_to_safe_and_loop_written_keys():
+    """``_safe(_parse_x, doc)`` and ``for k in (...): out[k] = …`` were invisible
+    to the scan, which is how ``stats.league.btts_matches`` and every
+    ``xg.<side>.{npxg,npxga,ppda,oppda,deep,deep_allowed}`` key shipped with no
+    ledger entry and no failing test."""
+    tree = ast.parse(_MUTANT_SCRAPER)
+    assert _parser_links(tree) == {"stats.thing": {"_parse_thing"}}
+    fn = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    keys = _parser_output_keys(fn["_parse_thing"])
+    assert {"known", "alpha", "beta"} <= keys and not ({"home", "away"} & keys)
+    assert "brand_new_metric" in _parser_output_keys(fn["_xg_for"])
+
+
+def test_a_new_xg_key_without_a_ledger_entry_fails():
+    scanned = scan_scraped_keys()
+    for key in ("xg.<side>.npxg", "xg.<side>.npxga", "xg.<side>.ppda", "xg.<side>.oppda",
+                "xg.<side>.deep", "xg.<side>.deep_allowed", "stats.league.btts_matches"):
+        assert key in scanned, f"{key} not found by the scan"
+    ledger = _ledger_by_key(load_ledger())
+    assert not [k for k in scanned if k.startswith("xg.") and k not in ledger]
+    # Simulate Sportradar/Understat adding a field: the scan key set grows, the ledger does not.
+    grown = dict(scanned, **{"xg.<side>.brand_new_metric": "mutant"})
+    assert [k for k in grown if k not in ledger] == ["xg.<side>.brand_new_metric"]

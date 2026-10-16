@@ -14,7 +14,8 @@ from .data import num
 from .devig import fair_two_way, shin_book, shin_two_way
 
 KIND = "CORNERS"
-GROUPS = ("Recent5", "SeasonTable")  # §20.2 table order
+GROUPS = ("Recent5", "Recent10", "SeasonTable")  # §20.2 table order (+ §23.12 Recent10)
+RECENT10_N = 10  # §23.12: Recent10 window (newest rows with corner counts)
 # §20.4 (market name, subject, market_id prefix, line list key)
 MARKETS = (("Corners - Over/Under", "T", "cor_t_o", "total_lines"),
            ("Home Team Total Corners", "H", "cor_h_o", "team_lines"),
@@ -75,6 +76,21 @@ def corner_groups(ev, P) -> dict:
         lh, la = clamp((v[0] + v[3]) / 2), clamp((v[1] + v[2]) / 2)
         out["Recent5"] = {"lh": lh, "la": la, "lt": lh + la, "w": P["families"]["recent_weight"],
                           "n_home": nh, "n_away": na}
+    # §23.12 (WS8) Recent10: the newest RECENT10_N rows with numeric cf/ca of
+    # stats.recentMatchDetails_long, BOTH teams; same lambda convention as Recent5.
+    means = []
+    for side in ("home", "away"):
+        rows_ = [(num(r.get("cf")), num(r.get("ca")))
+                 for r in (mt._g(st, "recentMatchDetails_long", side) or []) if isinstance(r, dict)]
+        rows_ = [r for r in rows_ if r[0] is not None and r[1] is not None][:RECENT10_N]
+        if len(rows_) < RECENT10_N:
+            means = None
+            break
+        means.append((sum(r[0] for r in rows_) / RECENT10_N, sum(r[1] for r in rows_) / RECENT10_N))
+    if means:
+        lh, la = clamp((means[0][0] + means[1][1]) / 2), clamp((means[1][0] + means[0][1]) / 2)
+        out["Recent10"] = {"lh": lh, "la": la, "lt": lh + la, "w": S["recent10_weight"],
+                           "n_home": RECENT10_N, "n_away": RECENT10_N}
     ch, ca = num(mt._g(st, "possessionValue", "home", "corners_avg")), num(mt._g(st, "possessionValue", "away", "corners_avg"))
     # §23.12 (E4): true corner sample is possessionValue.matches, standings.played the fallback.
     ph, pa = num(mt._g(st, "possessionValue", "home", "matches")), num(mt._g(st, "possessionValue", "away", "matches"))

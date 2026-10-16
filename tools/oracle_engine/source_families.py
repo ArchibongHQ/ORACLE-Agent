@@ -429,32 +429,51 @@ def drop_stale_recent(ev: dict, now: datetime, max_age_days: int) -> tuple[dict,
     ``stats.recentMatchDetails`` rows dated more than ``max_age_days`` calendar
     days before NOW are removed BEFORE any last-5 window is cut (a row exactly
     ``max_age_days`` old is kept). Undated rows are kept and counted. ``ev`` is
-    returned unchanged (same object) when nothing is dropped."""
+    returned unchanged (same object) when nothing is dropped.
+
+    §23.12 (WS8): the same age rule cleans ``stats.recentMatchDetails_long`` (the
+    Recent10 corner rows) so a team coming off a long break cannot feed months-old
+    corner counts into a "recent" group; those rows are NOT counted in
+    ``dropped`` / ``undated`` (the census keeps counting Recent5 rows only)."""
     st = stats_of(ev)
-    rm = st.get("recentMatchDetails")
-    if not isinstance(rm, dict):
-        return ev, 0, 0
     today = now.date()
-    dropped = undated = 0
-    clean = {}
-    for side, rows in rm.items():
-        if not isinstance(rows, list):
-            clean[side] = rows
-            continue
-        keep = []
-        for r in rows:
-            d = row_date(r)
-            if d is None:
-                undated += 1
-                keep.append(r)
-            elif (today - d).days > max_age_days:
-                dropped += 1
-            else:
-                keep.append(r)
-        clean[side] = keep
-    if not dropped:
+
+    def _clean(rm: Any) -> tuple[Any, int, int]:
+        dropped = undated = 0
+        clean = {}
+        for side, rows in rm.items():
+            if not isinstance(rows, list):
+                clean[side] = rows
+                continue
+            keep = []
+            for r in rows:
+                d = row_date(r)
+                if d is None:
+                    undated += 1
+                    keep.append(r)
+                elif (today - d).days > max_age_days:
+                    dropped += 1
+                else:
+                    keep.append(r)
+            clean[side] = keep
+        return clean, dropped, undated
+
+    rm, rml = st.get("recentMatchDetails"), st.get("recentMatchDetails_long")
+    new_st, dropped, undated = dict(st), 0, 0
+    changed = False
+    if isinstance(rm, dict):
+        clean, dropped, undated = _clean(rm)
+        if dropped:
+            new_st["recentMatchDetails"] = clean
+            changed = True
+    if isinstance(rml, dict):
+        clean_l, dropped_l, _ = _clean(rml)
+        if dropped_l:
+            new_st["recentMatchDetails_long"] = clean_l
+            changed = True
+    if not changed:
         return ev, 0, undated
-    return {**ev, "stats": {**st, "recentMatchDetails": clean}}, dropped, undated
+    return {**ev, "stats": new_st}, dropped, undated
 
 
 #: §23.10 (D4, rule ``level_or_no_overlap``): name affixes and team-level marker words
@@ -841,6 +860,34 @@ def fh_share(ev: dict, wiring: bool = True) -> float:
     return min(hi, max(lo, (_FAM["fh_share_prior"] * w + fh) / (w + ft)))
 
 
+#: §23.12 (2026-10-17.1, WS8) statscoverage flag -> the family it starves, with the
+#: data-quality phrase shown beside a family's not-applicable reason. The flags
+#: are the event's own ``statscoverage`` (what Sportradar says the league
+#: offers); the same flag->field promises are audited in
+#: ``tools/audit_endpoint_coverage.py::COVERAGE_FLAG_TO_FIELD``. Only an explicit
+#: ``False`` counts: an absent flag (every pre-10-17 sidecar) says nothing.
+#: ``halftimetable`` / ``secondhalftables`` / ``overunderhalftime`` feed no
+#: family (the season half-split is an auxiliary value, ``fh_share``), so they
+#: have no reason slot and are deliberately not mapped.
+COVERAGE_REASONS: dict[str, tuple[tuple[str, str], ...]] = {
+    SEASON: (("leaguetable", "league has no league table"),),
+    SEASON_VENUE: (("leaguetable", "league has no league table"),),
+    TABLE: (("leaguetable", "league has no league table"), ("formtable", "league has no form table")),
+    H2H: (("headtohead", "league has no head-to-head data"),),
+    SHOTS_PROXY: (("complexstat", "league has no detailed team statistics"),),
+}
+
+
+def coverage_reason(ev: dict, family: str) -> str | None:
+    """Data-quality phrase for ``family`` from the event's ``statscoverage`` flags
+    that are explicitly False, or None (no flags / nothing starved)."""
+    cov = ev.get("statscoverage") if isinstance(ev, dict) else None
+    if not isinstance(cov, dict):
+        return None
+    hits = [why for flag, why in COVERAGE_REASONS.get(family, ()) if cov.get(flag) is False]
+    return "; ".join(dict.fromkeys(hits)) or None
+
+
 def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
                    ratings: dict | None = None, season_min: int | None = None,
                    wiring: bool = True) -> tuple[dict, dict]:
@@ -886,6 +933,16 @@ def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
     if not wiring:
         reasons.pop(SEASON_VENUE)
         reasons.pop(SHOTS_PROXY)
+    else:
+        # §23.12 (WS8): say WHY the league cannot supply the data, from the
+        # event's statscoverage flags (normative only — the reference profile's
+        # reason strings are frozen).
+        for k in list(reasons):
+            if fams.get(k):
+                continue
+            dq = coverage_reason(ev, k)
+            if dq:
+                reasons[k] = f"{reasons[k]}; data quality: {dq}"
     return ({k: v for k, v in fams.items() if v},
             {k: why for k, why in reasons.items() if not fams.get(k)})
 

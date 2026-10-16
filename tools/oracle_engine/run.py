@@ -774,6 +774,7 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         raise
     if method_res is not None:
         mpath = out / f"method_{date}.json"
+        _stamp_odds_open(method_res, mpath)
         mtmp = out / f".method_{date}.{os.getpid()}.tmp"
         with open(mtmp, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(_sanitize(method_res), ensure_ascii=False, indent=1, allow_nan=False) + "\n")
@@ -794,6 +795,34 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     print(census_line(census), file=stdout)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census}
+
+
+def _stamp_odds_open(method_res: dict, mpath: Path) -> int:
+    """[2026-10-17 WS8 / D9] Stamp ``odds_open`` (the FIRST daily scrape's price) on each
+    candidate when ``method_<date>.json`` already exists from an earlier run of the same
+    date. The earlier file's own ``odds_open`` wins (never overwritten); else its ``odds``
+    is the first scrape's price. A first run, a candidate absent from the earlier file or
+    an unreadable earlier file stamps nothing, so the learning rows fall back to the board
+    price (``tools/settlement/learning.py``). Returns the number of candidates stamped."""
+    try:
+        prior = json.loads(Path(mpath).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return 0
+    first: dict[tuple, Any] = {}
+    for rec in (prior.get("records") or []) if isinstance(prior, dict) else []:
+        for c in (rec.get("candidates") or []) if isinstance(rec, dict) else []:
+            if isinstance(c, dict):
+                v = c.get("odds_open") if c.get("odds_open") is not None else c.get("odds")
+                if v is not None:
+                    first[(rec.get("eventId"), c.get("type_key"))] = v
+    n = 0
+    for rec in method_res.get("records") or []:
+        for c in (rec.get("candidates") or []) if isinstance(rec, dict) else []:
+            v = first.get((rec.get("eventId"), c.get("type_key"))) if isinstance(c, dict) else None
+            if v is not None:
+                c["odds_open"] = v
+                n += 1
+    return n
 
 
 def _fx_name(fx: Optional[dict]) -> Optional[str]:

@@ -81,6 +81,12 @@ PARSED_RAW_FIELDS: dict[str, set[str]] = {
     "stats_team_info.stadium": {"name", "city", "country", "capacity", "googlecoords", "pitchsize"},
     "stats_team_nextx.top": {"matches", "tournaments"},
     "stats_team_nextx.match": {"_id", "_tid", "teams", "time", "postponed", "canceled"},
+    "stats_season_teamdisciplinary.top": {"stats"},
+    "stats_season_teamdisciplinary.stats": {
+        "yellowcardsaverage", "yellowredcardsaverage", "redcardsaverage", "penaltiesawardedagainstaverage",
+    },
+    "stats_team_lastxextended.top": {"team", "matches"},
+    "stats_team_lastxextended.match": {"teams", "corners", "time", "result", "periods", "postponed", "canceled"},
 }
 
 _STADIUM_IGNORED = {
@@ -251,6 +257,36 @@ IGNORED_RAW_FIELDS: dict[str, dict[str, str]] = {
     },
 }
 
+_COUNT = "count; the per-match average is parsed"
+
+IGNORED_RAW_FIELDS.update({
+    "stats_season_teamdisciplinary.top": {"team": "team identity; the query is keyed by uid already"},
+    "stats_season_teamdisciplinary.stats": {
+        "totalmatches": "sample size; the averages are already per match",
+        "yellowcards": _COUNT, "yellowredcards": _COUNT, "redcards": _COUNT,
+        "penaltiesawardedagainst": _COUNT,
+    },
+    "stats_team_lastxextended.top": {
+        "tournaments": "competition names; not used (the match's own _tid is not read either)",
+        "uniquetournaments": "competition records; not used",
+        "realcategories": "country/category records; not used",
+    },
+    "stats_team_lastxextended.match": {
+        "_doc": META, "_doctype": META, "_rcid": META, "_sid": META, "_utid": META, "_seasonid": "season id echo",
+        "_id": "the match's own id; rows are matched by team, not by match",
+        "_tid": "tournament id; not used",
+        "bestof": "cup-tie format", "comment": "free-text goal list; goals come from result/periods",
+        "disqualified": STATE, "retired": STATE, "walkover": STATE, "tobeannounced": STATE,
+        "inlivescore": "True on every row; not a usable flag", "status": STATE,
+        "neutralground": "CANDIDATE: neutral-ground flag for the HFA term, no consumer yet",
+        "firstgoal": "CANDIDATE: which side scored first, no consumer yet",
+        "lastgoal": "CANDIDATE: which side scored last, no consumer yet",
+        "numberofperiods": "always 2", "round": "round number", "roundname": "round label",
+        "stadiumid": "stadium pointer", "week": "week number",
+        "cuproundmatchnumber": "cup-round bookkeeping", "cuproundnumberofmatches": "cup-round bookkeeping",
+    },
+})
+
 # Parsed fields the scraper builds dynamically (f-strings), so a literal "field" is not in the source.
 _DYNAMIC_PARSED = {
     "homematches": 'f"{own_key}matches"', "awaymatches": 'f"{own_key}matches"',
@@ -296,8 +332,10 @@ def _levels(fam: str, doc) -> dict[str, list[dict]]:
     elif fam == "stats_team_info":
         lv["stadium"] = [doc["stadium"]]
         lv["manager"] = [doc["manager"]]
-    elif fam == "stats_team_nextx":
+    elif fam in ("stats_team_nextx", "stats_team_lastxextended"):
         lv["match"] = doc["matches"]
+    elif fam == "stats_season_teamdisciplinary":
+        lv["stats"] = [doc["stats"]]
     return lv
 
 

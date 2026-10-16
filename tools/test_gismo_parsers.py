@@ -473,15 +473,39 @@ class TestParseDisciplinary:
         "stats": {
             "yellowcardsaverage": {"home": 4.83, "total": 3.5},
             "redcardsaverage": {"home": 0.0, "total": 0.1},
-            "foulsaverage": {"home": 12.1, "total": 11.0},
         }
     }
 
-    def test_extracts_yellow_red_fouls_for_venue(self):
+    def test_extracts_yellow_red_for_venue(self):
         out = _parse_disciplinary(self.DATA, "home")
         assert out["yellow_avg"] == 4.83
         assert out["red_avg"] == 0.0
-        assert out["fouls_avg"] == 12.1
+        assert "fouls_avg" not in out    # the endpoint has no fouls key; never faked
+
+    def test_real_capture_reads_the_real_keys_and_has_no_fouls(self):
+        """REAL stats_season_teamdisciplinary docs (live 2026-10-17): the endpoint carries
+        yellowcards / yellowredcards / redcards / penaltiesawardedagainst (+ ...average)
+        and NO fouls key, which is why fouls_avg was always empty."""
+        import json as _j
+        base = _Path(__file__).resolve().parent / "fixtures" / "gismo"
+        neo = _j.loads((base / "stats_season_teamdisciplinary_145948_574741.json").read_text(encoding="utf-8"))
+        assert not any("foul" in k for k in neo["stats"])
+        # Neo Pipil, season 145948: home yellow 2.0, away 1.5, total 1.8; penalties against
+        # home 1/3 -> 0.33, away 0.5, total 0.4; no reds, no second yellows.
+        assert _parse_disciplinary(neo, "home") == {
+            "yellow_avg": 2.0, "red_avg": 0.0, "yellowred_avg": 0.0, "penalties_against_avg": 0.33,
+            "total_avg": 2.0}
+        assert _parse_disciplinary(neo, "away") == {
+            "yellow_avg": 1.5, "red_avg": 0.0, "yellowred_avg": 0.0, "penalties_against_avg": 0.5,
+            "total_avg": 1.5}
+        ftc = _j.loads((base / "stats_season_teamdisciplinary_142776_1925.json").read_text(encoding="utf-8"))
+        # Ferencvarosi, season 142776: away yellow 2.2, red 0.0; home yellow 1.4, red 0.2 (1 red in 5 home games);
+        # total yellow 1.8 + red 0.1 = 1.9; penalties against total 0.1.
+        assert _parse_disciplinary(ftc, "home")["total_avg"] == 1.6
+        assert _parse_disciplinary(ftc, "total") is not None
+        assert _parse_disciplinary(ftc, "total") == {
+            "yellow_avg": 1.8, "red_avg": 0.1, "yellowred_avg": 0.0, "penalties_against_avg": 0.1,
+            "total_avg": 1.9}
 
     def test_total_avg_sums_yellow_and_red(self):
         out = _parse_disciplinary(self.DATA, "home")
@@ -1392,3 +1416,47 @@ class TestWs6D10UnderstatAdvanced:
 
         payload = {"teams": {"1": {"title": "X", "history": [{"h_a": "h", "xG": 1.0, "scored": 3, "date": "2026-08-01"}]}}}
         assert fetch_xg.trim_league_data(payload) == {"X": [{"h_a": "h", "date": "2026-08-01", "xG": 1.0}]}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# WS8 (2026-10-17.1) — the 6-30 lastx matches kept for the Recent10 corner group.
+# Capture: REAL stats_team_lastxextended/1925 (Ferencvarosi, live 2026-10-17),
+# trimmed to its 12 newest matches (shape untouched).
+# ══════════════════════════════════════════════════════════════════════════════
+class TestRecentMatchDetailsLong:
+    def _doc(self):
+        return _json.loads((_GISMO / "stats_team_lastxextended_1925.json").read_text(encoding="utf-8"))
+
+    def test_corner_counts_per_row_hand_computed(self):
+        from scrape_fixtures import _parse_recent_match_details_long
+        rows = _parse_recent_match_details_long(self._doc())
+        assert len(rows) == 12
+        # Venue-keyed {home, away} corners mapped to the queried team (uid 1925), newest first:
+        # m0 home 7-3, m1 home 1-7, m2 away (home 3, away 7), m3 away (11, 3), m4 away (4, 8), m5 home 5-1,
+        # m6 away (4, 9), m7 away (2, 5), m8 home 9-4, m9 away (7, 5), m10 away (2, 1), m11 away (9, 6).
+        assert [(r["cf"], r["ca"]) for r in rows] == [
+            (7, 3), (1, 7), (7, 3), (3, 11), (8, 4), (5, 1), (9, 4), (5, 2), (9, 4), (5, 7), (1, 2), (6, 9)]
+        assert rows[0]["date"] == "15/10/26" and rows[11]["date"] == "13/08/26"
+        assert sum(r["cf"] for r in rows[:10]) == 59 and sum(r["ca"] for r in rows[:10]) == 46
+
+    def test_cap_and_the_short_parser_is_untouched(self):
+        from scrape_fixtures import _parse_recent_match_details, _parse_recent_match_details_long
+        d = self._doc()
+        assert len(_parse_recent_match_details_long(d, n=4)) == 4
+        short = _parse_recent_match_details(d)
+        assert len(short) == 5 and short[0] == {
+            "venue": "home", "gf": 2.0, "ga": 1.0, "htGf": 0, "htGa": 0, "date": "15/10/26"}
+
+    def test_rows_without_corners_postponed_or_foreign_are_skipped(self):
+        from scrape_fixtures import _parse_recent_match_details_long
+        d = self._doc()
+        m = d["matches"]
+        m[0]["corners"] = None
+        m[1]["postponed"] = True
+        m[2]["teams"]["home"]["uid"] = m[2]["teams"]["away"]["uid"] = 999
+        m[2]["teams"]["home"]["_id"] = m[2]["teams"]["away"]["_id"] = 998
+        rows = _parse_recent_match_details_long(d)
+        assert len(rows) == 9        # 12 - no corners - postponed - foreign teams
+        assert rows[0] == {"cf": 3.0, "ca": 11.0, "date": "17/09/26"}
+        assert _parse_recent_match_details_long({}) is None
+        assert _parse_recent_match_details_long({"team": {"_id": 1}, "matches": []}) is None

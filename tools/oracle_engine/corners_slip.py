@@ -3,7 +3,7 @@
 Plain English: for every analysed fixture whose two teams average a lot of
 corners ("corners rich"), price the corner Overs the bookmaker offers (match
 total, home-team total, away-team total), let each corner data group (recent
-5 matches, season averages) vote green when its own chance beats the
+5 matches, recent 10 matches when the scraper kept them, season averages) vote green when its own chance beats the
 bookmaker's fair chance by 2 points, keep the Over with the most green groups
 (then the lowest odds) and pack up to 39 such legs into one slip. Corner
 Unders are never priced or booked.
@@ -33,7 +33,9 @@ _P = METHOD_PARAMS
 _CS, _FL, _G = _P["corners"]["slip"], _P["flags"], _P["gates"]
 KIND = "CORNERS"
 DESCRIPTION = "Corners Only: corners-rich fixtures, the corner Over (total / home / away) with the most green groups"
-GROUPS = ("Recent5", "SeasonTable")
+GROUPS = ("Recent5", "Recent10", "SeasonTable")
+#: §23.12 (2026-10-17.1) the Recent10 group's window: the newest 10 rows with corner counts.
+RECENT10_N = 10
 _MARKETS = (("T", "Corners - Over/Under", "cor_t_o", "total_lines"),
             ("H", "Home Team Total Corners", "cor_h_o", "team_lines"),
             ("A", "Away Team Total Corners", "cor_a_o", "team_lines"))
@@ -188,6 +190,18 @@ def corner_groups(ev: dict) -> dict:
     if None not in v and nh is not None and na is not None and min(nh, na) >= _CS["min_samples"]:
         lh, la = _clamp((v[0] + v[3]) / 2), _clamp((v[1] + v[2]) / 2)
         out["Recent5"] = dict(lh=lh, la=la, lt=lh + la, w=_P["families"]["recent_weight"], n_home=nh, n_away=na)
+    # §23.12 (WS8): Recent10 from the 6-30 lastx rows the scraper now keeps
+    # (``recentMatchDetails_long``: ``cf`` corners won, ``ca`` conceded, newest
+    # first). Same lambda convention as Recent5 (home = mean of the home side's
+    # corners won and the away side's conceded, clamped); applicable only when BOTH
+    # teams have 10 rows with corner counts. Absent key -> no group, so every
+    # sidecar scraped before 2026-10-17 prices exactly as before.
+    r10 = recent10_rows(ev)
+    if r10 is not None:
+        (hc, hl), (ac, al) = r10
+        lh, la = _clamp((hc + al) / 2), _clamp((ac + hl) / 2)
+        out["Recent10"] = dict(lh=lh, la=la, lt=lh + la, w=_CS["recent10_weight"],
+                               n_home=RECENT10_N, n_away=RECENT10_N)
     pv, sd = st.get("possessionValue") or {}, st.get("standings") or {}
     ch, ca = num((pv.get("home") or {}).get("corners_avg")), num((pv.get("away") or {}).get("corners_avg"))
     # §23.12 (E4): the true corner sample is D5's ``possessionValue.matches``;
@@ -209,6 +223,26 @@ def corner_groups(ev: dict) -> dict:
         if lh is not None:
             out["SeasonTable"] = dict(lh=lh, la=la, lt=lh + la, w=w, n_home=ph, n_away=pa, shrunk=shr)
     return out
+
+
+def recent10_rows(ev: dict) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """§23.12 (WS8) ``((home_won, home_conceded), (away_won, away_conceded))`` corner
+    means over each side's newest ``RECENT10_N`` rows of ``stats.recentMatchDetails_long``
+    that carry numeric ``cf`` and ``ca``; None unless BOTH sides have that many."""
+    try:
+        blk = (ev.get("stats") or {}).get("recentMatchDetails_long") or {}
+    except AttributeError:
+        return None
+    if not isinstance(blk, dict):
+        return None
+    means = []
+    for side in ("home", "away"):
+        rows = [(num(r.get("cf")), num(r.get("ca"))) for r in (blk.get(side) or []) if isinstance(r, dict)]
+        rows = [r for r in rows if r[0] is not None and r[1] is not None][:RECENT10_N]
+        if len(rows) < RECENT10_N:
+            return None
+        means.append((sum(r[0] for r in rows) / RECENT10_N, sum(r[1] for r in rows) / RECENT10_N))
+    return means[0], means[1]
 
 
 def league_corners_avg(ev: dict) -> float | None:

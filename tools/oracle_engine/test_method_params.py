@@ -56,6 +56,7 @@ APPROVED = {
     "corners.slip.rich_min_total": 10.0,
     "corners.slip.min_samples": 5,
     "corners.slip.season_shrink_min_played": 2,
+    "corners.slip.recent10_weight": 0.7,
     "corners.slip.g_min": 0.03,
     # §23 (2026-10-15.1, plan §4 Step 3): seven slips (renamed from slips7),
     # allow-list, profile switch; the old slips block is frozen at
@@ -292,3 +293,8 @@ def test_retired_live_mirrors_are_gone():
 def test_directive_exposes_loaded_params():
     assert D.METHOD_PARAMS == P
     assert D.METHOD_VERSION == P["METHOD_VERSION"]
+
+
+def test_recent10_weight_defaults_to_the_recent_family_weight():
+    """§23.12: the Recent10 corner group votes with the Recent5 weight until the learning loop says otherwise."""
+    assert D.METHOD_PARAMS["corners"]["slip"]["recent10_weight"] == D.METHOD_PARAMS["families"]["recent_weight"]

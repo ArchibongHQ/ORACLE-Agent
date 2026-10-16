@@ -3347,6 +3347,54 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     return out or None
 
 
+def _parse_recent_match_details_long(lastx_data: dict, n: int = 30) -> Optional[list]:
+    """[2026-10-17 WS8] The 6-30 matches `_parse_recent_match_details` throws away,
+    kept as per-match corner counts for the Recent10 corner group.
+
+    Same `stats_team_lastxextended` doc and ordering (matches[] most-recent-first,
+    live-checked 2026-10-17 on uid 1925: 30 football matches, each with
+    `corners {home, away}` keyed by venue, `teams.home/away` {_id, uid}, `time
+    {date: "dd/mm/yy"}`). A row is kept only when the queried team is one of the
+    two sides, the match was played (not postponed/canceled) and BOTH corner
+    counts are numeric; rows are never filled in. `cf` = corners the queried team
+    won, `ca` = corners it conceded (the opponent's), `date` = the match date
+    (the engine's recent-row age hygiene reads it). At most `n` rows.
+    """
+    if not lastx_data:
+        return None
+    team = lastx_data.get("team") or {}
+    team_ids = {v for v in (team.get("_id"), team.get("uid")) if v is not None}
+    matches = lastx_data.get("matches")
+    if not isinstance(matches, list) or not team_ids:
+        return None
+    out: list = []
+    for m in matches:
+        if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
+            continue
+        corners = m.get("corners")
+        if not isinstance(corners, dict):
+            continue
+        ch, ca_ = corners.get("home"), corners.get("away")
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (ch, ca_)):
+            continue
+        teams = m.get("teams") or {}
+        home, away = teams.get("home") or {}, teams.get("away") or {}
+        if home.get("_id") in team_ids or home.get("uid") in team_ids:
+            cf, conceded = float(ch), float(ca_)
+        elif away.get("_id") in team_ids or away.get("uid") in team_ids:
+            cf, conceded = float(ca_), float(ch)
+        else:
+            continue
+        row: dict = {"cf": cf, "ca": conceded}
+        tdate = ((m.get("time") or {}).get("date")) or ""
+        if tdate:
+            row["date"] = tdate
+        out.append(row)
+        if len(out) >= n:
+            break
+    return out or None
+
+
 def _scyc_has_half_time(stats: dict) -> bool:
     """True when a `stats_season_teamscoringconceding` doc carries REAL half-time
     data. Leagues without half-time scores (live: El Salvador Liga de Ascenso,
@@ -3538,11 +3586,21 @@ def _parse_season_halves(scyc_data: dict) -> Optional[dict]:
 def _parse_disciplinary(disc_data: dict, venue: str) -> Optional[dict]:
     """Cards/fouls per team from stats_season_teamdisciplinary/{seasonid}/{uid}.
 
-    Marginal goals signal (card-heavy refs → stoppages, fewer goals; many fouls →
-    set-pieces). Defensive against unverified schema: known gismo disciplinary docs
-    expose a `stats` dict with per-90 averages; we read the documented keys and
-    return None on any shape mismatch (never fabricate — see oracle_gismo_parsers).
+    Marginal goals signal (card-heavy refs → stoppages, fewer goals). Defensive
+    against unverified schema: known gismo disciplinary docs expose a `stats` dict
+    with per-match averages; we read the documented keys and return None on any
+    shape mismatch (never fabricate — see oracle_gismo_parsers).
     `venue` selects the home/away split when present, falling back to `total`.
+
+    [2026-10-17 WS8 — fouls key] Live-checked 2026-10-17 (season 145948 team
+    574741 and season 142776 team 1925, both saved under tools/fixtures/gismo/):
+    the doc's `stats` keys are `totalmatches`, `yellowcards[average]`,
+    `yellowredcards[average]`, `redcards[average]` and
+    `penaltiesawardedagainst[average]`, each `{total, home, away}`. There is NO
+    fouls key: `foulsaverage` never existed, so `fouls_avg` was always empty. It
+    is removed rather than faked (free kicks awarded are not fouls committed).
+    The real keys the endpoint does carry are read instead: `yellowred_avg` and
+    `penalties_against_avg`.
     """
     if not disc_data:
         return None
@@ -3561,7 +3619,8 @@ def _parse_disciplinary(disc_data: dict, venue: str) -> Optional[dict]:
     out: dict[str, Optional[float]] = {
         "yellow_avg": avg("yellowcardsaverage"),
         "red_avg": avg("redcardsaverage"),
-        "fouls_avg": avg("foulsaverage"),
+        "yellowred_avg": avg("yellowredcardsaverage"),
+        "penalties_against_avg": avg("penaltiesawardedagainstaverage"),
     }
     # Total-cards display figure (owner reference-screenshot request, 2026-07-20):
     # only computed when yellow is present — red defaults to 0.0 when genuinely
@@ -4748,6 +4807,15 @@ def _fetch_fixture_detail(
         recent_matches["home"] = h_rm
     if a_rm:
         recent_matches["away"] = a_rm
+    # 11b3. [2026-10-17 WS8] Matches 6-30 of the SAME lastx docs, kept as
+    # per-match corner counts (previously thrown away) for the Recent10 group.
+    recent_matches_long: dict[str, list] = {}
+    h_rml = _parse_recent_match_details_long(home_lastx)
+    a_rml = _parse_recent_match_details_long(away_lastx)
+    if h_rml:
+        recent_matches_long["home"] = h_rml
+    if a_rml:
+        recent_matches_long["away"] = a_rml
 
     # 11c. Scoring & Conceding profile (stats_season_teamscoringconceding) — the
     # richest pre-match goals subtab: BTTS rate, failed-to-score rate, half-time
@@ -5034,6 +5102,8 @@ def _fetch_fixture_detail(
         stats["recentGoals"] = recent_goals
     if recent_matches:
         stats["recentMatchDetails"] = recent_matches
+    if recent_matches_long:
+        stats["recentMatchDetails_long"] = recent_matches_long
     if scoring_conceding:
         stats["scoringConceding"] = scoring_conceding
     if disciplinary:

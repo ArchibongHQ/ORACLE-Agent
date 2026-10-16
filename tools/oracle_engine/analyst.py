@@ -118,6 +118,12 @@ def _xg_flagged(xg: Any) -> dict | None:
     [2026-10-03 R2] Tagging comes from the shared ``xg_source`` predicate, so
     the LLM packet cannot disagree with the engine about whether a row is the
     goals proxy. Return shape unchanged (``kind`` string per side).
+
+    [2026-10-17 ledger] The side dict is spread whole, so EVERY scraper xg key
+    reaches the Opus veto review through this packet — the advanced metrics the
+    selection rules do not price (``oppda``, ``deep``, ``deep_allowed``,
+    ``xagf``), the estimated-xGA tag (``xgaSrc``) and the proxy sample size
+    (``n``) included. ``contract/data_ledger.json`` points those keys here.
     """
     if not isinstance(xg, dict):
         return None
@@ -297,7 +303,8 @@ def soft_context(ev: dict) -> dict:
     items: list[tuple[str, Any]] = []
     pv = st.get("possessionValue")
     items.append(("cards", _side_vals(pv, ("yellow_cards_avg", "red_cards_avg"))))
-    items.append(("discipline", _side_vals(st.get("disciplinary"), ("fouls_avg", "total_avg", "yellow_avg", "red_avg"))))
+    items.append(("discipline", _side_vals(st.get("disciplinary"), (
+        "total_avg", "yellow_avg", "red_avg", "yellowred_avg", "penalties_against_avg"))))
     items.append(("set_pieces", _side_vals(pv, ("offsides_avg", "freekicks_avg"))))
     cond = st.get("conditions") if isinstance(st.get("conditions"), dict) else {}
     ref = cond.get("referee") if isinstance(cond.get("referee"), dict) else None
@@ -338,7 +345,9 @@ def soft_context(ev: dict) -> dict:
     items.append(("top_assister", _side_vals(st.get("topAssists"), ("top_assister_name", "top_assister_assists"),
                                              num_only=False)))
     lg = st.get("league") if isinstance(st.get("league"), dict) else {}
-    items.append(("league", {k: _num(lg.get(k)) for k in ("cards_avg", "btts_rate") if _num(lg.get(k)) is not None}))
+    # btts_matches is the sample behind btts_rate (a rate over 8 matches is not a rate over 200).
+    items.append(("league", {k: _num(lg.get(k)) for k in ("cards_avg", "btts_rate", "btts_matches")
+                             if _num(lg.get(k)) is not None}))
     facts = st.get("commentary")
     if isinstance(facts, list):
         items.append(("facts", [str(f)[:FACT_MAX_CHARS] for f in facts[:2] if f]))

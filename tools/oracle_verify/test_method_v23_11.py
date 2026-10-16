@@ -302,6 +302,11 @@ def _inject(sidecar):
         st["conditions"] = {"wind_kmh": 60, "travel_km": 3000}
         st["scoringConceding"] = {s: {s: {"failed_to_score_rate": 0.9, "clean_sheet_rate": 0.9, "matches": 10}}
                                   for s in ("home", "away")}
+        # [WS8 2026-10-17] the Recent10 rows and the statscoverage "league lacks X" flags are new keys too.
+        st["recentMatchDetails_long"] = {s: [{"cf": 9.0, "ca": 9.0, "date": "01/10/26"} for _ in range(12)]
+                                         for s in ("home", "away")}
+        ev["statscoverage"] = {**(ev.get("statscoverage") or {}), "leaguetable": False, "formtable": False,
+                               "headtohead": False, "complexstat": False}
     return out
 
 
@@ -310,3 +315,75 @@ def test_reference_replay_byte_identical_with_new_keys(sidecar, P):
     base = mt.to_output(mt.derive(copy.deepcopy(sidecar), P, "reference", now), P, include_candidates=True)
     inj = mt.to_output(mt.derive(_inject(sidecar), P, "reference", now), P, include_candidates=True)
     assert json.dumps(base, sort_keys=True, default=str) == json.dumps(inj, sort_keys=True, default=str)
+
+
+# ── WS8 statscoverage flags -> data-quality reasons (verifier mirror) ────────
+
+def test_na_reasons_from_false_statscoverage_flags(P):
+    ev = _ev()
+    ev["statscoverage"] = {"leaguetable": False, "formtable": False, "headtohead": False,
+                           "complexstat": False, "halftimetable": False}
+    aux = _fam(ev, P)[1]
+    assert aux["na_reasons"] == {
+        "Season": "league has no league table", "SeasonVenue": "league has no league table",
+        "Table": "league has no league table; league has no form table",
+        "H2H": "league has no head-to-head data",
+        "ShotsProxy": "league has no detailed team statistics"}
+
+
+def test_na_reasons_absent_for_true_flags_missing_flags_and_reference(P):
+    ev = _ev()
+    assert _fam(ev, P)[1]["na_reasons"] == {}
+    ev["statscoverage"] = {"leaguetable": True, "formtable": True}
+    assert _fam(ev, P)[1]["na_reasons"] == {}
+    ev["statscoverage"] = {"leaguetable": False}
+    assert "na_reasons" not in _fam(ev, P, wiring=False)[1]
+
+
+def test_na_reasons_skip_applicable_families(P):
+    ev = _venue_ev()
+    ev["statscoverage"] = {"leaguetable": False}
+    assert "SeasonVenue" in _fam(ev, P)[0] and "SeasonVenue" not in _fam(ev, P)[1]["na_reasons"]
+
+
+# ── WS8 Recent10 corner group (verifier mirror, hand-computed) ───────────────
+
+def _lrows(cf, ca, n=12, date="10/10/26"):
+    return [{"cf": cf, "ca": ca, "date": date} for _ in range(n)]
+
+
+def _cev(home, away):
+    return {"stats": {"recentMatchDetails_long": {"home": home, "away": away}}}
+
+
+def test_recent10_group_lambdas_and_weight(P):
+    from tools.oracle_verify import slips20 as s20
+    assert s20.GROUPS == ("Recent5", "Recent10", "SeasonTable")
+    assert P["corners"]["slip"]["recent10_weight"] == P["families"]["recent_weight"] == 0.7
+    # home won 6 / conceded 4, away won 5 / conceded 3: lh = (6+3)/2, la = (5+4)/2
+    g = s20.corner_groups(_cev(_lrows(6, 4), _lrows(5, 3)), P)["Recent10"]
+    assert (g["lh"], g["la"], g["lt"], g["w"], g["n_home"], g["n_away"]) == (4.5, 4.5, 9.0, 0.7, 10, 10)
+    # only the newest ten rows count; clamp [1.5, 12] applies
+    g = s20.corner_groups(_cev(_lrows(6, 4, 10) + _lrows(100, 100, 2), _lrows(5, 3)), P)["Recent10"]
+    assert (g["lh"], g["la"]) == (4.5, 4.5)
+    g = s20.corner_groups(_cev(_lrows(40, 40), _lrows(40, 40)), P)["Recent10"]
+    assert (g["lh"], g["la"]) == (12, 12)
+
+
+def test_recent10_absent_when_a_side_is_short_or_rows_have_no_numbers(P):
+    from tools.oracle_verify import slips20 as s20
+    assert "Recent10" not in s20.corner_groups(_cev(_lrows(6, 4), _lrows(5, 3, 9)), P)
+    assert "Recent10" not in s20.corner_groups(_cev(_lrows(6, 4, 9) + [{"cf": None, "ca": 3}], _lrows(5, 3)), P)
+    assert s20.corner_groups({"stats": {}}, P) == {}
+
+
+def test_hygiene_event_ages_out_long_rows_without_counting_them(P):
+    from datetime import date
+    ev = _cev(_lrows(6, 4, 4) + _lrows(9, 9, 8, "01/01/26"), _lrows(5, 3))
+    ev["stats"]["recentMatchDetails"] = {"home": [{"venue": "home", "date": "10/10/26"}]}
+    ev2, stale, undated = mt.hygiene_event(ev, date(2026, 10, 17), 120)
+    assert (stale, undated) == (0, 0)
+    assert len(ev2["stats"]["recentMatchDetails_long"]["home"]) == 4
+    assert len(ev["stats"]["recentMatchDetails_long"]["home"]) == 12      # input not mutated
+    from tools.oracle_verify import slips20 as s20
+    assert "Recent10" not in s20.corner_groups(ev2, P)

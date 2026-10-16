@@ -22,6 +22,8 @@ ROW SCHEMA (one JSON object per line; key = (date, eventId, type_key))
     h2h_p_raw
     closing_odds, closing_seen_at, closing_source ("capture" | "legacy_snapshot")
     clv                  odds / closing_odds - 1   (null when either price is missing)
+    odds_open            the first daily scrape's price of this candidate: the engine stamps it on a RE-run
+                         of the same date (`run._stamp_odds_open`); a first run has none, so it is `odds`
     movement             (open - close) / open, the market's own line movement (WS6 D9)
     outcome              1 win | 0 loss | "push" | "half_win" | "half_loss" | null (ungradable)
     score, result_source, unsettleable_reason
@@ -159,6 +161,9 @@ def _cand_row(rec: dict, cand: dict, date: str, method: dict, picks: dict[str, s
         "ev_gate": _num(cand.get("ev_gate")),
         "push": _num(cand.get("push")),
         "odds": _num(cand.get("odds")),
+        # WS6 D9: the earliest scrape's price when the engine stamped one, else the board price.
+        "odds_open": _num(cand.get("odds_open")) if _num(cand.get("odds_open")) is not None
+        else _num(cand.get("odds")),
         "selectable": cand.get("selectable"),
         "restricted": bool(cand.get("restricted")),
         "groups": cand.get("groups"),
@@ -248,7 +253,7 @@ def build_rows(
             row.update(
                 closing_odds=close_odds, closing_seen_at=seen, closing_source=source,
                 clv=clv_ratio(row["odds"], close_odds),
-                movement=movement(row["odds"], close_odds), outcome=outcome,
+                movement=movement(row["odds_open"], close_odds), outcome=outcome,
                 score=f"{res.home_goals}-{res.away_goals}", result_source=res.source,
                 unsettleable_reason=reason,
             )

@@ -163,6 +163,11 @@ def _inject(events):
         st["availability"] = {"home": {"keyPlayerPresent": 0, "missing_usual_starters": 4}}
         st["conditions"] = {"wind_kmh": 60, "travel_km": 3000}
         st["teamProfiles"] = {"away": {"manager_days": 3}}
+        # [WS8 2026-10-17] the Recent10 rows and the statscoverage "league lacks X" flags are new keys too.
+        st["recentMatchDetails_long"] = {s: [{"cf": 9.0, "ca": 9.0, "date": "01/10/26"} for _ in range(12)]
+                                         for s in ("home", "away")}
+        ev["statscoverage"] = {**(ev.get("statscoverage") or {}), "leaguetable": False, "formtable": False,
+                               "headtohead": False, "complexstat": False}
         st["scoringConceding"] = {s: {s: {"failed_to_score_rate": 0.9, "clean_sheet_rate": 0.9, "matches": 10}}
                                   for s in ("home", "away")}
         for side in ("home", "away"):
@@ -445,7 +450,7 @@ def _rich_ev():
             "stats": {
                 "possessionValue": {"home": {"yellow_cards_avg": 2.1, "offsides_avg": 1.5, "freekicks_avg": 12.0},
                                     "away": {"yellow_cards_avg": 1.4}},
-                "disciplinary": {"home": {"fouls_avg": 13.2}},
+                "disciplinary": {"home": {"penalties_against_avg": 0.4, "yellowred_avg": 0.0}},
                 "conditions": {"referee": {"name": "J. Doe", "id": 7}, "wind_kmh": 22.0},
                 "teamProfiles": {"home": {"manager": "M. One", "manager_days": 12}},
                 "venue": {"capacity": 12500, "pitchsize": {"x": 105, "y": 68}},
@@ -459,7 +464,7 @@ def test_soft_context_carries_the_fields_and_respects_the_cap():
     assert ctx["referee"]["name"] == "J. Doe"
     assert ctx["managers"]["home"] == {"manager": "M. One", "manager_days": 12}
     assert ctx["venue"] == {"capacity": 12500.0, "pitch": "105x68"}
-    assert ctx["cards"]["home"]["yellow_cards_avg"] == 2.1 and ctx["discipline"]["home"]["fouls_avg"] == 13.2
+    assert ctx["cards"]["home"]["yellow_cards_avg"] == 2.1 and ctx["discipline"]["home"] == {"penalties_against_avg": 0.4, "yellowred_avg": 0.0}
     assert len(json.dumps(ctx, sort_keys=True, ensure_ascii=False, separators=(",", ":"))) <= AN.CONTEXT_MAX_CHARS
     many = _rich_ev()
     many["stats"]["commentary"] = ["x" * 400] * 5
@@ -496,3 +501,58 @@ def test_data_reach_lists_consumers():
     for want in ("family:SeasonVenue", "family:ShotsProxy", "context:travel", "family:fh_share",
                  "family:league_mu_direct", "screen:conditions_under_vote", "analyst:conditions"):
         assert want in labels, want
+
+
+def test_soft_context_league_block_carries_the_btts_sample_size():
+    ev = _rich_ev()
+    ev["stats"]["league"] = {"btts_rate": 0.55, "btts_matches": 120, "cards_avg": 4.2}
+    assert AN.soft_context(ev)["league"] == {"cards_avg": 4.2, "btts_rate": 0.55, "btts_matches": 120.0}
+
+
+# ── WS8 statscoverage flags as data-quality not-applicable reasons ───────────
+
+def _cov_ev(**flags):
+    ev = _ev()
+    ev["statscoverage"] = flags
+    return ev
+
+
+def test_statscoverage_false_flags_extend_the_not_applicable_reasons():
+    ev = _cov_ev(leaguetable=False, formtable=False, headtohead=False, complexstat=False,
+                 halftimetable=False, secondhalftables=False)
+    fams, why = SF.build_families(ev, 1.35, NOW)
+    assert not fams
+    assert why[SF.SEASON].endswith("; data quality: league has no league table")
+    assert why[SF.SEASON_VENUE].endswith("; data quality: league has no league table")
+    assert why[SF.TABLE] == ("Season not applicable or points missing; data quality: "
+                             "league has no league table; league has no form table")
+    assert why[SF.H2H].endswith("; data quality: league has no head-to-head data")
+    assert why[SF.SHOTS_PROXY].endswith("; data quality: league has no detailed team statistics")
+    assert "data quality" not in why[SF.RECENT] and "data quality" not in why[SF.XG]
+
+
+def test_statscoverage_true_missing_or_null_adds_nothing():
+    base = SF.build_families(_ev(), 1.35, NOW)[1]
+    assert SF.build_families(_cov_ev(leaguetable=True, formtable=True), 1.35, NOW)[1] == base
+    assert SF.build_families(_cov_ev(), 1.35, NOW)[1] == base
+    ev = _ev()
+    ev["statscoverage"] = None
+    assert SF.build_families(ev, 1.35, NOW)[1] == base
+
+
+def test_statscoverage_reason_never_on_an_applicable_family_or_the_reference_profile():
+    ev = _full_new_keys_ev()
+    ev["statscoverage"] = {"leaguetable": False, "formtable": False, "headtohead": False}
+    fams, why = SF.build_families(ev, 1.35, NOW)
+    assert SF.SEASON in fams and SF.SEASON not in why          # applicable: no reason at all
+    assert "data quality" in why[SF.H2H]                       # H2H has no meetings here
+    _, ref_why = SF.build_families(ev, 1.35, NOW, wiring=False)
+    assert all("data quality" not in v for v in ref_why.values())
+
+
+def test_statscoverage_reason_reaches_the_method_census_view():
+    from tools.oracle_engine import directive_select as DS
+    fams, why = SF.build_families(_cov_ev(headtohead=False), 1.35, NOW)
+    view = DS._fam_view(fams, why)
+    assert view[SF.H2H]["applicable"] is False
+    assert "league has no head-to-head data" in view[SF.H2H]["reason_if_not"]

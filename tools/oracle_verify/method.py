@@ -716,29 +716,43 @@ def hygiene_event(ev, now_date, max_age_days):
     """§23.10 D4: ``(ev', stale, undated)``. Rows of ``stats.recentMatchDetails``
     whose calendar age ``(NOW date - row date).days`` exceeds ``max_age_days`` are
     removed BEFORE any last-n window is cut (age exactly ``max_age_days`` kept);
-    undated rows are kept and counted. ``ev`` itself is never mutated."""
+    undated rows are kept and counted. ``ev`` itself is never mutated.
+
+    §23.12 (WS8): ``stats.recentMatchDetails_long`` (the Recent10 corner rows) is
+    cleaned by the same age rule but is not counted in ``stale`` / ``undated``."""
     st = ev.get("stats") if isinstance(ev.get("stats"), dict) else None
     rm = (st or {}).get("recentMatchDetails")
-    if not isinstance(rm, dict):
+    rml = (st or {}).get("recentMatchDetails_long")
+    if not isinstance(rm, dict) and not isinstance(rml, dict):
         return ev, 0, 0
+
+    def clean_block(block):
+        stale = undated = 0
+        clean = {}
+        for side, rows in block.items():
+            if not isinstance(rows, list):
+                clean[side] = rows
+                continue
+            keep = []
+            for row in rows:
+                d = recent_row_date(row)
+                if d is None:
+                    undated += 1
+                    keep.append(row)
+                elif (now_date - d).days > max_age_days:
+                    stale += 1
+                else:
+                    keep.append(row)
+            clean[side] = keep
+        return clean, stale, undated
+
+    new_st = dict(st)
     stale = undated = 0
-    clean = {}
-    for side, rows in rm.items():
-        if not isinstance(rows, list):
-            clean[side] = rows
-            continue
-        keep = []
-        for row in rows:
-            d = recent_row_date(row)
-            if d is None:
-                undated += 1
-                keep.append(row)
-            elif (now_date - d).days > max_age_days:
-                stale += 1
-            else:
-                keep.append(row)
-        clean[side] = keep
-    return dict(ev, stats=dict(st, recentMatchDetails=clean)), stale, undated
+    if isinstance(rm, dict):
+        new_st["recentMatchDetails"], stale, undated = clean_block(rm)
+    if isinstance(rml, dict):
+        new_st["recentMatchDetails_long"] = clean_block(rml)[0]
+    return dict(ev, stats=new_st), stale, undated
 
 
 def recent_rows(ev, side, n):
@@ -1035,6 +1049,20 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
             fams["ShotsProxy"] = {"lh": max(floor, shrink(rh_, rows["home"][2], mu, k)),
                                   "la": max(floor, shrink(ra_, rows["away"][2], mu, k)),
                                   "w": F["shots_proxy_weight"], "n": min(rows["home"][2], rows["away"][2])}
+
+    # §23.12 (WS8): the data-quality reason for each absent family, from the
+    # event's statscoverage flags that are explicitly False (normative only).
+    if wiring:
+        cov = ev.get("statscoverage") if isinstance(ev.get("statscoverage"), dict) else {}
+        starved = {"Season": ("leaguetable",), "SeasonVenue": ("leaguetable",),
+                   "Table": ("leaguetable", "formtable"), "H2H": ("headtohead",),
+                   "ShotsProxy": ("complexstat",)}
+        phrase = {"leaguetable": "league has no league table", "formtable": "league has no form table",
+                  "headtohead": "league has no head-to-head data",
+                  "complexstat": "league has no detailed team statistics"}
+        aux["na_reasons"] = {fam: "; ".join(phrase[f] for f in flags if cov.get(f) is False)
+                             for fam, flags in starved.items()
+                             if fam not in fams and any(cov.get(f) is False for f in flags)}
 
     # first-half share (§3.9) — §23.12 (E2): a season half-split wins when present.
     W = F["fh_share_prior_weight"]

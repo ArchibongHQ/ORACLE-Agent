@@ -127,6 +127,13 @@
     "where": "tools/oracle_engine/analyst.py::soft_context"
   },
   {
+    "key": "stats.conditions.pitchcondition",
+    "source_query": "match_info/{mid} (match)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Raw Sportradar condition code/value from match_info; the method reads the derived weather_code / wind_kmh / temp_c forecast fields, never this raw code."
+  },
+  {
     "key": "stats.conditions.precip_mm",
     "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
     "consumer": "analyst",
@@ -145,6 +152,13 @@
     "where": "tools/oracle_engine/analyst.py::soft_context"
   },
   {
+    "key": "stats.conditions.temperature",
+    "source_query": "match_info/{mid} (match)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Raw Sportradar condition code/value from match_info; the method reads the derived weather_code / wind_kmh / temp_c forecast fields, never this raw code."
+  },
+  {
     "key": "stats.conditions.travel_km",
     "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
     "consumer": [
@@ -154,6 +168,13 @@
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
+    "key": "stats.conditions.weather",
+    "source_query": "match_info/{mid} (match)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Raw Sportradar condition code/value from match_info; the method reads the derived weather_code / wind_kmh / temp_c forecast fields, never this raw code."
+  },
+  {
     "key": "stats.conditions.weather_code",
     "source_query": "match_info/{mid} weather — scraper key lands with WS6 D8",
     "consumer": [
@@ -161,6 +182,13 @@
       "analyst"
     ],
     "where": "tools/oracle_engine/source_families.py::conditions_under_vote"
+  },
+  {
+    "key": "stats.conditions.wind",
+    "source_query": "match_info/{mid} (match)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Raw Sportradar condition code/value from match_info; the method reads the derived weather_code / wind_kmh / temp_c forecast fields, never this raw code."
   },
   {
     "key": "stats.conditions.wind_kmh",
@@ -217,7 +245,7 @@
     "where": "tools/oracle_engine/analyst.py::soft_context"
   },
   {
-    "key": "stats.disciplinary.fouls_avg",
+    "key": "stats.disciplinary.penalties_against_avg",
     "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
     "consumer": "analyst",
     "where": "tools/oracle_engine/analyst.py::soft_context"
@@ -236,6 +264,12 @@
   },
   {
     "key": "stats.disciplinary.yellow_avg",
+    "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.disciplinary.yellowred_avg",
     "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
     "consumer": "analyst",
     "where": "tools/oracle_engine/analyst.py::soft_context"
@@ -359,6 +393,12 @@
       "family:Season"
     ],
     "where": "tools/oracle_engine/source_families.py::direct_league_mu"
+  },
+  {
+    "key": "stats.league.btts_matches",
+    "source_query": "stats_season_fixtures/{seasonid} (finished matches)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
   },
   {
     "key": "stats.league.btts_rate",
@@ -873,6 +913,30 @@
     "where": "tools/oracle_engine/source_families.py::fam_recent"
   },
   {
+    "key": "stats.recentMatchDetails_long",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-30 kept)",
+    "consumer": "corners:Recent10",
+    "where": "tools/oracle_engine/corners_slip.py::recent10_rows"
+  },
+  {
+    "key": "stats.recentMatchDetails_long.ca",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-30 kept)",
+    "consumer": "corners:Recent10",
+    "where": "tools/oracle_engine/corners_slip.py::recent10_rows"
+  },
+  {
+    "key": "stats.recentMatchDetails_long.cf",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-30 kept)",
+    "consumer": "corners:Recent10",
+    "where": "tools/oracle_engine/corners_slip.py::recent10_rows"
+  },
+  {
+    "key": "stats.recentMatchDetails_long.date",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-30 kept)",
+    "consumer": "screen:recent_row_age_hygiene",
+    "where": "tools/oracle_engine/source_families.py::row_date"
+  },
+  {
     "key": "stats.scoringConceding",
     "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
     "consumer": "screen:season_rates",
@@ -1095,6 +1159,20 @@
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
+    "key": "stats.teamProfiles.awayjersey",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club kit descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.awayjersey2",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club kit descriptor; display only, never a number."
+  },
+  {
     "key": "stats.teamProfiles.base",
     "source_query": "stats_team_info/{uid}",
     "consumer": "report",
@@ -1123,6 +1201,27 @@
     "reason": "Club identity/kit/stadium descriptor; display only, never a number."
   },
   {
+    "key": "stats.teamProfiles.gkjersey",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club kit descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.hashtag",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club social/matchup label; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.homejersey",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club kit descriptor; display only, never a number."
+  },
+  {
     "key": "stats.teamProfiles.manager",
     "source_query": "stats_team_info/{uid}",
     "consumer": "analyst",
@@ -1145,6 +1244,13 @@
     "reason": "Appointment timestamp; the method reads the derived manager_days."
   },
   {
+    "key": "stats.teamProfiles.matchup",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club social/matchup label; display only, never a number."
+  },
+  {
     "key": "stats.teamProfiles.name",
     "source_query": "stats_team_info/{uid}",
     "consumer": "report",
@@ -1164,6 +1270,13 @@
     "consumer": "report",
     "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
     "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.twitter",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club social/matchup label; display only, never a number."
   },
   {
     "key": "stats.teamProfiles.type",
@@ -1228,6 +1341,20 @@
     "where": "tools/oracle_engine/analyst.py::soft_context"
   },
   {
+    "key": "stats.venue.city",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Stadium identity label; display only (the method reads capacity, pitch size and coordinates)."
+  },
+  {
+    "key": "stats.venue.country",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Stadium identity label; display only (the method reads capacity, pitch size and coordinates)."
+  },
+  {
     "key": "stats.venue.googlecoords",
     "source_query": "match_info/{mid} (stadium)",
     "consumer": "report",
@@ -1247,6 +1374,13 @@
     "consumer": "report",
     "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
     "reason": "Stadium coordinates; the scraper turns them into conditions.travel_km / altitude_m, which the method reads."
+  },
+  {
+    "key": "stats.venue.name",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Stadium identity label; display only (the method reads capacity, pitch size and coordinates)."
   },
   {
     "key": "stats.venue.pitchsize",
@@ -1303,5 +1437,101 @@
     "source_query": "derived (enrichment pass)",
     "consumer": "family:xG(real)",
     "where": "tools/oracle_engine/source_families.py::fam_xg"
+  },
+  {
+    "key": "xg.<side>.deep",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::_xg_flagged"
+  },
+  {
+    "key": "xg.<side>.deep_allowed",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::_xg_flagged"
+  },
+  {
+    "key": "xg.<side>.n",
+    "source_query": "derived (fitted goals proxy, enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::_xg_flagged"
+  },
+  {
+    "key": "xg.<side>.npxg",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:xG(real)",
+    "where": "tools/oracle_engine/source_families.py::xg_side_pair"
+  },
+  {
+    "key": "xg.<side>.npxga",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:xG(real)",
+    "where": "tools/oracle_engine/source_families.py::xg_side_pair"
+  },
+  {
+    "key": "xg.<side>.npxgf",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:xG(real)",
+    "where": "tools/oracle_engine/source_families.py::xg_side_pair"
+  },
+  {
+    "key": "xg.<side>.oppda",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::_xg_flagged"
+  },
+  {
+    "key": "xg.<side>.ppda",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "context:press",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "xg.<side>.src",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:xG(real)",
+    "where": "tools/oracle_engine/source_families.py::xg_side_pair"
+  },
+  {
+    "key": "xg.<side>.venueN",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:indep_model(S4-xG)",
+    "where": "tools/oracle_engine/oracle_indep_model.py::estimate_lambdas"
+  },
+  {
+    "key": "xg.<side>.venueXga",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:indep_model(S4-xG)",
+    "where": "tools/oracle_engine/oracle_indep_model.py::estimate_lambdas"
+  },
+  {
+    "key": "xg.<side>.venueXgf",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:indep_model(S4-xG)",
+    "where": "tools/oracle_engine/oracle_indep_model.py::estimate_lambdas"
+  },
+  {
+    "key": "xg.<side>.xagf",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::_xg_flagged"
+  },
+  {
+    "key": "xg.<side>.xga",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:xG(real)",
+    "where": "tools/oracle_engine/source_families.py::xg_side_pair"
+  },
+  {
+    "key": "xg.<side>.xgaSrc",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::_xg_flagged"
+  },
+  {
+    "key": "xg.<side>.xgf",
+    "source_query": "derived (understat / fbref xG table, enrichment pass)",
+    "consumer": "family:xG(real)",
+    "where": "tools/oracle_engine/source_families.py::xg_side_pair"
   }
 ]

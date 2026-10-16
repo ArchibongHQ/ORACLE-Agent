@@ -340,6 +340,13 @@ export interface SportyBetStats {
     home?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
     away?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
   } | null;
+  /** [2026-10-17 WS8] Matches 6-30 of the same lastx docs as corner rows (newest
+   *  first): `cf` corners won, `ca` conceded, `date` dd/mm/yy. Read by the
+   *  Python Recent10 corner group; the TS engine does not use it. */
+  recentMatchDetails_long?: {
+    home?: Array<{ cf: number; ca: number; date?: string }> | null;
+    away?: Array<{ cf: number; ca: number; date?: string }> | null;
+  } | null;
   /** [2026-08-30 W2] Per-match last-5 details (most-recent-first, venue-keyed
    *  to the team) from stats_team_lastxextended — the same docs as recentGoals.
    *  Feeds the doc-exact DRI (clean-sheet rate last-5 home/away) and the
@@ -381,8 +388,8 @@ export interface SportyBetStats {
    *  total_avg [2026-07-20] is a display-only sum (yellow_avg+red_avg),
    *  computed only when yellow_avg is present. */
   disciplinary?: {
-    home?: { yellow_avg?: number; red_avg?: number; fouls_avg?: number; total_avg?: number } | null;
-    away?: { yellow_avg?: number; red_avg?: number; fouls_avg?: number; total_avg?: number } | null;
+    home?: SportyBetDisciplinarySide | null;
+    away?: SportyBetDisciplinarySide | null;
   } | null;
   /** League-position trend (stats_season_teampositionhistory) — momentum signal.
    *  trend>0 = climbing (lower position number = better). Advisory. */
@@ -613,6 +620,19 @@ export interface SportyBetPossessionSide {
 }
 
 /** [WS6 D2] League-position history. */
+/** One side of `stats.disciplinary` (stats_season_teamdisciplinary). `fouls_avg` is
+ *  DEPRECATED: the endpoint has no fouls key (live-checked 2026-10-17), so it is
+ *  never set; `yellowred_avg` / `penalties_against_avg` are the keys it does carry. */
+export interface SportyBetDisciplinarySide {
+  yellow_avg?: number;
+  red_avg?: number;
+  yellowred_avg?: number;
+  penalties_against_avg?: number;
+  /** @deprecated never populated; kept so older report code keeps compiling. */
+  fouls_avg?: number;
+  total_avg?: number;
+}
+
 export interface SportyBetPositionHistorySide {
   current?: number;
   best?: number;

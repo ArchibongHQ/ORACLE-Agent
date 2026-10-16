@@ -151,9 +151,9 @@ Separate from the fixture-listing scrape above: once a fixture is on `today.txt`
 | 8 | `gismo/stats_season_fixtures/{season_id}` | `_parse_rest_congestion()` | `stats.congestion.{home,away}` |
 | 9 | `gismo/match_funfacts/{mid}` | `_parse_funfacts()` | `stats.commentary` |
 | 10 | `gismo/stats_season_uniqueteamstats/{season_id}` | `_parse_possession_value()` | `stats.possessionValue.{home,away}` — shots/corners/possession |
-| 11 | `gismo/stats_team_lastxextended/{home_id}` and `/{away_id}` | `_parse_recent_form_corners()`/`_parse_recent_form_goals()` | `stats.recentCorners`/`recentCornersAgainst`/`recentGoals` |
+| 11 | `gismo/stats_team_lastxextended/{home_id}` and `/{away_id}` | `_parse_recent_form_corners()`/`_parse_recent_form_goals()`/`_parse_recent_match_details()` (+ **`_parse_recent_match_details_long()` [2026-10-17]**: matches 6-30 kept as `{cf, ca, date}` corner rows) | `stats.recentCorners`/`recentCornersAgainst`/`recentGoals`/`recentMatchDetails` (+ `recentMatchDetails_long`, read by the Recent10 corner group) |
 | 12 | `gismo/stats_season_teamscoringconceding/{season_id}/{uid}/10` (×2) | `_parse_scoring_conceding()` | `stats.scoringConceding.{home,away}` |
-| 13 | `gismo/stats_season_teamdisciplinary/{season_id}/{uid}` (×2) | `_parse_disciplinary()` | `stats.disciplinary.{home,away}` — yellow/red/fouls_avg, **total_avg [2026-07-20]** |
+| 13 | `gismo/stats_season_teamdisciplinary/{season_id}/{uid}` (×2) | `_parse_disciplinary()` | `stats.disciplinary.{home,away}` — yellow_avg/red_avg/**total_avg [2026-07-20]**, **yellowred_avg/penalties_against_avg [2026-10-17]**. There is NO fouls key on this endpoint (live-checked 2026-10-17: `foulsaverage` never existed, `fouls_avg` was always empty and is removed) |
 | 14 | `gismo/stats_season_teampositionhistory/{season_id}/{uid}` (×2) | `_parse_position_history()` | `stats.positionHistory.{home,away}` |
 | 15 | `gismo/stats_season_topgoals/{season_id}` | `_parse_top_goals()` | `stats.topGoals.{home,away}` |
 | 16 | `gismo/stats_team_squad/{home_uid}` and `/{away_uid}` **[new, 2026-07-20]** | `_parse_squad_averages()` | `stats.squadAverages.{home,away}` — avg_age/avg_height_cm/avg_weight_kg |
@@ -178,8 +178,10 @@ Separate from the fixture-listing scrape above: once a fixture is on `today.txt`
 | D6 availability | rows 17–19 above | see table above |
 | D7 next match | row 20 above | `rotation_risk` only when BOTH tournament ids are known |
 | D8 conditions | row 21 above | `stats.conditions.*` |
-| D9 line movement | no scraper change: `tools/settlement/learning.py::movement()` = (odds - closing)/odds on the learning row's `odds` (the analysed board price). A persisted `odds_open` snapshot is NOT written by the scraper yet | `learning row.movement` |
+| D9 line movement | no scraper change. The ENGINE stamps `odds_open` on each candidate when it re-runs a date whose `method_<date>.json` exists (`run._stamp_odds_open`: the earlier file's `odds_open`, else its `odds`; never overwritten; a first run stamps nothing). `tools/settlement/learning.py::build_rows` stores `odds_open` (stamp, else the board price) and `movement = (odds_open - closing)/odds_open`. Limit: the 'first scrape' is the first run that wrote a method file for that date | `learning row.{odds_open,movement}` |
 | D10 Understat advanced | `tools/fetch_xg.py --advanced-only` (`understat.com/getLeagueData/{slug}/{season}`, plain HTTP, six leagues EPL/La_liga/Bundesliga/Serie_A/Ligue_1/RFPL) -> `.tmp/xg/understat_adv_*.json` -> `build_xg_table.py` (rolling window) | `xg.<side>.{npxg,npxga,ppda,oppda,deep,deep_allowed}`; absent for every other league, never estimated |
+
+**statscoverage as a data-quality reason [2026-10-17]:** the event's `statscoverage` flags (`leaguetable`, `formtable`, `headtohead`, `complexstat`) that are explicitly False are appended to a non-applicable family's reason in the method census (engine `source_families.COVERAGE_REASONS`, verifier `aux["na_reasons"]`). The ledger scan (`test_data_ledger.py`) also follows `_safe(_parse_x, ...)` parsers, loop-written keys and the event `xg.<side>.*` block.
 
 **Caching:** season-level docs (`stats_season_x/{season}`, one slash) are memoised per run by `_gismo_doc`; the new season doc `stats_season_injuries` rides on that. Per-team docs (position history, scoring/conceding, nextx, averagesquad) are not repeated per season. Each new block is wrapped in `_safe()` so one parser failure never nulls a fixture's odds/stats.
 
