@@ -1896,6 +1896,7 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
         # unfitted ("auto"), else EV on c (then ev_pick == ev_gate).
         q_gate = c["p_vote"] if vote_src else c["c"]
         c["ev_gate_source"] = "p_vote" if vote_src else "c"
+        c["p_gate"] = q_gate                      # §23.11 (D1): the staking probability
         c["ev_pick"] = q_gate * (1 - c["push"]) * o_book + c["push"] - 1
         c["gate_ev"] = c["ev_pick"] >= G_["ev_min"]
         if prof.get("ev_gate_picks", True):  # §19.3: computed + displayed, not a pick gate when off
@@ -2357,6 +2358,8 @@ def cand_record(c, with_rows=True):
         out.update(c=c["c"], ev_gate=c["ev_gate"])
     if "ev_pick" in c:  # §23.10 D3 (amended): the value the pick gate tests
         out.update(ev_pick=c["ev_pick"], ev_gate_source=c["ev_gate_source"])
+        if c.get("p_gate") is not None:  # §23.11 (D1): the probability it came from
+            out["p_gate"] = c["p_gate"]
     if "dc12_screen" in c:
         out["dc12_screen"] = c["dc12_screen"]
     if c.get("low_odds_extension"):
@@ -2435,7 +2438,7 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
                 k: cl[k] for k in ("cat", "side", "odds", "fair", "p", "edge", "green", "opposing", "applicable",
                                    "p_vote", "w", "shrink_class", "edge_val",
                                    "green_groups", "opposing_groups", "applicable_groups", "ev_gate",
-                                   "ev_pick", "ev_gate_source",
+                                   "ev_pick", "ev_gate_source", "p_gate",
                                    "why_rejected") if k in cl}
             if seven and cl is not None:
                 # seven_choose already stored why_rejected + the §7.4 closest
@@ -2837,7 +2840,7 @@ def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
     gate_edge = g >= G_["edge_min"]
     gate_veto = abs(g) <= G_["veto_abs_gap"]
     gates = gate_p and gate_edge and gate_veto
-    cc_map = {"c": None, "ev_gate": None, "gate_ev": True}
+    cc_map = {"c": None, "ev_gate": None, "gate_ev": True, "p_gate": None}
     if prof.get("ev_gate"):
         # §16.6/§17.1: c from the value probability and the Shin fair, EV_gate at
         # the booked odds; a pick gate only with benter.ev_gate_picks (§19.3).
@@ -2846,7 +2849,8 @@ def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
         o_book = (cc.get("book_as") or {}).get("odds") or cc["odds"]
         vote_src = ev_gate_on_vote(prof, bent)  # §23.10 D3 (push 0 on corner lines)
         cc_map["ev_gate"] = cc_map["c"] * o_book - 1  # §16.6 EV on c (display)
-        cc_map["ev_pick"] = (p_vote if vote_src else cc_map["c"]) * o_book - 1
+        cc_map["p_gate"] = p_vote if vote_src else cc_map["c"]  # §23.11 (D1) staking probability
+        cc_map["ev_pick"] = cc_map["p_gate"] * o_book - 1
         cc_map["ev_gate_source"] = "p_vote" if vote_src else "c"
         cc_map["gate_ev"] = cc_map["ev_pick"] >= G_["ev_min"]
         if prof.get("ev_gate_picks", True):
@@ -2895,7 +2899,7 @@ def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
                    if str(cc["selection_desc"]).startswith("Over ") else None, "gb": None}}
     if prof.get("ev_gate"):
         c.update(c=cc_map["c"], ev_gate=cc_map["ev_gate"], ev_pick=cc_map["ev_pick"],
-                 ev_gate_source=cc_map["ev_gate_source"])
+                 ev_gate_source=cc_map["ev_gate_source"], p_gate=cc_map["p_gate"])
     return c
 
 

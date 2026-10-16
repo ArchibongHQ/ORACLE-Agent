@@ -41,15 +41,22 @@ def _write(obj) -> Path:
     return f
 
 
-def rec(i, *, league="L1", tier="STRONG", c=0.6, odds=2.0, ev_gate=0.2, push=0.0, status="PICK", pos=None):
+def rec(i, *, league="L1", tier="STRONG", c=0.6, odds=2.0, ev_gate=0.2, push=0.0, status="PICK", pos=None,
+        ev_pick=None, p_gate=None):
+    pick = {
+        "tier": tier, "cat": "Over/Under", "side": "Over 2.5", "type_key": f"Over/Under Over 2.5 {i}",
+        "odds": odds, "book_as": {"odds": odds}, "c": c, "p": c, "fair": 0.45, "push": push,
+        "ev_gate": ev_gate, "rank": {"position": pos if pos is not None else i},
+    }
+    if ev_pick is not None:                # §23.11 (D1): the pick-gate EV / probability
+        pick["ev_pick"] = ev_pick
+        pick["ev_gate_source"] = "p_vote"
+    if p_gate is not None:
+        pick["p_gate"] = p_gate
     return {
         "eventId": f"sr:match:{i}", "home": f"H{i}", "away": f"A{i}", "league": league,
         "leagueId": f"sr:t:{league}", "kickoff_utc": "2026-10-11T15:00:00Z", "status": status,
-        "pick": {
-            "tier": tier, "cat": "Over/Under", "side": "Over 2.5", "type_key": f"Over/Under Over 2.5 {i}",
-            "odds": odds, "book_as": {"odds": odds}, "c": c, "p": c, "fair": 0.45, "push": push,
-            "ev_gate": ev_gate, "rank": {"position": pos if pos is not None else i},
-        },
+        "pick": pick,
     }
 
 
@@ -93,6 +100,23 @@ def test_negative_or_missing_ev_gate_is_skipped():
                        params(), 100.0)
     assert [s["eventId"] for s in pl["stakes"]] == ["sr:match:2"]  # ev_gate == 0 passes (>= ev_min)
     assert {s["reason"] for s in pl["skipped"]} == {"EV_GATE_NEGATIVE", "NO_EV_GATE"}
+
+
+def test_pick_gate_ev_decides_the_stake_not_the_calibrated_ev():
+    """§23.11 (D1): a leg that passed the gate on p_vote (`ev_pick` > 0) is staked even
+    when its calibrated `ev_gate` is negative — the 10-15 board's all-zero stakes."""
+    pl = sp.build_plan(method(rec(1, ev_gate=-0.03, ev_pick=0.05, p_gate=0.7)), params(), 100.0)
+    assert [s["eventId"] for s in pl["stakes"]] == ["sr:match:1"]
+    assert pl["skipped"] == []
+    s = pl["stakes"][0]
+    assert s["stake_pct"] == pytest.approx(0.005)          # flat 0.5%, not skipped
+    assert s["ev_gate"] == pytest.approx(0.05)             # the gate value the stake used
+    assert s["ev_gate_calibrated"] == pytest.approx(-0.03)  # kept for traceability
+    assert s["ev_gate_source"] == "p_vote" and s["p_gate"] == pytest.approx(0.7)
+    assert s["expected_value_units"] == pytest.approx(0.5 * 0.05)
+    # A negative pick-gate EV still skips, even with a positive calibrated one.
+    pl2 = sp.build_plan(method(rec(2, ev_gate=0.05, ev_pick=-0.01, p_gate=0.5)), params(), 100.0)
+    assert pl2["stakes"] == [] and pl2["skipped"][0]["reason"] == "EV_GATE_NEGATIVE"
 
 
 def test_no_bet_records_and_empty_slate():

@@ -777,6 +777,9 @@ def ev_gate_check(p, P, prof, bent, fair_s, p_s, o) -> list:
     src_s = p.get("ev_gate_source")
     if src_s is not None and src_s != ("p_vote" if on_vote else "c"):
         out.append(f"EV_GATE_SOURCE(slate {src_s} vs {'p_vote' if on_vote else 'c'})")
+    pg_s = _f(p.get("p_gate"))                   # §23.11 (D1): the staking probability
+    if pg_s is not None and not _close(pg_s, pv if on_vote else c):
+        out.append(f"P_GATE_ARITH(p_gate {pg_s} != {pv if on_vote else c})")
     # §19.3: with benter.ev_gate_picks = false the gate is arithmetic only (staking still requires it).
     if prof.get("ev_gate_picks", True) and evp < P["gates"]["ev_min"] - TOL:
         out.append(f"EV_GATE(ev_{'pick' if on_vote else 'gate'} {evp:.6f} < {P['gates']['ev_min']})")
