@@ -1,66 +1,66 @@
 {
- "team": {
-  "_doc": "uniqueteam",
-  "_id": 1925,
-  "_rcid": 11,
-  "_sid": 1,
-  "name": "Ferencvarosi",
-  "mediumname": "Ferencvarosi Budapest",
-  "suffix": null,
-  "abbr": "FTC",
-  "nickname": null,
-  "teamtypeid": 0,
-  "iscountry": false,
-  "sex": "m",
-  "haslogo": true,
-  "founded": "1899",
-  "website": null
- },
- "stats": {
-  "totalmatches": {
-   "total": 10,
-   "home": 5,
-   "away": 5
+  "team": {
+    "_doc": "uniqueteam",
+    "_id": 1925,
+    "_rcid": 11,
+    "_sid": 1,
+    "name": "Ferencvarosi",
+    "mediumname": "Ferencvarosi Budapest",
+    "suffix": null,
+    "abbr": "FTC",
+    "nickname": null,
+    "teamtypeid": 0,
+    "iscountry": false,
+    "sex": "m",
+    "haslogo": true,
+    "founded": "1899",
+    "website": null
   },
-  "yellowcards": {
-   "total": 18,
-   "home": 7,
-   "away": 11
-  },
-  "yellowcardsaverage": {
-   "total": 1.8,
-   "home": 1.4,
-   "away": 2.2
-  },
-  "yellowredcards": {
-   "total": 0,
-   "home": 0,
-   "away": 0
-  },
-  "yellowredcardsaverage": {
-   "total": 0,
-   "home": 0,
-   "away": 0
-  },
-  "redcards": {
-   "total": 1,
-   "home": 1,
-   "away": 0
-  },
-  "redcardsaverage": {
-   "total": 0.1,
-   "home": 0.2,
-   "away": 0
-  },
-  "penaltiesawardedagainst": {
-   "total": 1,
-   "home": 0,
-   "away": 1
-  },
-  "penaltiesawardedagainstaverage": {
-   "total": 0.1,
-   "home": 0,
-   "away": 0.2
+  "stats": {
+    "totalmatches": {
+      "total": 10,
+      "home": 5,
+      "away": 5
+    },
+    "yellowcards": {
+      "total": 18,
+      "home": 7,
+      "away": 11
+    },
+    "yellowcardsaverage": {
+      "total": 1.8,
+      "home": 1.4,
+      "away": 2.2
+    },
+    "yellowredcards": {
+      "total": 0,
+      "home": 0,
+      "away": 0
+    },
+    "yellowredcardsaverage": {
+      "total": 0,
+      "home": 0,
+      "away": 0
+    },
+    "redcards": {
+      "total": 1,
+      "home": 1,
+      "away": 0
+    },
+    "redcardsaverage": {
+      "total": 0.1,
+      "home": 0.2,
+      "away": 0
+    },
+    "penaltiesawardedagainst": {
+      "total": 1,
+      "home": 0,
+      "away": 1
+    },
+    "penaltiesawardedagainstaverage": {
+      "total": 0.1,
+      "home": 0,
+      "away": 0.2
+    }
   }
- }
 }

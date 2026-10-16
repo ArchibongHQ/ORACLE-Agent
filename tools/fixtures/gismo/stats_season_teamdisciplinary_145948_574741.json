@@ -1,66 +1,66 @@
 {
- "team": {
-  "_doc": "uniqueteam",
-  "_id": 574741,
-  "_rcid": 393,
-  "_sid": 1,
-  "name": "Neo Pipil San Juan Nonualco",
-  "mediumname": "Neo Pipil San Juan Nonualco",
-  "suffix": null,
-  "abbr": "NEO",
-  "nickname": null,
-  "teamtypeid": 0,
-  "iscountry": false,
-  "sex": "m",
-  "haslogo": false,
-  "founded": null,
-  "website": null
- },
- "stats": {
-  "totalmatches": {
-   "total": 5,
-   "home": 3,
-   "away": 2
+  "team": {
+    "_doc": "uniqueteam",
+    "_id": 574741,
+    "_rcid": 393,
+    "_sid": 1,
+    "name": "Neo Pipil San Juan Nonualco",
+    "mediumname": "Neo Pipil San Juan Nonualco",
+    "suffix": null,
+    "abbr": "NEO",
+    "nickname": null,
+    "teamtypeid": 0,
+    "iscountry": false,
+    "sex": "m",
+    "haslogo": false,
+    "founded": null,
+    "website": null
   },
-  "yellowcards": {
-   "total": 9,
-   "home": 6,
-   "away": 3
-  },
-  "yellowcardsaverage": {
-   "total": 1.8,
-   "home": 2,
-   "away": 1.5
-  },
-  "yellowredcards": {
-   "total": 0,
-   "home": 0,
-   "away": 0
-  },
-  "yellowredcardsaverage": {
-   "total": 0,
-   "home": 0,
-   "away": 0
-  },
-  "redcards": {
-   "total": 0,
-   "home": 0,
-   "away": 0
-  },
-  "redcardsaverage": {
-   "total": 0,
-   "home": 0,
-   "away": 0
-  },
-  "penaltiesawardedagainst": {
-   "total": 2,
-   "home": 1,
-   "away": 1
-  },
-  "penaltiesawardedagainstaverage": {
-   "total": 0.4,
-   "home": 0.3333333333333333,
-   "away": 0.5
+  "stats": {
+    "totalmatches": {
+      "total": 5,
+      "home": 3,
+      "away": 2
+    },
+    "yellowcards": {
+      "total": 9,
+      "home": 6,
+      "away": 3
+    },
+    "yellowcardsaverage": {
+      "total": 1.8,
+      "home": 2,
+      "away": 1.5
+    },
+    "yellowredcards": {
+      "total": 0,
+      "home": 0,
+      "away": 0
+    },
+    "yellowredcardsaverage": {
+      "total": 0,
+      "home": 0,
+      "away": 0
+    },
+    "redcards": {
+      "total": 0,
+      "home": 0,
+      "away": 0
+    },
+    "redcardsaverage": {
+      "total": 0,
+      "home": 0,
+      "away": 0
+    },
+    "penaltiesawardedagainst": {
+      "total": 2,
+      "home": 1,
+      "away": 1
+    },
+    "penaltiesawardedagainstaverage": {
+      "total": 0.4,
+      "home": 0.3333333333333333,
+      "away": 0.5
+    }
   }
- }
 }

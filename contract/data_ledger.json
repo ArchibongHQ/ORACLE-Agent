@@ -76,10 +76,7 @@
   {
     "key": "stats.availability.missing_usual_starters",
     "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
-    "consumer": [
-      "context:missing_starters",
-      "analyst"
-    ],
+    "consumer": ["context:missing_starters", "analyst"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
@@ -91,20 +88,13 @@
   {
     "key": "stats.conditions",
     "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
-    "consumer": [
-      "context:travel",
-      "context:altitude",
-      "screen:conditions_under_vote"
-    ],
+    "consumer": ["context:travel", "context:altitude", "screen:conditions_under_vote"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
     "key": "stats.conditions.altitude_m",
     "source_query": "open-meteo elevation at the stadium coords — WS6 D8",
-    "consumer": [
-      "context:altitude",
-      "analyst"
-    ],
+    "consumer": ["context:altitude", "analyst"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
@@ -161,10 +151,7 @@
   {
     "key": "stats.conditions.travel_km",
     "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
-    "consumer": [
-      "context:travel",
-      "analyst"
-    ],
+    "consumer": ["context:travel", "analyst"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
@@ -177,10 +164,7 @@
   {
     "key": "stats.conditions.weather_code",
     "source_query": "match_info/{mid} weather — scraper key lands with WS6 D8",
-    "consumer": [
-      "screen:conditions_under_vote",
-      "analyst"
-    ],
+    "consumer": ["screen:conditions_under_vote", "analyst"],
     "where": "tools/oracle_engine/source_families.py::conditions_under_vote"
   },
   {
@@ -193,19 +177,13 @@
   {
     "key": "stats.conditions.wind_kmh",
     "source_query": "match_info/{mid} wind — scraper key lands with WS6 D8",
-    "consumer": [
-      "screen:conditions_under_vote",
-      "analyst"
-    ],
+    "consumer": ["screen:conditions_under_vote", "analyst"],
     "where": "tools/oracle_engine/source_families.py::conditions_under_vote"
   },
   {
     "key": "stats.congestion",
     "source_query": "stats_season_fixtures/{seasonid}",
-    "consumer": [
-      "context:rest",
-      "context:rotation"
-    ],
+    "consumer": ["context:rest", "context:rotation"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
@@ -388,10 +366,7 @@
   {
     "key": "stats.league",
     "source_query": "stats_season_overunder/{seasonid} + stats_season_uniqueteamstats/{seasonid}",
-    "consumer": [
-      "family:league_mu_direct",
-      "family:Season"
-    ],
+    "consumer": ["family:league_mu_direct", "family:Season"],
     "where": "tools/oracle_engine/source_families.py::direct_league_mu"
   },
   {
@@ -731,11 +706,7 @@
   {
     "key": "stats.possessionValue",
     "source_query": "stats_season_uniqueteamstats/{seasonid}",
-    "consumer": [
-      "family:ShotsProxy",
-      "context:dominance",
-      "corners:SeasonTable"
-    ],
+    "consumer": ["family:ShotsProxy", "context:dominance", "corners:SeasonTable"],
     "where": "tools/oracle_engine/source_families.py::fam_shots_proxy"
   },
   {
@@ -780,10 +751,7 @@
   {
     "key": "stats.possessionValue.matches",
     "source_query": "stats_season_uniqueteamstats/{seasonid}",
-    "consumer": [
-      "family:ShotsProxy",
-      "corners:SeasonTable"
-    ],
+    "consumer": ["family:ShotsProxy", "corners:SeasonTable"],
     "where": "tools/oracle_engine/source_families.py::fam_shots_proxy"
   },
   {
@@ -1131,10 +1099,7 @@
   {
     "key": "stats.standings.venue",
     "source_query": "stats_season_tables/{seasonid}",
-    "consumer": [
-      "family:SeasonVenue",
-      "family:Table"
-    ],
+    "consumer": ["family:SeasonVenue", "family:Table"],
     "where": "tools/oracle_engine/source_families.py::fam_season_venue"
   },
   {
@@ -1152,10 +1117,7 @@
   {
     "key": "stats.teamProfiles",
     "source_query": "stats_team_info/{uid}",
-    "consumer": [
-      "context:new_manager",
-      "analyst"
-    ],
+    "consumer": ["context:new_manager", "analyst"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
@@ -1230,10 +1192,7 @@
   {
     "key": "stats.teamProfiles.manager_days",
     "source_query": "stats_team_info/{uid} (manager membership start)",
-    "consumer": [
-      "context:new_manager",
-      "analyst"
-    ],
+    "consumer": ["context:new_manager", "analyst"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {

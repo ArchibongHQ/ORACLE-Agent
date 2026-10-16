@@ -1,3625 +1,3625 @@
 {
- "match": {
-  "_doc": "match",
-  "_doctype": "soccer",
-  "_id": 74172968,
-  "_sid": 1,
-  "_seasonid": 142776,
-  "_rcid": 393,
-  "_tid": 151681,
-  "_utid": 679,
-  "_dt": {
-   "_doc": "time",
-   "time": "19:00",
-   "date": "15/10/26",
-   "tz": "UTC",
-   "tzoffset": 0,
-   "uts": 1792090800
-  },
-  "round": 2,
-  "roundname": {
-   "_doc": "tableround",
-   "_id": 2,
-   "name": 2
-  },
-  "week": 42,
-  "coverage": {
-   "lineup": 2,
-   "formations": 0,
-   "livetable": 108670,
-   "injuries": 0,
-   "ballspotting": false,
-   "cornersonly": false,
-   "multicast": true,
-   "scoutmatch": 1,
-   "scoutcoveragestatus": 0,
-   "scoutconnected": true,
-   "liveodds": true,
-   "deepercoverage": true,
-   "tacticallineup": true,
-   "basiclineup": true,
-   "hasstats": true,
-   "inlivescore": true,
-   "advantage": null,
-   "tiebreak": null,
-   "paperscorecard": null,
-   "insights": true,
-   "penaltyshootout": 2,
-   "scouttest": false,
-   "lmtsupport": 4,
-   "venue": false,
-   "matchdatacomplete": false,
-   "mediacoverage": true,
-   "substitutions": true,
-   "officialstatsavailable": false,
-   "live": {
-    "id": 843,
-    "level": {
-     "name": "Level 1",
-     "value": 1
-    }
-   },
-   "match_creation": {
-    "id": 841,
-    "level": {
-     "name": "Level 1",
-     "value": 1
-    }
-   },
-   "player_service": {
-    "id": 855,
-    "level": {
-     "name": "Level 3",
-     "value": 3
-    }
-   },
-   "resulting": {
-    "id": 853,
-    "level": {
-     "name": "Level 1",
-     "value": 1
-    }
-   },
-   "stats_creation_cup": {
-    "id": 845,
-    "level": {
-     "name": "Cup 1",
-     "value": 1
-    }
-   },
-   "stats_creation_table": {
-    "id": 847,
-    "level": {
-     "name": "Level 1",
-     "value": 1
-    }
-   }
-  },
-  "result": {
-   "home": 2,
-   "away": 1,
-   "winner": "home"
-  },
-  "periods": {
-   "p1": {
-    "home": 0,
-    "away": 0
-   },
-   "ft": {
-    "home": 2,
-    "away": 1
-   }
-  },
-  "updated_uts": 1792129469,
-  "ended_uts": 1792097579,
-  "p": "0",
-  "ptime": 1792097582,
-  "timeinfo": {
-   "injurytime": null,
-   "ended": "1792097579",
-   "started": "1792090833",
-   "played": "5802",
-   "remaining": null,
-   "running": false
-  },
-  "teams": {
-   "home": {
-    "_doc": "team",
-    "_id": 121676,
+  "match": {
+    "_doc": "match",
+    "_doctype": "soccer",
+    "_id": 74172968,
     "_sid": 1,
-    "uid": 1925,
-    "virtual": false,
-    "name": "Ferencvarosi",
-    "mediumname": "Ferencvarosi Budapest",
-    "abbr": "FTC",
-    "nickname": null,
-    "iscountry": false,
-    "haslogo": true,
-    "cc": {
-     "_doc": "countrycode",
-     "_id": 97,
-     "a2": "hu",
-     "name": "Hungary",
-     "a3": "HUN",
-     "ioc": "HUN",
-     "continentid": 1,
-     "continent": "Europe",
-     "population": 9797000
-    }
-   },
-   "away": {
-    "_doc": "team",
-    "_id": 5493090,
-    "_sid": 1,
-    "uid": 4502,
-    "virtual": false,
-    "name": "Plzen",
-    "mediumname": "FC Viktoria Plzen",
-    "abbr": "VIK",
-    "nickname": null,
-    "iscountry": false,
-    "haslogo": true,
-    "cc": {
-     "_doc": "countrycode",
-     "_id": 57,
-     "a2": "cz",
-     "name": "Czechia",
-     "a3": "CZE",
-     "ioc": "CZE",
-     "continentid": 1,
-     "continent": "Europe",
-     "population": 10501197
-    }
-   }
-  },
-  "status": {
-   "_doc": "status",
-   "_id": 100,
-   "name": "Ended",
-   "shortName": "END"
-  },
-  "removed": false,
-  "facts": true,
-  "stadiumid": 15347,
-  "localderby": false,
-  "weather": 2,
-  "pitchcondition": 1,
-  "temperature": null,
-  "wind": null,
-  "windadvantage": 0,
-  "matchstatus": "result",
-  "postponed": false,
-  "cancelled": false,
-  "walkover": false,
-  "hf": 6.8,
-  "periodlength": 45,
-  "numberofperiods": 2,
-  "overtimelength": 15,
-  "tobeannounced": false,
-  "cards": {
-   "home": {
-    "yellow_count": 3,
-    "red_count": 0
-   },
-   "away": {
-    "yellow_count": 1,
-    "red_count": 0
-   }
-  }
- },
- "home": {
-  "startinglineup": {
-   "formation": "4-2-3-1",
-   "players": [
-    {
-     "_type": 1,
-     "name": "Goalie",
-     "order": 1,
-     "matchpos": "G",
-     "playerid": 2669945,
-     "playername": "Radnoti, Daniel Istvan",
-     "pos": "G",
-     "shirtnumber": "63"
-    },
-    {
-     "_type": 2,
-     "name": "Right back",
-     "order": 2,
-     "matchpos": "D",
-     "playerid": 223168,
-     "playername": "Osvath, Attila",
-     "pos": "D",
-     "shirtnumber": "14"
-    },
-    {
-     "_type": 3,
-     "name": "Central defender",
-     "order": 3,
-     "matchpos": "D",
-     "playerid": 1955904,
-     "playername": "Raemaekers, Toon",
-     "pos": "D",
-     "shirtnumber": "28"
-    },
-    {
-     "_type": 3,
-     "name": "Central defender",
-     "order": 4,
-     "matchpos": "D",
-     "playerid": 1336118,
-     "playername": "Gomez, Mariano",
-     "pos": "D",
-     "shirtnumber": "4"
-    },
-    {
-     "_type": 4,
-     "name": "Left back",
-     "order": 5,
-     "matchpos": "D",
-     "playerid": 2044853,
-     "playername": "Lopes Cruz, Carlos Eduardo",
-     "pos": "M",
-     "shirtnumber": "20"
-    },
-    {
-     "_type": 6,
-     "name": "Central midfielder",
-     "order": 6,
-     "matchpos": "M",
-     "playerid": 1930340,
-     "playername": "Corbu, Marius",
-     "pos": "M",
-     "shirtnumber": "17"
-    },
-    {
-     "_type": 6,
-     "name": "Central midfielder",
-     "order": 7,
-     "matchpos": "M",
-     "playerid": 839579,
-     "playername": "Nagy, Adam",
-     "pos": "M",
-     "shirtnumber": "6"
-    },
-    {
-     "_type": 5,
-     "name": "Right winger",
-     "order": 8,
-     "matchpos": "M",
-     "playerid": 2018247,
-     "playername": "Bamidele, Yusuf",
-     "pos": "F",
-     "shirtnumber": "11"
-    },
-    {
-     "_type": 6,
-     "name": "Central midfielder",
-     "order": 9,
-     "matchpos": "M",
-     "playerid": 548312,
-     "playername": "Zachariassen, Kristoffer",
-     "pos": "M",
-     "shirtnumber": "16"
-    },
-    {
-     "_type": 7,
-     "name": "Left winger",
-     "order": 10,
-     "matchpos": "M",
-     "playerid": 960794,
-     "playername": "Birmancevic, Veljko",
-     "pos": "M",
-     "shirtnumber": "7"
-    },
-    {
-     "_type": 8,
-     "name": "Forward",
-     "order": 11,
-     "matchpos": "F",
-     "playerid": 2347069,
-     "playername": "Lisztes, Krisztian",
-     "pos": "M",
-     "shirtnumber": "76"
-    }
-   ]
-  },
-  "substitutes": [
-   {
-    "playerid": 2092705,
-    "playername": "Ori, Levente",
-    "pos": "G",
-    "shirtnumber": "33"
-   },
-   {
-    "playerid": 75425,
-    "playername": "Dibusz, Denes",
-    "pos": "G",
-    "shirtnumber": "90"
-   },
-   {
-    "playerid": 1069216,
-    "playername": "Levi, Jonathan",
-    "pos": "M",
-    "shirtnumber": "10"
-   },
-   {
-    "playerid": 1834296,
-    "playername": "Zohore, Nathan",
-    "pos": "D",
-    "shirtnumber": "5"
-   },
-   {
-    "playerid": 2204276,
-    "playername": "Nagy, Oliver",
-    "pos": "D",
-    "shirtnumber": "54"
-   },
-   {
-    "playerid": 2488803,
-    "playername": "Bagi, Adam",
-    "pos": "F",
-    "shirtnumber": "18"
-   },
-   {
-    "playerid": 2787803,
-    "playername": "Lakatos, Csongor",
-    "pos": "M",
-    "shirtnumber": "71"
-   },
-   {
-    "playerid": 2963393,
-    "playername": "Madarasz, Adam",
-    "pos": "M",
-    "shirtnumber": "72"
-   },
-   {
-    "playerid": 305230,
-    "playername": "O'Dowda, Callum",
-    "pos": "M",
-    "shirtnumber": "47"
-   },
-   {
-    "playerid": 359246,
-    "playername": "Maiga, Habib",
-    "pos": "M",
-    "shirtnumber": "80"
-   },
-   {
-    "playerid": 606190,
-    "playername": "Rommens, Philippe",
-    "pos": "M",
-    "shirtnumber": "88"
-   },
-   {
-    "playerid": 772889,
-    "playername": "Arzani, Daniel",
-    "pos": "F",
-    "shirtnumber": "15"
-   }
-  ],
-  "manager": {
-   "_doc": "player",
-   "_id": 13205,
-   "name": "Borbely, Balazs",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "02/10/79",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 307670400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 193,
-    "a2": "sk",
-    "name": "Slovakia",
-    "a3": "SVK",
-    "ioc": "SVK",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5400000
-   },
-   "primarypositiontype": null,
-   "haslogo": false
-  },
-  "substitutions": [
-   {
-    "playerin": 772889,
-    "playerout": 2347069,
-    "time": 64
-   },
-   {
-    "playerin": 305230,
-    "playerout": 960794,
-    "time": 84
-   },
-   {
-    "playerin": 359246,
-    "playerout": 2018247,
-    "time": 84
-   },
-   {
-    "playerin": 2963393,
-    "playerout": 548312,
-    "time": 90
-   },
-   {
-    "playerin": 1069216,
-    "playerout": 1930340,
-    "time": 90
-   }
-  ]
- },
- "away": {
-  "startinglineup": {
-   "formation": "4-2-3-1",
-   "players": [
-    {
-     "_type": 1,
-     "name": "Goalie",
-     "order": 1,
-     "matchpos": "G",
-     "playerid": 2392203,
-     "playername": "Tapaj, Dominik",
-     "pos": "G",
-     "shirtnumber": "1"
-    },
-    {
-     "_type": 2,
-     "name": "Right back",
-     "order": 2,
-     "matchpos": "D",
-     "playerid": 1591258,
-     "playername": "Gabriel, Adam",
-     "pos": "D",
-     "shirtnumber": "29"
-    },
-    {
-     "_type": 3,
-     "name": "Central defender",
-     "order": 3,
-     "matchpos": "D",
-     "playerid": 1749303,
-     "playername": "Prebsl, Filip",
-     "pos": "D",
-     "shirtnumber": "98"
-    },
-    {
-     "_type": 3,
-     "name": "Central defender",
-     "order": 4,
-     "matchpos": "D",
-     "playerid": 2216916,
-     "playername": "Dweh, Sampson",
-     "pos": "D",
-     "shirtnumber": "40"
-    },
-    {
-     "_type": 4,
-     "name": "Left back",
-     "order": 5,
-     "matchpos": "D",
-     "playerid": 2087633,
-     "playername": "Doski, Merchas",
-     "pos": "D",
-     "shirtnumber": "14"
-    },
-    {
-     "_type": 6,
-     "name": "Central midfielder",
-     "order": 6,
-     "matchpos": "M",
-     "playerid": 198282,
-     "playername": "Hrosovsky, Patrik",
-     "pos": "M",
-     "shirtnumber": "17"
-    },
-    {
-     "_type": 6,
-     "name": "Central midfielder",
-     "order": 7,
-     "matchpos": "M",
-     "playerid": 2751349,
-     "playername": "Pirgic, Stefan",
-     "pos": "M",
-     "shirtnumber": "36"
-    },
-    {
-     "_type": 5,
-     "name": "Right winger",
-     "order": 8,
-     "matchpos": "M",
-     "playerid": 2032351,
-     "playername": "Memic, Amar",
-     "pos": "M",
-     "shirtnumber": "99"
-    },
-    {
-     "_type": 6,
-     "name": "Central midfielder",
-     "order": 9,
-     "matchpos": "M",
-     "playerid": 2581829,
-     "playername": "Panos, Jiri",
-     "pos": "F",
-     "shirtnumber": "20"
-    },
-    {
-     "_type": 7,
-     "name": "Left winger",
-     "order": 10,
-     "matchpos": "M",
-     "playerid": 2407999,
-     "playername": "Sojka, Alexandr",
-     "pos": "M",
-     "shirtnumber": "12"
-    },
-    {
-     "_type": 8,
-     "name": "Forward",
-     "order": 11,
-     "matchpos": "F",
-     "playerid": 1990221,
-     "playername": "Kabongo, Christopher",
-     "pos": "M",
-     "shirtnumber": "25"
-    }
-   ]
-  },
-  "substitutes": [
-   {
-    "playerid": 2401561,
-    "playername": "Baier, Viktor",
-    "pos": "G",
-    "shirtnumber": "30"
-   },
-   {
-    "playerid": 1098708,
-    "playername": "Wiegele, Florian",
-    "pos": "G",
-    "shirtnumber": "44"
-   },
-   {
-    "playerid": 1504511,
-    "playername": "Cerv, Lukas",
-    "pos": "M",
-    "shirtnumber": "6"
-   },
-   {
-    "playerid": 1945376,
-    "playername": "Visinsky, Denis",
-    "pos": "F",
-    "shirtnumber": "9"
-   },
-   {
-    "playerid": 2044957,
-    "playername": "Souare, Cheick Oumar",
-    "pos": "M",
-    "shirtnumber": "19"
-   },
-   {
-    "playerid": 2588169,
-    "playername": "Faal, Baboucarr",
-    "pos": "F",
-    "shirtnumber": "23"
-   },
-   {
-    "playerid": 2609773,
-    "playername": "Lawal, Salim Fago",
-    "pos": "F",
-    "shirtnumber": "7"
-   },
-   {
-    "playerid": 2714250,
-    "playername": "Paliscak, Tobias",
-    "pos": "M",
-    "shirtnumber": "2"
-   },
-   {
-    "playerid": 2858697,
-    "playername": "Toure, Mohamed",
-    "pos": "F",
-    "shirtnumber": "10"
-   },
-   {
-    "playerid": 293127,
-    "playername": "Vavro, Denis",
-    "pos": "D",
-    "shirtnumber": "3"
-   },
-   {
-    "playerid": 58488,
-    "playername": "Vydra, Matej",
-    "pos": "F",
-    "shirtnumber": "11"
-   },
-   {
-    "playerid": 846803,
-    "playername": "Ladra, Tomas",
-    "pos": "M",
-    "shirtnumber": "18"
-   }
-  ],
-  "manager": {
-   "_doc": "player",
-   "_id": 96495,
-   "name": "Kovac, Radoslav",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "27/11/79",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 312508800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "primarypositiontype": null,
-   "haslogo": false
-  },
-  "substitutions": [
-   {
-    "playerin": 2588169,
-    "playerout": 1990221,
-    "time": 64
-   },
-   {
-    "playerin": 846803,
-    "playerout": 2581829,
-    "time": 64
-   },
-   {
-    "playerin": 1504511,
-    "playerout": 198282,
-    "time": 64
-   },
-   {
-    "playerin": 1945376,
-    "playerout": 2032351,
-    "time": 78
-   },
-   {
-    "playerin": 2609773,
-    "playerout": 2407999,
-    "time": 78
-   }
-  ]
- },
- "previous": [],
- "players": {
-  "58488": {
-   "_doc": "extendedplayer",
-   "_id": 58488,
-   "name": "Vydra, Matej",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "01/05/92",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 704678400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 180,
-   "weight": 74,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "birthplace": "Havlickuv Brod",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null,
-   "marketvalue": 5000000
-  },
-  "75425": {
-   "_doc": "extendedplayer",
-   "_id": 75425,
-   "name": "Dibusz, Denes",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "16/11/90",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 658713600
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "2",
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 188,
-   "weight": 81,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Pecs",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "2",
-    "_position": "G",
-    "_sportid": 1,
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "nickname": null,
-   "marketvalue": 400000
-  },
-  "198282": {
-   "_doc": "extendedplayer",
-   "_id": 198282,
-   "name": "Hrosovsky, Patrik",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "22/04/92",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 703900800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 193,
-    "a2": "sk",
-    "name": "Slovakia",
-    "a3": "SVK",
-    "ioc": "SVK",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5400000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 173,
-   "weight": 69,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Bojnice",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 193,
-    "a2": "sk",
-    "name": "Slovakia",
-    "a3": "SVK",
-    "ioc": "SVK",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5400000
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null,
-   "marketvalue": 100000
-  },
-  "223168": {
-   "_doc": "extendedplayer",
-   "_id": 223168,
-   "name": "Osvath, Attila",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "10/12/95",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 818553600
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 177,
-   "weight": 75,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null,
-   "marketvalue": 25000
-  },
-  "293127": {
-   "_doc": "extendedplayer",
-   "_id": 293127,
-   "name": "Vavro, Denis",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "10/04/96",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 829094400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 193,
-    "a2": "sk",
-    "name": "Slovakia",
-    "a3": "SVK",
-    "ioc": "SVK",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5400000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": true,
-   "height": 190,
-   "weight": 85,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Partizanske",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 193,
-    "a2": "sk",
-    "name": "Slovakia",
-    "a3": "SVK",
-    "ioc": "SVK",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5400000
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null,
-   "marketvalue": 8000000
-  },
-  "305230": {
-   "_doc": "extendedplayer",
-   "_id": 305230,
-   "name": "O'Dowda, Callum",
-   "fullname": "O'Dowda, Callum Joshua Ryan",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "23/04/95",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 798595200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 103,
-    "a2": "ie",
-    "name": "Ireland",
-    "a3": "IRL",
-    "ioc": "IRL",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 4581269
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 180,
-   "weight": 75,
-   "_foot": "Left",
-   "foot": "Left",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null,
-   "marketvalue": 750000
-  },
-  "359246": {
-   "_doc": "extendedplayer",
-   "_id": 359246,
-   "name": "Maiga, Habib",
-   "fullname": "Maiga, Habib Digbo Gnampa",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "01/01/96",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 820454400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 53,
-    "a2": "ci",
-    "name": "Cote d’Ivoire",
-    "a3": "CIV",
-    "ioc": "CIV",
-    "continentid": 4,
-    "continent": "Africa",
-    "population": 21100000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 181,
-   "weight": 80,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Gagnoa",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 53,
-    "a2": "ci",
-    "name": "Cote d’Ivoire",
-    "a3": "CIV",
-    "ioc": "CIV",
-    "continentid": 4,
-    "continent": "Africa",
-    "population": 21100000
-   },
-   "twitter": "https://twitter.com/HabibMaiga_hm",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null,
-   "marketvalue": 1000000
-  },
-  "548312": {
-   "_doc": "extendedplayer",
-   "_id": 548312,
-   "name": "Zachariassen, Kristoffer",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "27/01/94",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 759628800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 160,
-    "a2": "no",
-    "name": "Norway",
-    "a3": "NOR",
-    "ioc": "NOR",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5290288
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 180,
-   "weight": 74,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "606190": {
-   "_doc": "extendedplayer",
-   "_id": 606190,
-   "name": "Rommens, Philippe",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "20/08/97",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 872035200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 21,
-    "a2": "be",
-    "name": "Belgium",
-    "a3": "BEL",
-    "ioc": "BEL",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 11322000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 175,
-   "weight": 0,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "772889": {
-   "_doc": "extendedplayer",
-   "_id": 772889,
-   "name": "Arzani, Daniel",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "04/01/99",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 915408000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 13,
-    "a2": "au",
-    "name": "Australia",
-    "a3": "AUS",
-    "ioc": "AUS",
-    "continentid": 6,
-    "continent": "Oceania",
-    "population": 23900000
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": true,
-   "height": 175,
-   "weight": 73,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "839579": {
-   "_doc": "extendedplayer",
-   "_id": 839579,
-   "name": "Nagy, Adam",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "17/06/95",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 803347200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 178,
-   "weight": 74,
-   "_foot": "Both",
-   "foot": "Both",
-   "birthplace": "Budapest",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null,
-   "marketvalue": 2800000
-  },
-  "846803": {
-   "_doc": "extendedplayer",
-   "_id": 846803,
-   "name": "Ladra, Tomas",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "24/04/97",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 861840000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 178,
-   "weight": 75,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Ceska Lipa",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "960794": {
-   "_doc": "extendedplayer",
-   "_id": 960794,
-   "name": "Birmancevic, Veljko",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "05/03/98",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 889056000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 244,
-    "a2": "rs",
-    "name": "Serbia",
-    "a3": "SRB",
-    "ioc": "SRB",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9900000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 179,
-   "weight": 67,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Sabac (SERBIA)",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 244,
-    "a2": "rs",
-    "name": "Serbia",
-    "a3": "SRB",
-    "ioc": "SRB",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9900000
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "1069216": {
-   "_doc": "extendedplayer",
-   "_id": 1069216,
-   "name": "Levi, Jonathan",
-   "fullname": "Levi, Jonathan Alberto",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "23/01/96",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 822355200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 205,
-    "a2": "se",
-    "name": "Sweden",
-    "a3": "SWE",
-    "ioc": "SWE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9415295
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 185,
-   "weight": 75,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "1098708": {
-   "_doc": "extendedplayer",
-   "_id": 1098708,
-   "name": "Wiegele, Florian",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "21/03/01",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 985132800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 14,
-    "a2": "at",
-    "name": "Austria",
-    "a3": "AUT",
-    "ioc": "AUT",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 8772000
-   },
-   "position": {
-    "_id": "2",
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 205,
-   "weight": 98,
-   "_foot": "Left",
-   "foot": "Left",
-   "birthplace": "Graz",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 14,
-    "a2": "at",
-    "name": "Austria",
-    "a3": "AUT",
-    "ioc": "AUT",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 8772000
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "2",
-    "_position": "G",
-    "_sportid": 1,
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "nickname": null
-  },
-  "1336118": {
-   "_doc": "extendedplayer",
-   "_id": 1336118,
-   "name": "Gomez, Mariano",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "05/02/99",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 918172800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 10,
-    "a2": "ar",
-    "name": "Argentina",
-    "a3": "ARG",
-    "ioc": "ARG",
-    "continentid": 3,
-    "continent": "South America",
-    "population": 44293000
-   },
-   "secondarynationality": {
-    "_doc": "countrycode",
-    "_id": 199,
-    "a2": "es",
-    "name": "Spain",
-    "a3": "ESP",
-    "ioc": "ESP",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 46000000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 194,
-   "weight": 87,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "1504511": {
-   "_doc": "extendedplayer",
-   "_id": 1504511,
-   "name": "Cerv, Lukas",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "10/04/01",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 986860800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 182,
-   "weight": 76,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Praha",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "1591258": {
-   "_doc": "extendedplayer",
-   "_id": 1591258,
-   "name": "Gabriel, Adam",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "28/05/01",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 991008000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 190,
-   "weight": 84,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "1749303": {
-   "_doc": "extendedplayer",
-   "_id": 1749303,
-   "name": "Prebsl, Filip",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "04/03/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1046736000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 188,
-   "weight": 81,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "1834296": {
-   "_doc": "extendedplayer",
-   "_id": 1834296,
-   "name": "Zohore, Nathan",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "17/11/00",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 974419200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 73,
-    "a2": "fr",
-    "name": "France",
-    "a3": "FRA",
-    "ioc": "FRA",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 66000000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 187,
-   "weight": 73,
-   "_foot": "Left",
-   "foot": "Left",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "1930340": {
-   "_doc": "extendedplayer",
-   "_id": 1930340,
-   "name": "Corbu, Marius",
-   "fullname": "Corbu, Marius Dumitru",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "07/05/02",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1020729600
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 176,
-    "a2": "ro",
-    "name": "Romania",
-    "a3": "ROU",
-    "ioc": "ROU",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 19638000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 179,
-   "weight": 0,
-   "_foot": "Both",
-   "foot": "Both",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "1945376": {
-   "_doc": "extendedplayer",
-   "_id": 1945376,
-   "name": "Visinsky, Denis",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "21/03/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1048204800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 178,
-   "weight": 69,
-   "birthplace": "Melnik",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "1955904": {
-   "_doc": "extendedplayer",
-   "_id": 1955904,
-   "name": "Raemaekers, Toon",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "09/09/00",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 968457600
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 21,
-    "a2": "be",
-    "name": "Belgium",
-    "a3": "BEL",
-    "ioc": "BEL",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 11322000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 193,
-   "weight": 83,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "1990221": {
-   "_doc": "extendedplayer",
-   "_id": 1990221,
-   "name": "Kabongo, Christopher",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "27/08/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1061942400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 188,
-   "weight": 79,
-   "_foot": "Right",
-   "foot": "Right",
-   "birthplace": "Prague (CZECH REPUBLIC)",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2018247": {
-   "_doc": "extendedplayer",
-   "_id": 2018247,
-   "name": "Bamidele, Yusuf",
-   "fullname": "Bamidele, Yusuf Isa",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "22/02/01",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 982800000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 156,
-    "a2": "ng",
-    "name": "Nigeria",
-    "a3": "NGA",
-    "ioc": "NGR",
-    "continentid": 4,
-    "continent": "Africa",
-    "population": 154700000
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 180,
-   "weight": 70,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "2032351": {
-   "_doc": "extendedplayer",
-   "_id": 2032351,
-   "name": "Memic, Amar",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "20/01/01",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 979948800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 27,
-    "a2": "ba",
-    "name": "Bosnia & Herzegovina",
-    "a3": "BIH",
-    "ioc": "BIH",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 3531000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 176,
-   "weight": 71,
-   "birthplace": "Sarajevo",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 27,
-    "a2": "ba",
-    "name": "Bosnia & Herzegovina",
-    "a3": "BIH",
-    "ioc": "BIH",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 3531000
-   },
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2044853": {
-   "_doc": "extendedplayer",
-   "_id": 2044853,
-   "name": "Lopes Cruz, Carlos Eduardo",
-   "fullname": "Lopes Cruz, Carlos Eduardo",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "08/08/97",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 870998400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 30,
-    "a2": "br",
-    "name": "Brazil",
-    "a3": "BRA",
-    "ioc": "BRA",
-    "continentid": 3,
-    "continent": "South America",
-    "population": 208360000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 171,
-   "weight": 70,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2044957": {
-   "_doc": "extendedplayer",
-   "_id": 2044957,
-   "name": "Souare, Cheick Oumar",
-   "fullname": "Souare, Cheick Oumar",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "03/09/02",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1031011200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 73,
-    "a2": "fr",
-    "name": "France",
-    "a3": "FRA",
-    "ioc": "FRA",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 66000000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 170,
-   "weight": 0,
-   "_foot": "Left",
-   "foot": "Left",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 73,
-    "a2": "fr",
-    "name": "France",
-    "a3": "FRA",
-    "ioc": "FRA",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 66000000
-   },
-   "birthplace": "Marseille",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2087633": {
-   "_doc": "extendedplayer",
-   "_id": 2087633,
-   "name": "Doski, Merchas",
-   "fullname": "Ghazi Salih, Merchas",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "07/12/99",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 944524800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 102,
-    "a2": "iq",
-    "name": "Iraq",
-    "a3": "IRQ",
-    "ioc": "IRQ",
-    "continentid": 5,
-    "continent": "Asia",
-    "population": 38654000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 173,
-   "weight": 97,
-   "_foot": "Left",
-   "foot": "Left",
-   "birthplace": "Hanover",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 80,
-    "a2": "de",
-    "name": "Germany",
-    "a3": "DEU",
-    "ioc": "GER",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 82500000
-   },
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "2092705": {
-   "_doc": "extendedplayer",
-   "_id": 2092705,
-   "name": "Ori, Levente",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "29/04/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1051574400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "2",
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "2",
-    "_position": "G",
-    "_sportid": 1,
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "nickname": null
-  },
-  "2204276": {
-   "_doc": "extendedplayer",
-   "_id": 2204276,
-   "name": "Nagy, Oliver",
-   "fullname": "Nagy, Oliver Zoltan",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "12/03/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1047427200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 177,
-   "weight": 0,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "2216916": {
-   "_doc": "extendedplayer",
-   "_id": 2216916,
-   "name": "Dweh, Sampson",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "10/10/01",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1002672000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 120,
-    "a2": "lr",
-    "name": "Liberia",
-    "a3": "LBR",
-    "ioc": "LBR",
-    "continentid": 4,
-    "continent": "Africa",
-    "population": 4503000
-   },
-   "position": {
-    "_id": "4",
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 180,
-   "weight": 0,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "4",
-    "_position": "D",
-    "_sportid": 1,
-    "_type": "D",
-    "name": "Defender",
-    "shortname": "DEF",
-    "abbr": "D"
-   },
-   "nickname": null
-  },
-  "2347069": {
-   "_doc": "extendedplayer",
-   "_id": 2347069,
-   "name": "Lisztes, Krisztian",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "06/05/05",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1115337600
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 183,
-   "weight": 73,
-   "birthplace": "Budapest",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2392203": {
-   "_doc": "extendedplayer",
-   "_id": 2392203,
-   "name": "Tapaj, Dominik",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "10/05/04",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1084147200
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 193,
-    "a2": "sk",
-    "name": "Slovakia",
-    "a3": "SVK",
-    "ioc": "SVK",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5400000
-   },
-   "position": {
-    "_id": "2",
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 193,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "2",
-    "_position": "G",
-    "_sportid": 1,
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "nickname": null
-  },
-  "2401561": {
-   "_doc": "extendedplayer",
-   "_id": 2401561,
-   "name": "Baier, Viktor",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "16/01/05",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1105833600
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "2",
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 201,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "2",
-    "_position": "G",
-    "_sportid": 1,
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "nickname": null
-  },
-  "2407999": {
-   "_doc": "extendedplayer",
-   "_id": 2407999,
-   "name": "Sojka, Alexandr",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "02/04/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1049241600
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 188,
-   "weight": 78,
-   "_foot": "Left",
-   "foot": "Left",
-   "birthcountry": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "birthplace": "Plzen",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2488803": {
-   "_doc": "extendedplayer",
-   "_id": 2488803,
-   "name": "Bagi, Adam",
-   "fullname": "Bagi, Adam Gyula",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "15/09/06",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1158278400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "2581829": {
-   "_doc": "extendedplayer",
-   "_id": 2581829,
-   "name": "Panos, Jiri",
-   "fullname": "Panos, Jiri Maxim",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "15/11/07",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1195084800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 57,
-    "a2": "cz",
-    "name": "Czechia",
-    "a3": "CZE",
-    "ioc": "CZE",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 10501197
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "_foot": "Left",
-   "foot": "Left",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "2588169": {
-   "_doc": "extendedplayer",
-   "_id": 2588169,
-   "name": "Faal, Baboucarr",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "03/04/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1049328000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 78,
-    "a2": "gm",
-    "name": "Gambia",
-    "a3": "GMB",
-    "ioc": "GAM",
-    "continentid": 4,
-    "continent": "Africa",
-    "population": 2009000
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 187,
-   "weight": 80,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "2609773": {
-   "_doc": "extendedplayer",
-   "_id": 2609773,
-   "name": "Lawal, Salim Fago",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "15/01/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1042588800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 156,
-    "a2": "ng",
-    "name": "Nigeria",
-    "a3": "NGA",
-    "ioc": "NGR",
-    "continentid": 4,
-    "continent": "Africa",
-    "population": 154700000
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 184,
-   "weight": 70,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "2669945": {
-   "_doc": "extendedplayer",
-   "_id": 2669945,
-   "name": "Radnoti, Daniel Istvan",
-   "fullname": "Radnoti, Daniel Istvan",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "01/10/06",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1159660800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "2",
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 187,
-   "weight": 0,
-   "_foot": "Right",
-   "foot": "Right",
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "2",
-    "_position": "G",
-    "_sportid": 1,
-    "_type": "G",
-    "name": "Goalkeeper",
-    "shortname": "GK",
-    "abbr": "G"
-   },
-   "nickname": null
-  },
-  "2714250": {
-   "_doc": "extendedplayer",
-   "_id": 2714250,
-   "name": "Paliscak, Tobias",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "25/10/07",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1193270400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 193,
-    "a2": "sk",
-    "name": "Slovakia",
-    "a3": "SVK",
-    "ioc": "SVK",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 5400000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2751349": {
-   "_doc": "extendedplayer",
-   "_id": 2751349,
-   "name": "Pirgic, Stefan",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "09/02/03",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1044748800
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 244,
-    "a2": "rs",
-    "name": "Serbia",
-    "a3": "SRB",
-    "ioc": "SRB",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9900000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2787803": {
-   "_doc": "extendedplayer",
-   "_id": 2787803,
-   "name": "Lakatos, Csongor",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "29/03/06",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1143590400
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  },
-  "2858697": {
-   "_doc": "extendedplayer",
-   "_id": 2858697,
-   "name": "Toure, Mohamed",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "03/11/05",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1130976000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 89,
-    "a2": "gn",
-    "name": "Guinea",
-    "a3": "GIN",
-    "ioc": "GUI",
-    "continentid": 4,
-    "continent": "Africa",
-    "population": 12395000
-   },
-   "position": {
-    "_id": "8",
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "8",
-    "_position": "F",
-    "_sportid": 1,
-    "_type": "F",
-    "name": "Forward",
-    "shortname": "FWD",
-    "abbr": "F"
-   },
-   "nickname": null
-  },
-  "2963393": {
-   "_doc": "extendedplayer",
-   "_id": 2963393,
-   "name": "Madarasz, Adam",
-   "birthdate": {
-    "_doc": "time",
-    "time": "00:00",
-    "date": "16/02/07",
-    "tz": "UTC",
-    "tzoffset": 0,
-    "uts": 1171584000
-   },
-   "nationality": {
-    "_doc": "countrycode",
-    "_id": 97,
-    "a2": "hu",
-    "name": "Hungary",
-    "a3": "HUN",
-    "ioc": "HUN",
-    "continentid": 1,
-    "continent": "Europe",
-    "population": 9797000
-   },
-   "position": {
-    "_id": "6",
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "primarypositiontype": null,
-   "haslogo": false,
-   "height": 0,
-   "weight": 0,
-   "primaryposition": {
-    "_doc": "playerposition",
-    "_id": "6",
-    "_position": "M",
-    "_sportid": 1,
-    "_type": "M",
-    "name": "Midfielder",
-    "shortname": "MID",
-    "abbr": "M"
-   },
-   "nickname": null
-  }
- },
- "events": {
-  "223168": [
-   {
-    "_doc": "event",
-    "_doctype": "card",
-    "_id": "c026801d-9aa1-4b29-bcb4-1c64bbccbec3",
-    "_scoutid": null,
-    "_sid": 1,
+    "_seasonid": 142776,
     "_rcid": 393,
     "_tid": 151681,
-    "_dc": false,
-    "_typeid": "40",
-    "uts": 1792091244,
-    "updated_uts": 1792091244,
-    "type": "card",
-    "matchid": 74172968,
-    "disabled": 0,
-    "time": 7,
-    "seconds": 404,
-    "injurytime": 0,
-    "team": "home",
-    "name": "Yellow card",
-    "card": "yellow",
-    "player": {
-     "_doc": "player",
-     "_id": 223168,
-     "name": "Osvath, Attila",
-     "birthdate": {
+    "_utid": 679,
+    "_dt": {
       "_doc": "time",
-      "time": "00:00",
-      "date": "10/12/95",
+      "time": "19:00",
+      "date": "15/10/26",
       "tz": "UTC",
       "tzoffset": 0,
-      "uts": 818553600
-     },
-     "nationality": {
-      "_doc": "countrycode",
-      "_id": 97,
-      "a2": "hu",
-      "name": "Hungary",
-      "a3": "HUN",
-      "ioc": "HUN",
-      "continentid": 1,
-      "continent": "Europe",
-      "population": 9797000
-     },
-     "position": {
-      "_id": "4",
-      "_type": "D",
-      "name": "Defender",
-      "shortname": "DEF",
-      "abbr": "D"
-     },
-     "primarypositiontype": null,
-     "haslogo": false
-    }
-   }
-  ],
-  "548312": [
-   {
-    "_doc": "event",
-    "_doctype": "goal",
-    "_id": "b72f1703-eaf1-4042-87e1-3c67066accc0",
-    "_scoutid": null,
-    "_sid": 1,
-    "_rcid": 393,
-    "_tid": 151681,
-    "_dc": false,
-    "_typeid": "30",
-    "uts": 1792094702,
-    "updated_uts": 1792106789,
-    "type": "goal",
-    "matchid": 74172968,
-    "disabled": 0,
-    "time": 49,
-    "seconds": 2917,
-    "injurytime": 0,
-    "X": 92,
-    "Y": 33,
-    "team": "home",
-    "name": "Goal",
-    "positionid": "spot:1",
-    "goaltypeid": null,
+      "uts": 1792090800
+    },
+    "round": 2,
+    "roundname": {
+      "_doc": "tableround",
+      "_id": 2,
+      "name": 2
+    },
+    "week": 42,
+    "coverage": {
+      "lineup": 2,
+      "formations": 0,
+      "livetable": 108670,
+      "injuries": 0,
+      "ballspotting": false,
+      "cornersonly": false,
+      "multicast": true,
+      "scoutmatch": 1,
+      "scoutcoveragestatus": 0,
+      "scoutconnected": true,
+      "liveodds": true,
+      "deepercoverage": true,
+      "tacticallineup": true,
+      "basiclineup": true,
+      "hasstats": true,
+      "inlivescore": true,
+      "advantage": null,
+      "tiebreak": null,
+      "paperscorecard": null,
+      "insights": true,
+      "penaltyshootout": 2,
+      "scouttest": false,
+      "lmtsupport": 4,
+      "venue": false,
+      "matchdatacomplete": false,
+      "mediacoverage": true,
+      "substitutions": true,
+      "officialstatsavailable": false,
+      "live": {
+        "id": 843,
+        "level": {
+          "name": "Level 1",
+          "value": 1
+        }
+      },
+      "match_creation": {
+        "id": 841,
+        "level": {
+          "name": "Level 1",
+          "value": 1
+        }
+      },
+      "player_service": {
+        "id": 855,
+        "level": {
+          "name": "Level 3",
+          "value": 3
+        }
+      },
+      "resulting": {
+        "id": 853,
+        "level": {
+          "name": "Level 1",
+          "value": 1
+        }
+      },
+      "stats_creation_cup": {
+        "id": 845,
+        "level": {
+          "name": "Cup 1",
+          "value": 1
+        }
+      },
+      "stats_creation_table": {
+        "id": 847,
+        "level": {
+          "name": "Level 1",
+          "value": 1
+        }
+      }
+    },
     "result": {
-     "home": 1,
-     "away": 0
+      "home": 2,
+      "away": 1,
+      "winner": "home"
     },
-    "scorer": {
-     "_doc": "player",
-     "_id": 548312,
-     "name": "Zachariassen, Kristoffer",
-     "birthdate": {
-      "_doc": "time",
-      "time": "00:00",
-      "date": "27/01/94",
-      "tz": "UTC",
-      "tzoffset": 0,
-      "uts": 759628800
-     },
-     "nationality": {
-      "_doc": "countrycode",
-      "_id": 160,
-      "a2": "no",
-      "name": "Norway",
-      "a3": "NOR",
-      "ioc": "NOR",
-      "continentid": 1,
-      "continent": "Europe",
-      "population": 5290288
-     },
-     "position": {
-      "_id": "6",
-      "_type": "M",
-      "name": "Midfielder",
-      "shortname": "MID",
-      "abbr": "M"
-     },
-     "primarypositiontype": null,
-     "haslogo": false
+    "periods": {
+      "p1": {
+        "home": 0,
+        "away": 0
+      },
+      "ft": {
+        "home": 2,
+        "away": 1
+      }
     },
-    "assists": [
-     {
+    "updated_uts": 1792129469,
+    "ended_uts": 1792097579,
+    "p": "0",
+    "ptime": 1792097582,
+    "timeinfo": {
+      "injurytime": null,
+      "ended": "1792097579",
+      "started": "1792090833",
+      "played": "5802",
+      "remaining": null,
+      "running": false
+    },
+    "teams": {
+      "home": {
+        "_doc": "team",
+        "_id": 121676,
+        "_sid": 1,
+        "uid": 1925,
+        "virtual": false,
+        "name": "Ferencvarosi",
+        "mediumname": "Ferencvarosi Budapest",
+        "abbr": "FTC",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true,
+        "cc": {
+          "_doc": "countrycode",
+          "_id": 97,
+          "a2": "hu",
+          "name": "Hungary",
+          "a3": "HUN",
+          "ioc": "HUN",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 9797000
+        }
+      },
+      "away": {
+        "_doc": "team",
+        "_id": 5493090,
+        "_sid": 1,
+        "uid": 4502,
+        "virtual": false,
+        "name": "Plzen",
+        "mediumname": "FC Viktoria Plzen",
+        "abbr": "VIK",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true,
+        "cc": {
+          "_doc": "countrycode",
+          "_id": 57,
+          "a2": "cz",
+          "name": "Czechia",
+          "a3": "CZE",
+          "ioc": "CZE",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 10501197
+        }
+      }
+    },
+    "status": {
+      "_doc": "status",
+      "_id": 100,
+      "name": "Ended",
+      "shortName": "END"
+    },
+    "removed": false,
+    "facts": true,
+    "stadiumid": 15347,
+    "localderby": false,
+    "weather": 2,
+    "pitchcondition": 1,
+    "temperature": null,
+    "wind": null,
+    "windadvantage": 0,
+    "matchstatus": "result",
+    "postponed": false,
+    "cancelled": false,
+    "walkover": false,
+    "hf": 6.8,
+    "periodlength": 45,
+    "numberofperiods": 2,
+    "overtimelength": 15,
+    "tobeannounced": false,
+    "cards": {
+      "home": {
+        "yellow_count": 3,
+        "red_count": 0
+      },
+      "away": {
+        "yellow_count": 1,
+        "red_count": 0
+      }
+    }
+  },
+  "home": {
+    "startinglineup": {
+      "formation": "4-2-3-1",
+      "players": [
+        {
+          "_type": 1,
+          "name": "Goalie",
+          "order": 1,
+          "matchpos": "G",
+          "playerid": 2669945,
+          "playername": "Radnoti, Daniel Istvan",
+          "pos": "G",
+          "shirtnumber": "63"
+        },
+        {
+          "_type": 2,
+          "name": "Right back",
+          "order": 2,
+          "matchpos": "D",
+          "playerid": 223168,
+          "playername": "Osvath, Attila",
+          "pos": "D",
+          "shirtnumber": "14"
+        },
+        {
+          "_type": 3,
+          "name": "Central defender",
+          "order": 3,
+          "matchpos": "D",
+          "playerid": 1955904,
+          "playername": "Raemaekers, Toon",
+          "pos": "D",
+          "shirtnumber": "28"
+        },
+        {
+          "_type": 3,
+          "name": "Central defender",
+          "order": 4,
+          "matchpos": "D",
+          "playerid": 1336118,
+          "playername": "Gomez, Mariano",
+          "pos": "D",
+          "shirtnumber": "4"
+        },
+        {
+          "_type": 4,
+          "name": "Left back",
+          "order": 5,
+          "matchpos": "D",
+          "playerid": 2044853,
+          "playername": "Lopes Cruz, Carlos Eduardo",
+          "pos": "M",
+          "shirtnumber": "20"
+        },
+        {
+          "_type": 6,
+          "name": "Central midfielder",
+          "order": 6,
+          "matchpos": "M",
+          "playerid": 1930340,
+          "playername": "Corbu, Marius",
+          "pos": "M",
+          "shirtnumber": "17"
+        },
+        {
+          "_type": 6,
+          "name": "Central midfielder",
+          "order": 7,
+          "matchpos": "M",
+          "playerid": 839579,
+          "playername": "Nagy, Adam",
+          "pos": "M",
+          "shirtnumber": "6"
+        },
+        {
+          "_type": 5,
+          "name": "Right winger",
+          "order": 8,
+          "matchpos": "M",
+          "playerid": 2018247,
+          "playername": "Bamidele, Yusuf",
+          "pos": "F",
+          "shirtnumber": "11"
+        },
+        {
+          "_type": 6,
+          "name": "Central midfielder",
+          "order": 9,
+          "matchpos": "M",
+          "playerid": 548312,
+          "playername": "Zachariassen, Kristoffer",
+          "pos": "M",
+          "shirtnumber": "16"
+        },
+        {
+          "_type": 7,
+          "name": "Left winger",
+          "order": 10,
+          "matchpos": "M",
+          "playerid": 960794,
+          "playername": "Birmancevic, Veljko",
+          "pos": "M",
+          "shirtnumber": "7"
+        },
+        {
+          "_type": 8,
+          "name": "Forward",
+          "order": 11,
+          "matchpos": "F",
+          "playerid": 2347069,
+          "playername": "Lisztes, Krisztian",
+          "pos": "M",
+          "shirtnumber": "76"
+        }
+      ]
+    },
+    "substitutes": [
+      {
+        "playerid": 2092705,
+        "playername": "Ori, Levente",
+        "pos": "G",
+        "shirtnumber": "33"
+      },
+      {
+        "playerid": 75425,
+        "playername": "Dibusz, Denes",
+        "pos": "G",
+        "shirtnumber": "90"
+      },
+      {
+        "playerid": 1069216,
+        "playername": "Levi, Jonathan",
+        "pos": "M",
+        "shirtnumber": "10"
+      },
+      {
+        "playerid": 1834296,
+        "playername": "Zohore, Nathan",
+        "pos": "D",
+        "shirtnumber": "5"
+      },
+      {
+        "playerid": 2204276,
+        "playername": "Nagy, Oliver",
+        "pos": "D",
+        "shirtnumber": "54"
+      },
+      {
+        "playerid": 2488803,
+        "playername": "Bagi, Adam",
+        "pos": "F",
+        "shirtnumber": "18"
+      },
+      {
+        "playerid": 2787803,
+        "playername": "Lakatos, Csongor",
+        "pos": "M",
+        "shirtnumber": "71"
+      },
+      {
+        "playerid": 2963393,
+        "playername": "Madarasz, Adam",
+        "pos": "M",
+        "shirtnumber": "72"
+      },
+      {
+        "playerid": 305230,
+        "playername": "O'Dowda, Callum",
+        "pos": "M",
+        "shirtnumber": "47"
+      },
+      {
+        "playerid": 359246,
+        "playername": "Maiga, Habib",
+        "pos": "M",
+        "shirtnumber": "80"
+      },
+      {
+        "playerid": 606190,
+        "playername": "Rommens, Philippe",
+        "pos": "M",
+        "shirtnumber": "88"
+      },
+      {
+        "playerid": 772889,
+        "playername": "Arzani, Daniel",
+        "pos": "F",
+        "shirtnumber": "15"
+      }
+    ],
+    "manager": {
       "_doc": "player",
+      "_id": 13205,
+      "name": "Borbely, Balazs",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "02/10/79",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 307670400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      },
+      "primarypositiontype": null,
+      "haslogo": false
+    },
+    "substitutions": [
+      {
+        "playerin": 772889,
+        "playerout": 2347069,
+        "time": 64
+      },
+      {
+        "playerin": 305230,
+        "playerout": 960794,
+        "time": 84
+      },
+      {
+        "playerin": 359246,
+        "playerout": 2018247,
+        "time": 84
+      },
+      {
+        "playerin": 2963393,
+        "playerout": 548312,
+        "time": 90
+      },
+      {
+        "playerin": 1069216,
+        "playerout": 1930340,
+        "time": 90
+      }
+    ]
+  },
+  "away": {
+    "startinglineup": {
+      "formation": "4-2-3-1",
+      "players": [
+        {
+          "_type": 1,
+          "name": "Goalie",
+          "order": 1,
+          "matchpos": "G",
+          "playerid": 2392203,
+          "playername": "Tapaj, Dominik",
+          "pos": "G",
+          "shirtnumber": "1"
+        },
+        {
+          "_type": 2,
+          "name": "Right back",
+          "order": 2,
+          "matchpos": "D",
+          "playerid": 1591258,
+          "playername": "Gabriel, Adam",
+          "pos": "D",
+          "shirtnumber": "29"
+        },
+        {
+          "_type": 3,
+          "name": "Central defender",
+          "order": 3,
+          "matchpos": "D",
+          "playerid": 1749303,
+          "playername": "Prebsl, Filip",
+          "pos": "D",
+          "shirtnumber": "98"
+        },
+        {
+          "_type": 3,
+          "name": "Central defender",
+          "order": 4,
+          "matchpos": "D",
+          "playerid": 2216916,
+          "playername": "Dweh, Sampson",
+          "pos": "D",
+          "shirtnumber": "40"
+        },
+        {
+          "_type": 4,
+          "name": "Left back",
+          "order": 5,
+          "matchpos": "D",
+          "playerid": 2087633,
+          "playername": "Doski, Merchas",
+          "pos": "D",
+          "shirtnumber": "14"
+        },
+        {
+          "_type": 6,
+          "name": "Central midfielder",
+          "order": 6,
+          "matchpos": "M",
+          "playerid": 198282,
+          "playername": "Hrosovsky, Patrik",
+          "pos": "M",
+          "shirtnumber": "17"
+        },
+        {
+          "_type": 6,
+          "name": "Central midfielder",
+          "order": 7,
+          "matchpos": "M",
+          "playerid": 2751349,
+          "playername": "Pirgic, Stefan",
+          "pos": "M",
+          "shirtnumber": "36"
+        },
+        {
+          "_type": 5,
+          "name": "Right winger",
+          "order": 8,
+          "matchpos": "M",
+          "playerid": 2032351,
+          "playername": "Memic, Amar",
+          "pos": "M",
+          "shirtnumber": "99"
+        },
+        {
+          "_type": 6,
+          "name": "Central midfielder",
+          "order": 9,
+          "matchpos": "M",
+          "playerid": 2581829,
+          "playername": "Panos, Jiri",
+          "pos": "F",
+          "shirtnumber": "20"
+        },
+        {
+          "_type": 7,
+          "name": "Left winger",
+          "order": 10,
+          "matchpos": "M",
+          "playerid": 2407999,
+          "playername": "Sojka, Alexandr",
+          "pos": "M",
+          "shirtnumber": "12"
+        },
+        {
+          "_type": 8,
+          "name": "Forward",
+          "order": 11,
+          "matchpos": "F",
+          "playerid": 1990221,
+          "playername": "Kabongo, Christopher",
+          "pos": "M",
+          "shirtnumber": "25"
+        }
+      ]
+    },
+    "substitutes": [
+      {
+        "playerid": 2401561,
+        "playername": "Baier, Viktor",
+        "pos": "G",
+        "shirtnumber": "30"
+      },
+      {
+        "playerid": 1098708,
+        "playername": "Wiegele, Florian",
+        "pos": "G",
+        "shirtnumber": "44"
+      },
+      {
+        "playerid": 1504511,
+        "playername": "Cerv, Lukas",
+        "pos": "M",
+        "shirtnumber": "6"
+      },
+      {
+        "playerid": 1945376,
+        "playername": "Visinsky, Denis",
+        "pos": "F",
+        "shirtnumber": "9"
+      },
+      {
+        "playerid": 2044957,
+        "playername": "Souare, Cheick Oumar",
+        "pos": "M",
+        "shirtnumber": "19"
+      },
+      {
+        "playerid": 2588169,
+        "playername": "Faal, Baboucarr",
+        "pos": "F",
+        "shirtnumber": "23"
+      },
+      {
+        "playerid": 2609773,
+        "playername": "Lawal, Salim Fago",
+        "pos": "F",
+        "shirtnumber": "7"
+      },
+      {
+        "playerid": 2714250,
+        "playername": "Paliscak, Tobias",
+        "pos": "M",
+        "shirtnumber": "2"
+      },
+      {
+        "playerid": 2858697,
+        "playername": "Toure, Mohamed",
+        "pos": "F",
+        "shirtnumber": "10"
+      },
+      {
+        "playerid": 293127,
+        "playername": "Vavro, Denis",
+        "pos": "D",
+        "shirtnumber": "3"
+      },
+      {
+        "playerid": 58488,
+        "playername": "Vydra, Matej",
+        "pos": "F",
+        "shirtnumber": "11"
+      },
+      {
+        "playerid": 846803,
+        "playername": "Ladra, Tomas",
+        "pos": "M",
+        "shirtnumber": "18"
+      }
+    ],
+    "manager": {
+      "_doc": "player",
+      "_id": 96495,
+      "name": "Kovac, Radoslav",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "27/11/79",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 312508800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "primarypositiontype": null,
+      "haslogo": false
+    },
+    "substitutions": [
+      {
+        "playerin": 2588169,
+        "playerout": 1990221,
+        "time": 64
+      },
+      {
+        "playerin": 846803,
+        "playerout": 2581829,
+        "time": 64
+      },
+      {
+        "playerin": 1504511,
+        "playerout": 198282,
+        "time": 64
+      },
+      {
+        "playerin": 1945376,
+        "playerout": 2032351,
+        "time": 78
+      },
+      {
+        "playerin": 2609773,
+        "playerout": 2407999,
+        "time": 78
+      }
+    ]
+  },
+  "previous": [],
+  "players": {
+    "58488": {
+      "_doc": "extendedplayer",
+      "_id": 58488,
+      "name": "Vydra, Matej",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "01/05/92",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 704678400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 180,
+      "weight": 74,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "birthplace": "Havlickuv Brod",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null,
+      "marketvalue": 5000000
+    },
+    "75425": {
+      "_doc": "extendedplayer",
+      "_id": 75425,
+      "name": "Dibusz, Denes",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "16/11/90",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 658713600
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "2",
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 188,
+      "weight": 81,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Pecs",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "2",
+        "_position": "G",
+        "_sportid": 1,
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "nickname": null,
+      "marketvalue": 400000
+    },
+    "198282": {
+      "_doc": "extendedplayer",
+      "_id": 198282,
+      "name": "Hrosovsky, Patrik",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "22/04/92",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 703900800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 173,
+      "weight": 69,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Bojnice",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null,
+      "marketvalue": 100000
+    },
+    "223168": {
+      "_doc": "extendedplayer",
+      "_id": 223168,
+      "name": "Osvath, Attila",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "10/12/95",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 818553600
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 177,
+      "weight": 75,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null,
+      "marketvalue": 25000
+    },
+    "293127": {
+      "_doc": "extendedplayer",
+      "_id": 293127,
+      "name": "Vavro, Denis",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "10/04/96",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 829094400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": true,
+      "height": 190,
+      "weight": 85,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Partizanske",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null,
+      "marketvalue": 8000000
+    },
+    "305230": {
+      "_doc": "extendedplayer",
+      "_id": 305230,
+      "name": "O'Dowda, Callum",
+      "fullname": "O'Dowda, Callum Joshua Ryan",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "23/04/95",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 798595200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 103,
+        "a2": "ie",
+        "name": "Ireland",
+        "a3": "IRL",
+        "ioc": "IRL",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 4581269
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 180,
+      "weight": 75,
+      "_foot": "Left",
+      "foot": "Left",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null,
+      "marketvalue": 750000
+    },
+    "359246": {
+      "_doc": "extendedplayer",
+      "_id": 359246,
+      "name": "Maiga, Habib",
+      "fullname": "Maiga, Habib Digbo Gnampa",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "01/01/96",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 820454400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 53,
+        "a2": "ci",
+        "name": "Cote d’Ivoire",
+        "a3": "CIV",
+        "ioc": "CIV",
+        "continentid": 4,
+        "continent": "Africa",
+        "population": 21100000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 181,
+      "weight": 80,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Gagnoa",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 53,
+        "a2": "ci",
+        "name": "Cote d’Ivoire",
+        "a3": "CIV",
+        "ioc": "CIV",
+        "continentid": 4,
+        "continent": "Africa",
+        "population": 21100000
+      },
+      "twitter": "https://twitter.com/HabibMaiga_hm",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null,
+      "marketvalue": 1000000
+    },
+    "548312": {
+      "_doc": "extendedplayer",
+      "_id": 548312,
+      "name": "Zachariassen, Kristoffer",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "27/01/94",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 759628800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 160,
+        "a2": "no",
+        "name": "Norway",
+        "a3": "NOR",
+        "ioc": "NOR",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5290288
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 180,
+      "weight": 74,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "606190": {
+      "_doc": "extendedplayer",
+      "_id": 606190,
+      "name": "Rommens, Philippe",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "20/08/97",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 872035200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 21,
+        "a2": "be",
+        "name": "Belgium",
+        "a3": "BEL",
+        "ioc": "BEL",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 11322000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 175,
+      "weight": 0,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "772889": {
+      "_doc": "extendedplayer",
+      "_id": 772889,
+      "name": "Arzani, Daniel",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "04/01/99",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 915408000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 13,
+        "a2": "au",
+        "name": "Australia",
+        "a3": "AUS",
+        "ioc": "AUS",
+        "continentid": 6,
+        "continent": "Oceania",
+        "population": 23900000
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": true,
+      "height": 175,
+      "weight": 73,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "839579": {
+      "_doc": "extendedplayer",
+      "_id": 839579,
+      "name": "Nagy, Adam",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "17/06/95",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 803347200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 178,
+      "weight": 74,
+      "_foot": "Both",
+      "foot": "Both",
+      "birthplace": "Budapest",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null,
+      "marketvalue": 2800000
+    },
+    "846803": {
+      "_doc": "extendedplayer",
+      "_id": 846803,
+      "name": "Ladra, Tomas",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "24/04/97",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 861840000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 178,
+      "weight": 75,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Ceska Lipa",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "960794": {
+      "_doc": "extendedplayer",
       "_id": 960794,
       "name": "Birmancevic, Veljko",
       "birthdate": {
-       "_doc": "time",
-       "time": "00:00",
-       "date": "05/03/98",
-       "tz": "UTC",
-       "tzoffset": 0,
-       "uts": 889056000
+        "_doc": "time",
+        "time": "00:00",
+        "date": "05/03/98",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 889056000
       },
       "nationality": {
-       "_doc": "countrycode",
-       "_id": 244,
-       "a2": "rs",
-       "name": "Serbia",
-       "a3": "SRB",
-       "ioc": "SRB",
-       "continentid": 1,
-       "continent": "Europe",
-       "population": 9900000
+        "_doc": "countrycode",
+        "_id": 244,
+        "a2": "rs",
+        "name": "Serbia",
+        "a3": "SRB",
+        "ioc": "SRB",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9900000
       },
       "position": {
-       "_id": "6",
-       "_type": "M",
-       "name": "Midfielder",
-       "shortname": "MID",
-       "abbr": "M"
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
       },
       "primarypositiontype": null,
-      "haslogo": false
-     }
-    ],
-    "header": false,
-    "owngoal": false,
-    "penalty": false
-   },
-   {
-    "_doc": "event",
-    "_doctype": "goal",
-    "_id": "857e8fc0-2536-4f06-9224-b3474b1338f2",
-    "_scoutid": null,
-    "_sid": 1,
-    "_rcid": 393,
-    "_tid": 151681,
-    "_dc": false,
-    "_typeid": "30",
-    "uts": 1792096639,
-    "updated_uts": 1792102722,
-    "type": "goal",
-    "matchid": 74172968,
-    "disabled": 0,
-    "time": 81,
-    "seconds": 4855,
-    "injurytime": 0,
-    "X": 90,
-    "Y": 50,
-    "team": "home",
-    "name": "Goal",
-    "positionid": "spot:1",
-    "goaltypeid": "1",
-    "result": {
-     "home": 2,
-     "away": 0
+      "haslogo": false,
+      "height": 179,
+      "weight": 67,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Sabac (SERBIA)",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 244,
+        "a2": "rs",
+        "name": "Serbia",
+        "a3": "SRB",
+        "ioc": "SRB",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9900000
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
     },
-    "scorer": {
-     "_doc": "player",
-     "_id": 548312,
-     "name": "Zachariassen, Kristoffer",
-     "birthdate": {
-      "_doc": "time",
-      "time": "00:00",
-      "date": "27/01/94",
-      "tz": "UTC",
-      "tzoffset": 0,
-      "uts": 759628800
-     },
-     "nationality": {
-      "_doc": "countrycode",
-      "_id": 160,
-      "a2": "no",
-      "name": "Norway",
-      "a3": "NOR",
-      "ioc": "NOR",
-      "continentid": 1,
-      "continent": "Europe",
-      "population": 5290288
-     },
-     "position": {
-      "_id": "6",
-      "_type": "M",
-      "name": "Midfielder",
-      "shortname": "MID",
-      "abbr": "M"
-     },
-     "primarypositiontype": null,
-     "haslogo": false
+    "1069216": {
+      "_doc": "extendedplayer",
+      "_id": 1069216,
+      "name": "Levi, Jonathan",
+      "fullname": "Levi, Jonathan Alberto",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "23/01/96",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 822355200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 205,
+        "a2": "se",
+        "name": "Sweden",
+        "a3": "SWE",
+        "ioc": "SWE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9415295
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 185,
+      "weight": 75,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
     },
-    "header": false,
-    "owngoal": false,
-    "penalty": true
-   }
-  ],
-  "1945376": [
-   {
-    "_doc": "event",
-    "_doctype": "goal",
-    "_id": "7c20f282-e7cd-466f-98d6-feffba3cafe1",
-    "_scoutid": null,
-    "_sid": 1,
-    "_rcid": 393,
-    "_tid": 151681,
-    "_dc": false,
-    "_typeid": "30",
-    "uts": 1792097132,
-    "updated_uts": 1792103072,
-    "type": "goal",
-    "matchid": 74172968,
-    "disabled": 0,
-    "time": 90,
-    "seconds": 5347,
-    "injurytime": 0,
-    "X": 6,
-    "Y": 48,
-    "team": "away",
-    "name": "Goal",
-    "positionid": "spot:1",
-    "goaltypeid": null,
-    "result": {
-     "home": 2,
-     "away": 1
+    "1098708": {
+      "_doc": "extendedplayer",
+      "_id": 1098708,
+      "name": "Wiegele, Florian",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "21/03/01",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 985132800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 14,
+        "a2": "at",
+        "name": "Austria",
+        "a3": "AUT",
+        "ioc": "AUT",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 8772000
+      },
+      "position": {
+        "_id": "2",
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 205,
+      "weight": 98,
+      "_foot": "Left",
+      "foot": "Left",
+      "birthplace": "Graz",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 14,
+        "a2": "at",
+        "name": "Austria",
+        "a3": "AUT",
+        "ioc": "AUT",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 8772000
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "2",
+        "_position": "G",
+        "_sportid": 1,
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "nickname": null
     },
-    "scorer": {
-     "_doc": "player",
-     "_id": 1945376,
-     "name": "Visinsky, Denis",
-     "birthdate": {
-      "_doc": "time",
-      "time": "00:00",
-      "date": "21/03/03",
-      "tz": "UTC",
-      "tzoffset": 0,
-      "uts": 1048204800
-     },
-     "nationality": {
-      "_doc": "countrycode",
-      "_id": 57,
-      "a2": "cz",
-      "name": "Czechia",
-      "a3": "CZE",
-      "ioc": "CZE",
-      "continentid": 1,
-      "continent": "Europe",
-      "population": 10501197
-     },
-     "position": {
-      "_id": "8",
-      "_type": "F",
-      "name": "Forward",
-      "shortname": "FWD",
-      "abbr": "F"
-     },
-     "primarypositiontype": null,
-     "haslogo": false
+    "1336118": {
+      "_doc": "extendedplayer",
+      "_id": 1336118,
+      "name": "Gomez, Mariano",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "05/02/99",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 918172800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 10,
+        "a2": "ar",
+        "name": "Argentina",
+        "a3": "ARG",
+        "ioc": "ARG",
+        "continentid": 3,
+        "continent": "South America",
+        "population": 44293000
+      },
+      "secondarynationality": {
+        "_doc": "countrycode",
+        "_id": 199,
+        "a2": "es",
+        "name": "Spain",
+        "a3": "ESP",
+        "ioc": "ESP",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 46000000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 194,
+      "weight": 87,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
     },
-    "assists": [
-     {
-      "_doc": "player",
+    "1504511": {
+      "_doc": "extendedplayer",
+      "_id": 1504511,
+      "name": "Cerv, Lukas",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "10/04/01",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 986860800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 182,
+      "weight": 76,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Praha",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "1591258": {
+      "_doc": "extendedplayer",
+      "_id": 1591258,
+      "name": "Gabriel, Adam",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "28/05/01",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 991008000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 190,
+      "weight": 84,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
+    },
+    "1749303": {
+      "_doc": "extendedplayer",
+      "_id": 1749303,
+      "name": "Prebsl, Filip",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "04/03/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1046736000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 188,
+      "weight": 81,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
+    },
+    "1834296": {
+      "_doc": "extendedplayer",
+      "_id": 1834296,
+      "name": "Zohore, Nathan",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "17/11/00",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 974419200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 73,
+        "a2": "fr",
+        "name": "France",
+        "a3": "FRA",
+        "ioc": "FRA",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 66000000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 187,
+      "weight": 73,
+      "_foot": "Left",
+      "foot": "Left",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
+    },
+    "1930340": {
+      "_doc": "extendedplayer",
+      "_id": 1930340,
+      "name": "Corbu, Marius",
+      "fullname": "Corbu, Marius Dumitru",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "07/05/02",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1020729600
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 176,
+        "a2": "ro",
+        "name": "Romania",
+        "a3": "ROU",
+        "ioc": "ROU",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 19638000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 179,
+      "weight": 0,
+      "_foot": "Both",
+      "foot": "Both",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "1945376": {
+      "_doc": "extendedplayer",
+      "_id": 1945376,
+      "name": "Visinsky, Denis",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "21/03/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1048204800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 178,
+      "weight": 69,
+      "birthplace": "Melnik",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "1955904": {
+      "_doc": "extendedplayer",
+      "_id": 1955904,
+      "name": "Raemaekers, Toon",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "09/09/00",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 968457600
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 21,
+        "a2": "be",
+        "name": "Belgium",
+        "a3": "BEL",
+        "ioc": "BEL",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 11322000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 193,
+      "weight": 83,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
+    },
+    "1990221": {
+      "_doc": "extendedplayer",
+      "_id": 1990221,
+      "name": "Kabongo, Christopher",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "27/08/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1061942400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 188,
+      "weight": 79,
+      "_foot": "Right",
+      "foot": "Right",
+      "birthplace": "Prague (CZECH REPUBLIC)",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2018247": {
+      "_doc": "extendedplayer",
+      "_id": 2018247,
+      "name": "Bamidele, Yusuf",
+      "fullname": "Bamidele, Yusuf Isa",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "22/02/01",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 982800000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 156,
+        "a2": "ng",
+        "name": "Nigeria",
+        "a3": "NGA",
+        "ioc": "NGR",
+        "continentid": 4,
+        "continent": "Africa",
+        "population": 154700000
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 180,
+      "weight": 70,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "2032351": {
+      "_doc": "extendedplayer",
+      "_id": 2032351,
+      "name": "Memic, Amar",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "20/01/01",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 979948800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 27,
+        "a2": "ba",
+        "name": "Bosnia & Herzegovina",
+        "a3": "BIH",
+        "ioc": "BIH",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 3531000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 176,
+      "weight": 71,
+      "birthplace": "Sarajevo",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 27,
+        "a2": "ba",
+        "name": "Bosnia & Herzegovina",
+        "a3": "BIH",
+        "ioc": "BIH",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 3531000
+      },
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2044853": {
+      "_doc": "extendedplayer",
+      "_id": 2044853,
+      "name": "Lopes Cruz, Carlos Eduardo",
+      "fullname": "Lopes Cruz, Carlos Eduardo",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "08/08/97",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 870998400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 30,
+        "a2": "br",
+        "name": "Brazil",
+        "a3": "BRA",
+        "ioc": "BRA",
+        "continentid": 3,
+        "continent": "South America",
+        "population": 208360000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 171,
+      "weight": 70,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2044957": {
+      "_doc": "extendedplayer",
+      "_id": 2044957,
+      "name": "Souare, Cheick Oumar",
+      "fullname": "Souare, Cheick Oumar",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "03/09/02",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1031011200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 73,
+        "a2": "fr",
+        "name": "France",
+        "a3": "FRA",
+        "ioc": "FRA",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 66000000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 170,
+      "weight": 0,
+      "_foot": "Left",
+      "foot": "Left",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 73,
+        "a2": "fr",
+        "name": "France",
+        "a3": "FRA",
+        "ioc": "FRA",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 66000000
+      },
+      "birthplace": "Marseille",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2087633": {
+      "_doc": "extendedplayer",
+      "_id": 2087633,
+      "name": "Doski, Merchas",
+      "fullname": "Ghazi Salih, Merchas",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "07/12/99",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 944524800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 102,
+        "a2": "iq",
+        "name": "Iraq",
+        "a3": "IRQ",
+        "ioc": "IRQ",
+        "continentid": 5,
+        "continent": "Asia",
+        "population": 38654000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 173,
+      "weight": 97,
+      "_foot": "Left",
+      "foot": "Left",
+      "birthplace": "Hanover",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 80,
+        "a2": "de",
+        "name": "Germany",
+        "a3": "DEU",
+        "ioc": "GER",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 82500000
+      },
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
+    },
+    "2092705": {
+      "_doc": "extendedplayer",
+      "_id": 2092705,
+      "name": "Ori, Levente",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "29/04/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1051574400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "2",
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "2",
+        "_position": "G",
+        "_sportid": 1,
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "nickname": null
+    },
+    "2204276": {
+      "_doc": "extendedplayer",
+      "_id": 2204276,
+      "name": "Nagy, Oliver",
+      "fullname": "Nagy, Oliver Zoltan",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "12/03/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1047427200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 177,
+      "weight": 0,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
+    },
+    "2216916": {
+      "_doc": "extendedplayer",
       "_id": 2216916,
       "name": "Dweh, Sampson",
       "birthdate": {
-       "_doc": "time",
-       "time": "00:00",
-       "date": "10/10/01",
-       "tz": "UTC",
-       "tzoffset": 0,
-       "uts": 1002672000
+        "_doc": "time",
+        "time": "00:00",
+        "date": "10/10/01",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1002672000
       },
       "nationality": {
-       "_doc": "countrycode",
-       "_id": 120,
-       "a2": "lr",
-       "name": "Liberia",
-       "a3": "LBR",
-       "ioc": "LBR",
-       "continentid": 4,
-       "continent": "Africa",
-       "population": 4503000
+        "_doc": "countrycode",
+        "_id": 120,
+        "a2": "lr",
+        "name": "Liberia",
+        "a3": "LBR",
+        "ioc": "LBR",
+        "continentid": 4,
+        "continent": "Africa",
+        "population": 4503000
       },
       "position": {
-       "_id": "4",
-       "_type": "D",
-       "name": "Defender",
-       "shortname": "DEF",
-       "abbr": "D"
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
       },
       "primarypositiontype": null,
-      "haslogo": false
-     }
+      "haslogo": false,
+      "height": 180,
+      "weight": 0,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "4",
+        "_position": "D",
+        "_sportid": 1,
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "nickname": null
+    },
+    "2347069": {
+      "_doc": "extendedplayer",
+      "_id": 2347069,
+      "name": "Lisztes, Krisztian",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "06/05/05",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1115337600
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 183,
+      "weight": 73,
+      "birthplace": "Budapest",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2392203": {
+      "_doc": "extendedplayer",
+      "_id": 2392203,
+      "name": "Tapaj, Dominik",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "10/05/04",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1084147200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      },
+      "position": {
+        "_id": "2",
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 193,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "2",
+        "_position": "G",
+        "_sportid": 1,
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "nickname": null
+    },
+    "2401561": {
+      "_doc": "extendedplayer",
+      "_id": 2401561,
+      "name": "Baier, Viktor",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "16/01/05",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1105833600
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "2",
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 201,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "2",
+        "_position": "G",
+        "_sportid": 1,
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "nickname": null
+    },
+    "2407999": {
+      "_doc": "extendedplayer",
+      "_id": 2407999,
+      "name": "Sojka, Alexandr",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "02/04/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1049241600
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 188,
+      "weight": 78,
+      "_foot": "Left",
+      "foot": "Left",
+      "birthcountry": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "birthplace": "Plzen",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2488803": {
+      "_doc": "extendedplayer",
+      "_id": 2488803,
+      "name": "Bagi, Adam",
+      "fullname": "Bagi, Adam Gyula",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "15/09/06",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1158278400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "2581829": {
+      "_doc": "extendedplayer",
+      "_id": 2581829,
+      "name": "Panos, Jiri",
+      "fullname": "Panos, Jiri Maxim",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "15/11/07",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1195084800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 57,
+        "a2": "cz",
+        "name": "Czechia",
+        "a3": "CZE",
+        "ioc": "CZE",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10501197
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "_foot": "Left",
+      "foot": "Left",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "2588169": {
+      "_doc": "extendedplayer",
+      "_id": 2588169,
+      "name": "Faal, Baboucarr",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "03/04/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1049328000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 78,
+        "a2": "gm",
+        "name": "Gambia",
+        "a3": "GMB",
+        "ioc": "GAM",
+        "continentid": 4,
+        "continent": "Africa",
+        "population": 2009000
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 187,
+      "weight": 80,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "2609773": {
+      "_doc": "extendedplayer",
+      "_id": 2609773,
+      "name": "Lawal, Salim Fago",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "15/01/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1042588800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 156,
+        "a2": "ng",
+        "name": "Nigeria",
+        "a3": "NGA",
+        "ioc": "NGR",
+        "continentid": 4,
+        "continent": "Africa",
+        "population": 154700000
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 184,
+      "weight": 70,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "2669945": {
+      "_doc": "extendedplayer",
+      "_id": 2669945,
+      "name": "Radnoti, Daniel Istvan",
+      "fullname": "Radnoti, Daniel Istvan",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "01/10/06",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1159660800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "2",
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 187,
+      "weight": 0,
+      "_foot": "Right",
+      "foot": "Right",
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "2",
+        "_position": "G",
+        "_sportid": 1,
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      },
+      "nickname": null
+    },
+    "2714250": {
+      "_doc": "extendedplayer",
+      "_id": 2714250,
+      "name": "Paliscak, Tobias",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "25/10/07",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1193270400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2751349": {
+      "_doc": "extendedplayer",
+      "_id": 2751349,
+      "name": "Pirgic, Stefan",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "09/02/03",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1044748800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 244,
+        "a2": "rs",
+        "name": "Serbia",
+        "a3": "SRB",
+        "ioc": "SRB",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9900000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2787803": {
+      "_doc": "extendedplayer",
+      "_id": 2787803,
+      "name": "Lakatos, Csongor",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "29/03/06",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1143590400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    },
+    "2858697": {
+      "_doc": "extendedplayer",
+      "_id": 2858697,
+      "name": "Toure, Mohamed",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "03/11/05",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1130976000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 89,
+        "a2": "gn",
+        "name": "Guinea",
+        "a3": "GIN",
+        "ioc": "GUI",
+        "continentid": 4,
+        "continent": "Africa",
+        "population": 12395000
+      },
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "8",
+        "_position": "F",
+        "_sportid": 1,
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      },
+      "nickname": null
+    },
+    "2963393": {
+      "_doc": "extendedplayer",
+      "_id": 2963393,
+      "name": "Madarasz, Adam",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "16/02/07",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1171584000
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 97,
+        "a2": "hu",
+        "name": "Hungary",
+        "a3": "HUN",
+        "ioc": "HUN",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 9797000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "height": 0,
+      "weight": 0,
+      "primaryposition": {
+        "_doc": "playerposition",
+        "_id": "6",
+        "_position": "M",
+        "_sportid": 1,
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "nickname": null
+    }
+  },
+  "events": {
+    "223168": [
+      {
+        "_doc": "event",
+        "_doctype": "card",
+        "_id": "c026801d-9aa1-4b29-bcb4-1c64bbccbec3",
+        "_scoutid": null,
+        "_sid": 1,
+        "_rcid": 393,
+        "_tid": 151681,
+        "_dc": false,
+        "_typeid": "40",
+        "uts": 1792091244,
+        "updated_uts": 1792091244,
+        "type": "card",
+        "matchid": 74172968,
+        "disabled": 0,
+        "time": 7,
+        "seconds": 404,
+        "injurytime": 0,
+        "team": "home",
+        "name": "Yellow card",
+        "card": "yellow",
+        "player": {
+          "_doc": "player",
+          "_id": 223168,
+          "name": "Osvath, Attila",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "10/12/95",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 818553600
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 97,
+            "a2": "hu",
+            "name": "Hungary",
+            "a3": "HUN",
+            "ioc": "HUN",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 9797000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        }
+      }
     ],
-    "header": false,
-    "owngoal": false,
-    "penalty": false
-   }
-  ],
-  "1504511": [
-   {
-    "_doc": "event",
-    "_doctype": "card",
-    "_id": "c052057e-eff9-42c9-a6ae-3099e69d7640",
-    "_scoutid": null,
-    "_sid": 1,
-    "_rcid": 393,
-    "_tid": 151681,
-    "_dc": false,
-    "_typeid": "40",
-    "uts": 1792097478,
-    "updated_uts": 1792097484,
-    "type": "card",
-    "matchid": 74172968,
-    "disabled": 0,
-    "time": 90,
-    "seconds": 5400,
-    "injurytime": 5,
-    "team": "away",
-    "name": "Yellow card",
-    "card": "yellow",
-    "player": {
-     "_doc": "player",
-     "_id": 1504511,
-     "name": "Cerv, Lukas",
-     "birthdate": {
-      "_doc": "time",
-      "time": "00:00",
-      "date": "10/04/01",
-      "tz": "UTC",
-      "tzoffset": 0,
-      "uts": 986860800
-     },
-     "nationality": {
-      "_doc": "countrycode",
-      "_id": 57,
-      "a2": "cz",
-      "name": "Czechia",
-      "a3": "CZE",
-      "ioc": "CZE",
-      "continentid": 1,
-      "continent": "Europe",
-      "population": 10501197
-     },
-     "position": {
-      "_id": "6",
-      "_type": "M",
-      "name": "Midfielder",
-      "shortname": "MID",
-      "abbr": "M"
-     },
-     "primarypositiontype": null,
-     "haslogo": false
-    }
-   }
-  ],
-  "1955904": [
-   {
-    "_doc": "event",
-    "_doctype": "card",
-    "_id": "1cfe93b0-2f67-4eb8-9d50-bdeb8d31debb",
-    "_scoutid": null,
-    "_sid": 1,
-    "_rcid": 393,
-    "_tid": 151681,
-    "_dc": false,
-    "_typeid": "40",
-    "uts": 1792097528,
-    "updated_uts": 1792097528,
-    "type": "card",
-    "matchid": 74172968,
-    "disabled": 0,
-    "time": 90,
-    "seconds": 5400,
-    "injurytime": 6,
-    "team": "home",
-    "name": "Yellow card",
-    "card": "yellow",
-    "player": {
-     "_doc": "player",
-     "_id": 1955904,
-     "name": "Raemaekers, Toon",
-     "birthdate": {
-      "_doc": "time",
-      "time": "00:00",
-      "date": "09/09/00",
-      "tz": "UTC",
-      "tzoffset": 0,
-      "uts": 968457600
-     },
-     "nationality": {
-      "_doc": "countrycode",
-      "_id": 21,
-      "a2": "be",
-      "name": "Belgium",
-      "a3": "BEL",
-      "ioc": "BEL",
-      "continentid": 1,
-      "continent": "Europe",
-      "population": 11322000
-     },
-     "position": {
-      "_id": "4",
-      "_type": "D",
-      "name": "Defender",
-      "shortname": "DEF",
-      "abbr": "D"
-     },
-     "primarypositiontype": null,
-     "haslogo": false
-    }
-   }
-  ],
-  "359246": [
-   {
-    "_doc": "event",
-    "_doctype": "card",
-    "_id": "eb2f8f59-651a-4ff8-b2fb-cfa38f7b76ce",
-    "_scoutid": null,
-    "_sid": 1,
-    "_rcid": 393,
-    "_tid": 151681,
-    "_dc": false,
-    "_typeid": "40",
-    "uts": 1792097547,
-    "updated_uts": 1792097553,
-    "type": "card",
-    "matchid": 74172968,
-    "disabled": 0,
-    "time": 90,
-    "seconds": 5400,
-    "injurytime": 7,
-    "team": "home",
-    "name": "Yellow card",
-    "card": "yellow",
-    "player": {
-     "_doc": "player",
-     "_id": 359246,
-     "name": "Maiga, Habib",
-     "fullname": "Maiga, Habib Digbo Gnampa",
-     "birthdate": {
-      "_doc": "time",
-      "time": "00:00",
-      "date": "01/01/96",
-      "tz": "UTC",
-      "tzoffset": 0,
-      "uts": 820454400
-     },
-     "nationality": {
-      "_doc": "countrycode",
-      "_id": 53,
-      "a2": "ci",
-      "name": "Cote d’Ivoire",
-      "a3": "CIV",
-      "ioc": "CIV",
-      "continentid": 4,
-      "continent": "Africa",
-      "population": 21100000
-     },
-     "position": {
-      "_id": "6",
-      "_type": "M",
-      "name": "Midfielder",
-      "shortname": "MID",
-      "abbr": "M"
-     },
-     "primarypositiontype": null,
-     "haslogo": false
-    }
-   }
-  ]
- }
+    "548312": [
+      {
+        "_doc": "event",
+        "_doctype": "goal",
+        "_id": "b72f1703-eaf1-4042-87e1-3c67066accc0",
+        "_scoutid": null,
+        "_sid": 1,
+        "_rcid": 393,
+        "_tid": 151681,
+        "_dc": false,
+        "_typeid": "30",
+        "uts": 1792094702,
+        "updated_uts": 1792106789,
+        "type": "goal",
+        "matchid": 74172968,
+        "disabled": 0,
+        "time": 49,
+        "seconds": 2917,
+        "injurytime": 0,
+        "X": 92,
+        "Y": 33,
+        "team": "home",
+        "name": "Goal",
+        "positionid": "spot:1",
+        "goaltypeid": null,
+        "result": {
+          "home": 1,
+          "away": 0
+        },
+        "scorer": {
+          "_doc": "player",
+          "_id": 548312,
+          "name": "Zachariassen, Kristoffer",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "27/01/94",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 759628800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 160,
+            "a2": "no",
+            "name": "Norway",
+            "a3": "NOR",
+            "ioc": "NOR",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 5290288
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "assists": [
+          {
+            "_doc": "player",
+            "_id": 960794,
+            "name": "Birmancevic, Veljko",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "05/03/98",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 889056000
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 244,
+              "a2": "rs",
+              "name": "Serbia",
+              "a3": "SRB",
+              "ioc": "SRB",
+              "continentid": 1,
+              "continent": "Europe",
+              "population": 9900000
+            },
+            "position": {
+              "_id": "6",
+              "_type": "M",
+              "name": "Midfielder",
+              "shortname": "MID",
+              "abbr": "M"
+            },
+            "primarypositiontype": null,
+            "haslogo": false
+          }
+        ],
+        "header": false,
+        "owngoal": false,
+        "penalty": false
+      },
+      {
+        "_doc": "event",
+        "_doctype": "goal",
+        "_id": "857e8fc0-2536-4f06-9224-b3474b1338f2",
+        "_scoutid": null,
+        "_sid": 1,
+        "_rcid": 393,
+        "_tid": 151681,
+        "_dc": false,
+        "_typeid": "30",
+        "uts": 1792096639,
+        "updated_uts": 1792102722,
+        "type": "goal",
+        "matchid": 74172968,
+        "disabled": 0,
+        "time": 81,
+        "seconds": 4855,
+        "injurytime": 0,
+        "X": 90,
+        "Y": 50,
+        "team": "home",
+        "name": "Goal",
+        "positionid": "spot:1",
+        "goaltypeid": "1",
+        "result": {
+          "home": 2,
+          "away": 0
+        },
+        "scorer": {
+          "_doc": "player",
+          "_id": 548312,
+          "name": "Zachariassen, Kristoffer",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "27/01/94",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 759628800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 160,
+            "a2": "no",
+            "name": "Norway",
+            "a3": "NOR",
+            "ioc": "NOR",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 5290288
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "header": false,
+        "owngoal": false,
+        "penalty": true
+      }
+    ],
+    "1945376": [
+      {
+        "_doc": "event",
+        "_doctype": "goal",
+        "_id": "7c20f282-e7cd-466f-98d6-feffba3cafe1",
+        "_scoutid": null,
+        "_sid": 1,
+        "_rcid": 393,
+        "_tid": 151681,
+        "_dc": false,
+        "_typeid": "30",
+        "uts": 1792097132,
+        "updated_uts": 1792103072,
+        "type": "goal",
+        "matchid": 74172968,
+        "disabled": 0,
+        "time": 90,
+        "seconds": 5347,
+        "injurytime": 0,
+        "X": 6,
+        "Y": 48,
+        "team": "away",
+        "name": "Goal",
+        "positionid": "spot:1",
+        "goaltypeid": null,
+        "result": {
+          "home": 2,
+          "away": 1
+        },
+        "scorer": {
+          "_doc": "player",
+          "_id": 1945376,
+          "name": "Visinsky, Denis",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "21/03/03",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1048204800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 57,
+            "a2": "cz",
+            "name": "Czechia",
+            "a3": "CZE",
+            "ioc": "CZE",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 10501197
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "assists": [
+          {
+            "_doc": "player",
+            "_id": 2216916,
+            "name": "Dweh, Sampson",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "10/10/01",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 1002672000
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 120,
+              "a2": "lr",
+              "name": "Liberia",
+              "a3": "LBR",
+              "ioc": "LBR",
+              "continentid": 4,
+              "continent": "Africa",
+              "population": 4503000
+            },
+            "position": {
+              "_id": "4",
+              "_type": "D",
+              "name": "Defender",
+              "shortname": "DEF",
+              "abbr": "D"
+            },
+            "primarypositiontype": null,
+            "haslogo": false
+          }
+        ],
+        "header": false,
+        "owngoal": false,
+        "penalty": false
+      }
+    ],
+    "1504511": [
+      {
+        "_doc": "event",
+        "_doctype": "card",
+        "_id": "c052057e-eff9-42c9-a6ae-3099e69d7640",
+        "_scoutid": null,
+        "_sid": 1,
+        "_rcid": 393,
+        "_tid": 151681,
+        "_dc": false,
+        "_typeid": "40",
+        "uts": 1792097478,
+        "updated_uts": 1792097484,
+        "type": "card",
+        "matchid": 74172968,
+        "disabled": 0,
+        "time": 90,
+        "seconds": 5400,
+        "injurytime": 5,
+        "team": "away",
+        "name": "Yellow card",
+        "card": "yellow",
+        "player": {
+          "_doc": "player",
+          "_id": 1504511,
+          "name": "Cerv, Lukas",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "10/04/01",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 986860800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 57,
+            "a2": "cz",
+            "name": "Czechia",
+            "a3": "CZE",
+            "ioc": "CZE",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 10501197
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        }
+      }
+    ],
+    "1955904": [
+      {
+        "_doc": "event",
+        "_doctype": "card",
+        "_id": "1cfe93b0-2f67-4eb8-9d50-bdeb8d31debb",
+        "_scoutid": null,
+        "_sid": 1,
+        "_rcid": 393,
+        "_tid": 151681,
+        "_dc": false,
+        "_typeid": "40",
+        "uts": 1792097528,
+        "updated_uts": 1792097528,
+        "type": "card",
+        "matchid": 74172968,
+        "disabled": 0,
+        "time": 90,
+        "seconds": 5400,
+        "injurytime": 6,
+        "team": "home",
+        "name": "Yellow card",
+        "card": "yellow",
+        "player": {
+          "_doc": "player",
+          "_id": 1955904,
+          "name": "Raemaekers, Toon",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "09/09/00",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 968457600
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 21,
+            "a2": "be",
+            "name": "Belgium",
+            "a3": "BEL",
+            "ioc": "BEL",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 11322000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        }
+      }
+    ],
+    "359246": [
+      {
+        "_doc": "event",
+        "_doctype": "card",
+        "_id": "eb2f8f59-651a-4ff8-b2fb-cfa38f7b76ce",
+        "_scoutid": null,
+        "_sid": 1,
+        "_rcid": 393,
+        "_tid": 151681,
+        "_dc": false,
+        "_typeid": "40",
+        "uts": 1792097547,
+        "updated_uts": 1792097553,
+        "type": "card",
+        "matchid": 74172968,
+        "disabled": 0,
+        "time": 90,
+        "seconds": 5400,
+        "injurytime": 7,
+        "team": "home",
+        "name": "Yellow card",
+        "card": "yellow",
+        "player": {
+          "_doc": "player",
+          "_id": 359246,
+          "name": "Maiga, Habib",
+          "fullname": "Maiga, Habib Digbo Gnampa",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "01/01/96",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 820454400
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 53,
+            "a2": "ci",
+            "name": "Cote d’Ivoire",
+            "a3": "CIV",
+            "ioc": "CIV",
+            "continentid": 4,
+            "continent": "Africa",
+            "population": 21100000
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        }
+      }
+    ]
+  }
 }
