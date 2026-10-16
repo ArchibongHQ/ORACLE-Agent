@@ -356,7 +356,7 @@ def glossary(P: dict, eleven: bool = False, seven: bool = False) -> tuple:
         (
             "Value probability",
             "The value probability is the [[vote]] probability moved toward the fair probability. "
-            "It decides the value test, the stakes and the chance of a slip.",
+            "It decides the edge and the chance of a slip. The value test and the stakes use the same probability as the selection test.",
         ),
     )
     sup = (
@@ -439,12 +439,12 @@ def _glossary_five(P: dict) -> tuple:
     ("Edge", f"The edge is our probability minus the fair probability. It must be {v['edge_min']} points or more and {v['veto']} points or less."),
     ("Veto", f"A veto stops a selection when the edge is more than {v['veto']} points. The data and the market disagree too much to trust."),
     ("[[EV]]", "Expected value is the average gain for each unit of stake at the real odds. The report shows it for our probability."),
-    ("[[EV gate]]", f"This test is not a rank. It uses the gate probability [[c]] in place of our probability. A selection needs a gate value of {v['ev_min']}% or more at the real odds."),
-    ("Gate probability", "The gate probability [[c]] is between our probability and the fair probability. It is only for the [[EV gate]]."),
+    ("[[EV gate]]", f"The [[vote]] probability is the input of this test until you approve the calibrated probability. It is the same probability as the selection test. This test is not a rank. A selection needs a gate value of {v['ev_min']}% or more at the real odds."),
+    ("Gate probability", "The gate probability [[c]] is between our probability and the fair probability. The [[EV gate]] uses it only after you approve it."),
     ("Recalibration", "Recalibration moves every probability of 1 kind of market along a line. The model then cannot beat the market by chance alone."),
-    ("Chance to win a slip", "The chance to win a slip is the product of the chances of all its legs. The market chance uses the fair probabilities. Our chance uses our value probabilities."),
+    ("Chance to win a slip", "The chance to win a slip is the product of the chances of all its legs. The market chance uses the fair probabilities. The value chance uses our value probabilities."),
     ("Vote probability", "The [[vote]] probability is our own probability after the line for its kind of market. It decides the green flags, the veto and the rank."),
-    ("Value probability", "The value probability is the [[vote]] probability moved toward the fair probability. It decides the edge, the value test, the stakes and the chance of a slip."),
+    ("Value probability", "The value probability is the [[vote]] probability moved toward the fair probability. It decides the edge and the chance of a slip. The value test and the stakes use the same probability as the selection test."),
     ("Weight on our numbers", "This weight says how much ORACLE trusts its own numbers over the price of the bookmaker. 0 means not at all. 1 means fully."),
     ("Optional long shot", "A long shot is a slip that needs very many legs to win. The 39-acca and the full board are optional long shots. They are on the report. ORACLE books them only when you switch them on."),
     ("Correction ([[offset]])", "For 1 type of market, the correction is the average gap between the model and the market today. ORACLE removes it, so an error of the model does not look like an edge."),
@@ -2125,7 +2125,7 @@ def render_codes_eleven(m: dict) -> str:
             f'<td class="n" data-label="Legs">{legs}</td>'
             f'<td class="n" data-label="Total odds (booked)">{_total(total)}{_planned_note(m, s, s["booked_total"])}</td>'
             f'<td class="n" data-label="Market chance to win" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
-            f'<td class="n" data-label="Our chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
+            f'<td class="n" data-label="Value chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
             f'<td data-label="Code">{code}</td></tr>'
         )
     if m.get("seven"):
@@ -2148,13 +2148,13 @@ def render_codes_eleven(m: dict) -> str:
         '<section class="panel" id="codes"><h2>Booking codes</h2>'
         + intro
         + "<p>The chance to win is the product of the chances of all legs. "
-        "The market chance uses the fair probability of each leg. Our chance uses our value probability of each leg. "
+        "The market chance uses the fair probability of each leg. The value chance uses our value probability of each leg. "
         "When a code exists, the chances use the legs in the code. "
         "A slip needs all of its legs to win, so a long slip has a very small chance. "
         "The report shows this chance as 1 in a number, and shows no return.</p>"
         '<div class="tblwrap"><table class="stack" id="codes-table"><thead><tr><th>Slip</th>'
         '<th class="n">Legs</th><th class="n">Total odds (booked)</th><th class="n">Market chance to win</th>'
-        '<th class="n">Our chance to win</th><th>Code</th></tr></thead><tbody>'
+        '<th class="n">Value chance to win</th><th>Code</th></tr></thead><tbody>'
         + "".join(rows)
         + "</tbody></table></div>"
         + render_slip_legs(m)
@@ -2375,7 +2375,7 @@ def render_slip_value(m: dict) -> str:
             f'<tr data-slipvalue="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b>{tag}'
             f'<div class="mut" data-ste="prose">{esc(" ".join(sent))}</div></td>'
             f'<td class="n" data-label="Market chance to win" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
-            f'<td class="n" data-label="Our chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
+            f'<td class="n" data-label="Value chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
             f'<td class="n" data-label="Total odds">{_total(total)}</td></tr>'
         )
     if not rows:
@@ -2383,10 +2383,10 @@ def render_slip_value(m: dict) -> str:
     return (
         "<h3>Chance of each slip</h3>"
         "<p>The chance to win is the product of the chances of all legs. "
-        "The market chance uses the fair probability of each leg. Our chance uses our value probability of each leg. "
+        "The market chance uses the fair probability of each leg. The value chance uses our value probability of each leg. "
         "A long slip has a very small chance, so the report does not show a return for it.</p>"
         '<div class="tblwrap"><table class="stack" id="slip-value-table"><thead><tr><th>Slip</th>'
-        '<th class="n">Market chance to win</th><th class="n">Our chance to win</th>'
+        '<th class="n">Market chance to win</th><th class="n">Value chance to win</th>'
         '<th class="n">Total odds</th></tr></thead><tbody>'
         + "".join(rows)
         + "</tbody></table></div>"
@@ -2399,7 +2399,7 @@ def _units(v, dp=2) -> str:
 
 #: Why `tools/staking/plan.py` left a selection without a stake, in plain words.
 SKIP_PLAIN = {
-    "EV_GATE_NEGATIVE": "value below 0 at the calibrated price",
+    "EV_GATE_NEGATIVE": "the value of the pick is below the minimum at the real odds",
     "NOT_STRONG": "the selection is supported, not strong",
     "NO_ODDS": "no odds for the selection",
     "NO_EV_GATE": "no gate value for the selection",
@@ -3180,7 +3180,7 @@ def render_card(m: dict, rec: dict) -> str:
         kp_items.append((pct(p.get("c")), f"gate probability {_badge('c')}"))
     kp_items.append((spct(p.get("ev")), f"{_badge('EV')} at our probability"))
     if _is_num(p.get("ev_pick")):
-        kp_items.append((spct(p.get("ev_pick")), f"{_badge('EV gate')} on the {_EV_SOURCE_PLAIN.get(str(p.get('ev_gate_source')), 'gate')}"))
+        kp_items.append((spct(p.get("ev_pick")), f"{_badge('EV gate')} on the <span class=\"cell\">{_EV_SOURCE_PLAIN.get(str(p.get('ev_gate_source')), 'gate')}</span>"))
     elif _is_num(p.get("ev_gate")) and p.get("ev_gate_applies") is not False:
         kp_items.append((spct(p.get("ev_gate")), _badge("EV gate")))
     kp = "".join(_kpi(val, lbl) for val, lbl in kp_items)
@@ -3740,10 +3740,15 @@ def render_verifier(m: dict) -> str:
         + banner
         + f'<p class="mono cell">mode {esc(v.get("mode"))} · method {esc(v.get("METHOD_VERSION"))} · engine method {esc(v.get("engine_METHOD_VERSION"))}</p>'
         f'<div class="kpis">{kp}</div><h3>Warnings</h3>{al}'
-        "<details><summary><b>Verdict for each selection</b></summary>"
-        '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Market</th><th>Verdict</th><th>Reasons</th></tr></thead><tbody>'
-        + "".join(rows)
-        + "</tbody></table></div></details></section>"
+        + (
+            "<details><summary><b>Verdict for each selection</b></summary>"
+            '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Market</th><th>Verdict</th><th>Reasons</th></tr></thead><tbody>'
+            + "".join(rows)
+            + "</tbody></table></div></details>"
+            if rows
+            else ""
+        )
+        + "</section>"
     )
 
 
@@ -3824,8 +3829,10 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
 
     method_path = find_sibling(f"method_{date}.json", src, opts.get("method"))
     method = _load_json(method_path) if method_path else None
-    if not isinstance(method, dict) or not method.get("records"):
-        if is_directive_slate(data) or opts.get("method"):
+    # a valid method file with `records: []` is a zero-fixture day: it renders a "no selection" board
+    directive = bool(is_directive_slate(data) or opts.get("method"))
+    if not isinstance(method, dict) or not isinstance(method.get("records"), list) or (not method["records"] and not directive):
+        if directive:
             # a directive board drawn by the legacy renderer is a different, wrong report: stop instead
             import sys
 

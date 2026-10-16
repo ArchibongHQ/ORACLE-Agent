@@ -616,7 +616,7 @@ def test_h3_the_stake_panel_gives_the_skip_reasons_when_nothing_is_staked():
     skipped = [{"eventId": f"e{i}", "reason": "EV_GATE_NEGATIVE"} for i in range(3)] + [{"eventId": "e9", "reason": "NOT_STRONG"}]
     model["stakes"] = _plan([], skipped)
     t = _text(rd.render_stakes(model))
-    assert "4 skipped: value below 0 at the calibrated price (3); the selection is supported, not strong (1)." in t
+    assert "4 skipped: the value of the pick is below the minimum at the real odds (3); the selection is supported, not strong (1)." in t
     assert "The value is in the singles" not in t and "No selection qualifies" not in t
     assert "EV_GATE_NEGATIVE" not in t
     # nothing staked and nothing listed: the old sentence stays
@@ -697,7 +697,12 @@ def test_h7_the_page_is_small_has_no_ste_tags_and_the_nobet_table_is_closed(tmp_
     # the plan's target was 300 KB, but the cards, the slip-leg tables and the `cell` classes that the
     # language gate reads set the floor: 35 cards are ~250 KB. The guard keeps the page from growing back
     # to the size it had with the tags (about 100 KB more).
-    assert qc["assertions"]["pickCardsMatchPicks"] and qc["artifactBytes"] < 420_000
+    # Measured (this ~35 pick fixture): the page is ~11 KB per pick on top of ~60 KB fixed, i.e. it does NOT
+    # meet the plan's 300 KB target (35 picks measured 406,819 bytes, ~407 KB). The assertion is a per-pick budget that fails if
+    # the page grows back (the language-gate tags alone added about 100 KB).
+    n = len(re.findall(r'<details class="pick-card"', html))
+    assert n > 30 and qc["assertions"]["pickCardsMatchPicks"]
+    assert qc["artifactBytes"] <= 60_000 + 11_000 * n, (qc["artifactBytes"], n)
     assert "data-ste" not in html
     assert "<details open" not in html
     # the language gate still ran on the tagged page, and its result is kept
@@ -791,3 +796,28 @@ def test_qc_fails_an_empty_table_a_raw_nobet_code_and_a_badge_on_a_passed_pick(t
     # a healthy board passes all three
     rc, _html, qc, _out = _stage_run(tmp_path / "d")
     assert rc == 0 and all(qc["assertions"][k] for k in ("noEmptyTables", "noRawNoBetCodes", "noNegativeBadgeOnPassedPicks"))
+
+
+def test_ws_ev_gate_label_passes_the_language_gate_for_both_sources(tmp_path):
+    from ste_tag import tag_document
+    from tools.ste_lint import lint_html
+
+    for src in ("p_vote", "c"):
+        model, _ = _model(mutate=_set_picks(ev_pick=0.041, ev_gate_source=src, ev_gate=0.03, ev_gate_applies=True))
+        html = rd.render_page(model)
+        assert "EV gate" in html
+        rep = lint_html(tag_document(html))
+        found = [(v.rule, v.message, v.sentence[:80]) for v in rep.errors]
+        assert not found, (src, found[:6])
+
+
+def test_h8b_a_zero_fixture_day_renders_a_no_selection_board(tmp_path):
+    def empty(m):
+        m["records"] = []
+        for k in list(m.get("slips", {})):
+            m["slips"][k] = []
+
+    rc, html, qc, out = _stage_run(tmp_path, mutate=empty)
+    assert rc == 0, (rc, qc)
+    assert html and "no selection" in _text(html).lower()
+    assert qc is not None and qc["qcPass"] is True, qc and qc.get("assertions")

@@ -300,7 +300,7 @@ def test_codes_show_legs_total_odds_and_chances_of_the_booked_legs(board):
         assert cells["Total odds (booked)"].split(" (planned")[0] == rd._total(t["totalOdds"])
         # the chances are those of the BOOKED legs
         assert cells["Market chance to win"] == rd._chance(math.prod(x["fair"] for x in booked))
-        assert cells["Our chance to win"] == rd._chance(math.prod(x["p"] for x in booked))
+        assert cells["Value chance to win"] == rd._chance(math.prod(x["p"] for x in booked))
         assert f"about 1 in {rd._one_in(1 / math.prod(x['fair'] for x in booked))}" in cells["Slip"]
         if len(booked) != len(planned):
             assert len(booked) < len(planned)
