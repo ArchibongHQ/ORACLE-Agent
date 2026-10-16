@@ -199,7 +199,10 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
         "tools/oracle_engine/claims.py::UNSETTLEABLE_FAMILIES",
         "settlement taxonomy, not candidate evidence",
       ],
-      ["tools/oracle_engine/directive.py::MIN_FAMILIES", "a number from method_params gates (G5), not a name tuple"],
+      [
+        "tools/oracle_engine/directive.py::MIN_FAMILIES",
+        "a number from method_params gates (G5), not a name tuple",
+      ],
       [
         "tools/oracle_engine/oracle_indep_run.py::BANNED_FAMILIES",
         "banned market-name strings for the independent runner, not candidate evidence",
