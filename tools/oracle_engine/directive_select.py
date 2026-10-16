@@ -179,6 +179,8 @@ def _profile_cfg(profile: str) -> dict:
         entity_rule=None if ref else _HYG.get("entity_mismatch_rule"),
         # §23.10 (owner 2026-10-15, D3 amended): EV pick-gate probability source.
         ev_gate_source=None if ref else str(_BENTER.get("ev_gate_source") or "c"),
+        # §23.11 D2: "auto" reads c only once the owner has approved the flip.
+        ev_gate_flip_approved=(not ref) and bool(_BENTER.get("ev_gate_flip_approved")),
         # §17 switches: p_val shrunk toward the market, class A for AH rungs,
         # the §17.3 slip caps + slips_meta (normative only; reference unchanged).
         shrink=not ref or bool(_REF["shrink_to_market"]),
@@ -1283,12 +1285,15 @@ def _entity_mismatch(ev: dict, rule: str | None = None) -> bool:
 def ev_gate_source_used(cfg: dict, benter: dict | None) -> str | None:
     """§23.10 (D3 amended): ``"p_vote"`` / ``"c"`` for the EV pick gate. ``auto`` = c only
     once the Benter calibration is fitted (``benter.source == "outcomes"``, i.e.
-    n >= outcomes_min_n), else p_vote. None when no EV gate (reference profile)."""
+    n >= outcomes_min_n) **and** the owner has approved the flip
+    (``benter.ev_gate_flip_approved``, §23.11 D2), else p_vote. None when no EV gate
+    (reference profile)."""
     src = cfg.get("ev_gate_source")
     if src is None or not cfg.get("ev_gate"):
         return None
     if src == "auto":
-        return "c" if (benter or {}).get("source") == "outcomes" else "p_vote"
+        fitted = (benter or {}).get("source") == "outcomes"
+        return "c" if fitted and cfg.get("ev_gate_flip_approved") else "p_vote"
     return "p_vote" if src == "p_vote" else "c"
 
 

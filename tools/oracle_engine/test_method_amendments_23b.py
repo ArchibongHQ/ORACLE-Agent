@@ -142,7 +142,11 @@ def test_d3_ev_gate_source_auto_is_p_vote_until_benter_is_fitted():
     big = P["benter"]["outcomes_min_n"]
     assert D.ev_gate_source_used(live, D.benter_params(None)) == "p_vote"
     fitted = D.benter_params({"benter": {"alpha": 0.9, "beta": 0.2, "n": big}})
-    assert fitted["source"] == "outcomes" and D.ev_gate_source_used(live, fitted) == "c"
+    # §23.11 D2: fitted but unapproved -> p_vote; fitted + approved -> c; unfitted + approved -> p_vote
+    assert fitted["source"] == "outcomes" and live["ev_gate_flip_approved"] is False
+    assert D.ev_gate_source_used(live, fitted) == "p_vote"
+    assert D.ev_gate_source_used(dict(live, ev_gate_flip_approved=True), fitted) == "c"
+    assert D.ev_gate_source_used(dict(live, ev_gate_flip_approved=True), D.benter_params(None)) == "p_vote"
     assert D.ev_gate_source_used(live, D.benter_params({"benter": {"alpha": 0.9, "beta": 0.2, "n": big - 1}})) \
         == "p_vote"
     assert D.ev_gate_source_used(ref, None) is None

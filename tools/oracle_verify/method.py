@@ -953,13 +953,15 @@ def benter_params(P, prof, state) -> dict:
 def ev_gate_on_vote(prof, bent) -> bool:
     """§23.10 D3 (2026-10-15.2): True when the EV gate reads p_vote instead of c.
     "auto": p_vote until the Benter calibration is fitted from method_state
-    (benter_params source "outcomes", i.e. n >= outcomes_min_n); "p_vote": always;
+    (benter_params source "outcomes", i.e. n >= outcomes_min_n) AND the owner has
+    approved the flip (ev_gate_flip_approved, §23.11 D2); "p_vote": always;
     anything else ("c"): never."""
     src = (prof or {}).get("ev_gate_source", "c")
     if src == "p_vote":
         return True
     if src == "auto":
-        return not (isinstance(bent, dict) and bent.get("source") == "outcomes")
+        fitted = isinstance(bent, dict) and bent.get("source") == "outcomes"
+        return not (fitted and bool((prof or {}).get("ev_gate_flip_approved")))
     return False
 
 

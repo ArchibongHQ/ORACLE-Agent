@@ -98,6 +98,8 @@ def resolve_profile(params: dict, profile: str) -> dict:
             # §23.10 D3 (owner 2026-10-15): EV gate probability. "auto" = p_vote until method_state
             # carries a fitted Benter calibration (n >= outcomes_min_n), then c. Pre-seven: c.
             "ev_gate_source": (str(params["benter"].get("ev_gate_source", "c")) if seven else "c"),
+            # §23.11 D2: "auto" reads c only once the owner has approved the flip.
+            "ev_gate_flip_approved": bool(seven and params["benter"].get("ev_gate_flip_approved")),
         }
     rp = params["reference_profile"]
     return {
@@ -145,6 +147,7 @@ def resolve_profile(params: dict, profile: str) -> dict:
         "block_entity_mismatch": False,
         "entity_mismatch_rule": None,
         "ev_gate_source": "c",
+        "ev_gate_flip_approved": False,
     }
 
 

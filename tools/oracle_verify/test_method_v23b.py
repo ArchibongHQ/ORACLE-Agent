@@ -233,12 +233,27 @@ def test_d3_source_auto_contract_and_profiles(P):
 @pytest.mark.parametrize("src,bent,on_vote", [
     ("auto", {"source": "default", "n": None}, True),     # unfitted interim -> p_vote
     ("auto", None, True),
-    ("auto", {"source": "outcomes", "n": 1500}, False),  # fitted (n >= outcomes_min_n) -> c
+    ("auto", {"source": "outcomes", "n": 1500}, True),   # fitted but flip not approved (§23.11 D2) -> p_vote
     ("c", {"source": "default"}, False),
     ("p_vote", {"source": "outcomes", "n": 5000}, True),
 ])
 def test_d3_ev_gate_on_vote(src, bent, on_vote):
     assert mt.ev_gate_on_vote({"ev_gate_source": src}, bent) is on_vote
+
+
+@pytest.mark.parametrize("bent,approved,on_vote", [
+    ({"source": "outcomes", "n": 1500}, False, True),    # fitted + unapproved -> p_vote
+    ({"source": "outcomes", "n": 1500}, True, False),    # fitted + approved   -> c
+    ({"source": "default", "n": None}, True, True),      # unfitted + approved -> p_vote
+])
+def test_d2_flip_needs_owner_approval(bent, approved, on_vote):
+    prof = {"ev_gate_source": "auto", "ev_gate_flip_approved": approved}
+    assert mt.ev_gate_on_vote(prof, bent) is on_vote
+
+
+def test_d2_flip_flag_in_profiles(P):
+    assert resolve_profile(P, "normative")["ev_gate_flip_approved"] is False
+    assert resolve_profile(P, "reference")["ev_gate_flip_approved"] is False
 
 
 def test_d3_auto_unfitted_gates_on_p_vote_not_c(P):
@@ -262,7 +277,11 @@ def test_d3_auto_fitted_gates_on_c(P):
     bent = mt.benter_params(P, _prof(P), state)
     assert bent["source"] == "outcomes"
     c = _cand(per, fair=0.5, odds=1.70)
-    mt.finish_candidate(c, P, _prof(P), recal=lambda x: x, bent=bent)
+    c0 = _cand(per, fair=0.5, odds=1.70)   # §23.11 D2: fitted but unapproved still gates on p_vote
+    mt.finish_candidate(c0, P, _prof(P), recal=lambda x: x, bent=bent)
+    assert c0["ev_gate_source"] == "p_vote"
+    approved = dict(_prof(P), ev_gate_flip_approved=True)
+    mt.finish_candidate(c, P, approved, recal=lambda x: x, bent=bent)
     assert c["ev_gate_source"] == "c"
     assert c["ev_pick"] == pytest.approx(c["c"] * 1.70 - 1, abs=1e-12) and c["ev_pick"] < 0
     assert c["p_gate"] == pytest.approx(c["c"], abs=1e-12)           # §23.11 (D1): c when fitted
