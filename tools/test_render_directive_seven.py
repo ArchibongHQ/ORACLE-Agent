@@ -287,7 +287,8 @@ def test_market_labels_of_the_allowed_markets():
 def test_the_seven_slips_are_drawn_in_order_one_code_row_each(board):
     html = board["html"]
     assert [re.search(r'data-slip="(\w+)"', r).group(1) for r in re.findall(r"<tr data-slip=[^>]*>", html)] == list(SEVEN)
-    pos = [board["text"].index(lab) for lab in LABELS]
+    codes = _text(re.search(r'<section class="panel" id="codes">.*?</section>', html, re.S).group(0))
+    pos = [codes.index(lab) for lab in LABELS]
     assert pos == sorted(pos), "the labels appear in the owner's order"
     row = re.search(r'<tr data-slip="ELITE_BANKERS".*?</tr>', html, re.S).group(0)
     assert "ELT777" in row
@@ -507,10 +508,286 @@ def test_the_renderer_script_passes_qc_and_the_language_gate(tmp_path):
     assert qc["qcPass"] is True, qc["assertions"]
     html = out.read_text(encoding="utf-8")
     assert len(re.findall(r"<tr data-slip=", html)) == 7
+    from ste_tag import tag_document  # the shipped page has no data-ste tags: tag it as run() does
     from tools.ste_lint import lint_html
 
-    rep = lint_html(html)
+    rep = lint_html(tag_document(html))
     found = [(v.rule, v.message, v.sentence[:80]) for v in rep.errors + rep.warnings]
     assert rep.nodes_untagged == 0 and not found, found[:8]
     # the page without the stray pick passes its own audit
     assert qc["informational"]["selfAuditAllPass"] is True
+
+
+# ── WS4: the HTML report fixes (H1-H11, H13) ─────────────────────────────────
+
+def _set_picks(**kw):
+    """A `mutate` for `_model`: set fields on the pick of every PICK record."""
+    def go(m):
+        for r in m["records"]:
+            if r["status"] == "PICK":
+                r["pick"].update(kw)
+    return go
+
+
+def _stage_run(tmp_path, mutate=None, with_booking=True, big=0, slate_only=False):
+    """Stage the slate, method, verify (and booking) files of a seven-slip board and call `rd.run`
+    in-process. Returns `(rc, html or None, qc or None, out)`. `big` adds that many cloned picks."""
+    d = tmp_path / "in"
+    d.mkdir(parents=True)
+    m = make_seven(_load(f"method_{DATE}.json"), with_stray=False)
+    for k in ("_stray", "_closest_allowed", "_closest_stray", "_closest_stray_tk"):
+        m.pop(k)
+    picks = [r for r in m["records"] if r["status"] == "PICK"]
+    for i in range(big):
+        src = picks[i % len(picks)]
+        c = copy.deepcopy(src)
+        for obj in (c, c["pick"]):
+            obj["eventId"] = f"{src['eventId']}-x{i}"
+        m["records"].append(c)
+        leg = copy.deepcopy(next(x for x in m["slips"]["TOP39"] if x["eventId"] == src["eventId"]))
+        leg["eventId"] = c["eventId"]
+        m["slips"]["TOP39"].append(leg)
+    if mutate:
+        mutate(m)
+    slate = _load(f"slate_{DATE}.json")
+    (d / f"slate_{DATE}.json").write_text(json.dumps(slate), encoding="utf-8")
+    if not slate_only:
+        (d / f"method_{DATE}.json").write_text(json.dumps(m), encoding="utf-8")
+        (d / f"verify_{DATE}.json").write_text(json.dumps(_verify(m)), encoding="utf-8")
+        if with_booking:
+            (d / f"booking_{DATE}.json").write_text(json.dumps(_booking(m)), encoding="utf-8")
+    out = tmp_path / "out" / f"oracle-top39-bets-{DATE}.html"
+    rc = rd.run(slate, DATE, str(d / f"slate_{DATE}.json"), str(out), {}, repo_root=str(REPO))
+    qcp = out.parent / f"oracle-top39-qc-{DATE}.json"
+    qc = json.loads(qcp.read_text(encoding="utf-8")) if qcp.exists() else None
+    return rc, (out.read_text(encoding="utf-8") if out.exists() else None), qc, out
+
+
+def test_h1_no_negative_badge_when_the_gate_does_not_apply_or_the_pick_value_is_not_negative():
+    assert rd._neg_badge({"ev": 0.1, "ev_gate": -0.05, "ev_gate_applies": False}) == ""
+    assert rd._neg_badge({"ev_gate": -0.05, "ev_pick": 0.03, "ev_gate_applies": True}) == ""
+    assert rd._neg_badge({"ev_gate": -0.05, "ev_pick": 0.0, "ev_gate_applies": True}) == ""
+    assert "negative value" in rd._neg_badge({"ev_gate": 0.05, "ev_pick": -0.02, "ev_gate_applies": True})
+    assert "negative value" in rd._neg_badge({"ev_gate": -0.05})            # an older file: unchanged
+    # the page: gate off -> no badge on the rows or the cards
+    model, _ = _model(mutate=_set_picks(ev_gate=-0.05, ev_gate_applies=False))
+    assert "negative value at these odds" not in rd.render_page(model)
+    # ev_pick >= 0 beats a negative ev_gate (EV on c); the source is printed beside the value
+    model, _ = _model(mutate=_set_picks(ev_pick=0.041, ev_gate_source="p_vote", ev_gate=-0.05, ev_gate_applies=True))
+    html = rd.render_page(model)
+    assert "negative value at these odds" not in html
+    assert "+4.1%" in _text(html) and "vote probability" in _text(html)
+    # a pick that fails its own gate keeps the badge (row + card), with the source named
+    model, _ = _model(mutate=_set_picks(ev_pick=-0.025, ev_gate_source="c", ev_gate_applies=True))
+    html = rd.render_page(model)
+    assert html.count("negative value at these odds") == 2 * len(model["picks"])
+    assert "-2.5%" in _text(html) and "calibrated probability" in _text(html)
+
+
+def test_h2_our_chance_minus_market_chance_is_the_edge_in_every_leg_row():
+    def mutate(m):
+        for legs in m["slips"].values():
+            for leg in legs:
+                leg["p_vote"] = round(leg["p"] + 0.0371, 4)       # the vote probability differs from the value one
+                leg["g"] = leg["p_vote"] - leg["fair"]
+
+    model, m = _model(mutate=mutate)
+    html = rd.render_page(model)
+    cell = lambda r, lab: re.search(rf'data-label="{re.escape(lab)}">(.*?)</td>', r, re.S).group(1)  # noqa: E731
+    n = 0
+    for block in re.findall(r'<details class="slip-legs".*?</details>', html, re.S):
+        assert '<th class="n">Edge (our − market)</th>' in block
+        for r in re.findall(r"<tr><td class=\"cell n\" data-label=\"#\">.*?</tr>", block, re.S):
+            ours, mkt = float(cell(r, "Our chance")[:-1]), float(cell(r, "Market chance")[:-1])
+            edge = float(cell(r, "Edge (our − market)").replace(" pts", ""))
+            assert abs(ours - mkt - edge) <= 0.2, (ours, mkt, edge)
+            n += 1
+    assert n > 10
+
+
+def _plan(stakes, skipped):
+    return {"totals": {"n_stakes": len(stakes), "total_stake_units": 0, "total_stake_pct": 0.0,
+                       "expected_value_units": 0, "n_skipped": len(skipped), "n_skipped_daily_cap": 0},
+            "stakes": stakes, "skipped": skipped, "kelly": {}, "bankroll": 100, "mode": "flat"}
+
+
+def test_h3_the_stake_panel_gives_the_skip_reasons_when_nothing_is_staked():
+    model, _ = _model()
+    skipped = [{"eventId": f"e{i}", "reason": "EV_GATE_NEGATIVE"} for i in range(3)] + [{"eventId": "e9", "reason": "NOT_STRONG"}]
+    model["stakes"] = _plan([], skipped)
+    t = _text(rd.render_stakes(model))
+    assert "4 skipped: value below 0 at the calibrated price (3); the selection is supported, not strong (1)." in t
+    assert "The value is in the singles" not in t and "No selection qualifies" not in t
+    assert "EV_GATE_NEGATIVE" not in t
+    # nothing staked and nothing listed: the old sentence stays
+    model["stakes"] = _plan([], [])
+    assert "No selection qualifies for a stake today." in _text(rd.render_stakes(model))
+    # with a stake, the current text stays
+    one = {"eventId": "e1", "rank": 1, "home": "A", "away": "B", "league": "L", "kickoff_utc": "2026-10-09T15:00:00Z",
+           "type_key": "GG/NG Yes", "odds": 1.8, "stake_units": 1.0, "stake_pct": 0.01, "expected_value_units": 0.05}
+    model["stakes"] = _plan([one], [])
+    t = _text(rd.render_stakes(model))
+    assert "The value is in the singles" in t and "skipped" not in t
+
+
+def test_h4_no_opus_claim_and_no_opus_column_when_nothing_was_reviewed():
+    model, _ = _model(mutate=lambda x: x.update(analyst={"status": "on", "reviewed": 0, "verdicts": {}}))
+    html = rd.render_page(model)
+    text = _text(html)
+    assert "did not lower it" not in text
+    assert "The Opus review did not run on these legs." in text
+    assert "<th>Opus review</th>" not in html and 'data-label="Opus review"' not in html
+    # a review that read legs keeps the sentence and the column
+    model, _ = _model()
+    html = rd.render_page(model)
+    assert "The Opus review did not lower it." in _text(html) and "<th>Opus review</th>" in html
+
+
+def test_h5_the_slips_params_block_drives_the_notes_and_the_old_key_still_works():
+    P = copy.deepcopy(rd.load_params())
+    assert "slips7" not in P
+    P["slips"]["max_legs"].update(ELITE_BANKERS=11, TOP39=12)
+    P["slips"]["elite"]["p_vote_min"] = 0.83
+    notes = rd.slip_notes_seven(P, {"reviewed": 2})
+    assert "The slip has 11 legs at most." in notes["ELITE_BANKERS"] and "83%" in notes["ELITE_BANKERS"]
+    assert "12 legs at most" in notes["TOP39"]
+    old = {"slips7": {"max_legs": {"TOP39": 7}, "elite": {"p_vote_min": 0.9}}}
+    assert rd._slips_params(old)["max_legs"]["TOP39"] == 7
+    assert "7 legs at most" in rd.slip_notes_seven(old)["TOP39"] and "90%" in rd.slip_notes_seven(old)["ELITE_BANKERS"]
+    assert rd._slips_params({}) == {}
+
+
+def test_h5_the_rendered_note_reads_the_slips_block(monkeypatch):
+    P = copy.deepcopy(rd.load_params())
+    P["slips"]["max_legs"]["ELITE_BANKERS"] = 11
+    P["slips"]["elite"]["p_vote_min"] = 0.83
+    monkeypatch.setattr(rd, "load_params", lambda path=None: P)
+    model, _ = _model()
+    text = _text(rd.render_page(model))
+    assert "The slip has 11 legs at most." in text and "probability is 83% or more" in text
+
+
+def test_h6_no_empty_table_bodies_and_the_votes_are_read_from_per_family():
+    model, _ = _model()
+    assert "<tbody></tbody>" not in rd.render_page(model)
+    # `families` is {} on a real board: the table is drawn from pick.per_family
+    model, _ = _model(mutate=lambda m: [r.update(families={}) for r in m["records"]])
+    html = rd.render_page(model)
+    assert "<tbody></tbody>" not in html
+    card = re.search(r'<details class="pick-card".*?</details>', html, re.S).group(0)
+    assert "<h3>Do the sources agree?</h3>" in card and "Season" in card
+
+    # no votes and no rates at all: both sections are left out
+    def bare(m):
+        for r in m["records"]:
+            r["families"] = {}
+            if r["status"] == "PICK":
+                r["pick"].update(per_family={}, top_scorelines=[])
+
+    model, _ = _model(mutate=bare)
+    html = rd.render_page(model)
+    assert "<tbody></tbody>" not in html
+    card = re.search(r'<details class="pick-card".*?</details>', html, re.S).group(0)
+    assert "<h3>Do the sources agree?</h3>" not in card and "Goal rates (lambda)" not in card
+
+
+def test_h7_the_page_is_small_has_no_ste_tags_and_the_nobet_table_is_closed(tmp_path):
+    rc, html, qc, out = _stage_run(tmp_path, big=8)
+    assert rc == 0, qc
+    # the plan's target was 300 KB, but the cards, the slip-leg tables and the `cell` classes that the
+    # language gate reads set the floor: 35 cards are ~250 KB. The guard keeps the page from growing back
+    # to the size it had with the tags (about 100 KB more).
+    assert qc["assertions"]["pickCardsMatchPicks"] and qc["artifactBytes"] < 420_000
+    assert "data-ste" not in html
+    assert "<details open" not in html
+    # the language gate still ran on the tagged page, and its result is kept
+    ste = json.loads((out.parent / f"ste_{DATE}.json").read_text(encoding="utf-8"))
+    assert ste["skipped"] is None and ste["nodesUntagged"] == 0 and ste["errors"] == 0 and ste["warnings"] == 0
+
+
+def test_h8_a_directive_slate_with_no_method_file_is_an_error_and_writes_nothing(tmp_path):
+    rc, html, qc, out = _stage_run(tmp_path, slate_only=True)
+    assert rc == 2 and html is None and qc is None and not out.exists()
+    # the script exits non-zero too, and names --method
+    work = tmp_path / "work"
+    work.mkdir()
+    src = tmp_path / "in" / f"slate_{DATE}.json"
+    res = subprocess.run([sys.executable, str(RENDERER), DATE, str(src), str(tmp_path / "out2" / "x.html")],
+                         cwd=work, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    assert res.returncode != 0 and "--method" in res.stderr
+    assert not (tmp_path / "out2" / "x.html").exists()
+
+
+def test_h9_the_booking_codes_are_the_first_thing_under_the_title(board):
+    html, model = board["html"], board["model"]
+    assert html.index("<h1>") < html.index('id="book-now"') < html.index('<div class="kpis">') < html.index('id="codes"') < html.index('id="staking"')
+    strip = re.search(r'<div class="book" id="book-now">.*?</div></div>', html, re.S).group(0)
+    st = _text(strip)
+    assert "ELT777" in st and '<span class="code">ELT777</span>' in strip
+    for s in model["slip_rows"]:
+        if s["legs"]:
+            assert s["label"] in st
+        else:
+            assert f"{s['label']}: no qualifying legs today" in st
+    line = re.search(r'<div class="book-line cell" data-bookslip="ELITE_BANKERS">.*?</div>', strip, re.S).group(0)
+    t = _text(line)
+    assert re.search(r"\d+ legs", t) and re.search(r"total odds \d", t) and re.search(r"kick-off \d\d:\d\d to \d\d:\d\d WAT", t)
+
+
+def test_h10_the_mobile_css_has_no_forced_width_and_the_headers_are_sticky():
+    assert "min-width:440px" not in rd.CSS
+    assert ".card-body .tblwrap table{min-width:0;max-width:100%}" in rd.CSS
+    assert "thead th{position:sticky;top:0" in rd.CSS
+    # a slip's legs are 1 line each on a phone: match, market, odds (kick-off sits in the match cell)
+    assert "details.slip-legs table.stack td{display:none" in rd.CSS
+
+
+def test_h11_the_leftovers_are_gone(board):
+    html, text = board["html"], board["text"]
+    assert "Goal-rich only" not in text and 'id="f-gr"' not in html
+    assert ":root[data-theme=dark]" not in html and "prefers-color-scheme:dark" in html
+    assert "NO_MARKET_PASSES" not in text and "INSUFFICIENT_DATA" not in text
+    assert f"ORACLE picks {DATE} · {len(board['model']['picks'])} picks · 7 slips" in text
+    assert re.search(r"<title>ORACLE picks [^<]*7 slips</title>", html)
+    assert "/39)" not in re.search(r"<title>.*?</title>", html).group(0)
+    assert "No market met all rules" in text           # the plain sentence replaces the code
+
+
+def test_h13_the_booked_total_is_named_and_the_plan_total_shows_when_it_differs(board):
+    html = board["html"]
+    assert '<th class="n">Total odds (booked)</th>' in html
+    elite = re.search(r'<tr data-slip="ELITE_BANKERS".*?</tr>', html, re.S).group(0)
+    planned = math.prod(x["odds"] for x in board["m"]["slips"]["ELITE_BANKERS"])
+    assert f"(planned {rd._total(planned)})" in _text(elite)       # booked at -5% on the first leg
+    top = re.search(r'<tr data-slip="TOP39".*?</tr>', html, re.S).group(0)
+    assert "(planned" not in top                                      # no booking: nothing to compare
+
+    # a booking at the planned prices shows no note
+    def exact(mm):
+        b = _booking(mm)
+        t = b["tickets"][0]
+        t["legs"] = [{**x, "odds": x["oddsAnalysed"], "oddsLive": x["oddsAnalysed"], "drift": 0.0} for x in t["legs"]]
+        t["totalOdds"] = math.prod(x["odds"] for x in t["legs"])
+        b["codes"]["ELITE_BANKERS"]["totalOdds"] = t["totalOdds"]
+        return b
+
+    model, _m = _model(booking=exact)
+    row = re.search(r'<tr data-slip="ELITE_BANKERS".*?</tr>', rd.render_page(model), re.S).group(0)
+    assert "(planned" not in row
+
+
+def test_qc_fails_an_empty_table_a_raw_nobet_code_and_a_badge_on_a_passed_pick(tmp_path, monkeypatch):
+    orig = rd.render_page
+    monkeypatch.setattr(rd, "render_page", lambda m: orig(m) + "<table><tbody></tbody></table>")
+    rc, _html, qc, _out = _stage_run(tmp_path / "a")
+    assert rc == 2 and qc["assertions"]["noEmptyTables"] is False
+    monkeypatch.setattr(rd, "render_page", lambda m: orig(m) + "<p>NO_MARKET_PASSES</p>")
+    rc, _html, qc, _out = _stage_run(tmp_path / "b")
+    assert rc == 2 and qc["assertions"]["noRawNoBetCodes"] is False
+    monkeypatch.setattr(rd, "render_page", orig)
+    rc, _html, qc, _out = _stage_run(tmp_path / "c", mutate=lambda m: [
+        r["pick"].update(ev_pick=-0.05, ev_gate_source="c", ev_gate_applies=True) for r in m["records"] if r["status"] == "PICK"])
+    assert rc == 2 and qc["assertions"]["noNegativeBadgeOnPassedPicks"] is False
+    # a healthy board passes all three
+    rc, _html, qc, _out = _stage_run(tmp_path / "d")
+    assert rc == 0 and all(qc["assertions"][k] for k in ("noEmptyTables", "noRawNoBetCodes", "noNegativeBadgeOnPassedPicks"))

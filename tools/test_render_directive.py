@@ -96,9 +96,10 @@ def _kpi(text, label):
 
 
 def _assert_ste_clean(html):
+    from ste_tag import tag_document  # the shipped page has no data-ste tags: tag it as run() does
     from tools.ste_lint import lint_html
 
-    rep = lint_html(html)
+    rep = lint_html(tag_document(html))
     found = [(v.rule, v.message, v.sentence[:80]) for v in rep.errors + rep.warnings]
     assert rep.nodes_untagged == 0 and not found, found[:5]
 
@@ -178,12 +179,14 @@ def test_method_flag_overrides_sibling_lookup(tmp_path):
     assert "directive-4" in out.read_text(encoding="utf-8")
 
 
-def test_missing_method_records_fall_back_to_legacy(tmp_path, capsys):
+def test_missing_method_records_of_a_directive_slate_stop_the_render(tmp_path, capsys):
+    # [WS4/H8] a directive slate with no method file is an error, never the legacy renderer
     d = _stage(tmp_path, method=False)
     slate = json.loads((d / f"slate_{DATE}.json").read_text(encoding="utf-8"))
     rc = rd.run(slate, DATE, str(d / f"slate_{DATE}.json"), str(tmp_path / "x.html"), {})
-    assert rc is None
-    assert "legacy renderer" in capsys.readouterr().out
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "ERROR" in err and "--method" in err
     assert not (tmp_path / "x.html").exists()
 
 
@@ -565,9 +568,10 @@ def test_no_placeholder_strings(board):
 
 
 def test_prose_passes_the_ste_language_gate(board):
+    from ste_tag import tag_document  # the shipped page has no data-ste tags: tag it as run() does
     from tools.ste_lint import lint_html
 
-    rep = lint_html(board["html"])
+    rep = lint_html(tag_document(board["html"]))
     assert rep.nodes_untagged == 0
     assert len(rep.errors) == 0, [(v.rule, v.message, v.sentence[:80]) for v in rep.errors[:5]]
     assert len(rep.warnings) == 0, [(v.rule, v.message, v.sentence[:80]) for v in rep.warnings[:5]]

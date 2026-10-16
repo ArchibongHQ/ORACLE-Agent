@@ -206,10 +206,17 @@ def slip_notes_eleven(P: dict) -> dict:
     }
 
 
-def slip_notes_seven(P: dict) -> dict:
+def slip_notes_seven(P: dict, analyst: dict | None = None) -> dict:
     """[§23] One plain line for each of the seven slips. Numbers come from the params file.
-    No line names an odds limit: the seven slips have none."""
-    s7 = _pget(P, "slips7", {}) or {}
+    No line names an odds limit: the seven slips have none. The Elite line claims the Opus review
+    only when the review read at least 1 leg (`analyst.reviewed`)."""
+    reviewed = (analyst or {}).get("reviewed")
+    opus_note = (
+        "The Opus review did not lower it."
+        if isinstance(reviewed, int) and not isinstance(reviewed, bool) and reviewed > 0
+        else "The Opus review did not run on these legs."
+    )
+    s7 = _slips_params(P)
     elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
     mx = s7.get("max_legs", {}) if isinstance(s7, dict) else {}
     morning = s7.get("morning", {}) if isinstance(s7, dict) else {}
@@ -220,7 +227,8 @@ def slip_notes_seven(P: dict) -> dict:
         "ELITE_BANKERS": (
             f"Every group of sources gives a green flag and none is against. The probability is {elite.get('p_vote_min', 0.7) * 100:.0f}% or more, "
             f"the edge is {elite.get('g_min', 0.05) * 100:.0f} points or more and the league is for male players. "
-            "The Opus review did not lower it."
+            f"The slip has {mx.get('ELITE_BANKERS', 15)} legs at most. "
+            + opus_note
         ),
         "TOP39": f"These are the best selections of all, with the most green flags first. The slip has {mx.get('TOP39', 39)} legs at most.",
         "BTTS_GG": "These are Both Teams To Score Yes selections.",
@@ -292,7 +300,7 @@ def _glossary_seven(P: dict) -> tuple:
         else (t, d)
         for t, d in out
     ]
-    s7 = _pget(P, "slips7", {}) or {}
+    s7 = _slips_params(P)
     elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
     extra = (
         (
@@ -546,6 +554,12 @@ def _pget(P: dict, dotted: str, default):
             return default
         cur = cur[part]
     return cur
+
+
+def _slips_params(P: dict) -> dict:
+    """The seven-slip params block: `slips` (the contract since 2026-10-15), else the retired `slips7`
+    that older method files carry."""
+    return _pget(P, "slips", None) or _pget(P, "slips7", {}) or {}
 
 
 # ───────────────────────────── input discovery ────────────────────────────
@@ -824,7 +838,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     seven = kinds == SLIP_ORDER_SEVEN
     eleven = kinds == SLIP_ORDER_ELEVEN or seven
     labels = slip_labels_of(kinds)
-    notes = slip_notes_seven(P) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
+    notes = slip_notes_seven(P, method.get("analyst")) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
     slips = {k: [l for l in (slips_raw.get(k) or []) if isinstance(l, dict)] for k in kinds}
     codes = collect_codes(slate, booking, seven)
     # [§23] A seven-slip file shows allowed markets only. A pick or a slip leg of any other market is
@@ -1053,7 +1067,7 @@ def _seven_rule_items(m: dict, add) -> None:
     over_ids = set(am.get("total_over_ids") or ("ou_o15", "ou_o2", "ou_o25", "ou_o3"))
     under_ids = set(am.get("total_under_ids") or ("ou_u35", "ou_u45"))
     _ids, corner_pre = allowed_markets_of(P)
-    s7 = _pget(P, "slips7", {}) or {}
+    s7 = _slips_params(P)
     elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
     p_min, g_min = elite.get("p_vote_min", 0.7), elite.get("g_min", 0.05)
     lo = _hm_minutes((s7.get("morning") or {}).get("start_utc", "10:00"), 600)
@@ -1219,7 +1233,7 @@ def self_audit(m: dict) -> list:
     bad = []
     if seven:
         # [§23] each slip has its own maximum (slips_meta.max_legs, else the params file)
-        mx = _pget(P, "slips7.max_legs", {}) or {}
+        mx = _slips_params(P).get("max_legs") or {}
         for k in order:
             lim = ((m["method"].get("slips_meta") or {}).get(k) or {}).get("max_legs", mx.get(k, max_picks))
             if len(slips[k]) > lim:
@@ -1724,8 +1738,6 @@ def pivot_note(p: dict) -> str:
 CSS = """
 :root{--bg:#f6f7f9;--card:#fff;--ink:#14181f;--mut:#566070;--line:#d9dee6;--acc:#0b5fff;
 --good:#0a7a3d;--goodbg:#e3f5ea;--bad:#b3261e;--badbg:#fdeceb;--warn:#8a5a00;--warnbg:#fff4d6;--chip:#eef1f6}
-:root[data-theme=dark]{--bg:#0f1218;--card:#171b23;--ink:#e8ecf2;--mut:#9aa6b8;--line:#2a3140;--acc:#6aa0ff;
---good:#5fd68e;--goodbg:#12301f;--bad:#ff8a80;--badbg:#3a1714;--warn:#f2c14e;--warnbg:#33290d;--chip:#222836}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1218;--card:#171b23;--ink:#e8ecf2;--mut:#9aa6b8;--line:#2a3140;--acc:#6aa0ff;
 --good:#5fd68e;--goodbg:#12301f;--bad:#ff8a80;--badbg:#3a1714;--warn:#f2c14e;--warnbg:#33290d;--chip:#222836}}
 *{box-sizing:border-box}
@@ -1746,9 +1758,15 @@ section.panel{background:var(--card);border:1px solid var(--line);border-radius:
 .kpi b{display:block;font-size:1.25rem}
 .kpi span{color:var(--mut);font-size:.8rem}
 .tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+@media (min-width:641px){.tblwrap{max-height:75vh;overflow-y:auto}}
+.book{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:10px 0}
+.book-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:5px 0;border-bottom:1px solid var(--line)}
+.book-line:last-child{border-bottom:0}
+.book-line .code{font-size:1.05rem;user-select:all}
 table{border-collapse:collapse;width:100%;font-size:.88rem}
 th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 th{background:var(--chip);font-weight:600;white-space:nowrap}
+thead th{position:sticky;top:0;z-index:1}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 th button{all:unset;cursor:pointer;font-weight:600}
 th button:after{content:" \\2195";color:var(--mut);font-size:.8em}
@@ -1797,7 +1815,13 @@ footer{color:var(--mut);font-size:.8rem;margin:18px 0}
  table.stack td:before{content:attr(data-label);color:var(--mut);text-align:left}
  table.plain td{display:block;text-align:left}
  table.plain td:before{content:none}
- .card-body .tblwrap table{min-width:440px}
+ .card-body .tblwrap table{min-width:0;max-width:100%}
+ details.slip-legs table.stack tr{display:flex;flex-wrap:wrap;gap:2px 10px;padding:4px 8px;margin:4px 0}
+ details.slip-legs table.stack td{display:none;padding:0}
+ details.slip-legs table.stack td[data-label=Match],details.slip-legs table.stack td[data-label=Selection],details.slip-legs table.stack td[data-label=Odds]{display:block;text-align:left}
+ details.slip-legs table.stack td[data-label=Match]{flex:1 1 100%}
+ details.slip-legs table.stack td[data-label=Match] .lg{display:none}
+ details.slip-legs table.stack td:before{content:none}
  table.stack td:first-child{display:block;text-align:left}
  table.stack td:first-child:before{content:none}
  dl.gloss{grid-template-columns:1fr}
@@ -1921,6 +1945,50 @@ def _badge(text) -> str:
 _NOT_ANALYSED = ("BETTING_CLOSED", "INSUFFICIENT_DATA")
 
 
+def _page_title(m: dict) -> str:
+    """The page title. A seven-slip board is named by its date, picks and slips; older boards keep their title."""
+    if m.get("seven"):
+        return f"ORACLE picks {m['date']} · {len(m['picks'])} picks · {len(m['slip_order'])} slips"
+    return f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']})"
+
+
+def render_book_now(m: dict) -> str:
+    """The booking codes at the top of the page: one line for each slip with legs (name, code, legs, booked
+    total odds, first and last kick-off in WAT), and 1 muted line for the slips with no leg."""
+    lines, empty = [], []
+    for s in m["slip_rows"]:
+        k = s["key"]
+        if not s["legs"]:
+            empty.append(f"{esc(s['label'])}: no qualifying legs today")
+            continue
+        ids = set((m["codes"].get(k) or {}).get("event_ids") or [])
+        legs = [l for l in (m["slips"].get(k) or []) if not (s["code"] and ids) or str(l.get("eventId")) in ids]
+        kos = sorted(
+            d
+            for d in (
+                parse_iso(l.get("kickoff_utc") or (m["by_event"].get(l.get("eventId")) or {}).get("kickoff_utc"))
+                for l in legs
+            )
+            if d is not None
+        )
+        ko = ""
+        if kos:
+            a, b = kos[0] + timedelta(hours=1), kos[-1] + timedelta(hours=1)
+            ko = f"<span>kick-off {a:%H:%M} to {b:%H:%M} WAT{' (next day)' if b.date() != a.date() else ''}</span>"
+        code = f'<span class="code">{esc(s["code"])}</span>' if s["code"] else '<span class="mut">no code yet</span>'
+        n = s["booked_legs"] if s["booked_legs"] is not None else s["legs"]
+        total = s["booked_total"] if s["booked_total"] is not None else s["total_odds"]
+        lines.append(
+            f'<div class="book-line cell" data-bookslip="{esc(k)}"><b class="cell">{esc(s["label"])}</b> {code} '
+            f"<span>{esc(n)} legs</span><span>total odds {_total(total)}</span>{ko}</div>"
+        )
+    if empty:
+        lines.append(f'<div class="book-line cell mut">{" · ".join(empty)}</div>')
+    if not lines:
+        return ""
+    return f'<div class="book" id="book-now">{"".join(lines)}</div>'
+
+
 def render_header(m: dict) -> str:
     meth = m["method"]
     picks, cen = m["picks"], m["census"]
@@ -1942,19 +2010,20 @@ def render_header(m: dict) -> str:
     if not m.get("seven"):  # [§23] the seven-slip method has no Asian Handicap pivot
         kpis.append(_kpi(sum(1 for r in picks if r["pick"].get("pivot")), "moved to Asian Handicap"))
     kp = "".join(kpis)
-    title = f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']})"
+    title = _page_title(m)
     banner = "" if picks else '<div class="banner warn"><p>No match met all rules today.</p></div>'
     return (
         f"<h1>{esc(title)}</h1>"
         f'<p class="sub cell">{esc(m["date"])} · clock {esc(meth.get("NOW"))} · '
         f'method {esc(meth.get("METHOD_VERSION"))} · profile {esc(meth.get("profile"))} · '
         f'renderer {esc(RENDERER_VERSION)}</p>'
-        "<p>ORACLE gives each match the market with the most support from the data. "
+        + render_book_now(m)
+        + "<p>ORACLE gives each match the market with the most support from the data. "
         f"Value is a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
         f'<div class="kpis">{kp}</div>{banner}'
         '<nav class="toc" aria-label="Sections">'
         + (
-            '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
+            '<a href="#codes">Codes</a><a href="#staking">Stakes</a><a href="#summary">Selections</a><a href="#cards">Cards</a>'
             '<a href="#calibration">Calibration</a><a href="#nobet">No selection</a>'
             if m.get("seven")
             else '<a href="#staking">Stakes</a><a href="#codes">Codes</a><a href="#summary">Selections</a><a href="#odds">Odds</a><a href="#cards">Cards</a>'
@@ -2017,6 +2086,17 @@ def _opus_status(m: dict) -> str:
     return head + warn
 
 
+def _planned_note(m: dict, s: dict, booked) -> str:
+    """`(planned X)` after the booked total odds when the plan's own total differs by more than 1%."""
+    odds = [l["odds"] for l in (m["slips"].get(s["key"]) or []) if _is_num(l.get("odds"))]
+    if not odds or not _is_num(booked) or booked <= 0:
+        return ""
+    planned = math.prod(odds)
+    if abs(planned / booked - 1) <= 0.01:
+        return ""
+    return f' <span class="mut cell">(planned {_total(planned)})</span>'
+
+
 def render_codes_eleven(m: dict) -> str:
     """[§18.4] One table: name, legs, total odds, market chance, model chance, code. The chances use
     the booked legs when a code exists. A slip with no qualifying legs has no code and says so."""
@@ -2043,7 +2123,7 @@ def render_codes_eleven(m: dict) -> str:
             f'<td data-label="Slip"><b>{esc(s["label"])}</b>'
             f'<div class="mut" data-ste="prose">{_prose(note)}</div></td>'
             f'<td class="n" data-label="Legs">{legs}</td>'
-            f'<td class="n" data-label="Total odds">{_total(total)}</td>'
+            f'<td class="n" data-label="Total odds (booked)">{_total(total)}{_planned_note(m, s, s["booked_total"])}</td>'
             f'<td class="n" data-label="Market chance to win" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
             f'<td class="n" data-label="Our chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
             f'<td data-label="Code">{code}</td></tr>'
@@ -2073,7 +2153,7 @@ def render_codes_eleven(m: dict) -> str:
         "A slip needs all of its legs to win, so a long slip has a very small chance. "
         "The report shows this chance as 1 in a number, and shows no return.</p>"
         '<div class="tblwrap"><table class="stack" id="codes-table"><thead><tr><th>Slip</th>'
-        '<th class="n">Legs</th><th class="n">Total odds</th><th class="n">Market chance to win</th>'
+        '<th class="n">Legs</th><th class="n">Total odds (booked)</th><th class="n">Market chance to win</th>'
         '<th class="n">Our chance to win</th><th>Code</th></tr></thead><tbody>'
         + "".join(rows)
         + "</tbody></table></div>"
@@ -2132,8 +2212,14 @@ def booked_price(info: dict, leg: dict):
 
 def render_slip_legs(m: dict) -> str:
     """[§18.4] The legs of each slip, one block for each slip with legs. For a slip with a code the last
-    column says if the leg is in the code. The Double Chance Home or Away slip also shows the draw-risk screen."""
+    column says if the leg is in the code. The Double Chance Home or Away slip also shows the draw-risk screen.
+    The Opus column shows only when the review gave a verdict to at least 1 leg."""
     blocks = []
+    opus_col = bool(m.get("seven")) and any(
+        opus_verdict(m, l.get("eventId"), l.get("type_key"), l, m["leg_candidate"](l))
+        for legs in m["slips"].values()
+        for l in legs
+    )
     for s in m["slip_rows"]:
         k = s["key"]
         legs = m["slips"].get(k) or []
@@ -2149,11 +2235,12 @@ def render_slip_legs(m: dict) -> str:
             rec = m["by_event"].get(leg.get("eventId")) or {}
             c = m["leg_candidate"](leg)
             fair = c.get("fair") if _is_num(c.get("fair")) else leg.get("fair")
-            val = c.get("p") if _is_num(c.get("p")) else leg.get("p")
+            # "Our chance" is the vote probability: it picked the leg and it is what the edge column is made from
+            val = next((x for x in (leg.get("p_vote"), c.get("p_vote"), c.get("p"), leg.get("p")) if _is_num(x)), None)
             g = leg.get("g") if _is_num(leg.get("g")) else c.get("edge_vote")
             odds = leg.get("odds") if _is_num(leg.get("odds")) else c.get("odds")
             match = _fx(rec) if rec else esc(leg.get("eventId"))
-            sub = f"{esc(rec.get('league'))} · {esc(fmt_ko(rec.get('kickoff_utc') or leg.get('kickoff_utc')))}" if rec or leg.get("kickoff_utc") else ""
+            sub = f"<span class=\"lg cell\">{esc(rec.get('league'))} · </span>{esc(fmt_ko(rec.get('kickoff_utc') or leg.get('kickoff_utc')))}" if rec or leg.get("kickoff_utc") else ""
             incode = ""
             if has_code:
                 incode = "yes" if (not ids or str(leg.get("eventId")) in ids) else "no"
@@ -2172,8 +2259,8 @@ def render_slip_legs(m: dict) -> str:
                 + booked_cells
                 + f'<td class="n" data-label="Market chance">{pct(fair)}</td>'
                 f'<td class="n" data-label="Our chance">{pct(val)}</td>'
-                f'<td class="n" data-label="Edge">{pts(g)} pts</td>'
-                + (f'<td data-label="Opus review">{opus_chip(m, leg.get("eventId"), leg.get("type_key"), leg, c) or "—"}</td>' if sv else "")
+                f'<td class="n" data-label="Edge (our − market)">{pts(g)} pts</td>'
+                + (f'<td data-label="Opus review">{opus_chip(m, leg.get("eventId"), leg.get("type_key"), leg, c) or "—"}</td>' if opus_col else "")
                 + (f'<td data-label="Draw-risk screen">{_dc12_chips(c)}</td>' if dc else "")
                 + (f'<td data-label="In the code">{incode}</td>' if has_code else "")
                 + "</tr>"
@@ -2181,8 +2268,8 @@ def render_slip_legs(m: dict) -> str:
         head = (
             '<tr><th class="n">#</th><th>Match</th><th>Selection</th><th class="n">Odds</th>'
             + ('<th class="n">Booked @</th><th class="n">Drift %</th>' if sv else "")
-            + '<th class="n">Market chance</th><th class="n">Our chance</th><th class="n">Edge</th>'
-            + ("<th>Opus review</th>" if sv else "")
+            + '<th class="n">Market chance</th><th class="n">Our chance</th><th class="n">Edge (our − market)</th>'
+            + ("<th>Opus review</th>" if opus_col else "")
             + ("<th>Draw-risk screen</th>" if dc else "")
             + ("<th>In the code</th>" if has_code else "")
             + "</tr>"
@@ -2197,7 +2284,7 @@ def render_slip_legs(m: dict) -> str:
                 + "</tbody></table></div>"
             )
         blocks.append(
-            f'<details class="slip-legs" id="slip-{esc(k)}"><summary><b data-ste="data">{esc(s["label"])}</b> '
+            f'<details class="slip-legs" id="slip-{esc(k)}"><summary><b class="cell">{esc(s["label"])}</b> '
             f'<span class="cell">{len(legs)} legs</span></summary>'
             + extra
             + '<div class="tblwrap"><table class="stack"><thead>'
@@ -2310,6 +2397,33 @@ def _units(v, dp=2) -> str:
     return f"{v:,.{dp}f}" if _is_num(v) else "—"
 
 
+#: Why `tools/staking/plan.py` left a selection without a stake, in plain words.
+SKIP_PLAIN = {
+    "EV_GATE_NEGATIVE": "value below 0 at the calibrated price",
+    "NOT_STRONG": "the selection is supported, not strong",
+    "NO_ODDS": "no odds for the selection",
+    "NO_EV_GATE": "no gate value for the selection",
+    "NO_C": "no gate probability for the selection",
+    "BELOW_MIN_STAKE": "the stake is smaller than the smallest allowed stake",
+    "DAILY_CAP": "the daily limit of the balance is reached",
+}
+
+
+def _skip_summary(plan: dict) -> str:
+    """`<n> skipped: <reason> (<k>), ...` from the plan's `skipped` list, grouped by reason; "" when none."""
+    skipped = [x for x in (plan.get("skipped") or []) if isinstance(x, dict)]
+    if not skipped:
+        return ""
+    counts: dict = {}
+    for x in skipped:
+        counts[x.get("reason")] = counts.get(x.get("reason"), 0) + 1
+    parts = [
+        f"{SKIP_PLAIN.get(str(r), 'no stake')} ({n})"
+        for r, n in sorted(counts.items(), key=lambda kv: (-kv[1], str(kv[0])))
+    ]
+    return f"<p>{len(skipped)} skipped: {esc('; '.join(parts))}.</p>"
+
+
 def render_stakes(m: dict) -> str:
     """Stake plan for the single picks, read from `stakes_<date>.json` (tools/staking/plan.py).
 
@@ -2401,17 +2515,30 @@ def render_stakes(m: dict) -> str:
             f"qualify, but they break the daily limit of {pct(t.get('max_daily_pct'), 0)} of the balance. "
             f"They have no stake. Together they add {_units(extra)} units.</p>"
         )
+    n_staked = t.get("n_stakes", len(stakes))
+    if n_staked == 0 and not stakes:
+        # nothing is staked: say why, and do not claim a value in the singles
+        intro = (
+            _prose("A slip needs all of its legs to win, so each slip is a long shot at the market prices.")
+            + "</p>"
+            + (_skip_summary(plan) or "<p>No selection qualifies for a stake today.</p>")
+        )
+        table = ""
+    else:
+        intro = (
+            _prose(
+                "A slip needs all of its legs to win, so each slip is a long shot at the market prices. "
+                "The value is in the singles. "
+                "The plan puts a small stake on each strong selection. "
+                "A supported selection has no stake."
+            )
+            + "</p>"
+        )
     return (
         head
         + "<p>"
-        + _prose(
-            "A slip needs all of its legs to win, so each slip is a long shot at the market prices. "
-            "The value is in the singles. "
-            "The plan puts a small stake on each strong selection. "
-            "A supported selection has no stake."
-        )
-        + "</p>"
-        f"<p>{mode_txt} A unit is 1% of a balance of 100 units. "
+        + intro
+        + f"<p>{mode_txt} A unit is 1% of a balance of 100 units. "
         "The expected gain is the stake times the gate value of the selection. "
         "It is only as good as the gate probability.</p>"
         f'<div class="kpis">{kp}</div>{facts}{table}{cap}'
@@ -2464,27 +2591,47 @@ def _flag_text(p: dict) -> str:
     return f"{g}/{a}{unit}" + (f", {o} against" if o else "")
 
 
+_EV_SOURCE_PLAIN = {"p_vote": "vote probability", "c": "calibrated probability"}
+
+
 def _ev_value(p: dict):
-    """The EV that decides the badge: the EV gate when present, else EV."""
-    return p["ev_gate"] if _is_num(p.get("ev_gate")) else p.get("ev")
+    """The EV the page shows and the badge tests: the EV of the pick gate (`ev_pick`, on the source in
+    force), else the EV gate while the gate applies to the pick, else EV at our probability."""
+    if _is_num(p.get("ev_pick")):
+        return p["ev_pick"]
+    if _is_num(p.get("ev_gate")) and p.get("ev_gate_applies") is not False:
+        return p["ev_gate"]
+    return p.get("ev")
 
 
-def _neg_badge(p: dict) -> str:
+def _neg_badge(p: dict, ev_min: float = 0.0) -> str:
+    """The badge shows only when the gate applies to the pick and its EV is below the minimum.
+    A pick that the gate does not test (`ev_gate_applies` False) never gets it."""
+    if p.get("ev_gate_applies") is False:
+        return ""
     v = _ev_value(p)
-    return _chip("negative value at these odds", "bad", data=True) if _is_num(v) and v < 0 else ""
+    return _chip("negative value at these odds", "bad", data=True) if _is_num(v) and v < ev_min - _ZERO_TOL else ""
 
 
-def _ev_cell(p: dict) -> str:
+def _ev_cell(p: dict, ev_min: float = 0.0) -> str:
     eg, ev = p.get("ev_gate"), p.get("ev")
-    if _is_num(eg):
+    src = _EV_SOURCE_PLAIN.get(str(p.get("ev_gate_source")))
+    if _is_num(p.get("ev_pick")):
+        line = (
+            f'<span class="num">{spct(p["ev_pick"])}</span> <span class="mut cell">{esc(src or "gate")}</span>'
+            f'<div class="mut cell">{spct(ev)} at our probability</div>'
+        )
+    elif _is_num(eg) and p.get("ev_gate_applies") is not False:
         line = f'<span class="num">{spct(eg)}</span> <span class="mut cell">gate</span><div class="mut cell">{spct(ev)} at our probability</div>'
     else:
         line = f'<span class="num">{spct(ev)}</span> <span class="mut cell">at our probability</span>'
-    return line + (f"<div>{_neg_badge(p)}</div>" if _neg_badge(p) else "")
+    nb = _neg_badge(p, ev_min)
+    return line + (f"<div>{nb}</div>" if nb else "")
 
 
 def render_summary(m: dict) -> str:
     rows = []
+    ev_min = _pget(m["P"], "gates.ev_min", 0.0)
     for r in m["picks"]:
         p = r["pick"]
         pos = (p.get("rank") or {}).get("position")
@@ -2513,17 +2660,16 @@ def render_summary(m: dict) -> str:
             f'<td class="n" data-label="Odds" data-v="{esc(p.get("odds"))}">{num(p.get("odds"))}</td>'
             f'<td data-label="Flags" data-v="{g + (g / a if a else 0):.4f}">{esc(_flag_text(p))}</td>'
             f'<td class="n" data-label="Edge" data-v="{esc(p.get("edge"))}">{pts(p.get("edge"))} pts</td>'
-            f'<td class="n" data-label="EV" data-v="{esc(_ev_value(p))}">{_ev_cell(p)}</td>'
+            f'<td class="n" data-label="EV" data-v="{esc(_ev_value(p))}">{_ev_cell(p, ev_min)}</td>'
             f'<td data-label="Tier" data-v="{esc(p.get("tier"))}">{_tier_chip(p.get("tier"))}</td></tr>'
         )
     slip_opts = "".join(
-        f'<option value="{k}" data-ste="label">{esc(m["slip_labels"][k])}</option>' for k in m["slip_order"]
+        f'<option value="{k}" class="cell">{esc(m["slip_labels"][k])}</option>' for k in m["slip_order"]
     )
     controls = (
         '<div class="controls">'
         f'<label>Slip <select id="f-slip"><option value="">All</option>{slip_opts}</select></label>'
         '<label>Tier <select id="f-tier"><option value="">All</option><option>STRONG</option><option>SUPPORTED</option></select></label>'
-        '<label><input type="checkbox" id="f-gr"> Goal-rich only</label>'
         '<input type="search" id="f-q" placeholder="Find a team or a league" aria-label="Find a team or a league">'
         '<button type="button" id="f-reset">Show all</button>'
         '<span class="mut cell">Showing <b id="f-count"></b></span></div>'
@@ -2748,7 +2894,8 @@ def _family_rows(rec: dict) -> str:
     per = p.get("per_family") or {}
     fair = p.get("fair")
     out = []
-    for name, f in (rec.get("families") or {}).items():
+    # the engine writes `families` as {} on some boards: the votes are then in `pick.per_family`
+    for name, f in (rec.get("families") or {n: {} for n in per}).items():
         pf = per.get(name)
         if isinstance(pf, dict):
             gap = (pf["p_debiased"] - fair) if _is_num(pf.get("p_debiased")) and _is_num(fair) else None
@@ -2819,15 +2966,17 @@ def _gate_rows(rec: dict, P: dict, seven: bool = False) -> str:
         rows.append(row("Flags", f"{strong_min}+ green, 0 against", f"{g} green, {o} against", g >= strong_min and o == 0))
     else:
         rows.append(row("Groups" if by_group else "Flags", f"all agree, {sup_min}+ rate it", f"{g} of {a} green, {o} against", a >= sup_min and g == a and o == 0))
-    if _is_num(p.get("ev_gate")) and p.get("ev_gate_applies") is not False:
+    evg = p["ev_pick"] if _is_num(p.get("ev_pick")) else p.get("ev_gate")
+    if _is_num(evg) and p.get("ev_gate_applies") is not False:
         ev_min = _pget(P, "gates.ev_min", 0.0)
-        rows.append(row("EV gate", f"{ev_min * 100:.0f}% or more", spct(p["ev_gate"]), p["ev_gate"] >= ev_min - _ZERO_TOL))
+        rows.append(row("EV gate", f"{ev_min * 100:.0f}% or more", spct(evg), evg >= ev_min - _ZERO_TOL))
     if seven:
         rows.extend(_seven_rule_rows(p, row))
     return "".join(rows)
 
 
 def _lambda_block(rec: dict, coherent: bool = False) -> str:
+    """The goal-rate table of a card, or "" when the record has no rates to show."""
     rows = []
     for name, f in (rec.get("families") or {}).items():
         if isinstance(f, dict) and f.get("applicable") and _is_num(f.get("lh")):
@@ -2849,6 +2998,8 @@ def _lambda_block(rec: dict, coherent: bool = False) -> str:
             + " ".join(f'<span class="chip badge">{esc(s["home"])}-{esc(s["away"])} ({pct(s["p"])})</span>' for s in scores)
             + "</td></tr></tbody></table>"
         )
+    if not rows:
+        return sc
     return (
         '<table><thead><tr><th>Family</th><th class="n">Home goals</th><th class="n">Away goals</th><th class="n">Total</th></tr></thead><tbody>'
         + "".join(rows)
@@ -3028,14 +3179,18 @@ def render_card(m: dict, rec: dict) -> str:
     if _is_num(p.get("c")):
         kp_items.append((pct(p.get("c")), f"gate probability {_badge('c')}"))
     kp_items.append((spct(p.get("ev")), f"{_badge('EV')} at our probability"))
-    if _is_num(p.get("ev_gate")):
+    if _is_num(p.get("ev_pick")):
+        kp_items.append((spct(p.get("ev_pick")), f"{_badge('EV gate')} on the {_EV_SOURCE_PLAIN.get(str(p.get('ev_gate_source')), 'gate')}"))
+    elif _is_num(p.get("ev_gate")) and p.get("ev_gate_applies") is not False:
         kp_items.append((spct(p.get("ev_gate")), _badge("EV gate")))
     kp = "".join(_kpi(val, lbl) for val, lbl in kp_items)
+    fam_rows = _family_rows(rec)
+    lam = _lambda_block(rec, bool((m["method"].get("method") or {}).get("halves_coherent")))
     summary = (
         f'<summary><b>#{esc(pos)}</b> {_fx(rec)} {_tier_chip(p.get("tier"))}'
         f'<span class="cell">{esc(market_label(p.get("type_key"), m.get("seven", False)))} @ {num(p.get("odds"))}</span>'
         f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}'
-        f'{"" if m.get("seven") else banker_chip(p, rec, P)}{_neg_badge(p)}'
+        f'{"" if m.get("seven") else banker_chip(p, rec, P)}{_neg_badge(p, _pget(P, "gates.ev_min", 0.0))}'
         f'{opus_chip(m, rec.get("eventId"), p.get("type_key"), p)}{vchip}</summary>'
     )
     facts = _facts(
@@ -3069,22 +3224,25 @@ def render_card(m: dict, rec: dict) -> str:
         + '<div class="card-body">'
         + (f'<div class="banner warn"><p>{esc(pn)}</p></div>' if pn else "")
         + f'<div class="kpis">{kp}</div>'
-        + '<div class="cols"><div><h3>Do the sources agree?</h3>'
-        '<div class="tblwrap"><table><thead><tr><th>Family</th><th class="n">Probability</th><th class="n">Fair</th>'
-        '<th class="n">Gap (points)</th><th>Rating</th><th class="n">Weight</th></tr></thead><tbody>'
-        + _family_rows(rec)
-        + "</tbody></table></div>"
+        + '<div class="cols"><div>'
+        + (
+            "<h3>Do the sources agree?</h3>"
+            '<div class="tblwrap"><table><thead><tr><th>Family</th><th class="n">Probability</th><th class="n">Fair</th>'
+            '<th class="n">Gap (points)</th><th>Rating</th><th class="n">Weight</th></tr></thead><tbody>'
+            + fam_rows
+            + "</tbody></table></div>"
+            if fam_rows
+            else ""
+        )
         + _group_rows(rec, P)
         + _dc12_card_rows(p)
         + ("" if m.get("seven") else _ah_proof_block(rec))
         + "<h3>Rules</h3>"
         '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
         + _gate_rows(rec, P, bool(m.get("seven")))
-        + "</tbody></table></div></div><div><h3>Goal rates (lambda)</h3>"
-        '<div class="tblwrap">'
-        + _lambda_block(rec, bool((m["method"].get("method") or {}).get("halves_coherent")))
-        + "</div>"
-        "<h3>Booking and data</h3>" + facts + dq_tbl + "</div></div></div></details>"
+        + "</tbody></table></div></div><div>"
+        + (f'<h3>Goal rates (lambda)</h3><div class="tblwrap">{lam}</div>' if lam else "")
+        + "<h3>Booking and data</h3>" + facts + dq_tbl + "</div></div></div></details>"
     )
 
 
@@ -3423,6 +3581,11 @@ def _closest_cell(cc: dict, m: dict | None = None, rec: dict | None = None) -> s
     )
 
 
+def _nobet_label(code) -> str:
+    """The plain sentence of a NO BET reason code, without its full stop (the code itself is not shown)."""
+    return NO_BET_PLAIN.get(code, str(code)).rstrip(".")
+
+
 def render_nobet(m: dict) -> str:
     P = m["P"]
     sv = bool(m.get("seven"))
@@ -3441,7 +3604,7 @@ def render_nobet(m: dict) -> str:
             heads[first] = heads.get(first, 0) + 1
             detail_rows.append(
                 f'<tr><td>{_fx(r)}<div class="mut cell">{esc(r.get("league"))}</div></td>'
-                f"<td>{esc(k)}</td><td>{_closest_cell(cc, m, r)}</td>"
+                f"<td>{esc(_nobet_label(k))}</td><td>{_closest_cell(cc, m, r)}</td>"
                 f'<td>{esc("; ".join(why_plain(w, P, sv) for w in wr)) or esc(nb.get("detail"))}</td></tr>'
             )
     hrows = "".join(
@@ -3457,7 +3620,7 @@ def render_nobet(m: dict) -> str:
             for r in items
         )
         other += (
-            f"<details><summary><b>{esc(k)}: {len(items)}</b></summary><p>{_prose(NO_BET_PLAIN[k])}</p>"
+            f"<details><summary><b>{esc(_nobet_label(k))}: {len(items)}</b></summary>"
             '<div class="tblwrap"><table><thead><tr><th>Match</th><th>League</th><th>Detail</th></tr></thead><tbody>'
             + li
             + "</tbody></table></div></details>"
@@ -3473,7 +3636,7 @@ def render_nobet(m: dict) -> str:
                 '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Reason</th></tr></thead><tbody>'
                 + "".join(
                     f'<tr><td><span class="fr-fixture-name">{esc(x.get("home"))} v {esc(x.get("away"))}</span></td>'
-                    f'<td>{esc(x.get("reason") or x.get("detail") or "")}</td></tr>'
+                    f'<td>{esc(_nobet_label(x["reason"]) if x.get("reason") else (x.get("detail") or ""))}</td></tr>'
                     for x in more
                 )
                 + "</tbody></table></div>"
@@ -3491,7 +3654,7 @@ def render_nobet(m: dict) -> str:
             else ""
         )
         + (
-            f"<details open><summary><b>Analysed matches with no selection: {len(detail_rows)}</b></summary>"
+            f"<details><summary><b>Analysed matches with no selection: {len(detail_rows)}</b></summary>"
             '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Reason</th><th>Closest market</th><th>Why it failed</th></tr></thead><tbody>'
             + "".join(detail_rows)
             + "</tbody></table></div></details>"
@@ -3618,8 +3781,8 @@ def _mark_cells(doc: str) -> str:
 def render_page(m: dict) -> str:
     body = (
         render_header(m)
-        + render_stakes(m)
         + render_codes(m)
+        + render_stakes(m)
         + render_summary(m)
         + render_odds_profile(m)
         + render_cards(m)
@@ -3631,7 +3794,7 @@ def render_page(m: dict) -> str:
         + render_verifier(m)
         + render_glossary(m["P"], m.get("eleven", False), m.get("seven", False))
     )
-    title = f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']}) {m['date']}"
+    title = _page_title(m) if m.get("seven") else f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']}) {m['date']}"
     doc = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -3662,8 +3825,18 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
     method_path = find_sibling(f"method_{date}.json", src, opts.get("method"))
     method = _load_json(method_path) if method_path else None
     if not isinstance(method, dict) or not method.get("records"):
+        if is_directive_slate(data) or opts.get("method"):
+            # a directive board drawn by the legacy renderer is a different, wrong report: stop instead
+            import sys
+
+            print(
+                f"[render] ERROR: directive slate but no method records (method_{date}.json) found. "
+                "Nothing was written. For a replay, pass --method PATH_TO_method_<date>.json.",
+                file=sys.stderr,
+            )
+            return 2
         print(
-            f"[render] directive slate but no method records (method_{date}.json) found; "
+            f"[render] no method records (method_{date}.json) found; "
             "using the legacy renderer."
         )
         return None
@@ -3708,6 +3881,9 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
         ste["skipped"] = f"{type(exc).__name__}: {exc}"
         print(f"[ste] skipped: {ste['skipped']}")
 
+    # the language gate has run: the tags only served it, so they do not ship (23% of the page)
+    doc = re.sub(r' data-ste="(?:prose|label|data|quote)"', "", doc)
+
     out_dir = os.path.dirname(out) or "."
     os.makedirs(out_dir, exist_ok=True)
     raw = doc.encode("utf-8")
@@ -3731,6 +3907,12 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
             "noPlaceholders": not _PLACEHOLDERS.search(text),
             "boardUnderCeiling": model["board_count"] <= model["ceiling"],
             "everyFixtureOnce": len({r["eventId"] for r in model["picks"]}) == n_picks,
+            # a card or a table with a header and no rows means the data was not read
+            "noEmptyTables": "<tbody></tbody>" not in doc,
+            # the engine's own NO BET codes are shown as plain words, never as codes
+            "noRawNoBetCodes": not any(c in text for c in NO_BET_ORDER),
+            # a seven-slip pick passed the value gate, so no pick may carry the negative-value badge
+            "noNegativeBadgeOnPassedPicks": (not model.get("seven")) or "negative value at these odds" not in text,
         },
         "informational": {
             "selfAuditAllPass": bool(audit) and all(i["ok"] for i in audit),
