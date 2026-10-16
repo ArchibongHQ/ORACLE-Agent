@@ -522,3 +522,21 @@ def test_prune_tolerates_numpy_scalars():
     np = pytest.importorskip("numpy")
     out = an._prune({"p": np.float64(0.61), "n": np.int64(5), "ok": np.bool_(True), "e": {}, "l": [], "z": None})
     assert out == {"p": 0.61, "n": 5, "ok": True}
+
+
+def test_context_only_evidence_cannot_carry_a_veto():
+    """§23.12: the soft context block may only SUPPORT a verdict; a non-KEEP needs >= 1 non-context key."""
+    pkt = {"stats": STATS, "context": {"facts": ["A have won 5 in a row"], "managers": {"home": {"manager_days": 12}}}}
+    keys = an.flatten_keys(pkt)
+    assert "context.facts.0" in keys
+    only = an.validate_verdict({**VETO, "evidence": ["context.facts.0"]}, keys)
+    assert only["action"] == "KEEP" and only["reason"] is None and only["evidence"] == []
+    assert "soft context" in only["note"]
+    both_ctx = an.validate_verdict({**DOWN, "evidence": ["context.facts.0", "context.managers.home.manager_days"]}, keys)
+    assert both_ctx["action"] == "KEEP"
+    mixed = an.validate_verdict({**VETO, "evidence": ["context.facts.0", "stats.standings.home.pos"]}, keys)
+    assert mixed["action"] == "VETO" and mixed["evidence"] == ["context.facts.0", "stats.standings.home.pos"]
+    # the bare root "context" is already not evidence; and a KEEP may cite context freely
+    assert an.validate_verdict({**VETO, "evidence": ["context"]}, keys)["action"] == "KEEP"
+    keep = an.validate_verdict({"action": "KEEP", "evidence": ["context.facts.0"], "note": "n"}, keys)
+    assert keep["action"] == "KEEP" and keep["evidence"] == ["context.facts.0"]

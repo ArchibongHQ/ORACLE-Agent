@@ -76,8 +76,9 @@ def corner_groups(ev, P) -> dict:
         lh, la = clamp((v[0] + v[3]) / 2), clamp((v[1] + v[2]) / 2)
         out["Recent5"] = {"lh": lh, "la": la, "lt": lh + la, "w": P["families"]["recent_weight"],
                           "n_home": nh, "n_away": na}
-    # §23.12 (WS8) Recent10: the newest RECENT10_N rows with numeric cf/ca of
-    # stats.recentMatchDetails_long, BOTH teams; same lambda convention as Recent5.
+    # §23.12 (WS8) Recent10: the first RECENT10_N rows with numeric cf/ca of
+    # stats.recentMatchDetails_long (lastx matches 6-30; the newest 5 belong to Recent5
+    # and are skipped by the scraper), BOTH teams; same lambda convention as Recent5.
     means = []
     for side in ("home", "away"):
         rows_ = [(num(r.get("cf")), num(r.get("ca")))

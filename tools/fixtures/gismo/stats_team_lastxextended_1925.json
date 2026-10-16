@@ -1096,6 +1096,453 @@
       },
       "firstgoal": "home",
       "lastgoal": "away"
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 73402882,
+      "_sid": 1,
+      "_rcid": 393,
+      "_tid": 86,
+      "_utid": 853,
+      "round": null,
+      "week": 32,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 372451,
+          "_sid": 1,
+          "uid": 1925,
+          "virtual": false,
+          "name": "Ferencvarosi",
+          "mediumname": "Ferencvarosi Budapest",
+          "abbr": "FTC",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 104003,
+          "_sid": 1,
+          "uid": 2829,
+          "virtual": false,
+          "name": "Real Madrid",
+          "mediumname": "Real Madrid",
+          "abbr": "RMA",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 15347,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 1,
+          "away": 2
+        },
+        "p1": {
+          "home": 0,
+          "away": 1
+        }
+      },
+      "result": {
+        "home": 1,
+        "away": 2,
+        "period": "nt",
+        "winner": "away"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "17:00",
+        "date": "08/08/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1786208400
+      },
+      "numberofperiods": 2,
+      "_seasonid": 137512,
+      "corners": {
+        "away": 2,
+        "home": 3
+      },
+      "firstgoal": "away",
+      "lastgoal": "home"
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 73009200,
+      "_sid": 1,
+      "_rcid": 393,
+      "_tid": 10910,
+      "_utid": 679,
+      "round": 16,
+      "week": 32,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 121676,
+          "_sid": 1,
+          "uid": 1925,
+          "virtual": false,
+          "name": "Ferencvarosi",
+          "mediumname": "Ferencvarosi Budapest",
+          "abbr": "FTC",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 11009283,
+          "_sid": 1,
+          "uid": 3110,
+          "virtual": false,
+          "name": "Gornik Zabrze",
+          "mediumname": "Gornik Zabrze",
+          "abbr": "GOR",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 15347,
+      "walkover": false,
+      "retired": false,
+      "comment": "1:0 (65.) M.Corbu",
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 1,
+          "away": 0
+        },
+        "p1": {
+          "home": 0,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 1,
+        "away": 0,
+        "period": "nt",
+        "winner": "home"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "18:15",
+        "date": "05/08/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1785953700
+      },
+      "numberofperiods": 2,
+      "_seasonid": 142776,
+      "roundname": {
+        "_doc": "cupround",
+        "_id": 16,
+        "displaynumber": null,
+        "name": "Qualification round 3",
+        "shortname": "QR3",
+        "cuproundnumber": null,
+        "statisticssortorder": 27
+      },
+      "cuproundmatchnumber": "1",
+      "cuproundnumberofmatches": "2",
+      "corners": {
+        "home": 2,
+        "away": 5
+      },
+      "firstgoal": "home",
+      "lastgoal": "home"
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 72302548,
+      "_sid": 1,
+      "_rcid": 11,
+      "_tid": 50,
+      "_utid": 187,
+      "round": 2,
+      "week": 31,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 7552,
+          "_sid": 1,
+          "uid": 1925,
+          "virtual": false,
+          "name": "Ferencvarosi",
+          "mediumname": "Ferencvarosi Budapest",
+          "abbr": "FTC",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 7563,
+          "_sid": 1,
+          "uid": 1919,
+          "virtual": false,
+          "name": "Vasas",
+          "mediumname": "Vasas FC",
+          "abbr": "VAS",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 15347,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 0,
+          "away": 0
+        },
+        "p1": {
+          "home": 0,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 0,
+        "away": 0,
+        "period": "nt",
+        "winner": null
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "15:30",
+        "date": "02/08/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1785684600
+      },
+      "numberofperiods": 2,
+      "_seasonid": 143156,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 2,
+        "name": 2
+      },
+      "corners": {
+        "away": 5,
+        "home": 2
+      },
+      "firstgoal": null,
+      "lastgoal": null
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 72179682,
+      "_sid": 1,
+      "_rcid": 393,
+      "_tid": 10910,
+      "_utid": 679,
+      "round": 15,
+      "week": 31,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 121676,
+          "_sid": 1,
+          "uid": 1925,
+          "virtual": false,
+          "name": "Ferencvarosi",
+          "mediumname": "Ferencvarosi Budapest",
+          "abbr": "FTC",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 65943,
+          "_sid": 1,
+          "uid": 2955,
+          "virtual": false,
+          "name": "Enschede",
+          "mediumname": "FC Twente Enschede",
+          "abbr": "TWE",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 15347,
+      "walkover": false,
+      "retired": false,
+      "comment": "1:0 (22.) T.Raemaekers (pen), 2:0 (50.) L.Joseph, 2:1 (82.) W.Weghorst, 2:2 (86.) L.Vennegoor of Hesselink",
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 2,
+          "away": 2
+        },
+        "p1": {
+          "home": 1,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 2,
+        "away": 2,
+        "period": "nt",
+        "winner": null
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "18:30",
+        "date": "30/07/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1785436200
+      },
+      "numberofperiods": 2,
+      "_seasonid": 142776,
+      "roundname": {
+        "_doc": "cupround",
+        "_id": 15,
+        "displaynumber": null,
+        "name": "Qualification round 2",
+        "shortname": "QR2",
+        "cuproundnumber": null,
+        "statisticssortorder": 28
+      },
+      "cuproundmatchnumber": "2",
+      "cuproundnumberofmatches": "2",
+      "corners": {
+        "home": 2,
+        "away": 8
+      },
+      "firstgoal": "home",
+      "lastgoal": "away"
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 72302530,
+      "_sid": 1,
+      "_rcid": 11,
+      "_tid": 50,
+      "_utid": 187,
+      "round": 1,
+      "week": 30,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 830364,
+          "_sid": 1,
+          "uid": 6059,
+          "virtual": false,
+          "name": "Paksi",
+          "mediumname": "Paksi FC",
+          "abbr": "PAK",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 7552,
+          "_sid": 1,
+          "uid": 1925,
+          "virtual": false,
+          "name": "Ferencvarosi",
+          "mediumname": "Ferencvarosi Budapest",
+          "abbr": "FTC",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 2326,
+      "walkover": false,
+      "retired": false,
+      "comment": "0:1 (18.) Y.Bamidele, 1:1 (23.) M.Peto, 1:2 (32.) E.Botka, 2:2 (41.) J.Szalai, 3:2 (55.) J.Szalai, 4:2 (59.) M.Peto",
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 4,
+          "away": 2
+        },
+        "p1": {
+          "home": 2,
+          "away": 2
+        }
+      },
+      "result": {
+        "home": 4,
+        "away": 2,
+        "period": "nt",
+        "winner": "home"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "18:00",
+        "date": "26/07/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1785088800
+      },
+      "numberofperiods": 2,
+      "_seasonid": 143156,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 1,
+        "name": 1
+      },
+      "corners": {
+        "home": 7,
+        "away": 2
+      },
+      "firstgoal": "away",
+      "lastgoal": "home"
     }
   ],
   "tournaments": {
@@ -1223,6 +1670,30 @@
       "seasonid": 142776,
       "currentseason": 142776,
       "year": "26/27"
+    },
+    "86": {
+      "_doc": "tournament",
+      "_id": 86,
+      "_sid": 1,
+      "_rcid": 393,
+      "_isk": 1000,
+      "_tid": 86,
+      "_utid": 853,
+      "_gender": "men",
+      "name": "Club Friendly Games",
+      "abbr": "CFG",
+      "livetable": false,
+      "friendly": true,
+      "ground": null,
+      "tournamentlevelorder": 17009,
+      "tournamentlevelname": "",
+      "outdated": false,
+      "roundbyround": false,
+      "seasontype": null,
+      "seasontypename": null,
+      "seasontypeunique": null,
+      "currentseason": 137512,
+      "year": "2026"
     }
   },
   "uniquetournaments": {
@@ -1255,6 +1726,16 @@
       "name": "Magyar Kupa",
       "currentseason": 145986,
       "friendly": false
+    },
+    "853": {
+      "_doc": "uniquetournament",
+      "_id": 853,
+      "_utid": 853,
+      "_sid": 1,
+      "_rcid": 393,
+      "name": "Club Friendly Games",
+      "currentseason": 137512,
+      "friendly": true
     }
   },
   "realcategories": {

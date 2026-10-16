@@ -4,32 +4,92 @@
   "seven": true,
   "allowed_markets": {
     "_doc": "§23 (2026-10-15.1): the ONLY markets the live profile scores, picks, books and reports. Engine and verifier both read it.",
-    "ids": ["ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05", "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes"],
+    "ids": [
+      "ou_o15",
+      "ou_o2",
+      "ou_o25",
+      "ou_o3",
+      "ou_u35",
+      "ou_u45",
+      "tth_o05",
+      "tta_o05",
+      "tth_o15",
+      "tta_o15",
+      "orh25",
+      "ora25",
+      "bhu15_no",
+      "btts_yes"
+    ],
     "corner_prefixes": ["cor_t_o", "cor_h_o", "cor_a_o"],
-    "goal_ids": ["ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05", "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no"],
+    "goal_ids": [
+      "ou_o15",
+      "ou_o2",
+      "ou_o25",
+      "ou_o3",
+      "ou_u35",
+      "ou_u45",
+      "tth_o05",
+      "tta_o05",
+      "tth_o15",
+      "tta_o15",
+      "orh25",
+      "ora25",
+      "bhu15_no"
+    ],
     "total_over_ids": ["ou_o15", "ou_o2", "ou_o25", "ou_o3"],
     "total_under_ids": ["ou_u35", "ou_u45"],
-    "pick_odds_floor_exclusive": {"ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25}
+    "pick_odds_floor_exclusive": { "ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25 }
   },
   "slips": {
     "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap.",
-    "kinds": ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO"],
-    "labels": {"ELITE_BANKERS": "Elite / Bankers", "TOP39": "Top best 39", "BTTS_GG": "BTTS/GG", "GOALS_ONLY": "Goals", "CORNERS_OVER": "Corners", "MORNING_KO": "Morning kickoffs", "EVENING_KO": "Evening kickoffs"},
-    "max_legs": {"ELITE_BANKERS": 15, "TOP39": 39, "BTTS_GG": 39, "GOALS_ONLY": 39, "CORNERS_OVER": 39, "MORNING_KO": 39, "EVENING_KO": 39},
+    "kinds": [
+      "ELITE_BANKERS",
+      "TOP39",
+      "BTTS_GG",
+      "GOALS_ONLY",
+      "CORNERS_OVER",
+      "MORNING_KO",
+      "EVENING_KO"
+    ],
+    "labels": {
+      "ELITE_BANKERS": "Elite / Bankers",
+      "TOP39": "Top best 39",
+      "BTTS_GG": "BTTS/GG",
+      "GOALS_ONLY": "Goals",
+      "CORNERS_OVER": "Corners",
+      "MORNING_KO": "Morning kickoffs",
+      "EVENING_KO": "Evening kickoffs"
+    },
+    "max_legs": {
+      "ELITE_BANKERS": 15,
+      "TOP39": 39,
+      "BTTS_GG": 39,
+      "GOALS_ONLY": 39,
+      "CORNERS_OVER": 39,
+      "MORNING_KO": 39,
+      "EVENING_KO": 39
+    },
     "book_all_by_default": true,
-    "elite": {"p_vote_min": 0.7, "g_min": 0.05, "min_applicable": 2, "exclude_thin": true, "exclude_cup": true, "exclude_downgraded": true},
-    "goals": {"exclude_cup": true},
-    "btts_gg": {"exclude_cup": false},
-    "morning": {"start_utc": "10:00", "end_utc": "14:00"},
-    "evening": {"start_utc": "14:00"}
+    "elite": {
+      "p_vote_min": 0.7,
+      "g_min": 0.05,
+      "min_applicable": 2,
+      "exclude_thin": true,
+      "exclude_cup": true,
+      "exclude_downgraded": true
+    },
+    "goals": { "exclude_cup": true },
+    "btts_gg": { "exclude_cup": false },
+    "morning": { "start_utc": "10:00", "end_utc": "14:00" },
+    "evening": { "start_utc": "14:00" }
   },
   "sop": {
     "_doc": "§23.6 per-market SOP screens; binding on picks and every slip. na (pass-through) on short data.",
-    "empirical": {"k_prior": 4, "contradict_margin": 0.1, "min_rows": 6},
-    "over_low": {"strong_side_scored_rate_min": 0.8, "other_side_scored_rate_min": 0.4},
-    "team_over05": {"backed_scored_min": 4, "opp_clean_sheets_max": 2},
-    "or_over": {"side_fair_min": 0.4, "over25_fair_min": 0.5},
-    "btts": {"scored_rate_min": 0.6, "conceded_rate_min": 0.6},
+    "empirical": { "k_prior": 4, "contradict_margin": 0.1, "min_rows": 6 },
+    "over_low": { "strong_side_scored_rate_min": 0.8, "other_side_scored_rate_min": 0.4 },
+    "team_over05": { "backed_scored_min": 4, "opp_clean_sheets_max": 2 },
+    "or_over": { "side_fair_min": 0.4, "over25_fair_min": 0.5 },
+    "btts": { "scored_rate_min": 0.6, "conceded_rate_min": 0.6 },
     "_doc_23_12": "§23.12 (2026-10-17.1, PR C WS7 E2): season_rates pools the side's own-venue D3 season block (stats.scoringConceding.<side>.<venue>.{failed_to_score_rate, clean_sheet_rate}) into the BTTS / team Over 0.5 screens AFTER the recent rows pass (it can only tighten, never rescue), weighted by its matches beyond the recent rows (max(matches - rows, 0), the /10 window already holds them), against rate bars over the 5-match window. Read only when the D3 sub-block exists (the flat pre-D3 shape is ignored) and its matches >= season_rates_min_matches. Screens run on the normative (seven) path only. The bad-weather vote is recorded in the Under screen detail and never changes a verdict.",
     "season_rates": true,
     "season_rates_min_matches": 5,
@@ -53,7 +113,7 @@
     "candidate_min_applicable": 2,
     "ev_min": 0.0,
     "pick_edge_on": "p_vote",
-    "over35_asymmetric": {"enabled": true, "min_teams": 6}
+    "over35_asymmetric": { "enabled": true, "min_teams": 6 }
   },
   "calibration": {
     "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
@@ -263,7 +323,7 @@
     "lambda_clamp": [1.5, 12],
     "fav_fair_max": 0.6,
     "slip": {
-      "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n), Recent10 (§23.12: the newest 10 rows with corner counts of stats.recentMatchDetails_long, both teams; weight recent10_weight, default = families.recent_weight) and SeasonTable (possessionValue.corners_avg, sample standings.played); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote.",
+      "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n), Recent10 (§23.12: lastx matches 6-15, the first 10 rows with corner counts of stats.recentMatchDetails_long which holds matches 6-30 so it never overlaps Recent5, both teams; weight recent10_weight, default = families.recent_weight) and SeasonTable (possessionValue.corners_avg, sample standings.played); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote.",
       "total_lines": [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5],
       "team_lines": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
       "rich_min_total": 10.0,
@@ -340,13 +400,102 @@
     "kf_market_chance": false,
     "pick_edge_on_vote": false,
     "corners_slip": false,
-    "bankers": {"max_legs": 6, "p_min": 0.7, "odds_max": 1.65, "senior_only": true},
+    "bankers": { "max_legs": 6, "p_min": 0.7, "odds_max": 1.65, "senior_only": true },
     "type_cap": 12,
-    "restricted": {"markets": [{"id": "under", "category_pattern": ".*", "side_pattern": "^(Under ([12](\\.[05])?|3(\\.0)?)(?![.\\d]))\\b"}, {"id": "btts_no", "category_pattern": "^(Both Teams To Score|BTTS|GG/NG)\\b", "side_pattern": "^(No|NG)$"}, {"id": "x_or_over_no", "category_pattern": "^(Home|Away|Draw)( Team)? or Over\\b", "side_pattern": "(^|[\\s-])No$"}]},
-    "ah_ladder": {"min": -2.5, "max": 2.5},
-    "long_shots": {"book_by_default": false, "env": "ORACLE_BOOK_LONG_SHOTS"},
+    "restricted": {
+      "markets": [
+        {
+          "id": "under",
+          "category_pattern": ".*",
+          "side_pattern": "^(Under ([12](\\.[05])?|3(\\.0)?)(?![.\\d]))\\b"
+        },
+        {
+          "id": "btts_no",
+          "category_pattern": "^(Both Teams To Score|BTTS|GG/NG)\\b",
+          "side_pattern": "^(No|NG)$"
+        },
+        {
+          "id": "x_or_over_no",
+          "category_pattern": "^(Home|Away|Draw)( Team)? or Over\\b",
+          "side_pattern": "(^|[\\s-])No$"
+        }
+      ]
+    },
+    "ah_ladder": { "min": -2.5, "max": 2.5 },
+    "long_shots": { "book_by_default": false, "env": "ORACLE_BOOK_LONG_SHOTS" },
     "corners_line": 7.5,
-    "slips": {"_doc": "D19 Bankers: senior men's only (see senior), every applicable family agrees (bankers_require_all_families_agree), p >= p_min, odds <= odds_max, at most max_legs.", "bankers": {"max_legs": 6, "p_min": 0.7, "odds_max": 1.65, "senior_only": true}, "bankers_require_all_families_agree": true, "goals": {"max_legs": 39}, "goalrich": {"max_legs": 39}, "long_shots": {"_doc": "§17.3 ACCA39/FULL are reported but only booked when env ORACLE_BOOK_LONG_SHOTS=on.", "book_by_default": false, "env": "ORACLE_BOOK_LONG_SHOTS"}, "_doc18": "§18 (2026-10-12.2): eleven daily booking slips replace the five of §10/§17.3 in the normative profile (reference profile keeps the five). Every slip is booked by default and holds at most caps.max_picks legs (owner: 39 for all). Gate % g = p_vote - fair (vote edge). Slips 3 (OVER15) and 10 (GOALS_FAV) lift the odds floor to low_odds_floor; 3, 9 and 10 need only g >= 0.", "eleven": true, "_doc20": "§20 (2026-10-12.3): twelfth slip CORNERS (Corners Only), built from corners.slip; normative only (reference_profile.corners_slip=false).", "twelve": true, "kinds": ["ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS", "RANDOM", "GOALS_FAV", "DC12", "CORNERS", "BHU15_NO"], "book_all_by_default": true, "max_legs": 39, "low_odds_floor": 1.01, "gate_g_min": 0.03, "elite": {"p_vote_min": 0.7, "g_min": 0.05, "odds_max": 1.65, "min_applicable": 2, "require_consistency": true, "exclude_cup": true}, "goals_rich": {"over_lines": [0.5, 2.5, 3.0, 3.5], "team_total_any_line": true}, "over15": {"markets": ["ou_o15", "ou_o2"], "floor": 1.2, "ceiling": 1.5, "over_lines": [1.5], "asian_over_lines": [2.0], "both_halves_under_1_5_no": false, "g_min": 0.0}, "morning": {"start_utc": "10:00", "end_utc": "14:00"}, "evening": {"start_utc": "14:00"}, "longshots": {"odds_min": 1.6, "odds_max": 2.6, "g_min": 0.05, "dq_min": 0.7}, "random": {"g_min": 0.0, "weight": "fair*(1+green_group_share)", "hash": "sha256", "one_per_fixture": true}, "goals_fav": {"lambda_fav_min": 2.0, "lambda_total_min": 2.5, "odds_max_exclusive": 1.2, "g_min": 0.0, "markets": ["ou_o15", "ou_o2", "ou_o05", "tth_o05", "tta_o05"]}, "ah": {"uncapped": true}, "bhu15_no": {"max_legs": 39, "g_min": 0.03}, "fh_over_lines": [0.5]}
+    "slips": {
+      "_doc": "D19 Bankers: senior men's only (see senior), every applicable family agrees (bankers_require_all_families_agree), p >= p_min, odds <= odds_max, at most max_legs.",
+      "bankers": { "max_legs": 6, "p_min": 0.7, "odds_max": 1.65, "senior_only": true },
+      "bankers_require_all_families_agree": true,
+      "goals": { "max_legs": 39 },
+      "goalrich": { "max_legs": 39 },
+      "long_shots": {
+        "_doc": "§17.3 ACCA39/FULL are reported but only booked when env ORACLE_BOOK_LONG_SHOTS=on.",
+        "book_by_default": false,
+        "env": "ORACLE_BOOK_LONG_SHOTS"
+      },
+      "_doc18": "§18 (2026-10-12.2): eleven daily booking slips replace the five of §10/§17.3 in the normative profile (reference profile keeps the five). Every slip is booked by default and holds at most caps.max_picks legs (owner: 39 for all). Gate % g = p_vote - fair (vote edge). Slips 3 (OVER15) and 10 (GOALS_FAV) lift the odds floor to low_odds_floor; 3, 9 and 10 need only g >= 0.",
+      "eleven": true,
+      "_doc20": "§20 (2026-10-12.3): twelfth slip CORNERS (Corners Only), built from corners.slip; normative only (reference_profile.corners_slip=false).",
+      "twelve": true,
+      "kinds": [
+        "ELITE",
+        "GOALS_RICH",
+        "OVER15",
+        "AH",
+        "INSURANCE",
+        "MORNING",
+        "EVENING",
+        "LONGSHOTS",
+        "RANDOM",
+        "GOALS_FAV",
+        "DC12",
+        "CORNERS",
+        "BHU15_NO"
+      ],
+      "book_all_by_default": true,
+      "max_legs": 39,
+      "low_odds_floor": 1.01,
+      "gate_g_min": 0.03,
+      "elite": {
+        "p_vote_min": 0.7,
+        "g_min": 0.05,
+        "odds_max": 1.65,
+        "min_applicable": 2,
+        "require_consistency": true,
+        "exclude_cup": true
+      },
+      "goals_rich": { "over_lines": [0.5, 2.5, 3.0, 3.5], "team_total_any_line": true },
+      "over15": {
+        "markets": ["ou_o15", "ou_o2"],
+        "floor": 1.2,
+        "ceiling": 1.5,
+        "over_lines": [1.5],
+        "asian_over_lines": [2.0],
+        "both_halves_under_1_5_no": false,
+        "g_min": 0.0
+      },
+      "morning": { "start_utc": "10:00", "end_utc": "14:00" },
+      "evening": { "start_utc": "14:00" },
+      "longshots": { "odds_min": 1.6, "odds_max": 2.6, "g_min": 0.05, "dq_min": 0.7 },
+      "random": {
+        "g_min": 0.0,
+        "weight": "fair*(1+green_group_share)",
+        "hash": "sha256",
+        "one_per_fixture": true
+      },
+      "goals_fav": {
+        "lambda_fav_min": 2.0,
+        "lambda_total_min": 2.5,
+        "odds_max_exclusive": 1.2,
+        "g_min": 0.0,
+        "markets": ["ou_o15", "ou_o2", "ou_o05", "tth_o05", "tta_o05"]
+      },
+      "ah": { "uncapped": true },
+      "bhu15_no": { "max_legs": 39, "g_min": 0.03 },
+      "fh_over_lines": [0.5]
+    }
   },
   "evidence_groups": {
     "_doc": "§16.3 votes are counted per evidence group, not per family. A group is applicable if any member is applicable; GREEN iff every applicable member is green; OPPOSING iff any applicable member is opposing; else NEUTRAL. Context is display-only (§16.2).",

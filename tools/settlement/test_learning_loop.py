@@ -358,13 +358,15 @@ def test_quiet_prints_one_summary_line_and_store_aliases(tmp_path, capsys):
     assert not st.exists()                                   # below thresholds: nothing written
 
 
-def test_movement_uses_the_stamped_opening_price_else_the_board_price(tmp_path):
-    """WS6 D9: movement = (open - close) / open. A re-run of the engine stamps odds_open (the
-    first scrape's price); without it the board price is the open, exactly as before."""
+def test_movement_needs_an_engine_stamped_opening_price(tmp_path):
+    """WS6 D9: movement = (odds_open - close) / odds_open, only from the engine-stamped first-scrape price.
+    Without a stamp it is null: the board price against the same close would make movement a pure
+    function of clv (movement = 1 - 1 / (1 + clv))."""
     closing = _closing_rows(tmp_path)                       # captured close for Over 1.5 = 1.33
     plain, _ = learning.build_rows(_method(), "2026-10-09", recorded=RESULTS, closing_rows=closing)
     o = next(r for r in plain if r["type_key"] == "Over/Under Over 1.5")
-    assert o["odds_open"] == 1.40 and o["movement"] == pytest.approx((1.40 - 1.33) / 1.40, abs=1e-6)
+    assert o["odds_open"] is None and o["movement"] is None
+    assert o["clv"] == pytest.approx(1.40 / 1.33 - 1, abs=1e-6)     # CLV is unaffected
     stamped = _method()
     stamped["records"][0]["candidates"][0]["odds_open"] = 1.50     # opened at 1.50, board price now 1.40
     rows, _ = learning.build_rows(stamped, "2026-10-09", recorded=RESULTS, closing_rows=closing)

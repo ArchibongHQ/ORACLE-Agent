@@ -3347,9 +3347,14 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     return out or None
 
 
-def _parse_recent_match_details_long(lastx_data: dict, n: int = 30) -> Optional[list]:
-    """[2026-10-17 WS8] The 6-30 matches `_parse_recent_match_details` throws away,
-    kept as per-match corner counts for the Recent10 corner group.
+def _parse_recent_match_details_long(
+    lastx_data: dict, skip: int = 5, n: int = 30
+) -> Optional[list]:
+    """[2026-10-17 WS8] Matches 6-30 of `stats_team_lastxextended` (`matches[skip:n]`,
+    i.e. everything AFTER the newest `skip` = 5 that `_parse_recent_match_details`,
+    `_parse_recent_form_corners` and `_parse_recent_form_goals` already read), kept as
+    per-match corner counts for the Recent10 corner group. Skipping those 5 by INDEX
+    is what keeps Recent10 independent of Recent5: the two groups never share a match.
 
     Same `stats_team_lastxextended` doc and ordering (matches[] most-recent-first,
     live-checked 2026-10-17 on uid 1925: 30 football matches, each with
@@ -3358,7 +3363,7 @@ def _parse_recent_match_details_long(lastx_data: dict, n: int = 30) -> Optional[
     two sides, the match was played (not postponed/canceled) and BOTH corner
     counts are numeric; rows are never filled in. `cf` = corners the queried team
     won, `ca` = corners it conceded (the opponent's), `date` = the match date
-    (the engine's recent-row age hygiene reads it). At most `n` rows.
+    (the engine's recent-row age hygiene reads it). At most `n - skip` = 25 rows.
     """
     if not lastx_data:
         return None
@@ -3368,7 +3373,7 @@ def _parse_recent_match_details_long(lastx_data: dict, n: int = 30) -> Optional[
     if not isinstance(matches, list) or not team_ids:
         return None
     out: list = []
-    for m in matches:
+    for m in matches[skip:n]:
         if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
             continue
         corners = m.get("corners")
@@ -3390,8 +3395,6 @@ def _parse_recent_match_details_long(lastx_data: dict, n: int = 30) -> Optional[
         if tdate:
             row["date"] = tdate
         out.append(row)
-        if len(out) >= n:
-            break
     return out or None
 
 
@@ -5013,13 +5016,13 @@ def _fetch_fixture_detail(
     for side, uid in (("home", home_uid), ("away", away_uid)):
         if uid:
             _time.sleep(_SB_PACE)
-            parsed = _parse_average_squad(_gismo_doc(f"stats_team_averagesquad/{uid}"))
+            parsed = _safe(_parse_average_squad, _gismo_doc(f"stats_team_averagesquad/{uid}"))
             if parsed:
                 avg_squads[side] = parsed
     squads_doc: Optional[dict] = None
     if mi_data:
         _time.sleep(_SB_PACE)
-        squads_doc = _parse_match_squads(_gismo_doc(f"match_squads/{mid}"))
+        squads_doc = _safe(_parse_match_squads, _gismo_doc(f"match_squads/{mid}"))
     availability = _safe(
         _parse_availability,
         season_injuries, squads_doc, avg_squads, top_goals, home_uid, away_uid, kickoff_uts,

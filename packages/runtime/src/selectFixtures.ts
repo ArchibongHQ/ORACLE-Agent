@@ -340,9 +340,10 @@ export interface SportyBetStats {
     home?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
     away?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
   } | null;
-  /** [2026-10-17 WS8] Matches 6-30 of the same lastx docs as corner rows (newest
-   *  first): `cf` corners won, `ca` conceded, `date` dd/mm/yy. Read by the
-   *  Python Recent10 corner group; the TS engine does not use it. */
+  /** [2026-10-17 WS8] Matches 6-30 of the same lastx docs (the newest 5 are
+   *  `recentMatchDetails`' and are skipped, so up to 25 rows) as corner rows, newest
+   *  first: `cf` corners won, `ca` conceded, `date` dd/mm/yy. The Python Recent10
+   *  corner group reads the first 10 (matches 6-15); the TS engine does not use it. */
   recentMatchDetails_long?: {
     home?: Array<{ cf: number; ca: number; date?: string }> | null;
     away?: Array<{ cf: number; ca: number; date?: string }> | null;
@@ -619,7 +620,6 @@ export interface SportyBetPossessionSide {
   conversion?: number;
 }
 
-/** [WS6 D2] League-position history. */
 /** One side of `stats.disciplinary` (stats_season_teamdisciplinary). `fouls_avg` is
  *  DEPRECATED: the endpoint has no fouls key (live-checked 2026-10-17), so it is
  *  never set; `yellowred_avg` / `penalties_against_avg` are the keys it does carry. */
@@ -633,6 +633,7 @@ export interface SportyBetDisciplinarySide {
   total_avg?: number;
 }
 
+/** [WS6 D2] League-position history. */
 export interface SportyBetPositionHistorySide {
   current?: number;
   best?: number;

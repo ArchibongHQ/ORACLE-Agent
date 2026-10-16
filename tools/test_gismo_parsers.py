@@ -1419,9 +1419,10 @@ class TestWs6D10UnderstatAdvanced:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# WS8 (2026-10-17.1) — the 6-30 lastx matches kept for the Recent10 corner group.
+# WS8 (2026-10-17.1) — lastx matches 6-30 kept for the Recent10 corner group.
 # Capture: REAL stats_team_lastxextended/1925 (Ferencvarosi, live 2026-10-17),
-# trimmed to its 12 newest matches (shape untouched).
+# trimmed to its 17 newest matches (shape untouched). The newest 5 belong to Recent5
+# (recentMatchDetails / recentCorners); the long rows are matches 6.. only.
 # ══════════════════════════════════════════════════════════════════════════════
 class TestRecentMatchDetailsLong:
     def _doc(self):
@@ -1430,19 +1431,33 @@ class TestRecentMatchDetailsLong:
     def test_corner_counts_per_row_hand_computed(self):
         from scrape_fixtures import _parse_recent_match_details_long
         rows = _parse_recent_match_details_long(self._doc())
-        assert len(rows) == 12
-        # Venue-keyed {home, away} corners mapped to the queried team (uid 1925), newest first:
-        # m0 home 7-3, m1 home 1-7, m2 away (home 3, away 7), m3 away (11, 3), m4 away (4, 8), m5 home 5-1,
-        # m6 away (4, 9), m7 away (2, 5), m8 home 9-4, m9 away (7, 5), m10 away (2, 1), m11 away (9, 6).
+        assert len(rows) == 12        # 17 captured matches - the newest 5
+        # Venue-keyed {home, away} corners mapped to the queried team (uid 1925), matches 6.. newest first:
+        # m5 home 5-1, m6 away (home 4, away 9), m7 away (2, 5), m8 home 9-4, m9 away (7, 5), m10 away (2, 1),
+        # m11 away (9, 6), m12 away (2, 3), m13 away (5, 2), m14 away (5, 2), m15 away (8, 2), m16 away (7, 2).
         assert [(r["cf"], r["ca"]) for r in rows] == [
-            (7, 3), (1, 7), (7, 3), (3, 11), (8, 4), (5, 1), (9, 4), (5, 2), (9, 4), (5, 7), (1, 2), (6, 9)]
-        assert rows[0]["date"] == "15/10/26" and rows[11]["date"] == "13/08/26"
-        assert sum(r["cf"] for r in rows[:10]) == 59 and sum(r["ca"] for r in rows[:10]) == 46
+            (5, 1), (9, 4), (5, 2), (9, 4), (5, 7), (1, 2), (6, 9), (3, 2), (2, 5), (2, 5), (2, 8), (2, 7)]
+        assert rows[0]["date"] == "06/09/26" and rows[11]["date"] == "26/07/26"
+        # Recent10 = matches 6-15 = the first 10 rows: cf 5+9+5+9+5+1+6+3+2+2 = 47, ca 1+4+2+4+7+2+9+2+5+5 = 41
+        assert sum(r["cf"] for r in rows[:10]) == 47 and sum(r["ca"] for r in rows[:10]) == 41
+
+    def test_recent5_and_recent10_share_no_match_rows(self):
+        from scrape_fixtures import (
+            _parse_recent_form_corners, _parse_recent_match_details, _parse_recent_match_details_long)
+        d = self._doc()
+        short, long_ = _parse_recent_match_details(d), _parse_recent_match_details_long(d)
+        d5, d10 = [r["date"] for r in short], [r["date"] for r in long_]
+        assert d5 == ["15/10/26", "10/10/26", "20/09/26", "17/09/26", "12/09/26"]
+        assert not set(d5) & set(d10) and len(set(d5 + d10)) == 17      # every captured match counted once
+        # Recent5's corner means come from those 5 matches only: cf (7+1+7+3+8)/5, ca (3+7+3+11+4)/5
+        assert _parse_recent_form_corners(d, "home") == 5.2
+        assert _parse_recent_form_corners(d, "home", conceded=True) == 5.6
 
     def test_cap_and_the_short_parser_is_untouched(self):
         from scrape_fixtures import _parse_recent_match_details, _parse_recent_match_details_long
         d = self._doc()
-        assert len(_parse_recent_match_details_long(d, n=4)) == 4
+        assert len(_parse_recent_match_details_long(d, n=8)) == 3          # matches[5:8]
+        assert _parse_recent_match_details_long(d, n=5) is None            # nothing after the newest 5
         short = _parse_recent_match_details(d)
         assert len(short) == 5 and short[0] == {
             "venue": "home", "gf": 2.0, "ga": 1.0, "htGf": 0, "htGa": 0, "date": "15/10/26"}
@@ -1451,12 +1466,31 @@ class TestRecentMatchDetailsLong:
         from scrape_fixtures import _parse_recent_match_details_long
         d = self._doc()
         m = d["matches"]
-        m[0]["corners"] = None
-        m[1]["postponed"] = True
-        m[2]["teams"]["home"]["uid"] = m[2]["teams"]["away"]["uid"] = 999
-        m[2]["teams"]["home"]["_id"] = m[2]["teams"]["away"]["_id"] = 998
+        m[0]["corners"] = None                  # inside the newest 5: skipped by INDEX, no effect on the long rows
+        m[5]["corners"] = None
+        m[6]["postponed"] = True
+        m[7]["teams"]["home"]["uid"] = m[7]["teams"]["away"]["uid"] = 999
+        m[7]["teams"]["home"]["_id"] = m[7]["teams"]["away"]["_id"] = 998
         rows = _parse_recent_match_details_long(d)
         assert len(rows) == 9        # 12 - no corners - postponed - foreign teams
-        assert rows[0] == {"cf": 3.0, "ca": 11.0, "date": "17/09/26"}
+        assert rows[0] == {"cf": 9.0, "ca": 4.0, "date": "27/08/26"}
         assert _parse_recent_match_details_long({}) is None
         assert _parse_recent_match_details_long({"team": {"_id": 1}, "matches": []}) is None
+
+
+def test_squad_parsers_run_inside_safe():
+    """A parser bug on one fixture must not null its other stats: `_parse_average_squad` and
+    `_parse_match_squads` are called through `_safe(...)` like the other WS6 parsers."""
+    import ast as _ast
+    src = (_Path(__file__).resolve().parent / "scrape_fixtures.py").read_text(encoding="utf-8")
+    tree = _ast.parse(src)
+    detail = next(n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef) and n.name == "_fetch_fixture_detail")
+    direct, wrapped = [], []
+    for node in _ast.walk(detail):
+        if isinstance(node, _ast.Call):
+            if isinstance(node.func, _ast.Name) and node.func.id in ("_parse_average_squad", "_parse_match_squads"):
+                direct.append(node.func.id)
+            if isinstance(node.func, _ast.Name) and node.func.id == "_safe" and node.args \
+                    and isinstance(node.args[0], _ast.Name):
+                wrapped.append(node.args[0].id)
+    assert direct == [] and {"_parse_average_squad", "_parse_match_squads"} <= set(wrapped)

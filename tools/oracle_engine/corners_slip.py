@@ -34,7 +34,7 @@ _CS, _FL, _G = _P["corners"]["slip"], _P["flags"], _P["gates"]
 KIND = "CORNERS"
 DESCRIPTION = "Corners Only: corners-rich fixtures, the corner Over (total / home / away) with the most green groups"
 GROUPS = ("Recent5", "Recent10", "SeasonTable")
-#: §23.12 (2026-10-17.1) the Recent10 group's window: the newest 10 rows with corner counts.
+#: §23.12 (2026-10-17.1) the Recent10 group's window: the first 10 rows (lastx matches 6-15) with corner counts.
 RECENT10_N = 10
 _MARKETS = (("T", "Corners - Over/Under", "cor_t_o", "total_lines"),
             ("H", "Home Team Total Corners", "cor_h_o", "team_lines"),
@@ -190,9 +190,10 @@ def corner_groups(ev: dict) -> dict:
     if None not in v and nh is not None and na is not None and min(nh, na) >= _CS["min_samples"]:
         lh, la = _clamp((v[0] + v[3]) / 2), _clamp((v[1] + v[2]) / 2)
         out["Recent5"] = dict(lh=lh, la=la, lt=lh + la, w=_P["families"]["recent_weight"], n_home=nh, n_away=na)
-    # §23.12 (WS8): Recent10 from the 6-30 lastx rows the scraper now keeps
-    # (``recentMatchDetails_long``: ``cf`` corners won, ``ca`` conceded, newest
-    # first). Same lambda convention as Recent5 (home = mean of the home side's
+    # §23.12 (WS8): Recent10 from lastx matches 6-15 (the first 10 countable rows of
+    # ``recentMatchDetails_long``, which holds matches 6-30: the newest 5 are Recent5's
+    # and are skipped at scrape time, so the two groups never share a match;
+    # ``cf`` corners won, ``ca`` conceded, newest first). Same lambda convention as Recent5 (home = mean of the home side's
     # corners won and the away side's conceded, clamped); applicable only when BOTH
     # teams have 10 rows with corner counts. Absent key -> no group, so every
     # sidecar scraped before 2026-10-17 prices exactly as before.
@@ -227,8 +228,9 @@ def corner_groups(ev: dict) -> dict:
 
 def recent10_rows(ev: dict) -> tuple[tuple[float, float], tuple[float, float]] | None:
     """§23.12 (WS8) ``((home_won, home_conceded), (away_won, away_conceded))`` corner
-    means over each side's newest ``RECENT10_N`` rows of ``stats.recentMatchDetails_long``
-    that carry numeric ``cf`` and ``ca``; None unless BOTH sides have that many."""
+    means over each side's first ``RECENT10_N`` rows of ``stats.recentMatchDetails_long``
+    (lastx matches 6-30, so rows 6-15 once the countable ones are taken) that carry
+    numeric ``cf`` and ``ca``; None unless BOTH sides have that many."""
     try:
         blk = (ev.get("stats") or {}).get("recentMatchDetails_long") or {}
     except AttributeError:

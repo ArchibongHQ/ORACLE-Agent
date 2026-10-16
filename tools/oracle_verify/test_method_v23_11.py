@@ -363,7 +363,7 @@ def test_recent10_group_lambdas_and_weight(P):
     # home won 6 / conceded 4, away won 5 / conceded 3: lh = (6+3)/2, la = (5+4)/2
     g = s20.corner_groups(_cev(_lrows(6, 4), _lrows(5, 3)), P)["Recent10"]
     assert (g["lh"], g["la"], g["lt"], g["w"], g["n_home"], g["n_away"]) == (4.5, 4.5, 9.0, 0.7, 10, 10)
-    # only the newest ten rows count; clamp [1.5, 12] applies
+    # only the first ten rows count (matches 6-15); clamp [1.5, 12] applies
     g = s20.corner_groups(_cev(_lrows(6, 4, 10) + _lrows(100, 100, 2), _lrows(5, 3)), P)["Recent10"]
     assert (g["lh"], g["la"]) == (4.5, 4.5)
     g = s20.corner_groups(_cev(_lrows(40, 40), _lrows(40, 40)), P)["Recent10"]
@@ -387,3 +387,13 @@ def test_hygiene_event_ages_out_long_rows_without_counting_them(P):
     assert len(ev["stats"]["recentMatchDetails_long"]["home"]) == 12      # input not mutated
     from tools.oracle_verify import slips20 as s20
     assert "Recent10" not in s20.corner_groups(ev2, P)
+
+
+def test_recent10_is_the_second_independent_group_beside_recent5(P):
+    from tools.oracle_verify import slips20 as s20
+    st = {"recentCorners": {"home": 6.0, "away": 5.0}, "recentCornersAgainst": {"home": 5.0, "away": 6.0},
+          "recentGoals": {"home": {"n": 5}, "away": {"n": 5}}}
+    assert list(s20.corner_groups({"stats": dict(st)}, P)) == ["Recent5"]       # one group: incomplete
+    ev = {"stats": dict(st, recentMatchDetails_long={"home": _lrows(7, 5), "away": _lrows(6, 4)})}
+    g = s20.corner_groups(ev, P)
+    assert list(g) == ["Recent5", "Recent10"] and g["Recent10"]["lt"] == 11.0   # (7+4)/2 + (6+5)/2

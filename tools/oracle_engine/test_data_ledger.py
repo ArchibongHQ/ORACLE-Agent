@@ -39,6 +39,7 @@ excuse — see ``SCAN_ALLOWLIST``.
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import re
 from pathlib import Path
@@ -318,13 +319,78 @@ def _consumers(entry: dict) -> list[str]:
     return list(consumer) if isinstance(consumer, list) else [consumer]
 
 
-def _mentions(body: str, key: str) -> bool:
-    """True when the function body names the datum: its leaf as a whole token
-    (``next_days``), case-insensitively, or the whole dotted key."""
-    leaf = key.split(".")[-1]
-    if key in body:
+def _token(code: str, word: str) -> bool:
+    return bool(re.search(rf"(?<![A-Za-z0-9_]){re.escape(word)}(?![A-Za-z0-9_])", code, re.IGNORECASE))
+
+
+#: A leaf this short is a common word in code (``n``, ``d``, ``id``, ``date``, ``cf``): the leaf alone is no evidence.
+SHORT_LEAF = 4
+
+
+def _mentions(code: str, key: str, file_code: str | None = None) -> bool:
+    """True when the function's CODE names the datum. ``code`` is the function with comments
+    and docstrings stripped (``code_of_source``): a docstring or a comment that talks about a
+    key is not a reader of it.
+
+    A leaf longer than ``SHORT_LEAF`` chars (``next_days``) is a whole-token match. A short
+    leaf (``n``, ``cf``, ``date``, ``gf``, ``src``) needs more than the leaf: it must appear as
+    a QUOTED literal in the function (``row.get("cf")``, so a local variable called ``n`` is
+    not a reader of ``xg.<side>.n``) and the rest of the dotted key (the block: ``stats`` /
+    ``xg`` / ``<side>`` are structure) must be named in the function or, when a helper reads
+    the block (``recent_rows`` -> ``fam_recent``), in the same file's code. The whole dotted
+    string appearing verbatim always counts."""
+    if key in code:
         return True
-    return bool(re.search(rf"(?<![A-Za-z0-9_]){re.escape(leaf)}(?![A-Za-z0-9_])", body, re.IGNORECASE))
+    segs = [x for x in key.split(".") if x not in ("stats", "xg", "<side>")] or [key.split(".")[-1]]
+    leaf = segs[-1]
+    if len(leaf) > SHORT_LEAF:
+        return _token(code, leaf)
+    if not re.search(rf"""['"]{re.escape(leaf)}['"]""", code, re.IGNORECASE):
+        return False
+    scope = code if file_code is None else code + "\n" + file_code
+    return all(_token(scope, x) for x in segs[:-1])
+
+
+def code_of_source(src: str, name: str) -> str | None:
+    """``name``'s code with comments (never in an AST) and docstrings (this function's and every
+    nested one) removed, re-rendered by ``ast.unparse``; None when there is no such function."""
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            return _unparse_without_docstrings(node)
+    return None
+
+
+def _unparse_without_docstrings(node: ast.AST) -> str:
+    node = copy.deepcopy(node)
+    for sub in ast.walk(node):
+        if isinstance(sub, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            b = sub.body
+            if b and isinstance(b[0], ast.Expr) and isinstance(b[0].value, ast.Constant) \
+                    and isinstance(b[0].value.value, str):
+                sub.body = b[1:] or [ast.Pass()]
+    return ast.unparse(node)
+
+
+_CODE_CACHE: dict = {}
+
+
+def _file_code(path: Path) -> str:
+    """The whole file's code, comments and docstrings stripped."""
+    key = (path, "<module>")
+    if key not in _CODE_CACHE:
+        _CODE_CACHE[key] = _unparse_without_docstrings(ast.parse(path.read_text(encoding="utf-8")))
+    return _CODE_CACHE[key]
+
+
+def _function_code(path: Path, name: str) -> str | None:
+    key = (path, name)
+    if key not in _CODE_CACHE:
+        if path not in _CODE_CACHE:
+            _CODE_CACHE[path] = {n.name: n for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        node = _CODE_CACHE[path].get(name)
+        _CODE_CACHE[key] = None if node is None else _unparse_without_docstrings(node)
+    return _CODE_CACHE[key]
 
 
 _FILE_TREES: dict = {}
@@ -392,14 +458,17 @@ def test_each_where_function_exists_and_mentions_its_key():
         if not path.is_file():
             problems.append(f"{entry['key']}: file not found: {rel}")
             continue
-        body = _function_body(path, func)
-        if body is None:
+        if Path(rel).name.startswith("test_"):
+            problems.append(f"{entry['key']}: where points into a test file ({rel}); a test is not a consumer")
+            continue
+        code = _function_code(path, func)
+        if code is None:
             problems.append(f"{entry['key']}: {rel} has no function {func}()")
             continue
         if where in WHOLE_PAYLOAD_RENDERERS and {c for c in _consumers(entry) if c} == {"report"}:
             continue  # embeds the full per-fixture payload verbatim (pinned below)
-        if not _mentions(body, entry["key"]):
-            problems.append(f"{entry['key']}: {where} never mentions the key")
+        if not _mentions(code, entry["key"], _file_code(path)):
+            problems.append(f"{entry['key']}: {where} never names the key in code (docstrings/comments do not count)")
     assert not problems, "dangling ledger pointers:\n  " + "\n  ".join(problems)
 
 
@@ -537,3 +606,53 @@ def test_a_new_xg_key_without_a_ledger_entry_fails():
     # Simulate Sportradar/Understat adding a field: the scan key set grows, the ledger does not.
     grown = dict(scanned, **{"xg.<side>.brand_new_metric": "mutant"})
     assert [k for k in grown if k not in ledger] == ["xg.<side>.brand_new_metric"]
+
+
+# --- [2026-10-17 review] the pointer check reads CODE, not prose ----------------------------------
+
+_SYN = '''
+def reader(ev, n):
+    """Reads xg.<side>.oppda, stats.disciplinary.penalties_against_avg and recentMatchDetails_long.cf."""
+    # also: xg.<side>.deep_allowed
+    cnt = n + 1
+    row = ev.get("block")
+    return row.get("name"), row.get("cf"), cnt
+
+
+def other():
+    return {"xg": 1, "n": 2}
+'''
+
+
+def test_docstring_and_comment_mentions_are_not_evidence():
+    code = code_of_source(_SYN, "reader")
+    assert "oppda" not in code and "deep_allowed" not in code and "penalties_against_avg" not in code
+    for key in ("xg.<side>.oppda", "xg.<side>.deep_allowed", "stats.disciplinary.penalties_against_avg"):
+        assert not _mentions(code, key), key
+    assert _mentions(code, "stats.block.name") is True             # a quoted read of a (long enough) leaf
+    assert code_of_source(_SYN, "missing") is None
+
+
+def test_a_short_leaf_needs_a_quoted_read_not_a_variable_or_token():
+    code = code_of_source(_SYN, "reader")
+    assert not _mentions(code, "xg.<side>.n")                      # `n` is a parameter, not a key read
+    assert _mentions(code, "stats.block.cf") is True               # "cf" is read by name and `block` is named
+    assert not _mentions(code, "stats.otherblock.cf")              # the block it belongs to is not named
+    # the helper-pair case: the block is named elsewhere in the same file's code
+    assert _mentions(code, "stats.otherblock.cf", file_code="x = stats_of(ev).get('otherblock')")
+    assert _mentions(code_of_source(_SYN, "other"), "xg.<side>.n")  # quoted "n" literal: a read by name
+
+
+def test_where_may_not_point_into_a_test_file():
+    entries = [{"key": "stats.x.longleaf", "source_query": "q", "consumer": "analyst",
+                "where": "tools/oracle_engine/test_analyst.py::test_note_truncated_and_flatten_keys"}]
+    assert Path(entries[0]["where"].partition("::")[0]).name.startswith("test_")
+    # and the real ledger has none
+    assert not [e["key"] for e in load_ledger() if Path(e["where"].partition("::")[0]).name.startswith("test_")]
+
+
+def test_the_six_xg_keys_that_were_docstring_only_are_read_by_name_in_code():
+    code = _function_code(ROOT / "tools" / "oracle_engine" / "analyst.py", "_xg_flagged")
+    for leaf in ("deep", "deep_allowed", "n", "oppda", "xagf", "xgaSrc"):
+        assert f"'{leaf}'" in code, leaf
+        assert _mentions(code, f"xg.<side>.{leaf}"), leaf

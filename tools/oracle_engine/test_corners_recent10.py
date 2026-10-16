@@ -142,3 +142,25 @@ def test_stale_long_rows_are_dropped_by_the_age_hygiene_without_touching_the_cen
     # an event with neither block comes back unchanged (same object)
     plain = _ev([])
     assert SF.drop_stale_recent(plain, NOW, 120) == (plain, 0, 0)
+
+
+def _recent5_only(mkts):
+    ev = _ev(mkts)
+    del ev["stats"]["possessionValue"], ev["stats"]["standings"]      # no SeasonTable
+    return ev
+
+
+def test_recent5_alone_is_corner_data_incomplete_until_a_second_independent_group_exists():
+    mkts = [_mk("Corners - Over/Under", 8.5, 1.9, 1.9)]
+    alone = CS.score_corners(_recent5_only(mkts), "shin", None, None)
+    assert list(alone["groups"]) == ["Recent5"] and alone["eligible"] is False
+    assert alone["reason"] == "corner data incomplete"
+    # Recent10 (lastx matches 6-15, never Recent5's matches) is the second group: lh = (7+4)/2, la = (6+5)/2
+    two = CS.score_corners(_with_long(_recent5_only(mkts), _rows(7, 5), _rows(6, 4)), "shin", None, None)
+    assert list(two["groups"]) == ["Recent5", "Recent10"] and two["groups"]["Recent10"]["lt"] == 11.0
+    assert two["expected_total"] == 11.0 and two["eligible"] is True and two["reason"] is None
+    # Recent10 + SeasonTable without a usable Recent5 is also two groups
+    no5 = _ev(mkts)
+    del no5["stats"]["recentCorners"]
+    three = CS.corner_groups(_with_long(no5, _rows(7, 5), _rows(6, 4)))
+    assert list(three) == ["Recent10", "SeasonTable"]
