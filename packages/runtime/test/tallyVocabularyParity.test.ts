@@ -26,7 +26,7 @@
  * into ONE method bucket because `Recent5` is spelled the same in both.
  */
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -139,5 +139,88 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
     // single method bucket above instead of being separate guard buckets.
     expect(PYTHON_TALLY_SOURCE_BLOCKS.has("Recent5")).toBe(true);
     expect(PYTHON_TALLY_CORNER_BLOCKS.has("Recent5")).toBe(true);
+  });
+
+  it("no unpinned tally-vocabulary-shaped anchor exists anywhere in tools/oracle_engine", () => {
+    // [2026-10-16 hardening] The corner drift survived because the pin only knew
+    // the anchors it was written for: corners_slip.py GROUPS landed 2026-10-12
+    // and nothing failed CI until the first corner legs sat on a board and the
+    // live gate withheld the owner's card. This sentinel inverts that: it scans
+    // every engine module for top-level `*GROUPS* / *BLOCKS* / *FAMILIES* = ...`
+    // anchors — the naming shape every real tally-block producer has taken so
+    // far — and fails CI when one appears that the parity pin above does not
+    // cover. A new producer can live in ANY module under ANY such name, so the
+    // scan is module- and name-agnostic within that shape: ANY new match fires,
+    // and the fixer either pins it (a real tally vocabulary) or allowlists it
+    // with the verified reason (not a producer).
+    //
+    // Honestly allowlisted (NOT tally-block producers, verified 2026-10-16):
+    //   · directive_select.GROUPS — DERIVED (tuple(...) over method_params
+    //     evidence_groups), a display mapping consumed by group_votes(); tally
+    //     blocks are stamped from the candidate's OWN `applicable` list by
+    //     run.py::_enrich, whose keys are the literal GROUPS of the producing
+    //     slip (corners_slip.GROUPS for corner legs).
+    //   · source_families.FAMILY_ORDER — a re-ordering of the SEASON..CONTEXT
+    //     names, pinned via the SEASON anchor test above, not a new vocabulary.
+    //   · calibration_report.KNOWN_FAMILIES — report wording ("value" /
+    //     "banker" / "supported"), never stamped as tally blocks (verified:
+    //     the name never flows into run.py::_enrich's `applicable` path).
+    //   · claims.UNSETTLEABLE_FAMILIES (("cards",)) — settlement taxonomy for
+    //     unsettleable market families, not candidate evidence (verified: only
+    //     read by the settlement path, never into `applicable`).
+    //   · directive.MIN_FAMILIES — a NUMBER from method_params gates (G5),
+    //     not a name tuple at all.
+    //   · oracle_indep_run.BANNED_FAMILIES — banned market-name strings for the
+    //     independent runner, not candidate evidence (verified: never into
+    //     `applicable`).
+    // NOTE: source_families.RESULTS_ONLY (frozenset((TABLE, CONTEXT))) is
+    // deliberately NOT listed: it isn't a stamp vocabulary, and if a future
+    // edit turns it into a stamped literal tuple the sentinel SHOULD fire.
+    const PINNED = new Map([
+      ["tools/oracle_engine/evidence.py::BLOCKS", "legacy set"],
+      ["tools/oracle_engine/signal_families.py::FAMILIES", "family set"],
+      ["tools/oracle_engine/source_families.py::SEASON-anchor", "source set"],
+      ["tools/oracle_engine/corners_slip.py::GROUPS", "corner set"],
+    ]);
+    const ALLOWLISTED = new Map([
+      [
+        "tools/oracle_engine/directive_select.py::GROUPS",
+        "derived display mapping over method_params evidence_groups (see above)",
+      ],
+      [
+        "tools/oracle_engine/source_families.py::FAMILY_ORDER",
+        "re-ordering of the SEASON..CONTEXT names (pinned via SEASON anchor)",
+      ],
+      [
+        "tools/oracle_engine/calibration_report.py::KNOWN_FAMILIES",
+        "report wording (value/banker/supported), never stamped as tally blocks",
+      ],
+      [
+        "tools/oracle_engine/claims.py::UNSETTLEABLE_FAMILIES",
+        "settlement taxonomy, not candidate evidence",
+      ],
+      ["tools/oracle_engine/directive.py::MIN_FAMILIES", "a number from method_params gates (G5), not a name tuple"],
+      [
+        "tools/oracle_engine/oracle_indep_run.py::BANNED_FAMILIES",
+        "banned market-name strings for the independent runner, not candidate evidence",
+      ],
+    ]);
+    const unknown: string[] = [];
+    for (const file of readdirSync(resolve(ROOT, "tools/oracle_engine"))) {
+      if (!file.endsWith(".py")) continue;
+      const rel = `tools/oracle_engine/${file}`;
+      const src = readFileSync(resolve(ROOT, rel), "utf8");
+      // Name-agnostic within the tally-vocabulary shape: the keyword
+      // (GROUPS/BLOCKS/FAMILIES) may sit anywhere in the anchor name, so bare
+      // anchors (BLOCKS, FAMILIES, GROUPS) and prefixed ones (BANNED_FAMILIES)
+      // all match. Multi-target lines (SEASON, RECENT, ... = ...) match on the
+      // first name only when IT carries the keyword — the SEASON anchor is
+      // pinned by its own test above, not by this scan.
+      for (const m of src.matchAll(/^([A-Z_0-9]*(?:GROUPS|BLOCKS|FAMILIES)[A-Z_0-9]*)\s*=/gm)) {
+        const key = `${rel}::${m[1]}`;
+        if (!PINNED.has(key) && !ALLOWLISTED.has(key)) unknown.push(key);
+      }
+    }
+    expect(unknown).toEqual([]);
   });
 });
