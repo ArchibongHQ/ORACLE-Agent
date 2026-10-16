@@ -166,6 +166,9 @@ export interface SlipLeg {
   goalRich?: boolean;
   /** [§18.5] DC12 draw-risk screen of the candidate, as the engine wrote it. */
   dc12Screen?: Dc12ScreenLike | null;
+  /** [§23] Skip the binder's price guard: directive legs book at whatever live
+   *  price SportyBet shows (no price gates live). */
+  skipPriceGuard?: boolean;
 }
 
 /** `dc12_screen` of a method candidate (§18.5). */
@@ -380,7 +383,11 @@ export function buildSlipTicketPicks(
       odds: l.odds,
       stakePct: l.stakePct ?? 0,
       confidence: l.modelProb ?? 0,
-      ...(l.modelProb != null && l.modelProb > 0 ? { modelProb: l.modelProb } : {}),
+      // [§23] a seven-slip leg (skipPriceGuard) forwards no modelProb: without it the
+      // binder's live-price EV rule (applyPriceRule) is off and the leg books at the live price.
+      ...(l.modelProb != null && l.modelProb > 0 && l.skipPriceGuard !== true
+        ? { modelProb: l.modelProb }
+        : {}),
       ...(l.pushProb != null && l.pushProb > 0 ? { pushProb: l.pushProb } : {}),
       tier: "qualified",
       ...(eventId ? { eventId } : {}),
@@ -391,6 +398,17 @@ export function buildSlipTicketPicks(
 
 /* ══ W5b — the five method slips ═════════════════════════════════════════════ */
 
+/** [§23.5] The seven booking codes of METHOD_VERSION 2026-10-15.1, in owner
+ *  delivery order. Keys are the exact strings of `method_<date>.json` `slips`. */
+export const SLIP_KINDS_SEVEN = [
+  "ELITE_BANKERS",
+  "TOP39",
+  "BTTS_GG",
+  "GOALS_ONLY",
+  "CORNERS_OVER",
+  "MORNING_KO",
+  "EVENING_KO",
+] as const;
 /** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
  *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of
  *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty.
@@ -414,21 +432,34 @@ export const SLIP_KINDS_ELEVEN = [
 /** The FIVE codes of the reference/legacy profile (spec §10, D19). */
 export const SLIP_KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const;
 /** The current (normative) delivery set. */
-export const SLIP_KINDS = SLIP_KINDS_ELEVEN;
-export const ALL_SLIP_KINDS = [...SLIP_KINDS_ELEVEN, ...SLIP_KINDS_LEGACY] as const;
+export const SLIP_KINDS = SLIP_KINDS_SEVEN;
+export const ALL_SLIP_KINDS = [
+  ...SLIP_KINDS_SEVEN,
+  ...SLIP_KINDS_ELEVEN,
+  ...SLIP_KINDS_LEGACY,
+] as const;
+export type SevenSlipKind = (typeof SLIP_KINDS_SEVEN)[number];
 export type ElevenSlipKind = (typeof SLIP_KINDS_ELEVEN)[number];
 export type LegacySlipKind = (typeof SLIP_KINDS_LEGACY)[number];
-export type BookingCodeKind = ElevenSlipKind | LegacySlipKind;
+export type BookingCodeKind = SevenSlipKind | ElevenSlipKind | LegacySlipKind;
 
+export const isSevenKind = (kind: string): kind is SevenSlipKind =>
+  (SLIP_KINDS_SEVEN as readonly string[]).includes(kind);
 export const isElevenKind = (kind: string): kind is ElevenSlipKind =>
   (SLIP_KINDS_ELEVEN as readonly string[]).includes(kind);
 
-/** Which delivery set a method file uses: the eleven when any of their keys is
- *  present in `slips` or `slips_meta`, else the legacy five. */
+/** Which delivery set a method file uses: the seven when any of their keys is
+ *  present in `slips` or `slips_meta` (or `method.seven`), else the eleven
+ *  for older files, else the legacy five. */
 export function slipKindsOf(file: {
   slips?: object | undefined;
   slips_meta?: object | undefined;
+  method?: { seven?: unknown } | undefined;
 }): readonly BookingCodeKind[] {
+  const hasSeven = (o: object | undefined): boolean =>
+    !!o && typeof o === "object" && SLIP_KINDS_SEVEN.some((k) => k in o);
+  if (hasSeven(file.slips) || hasSeven(file.slips_meta) || file.method?.seven === true)
+    return SLIP_KINDS_SEVEN;
   const has = (o: object | undefined): boolean =>
     !!o && typeof o === "object" && SLIP_KINDS_ELEVEN.some((k) => k in o);
   return has(file.slips) || has(file.slips_meta) ? SLIP_KINDS_ELEVEN : SLIP_KINDS_LEGACY;
@@ -436,6 +467,13 @@ export function slipKindsOf(file: {
 
 /** Human (plain-English) names for captions / labels. */
 export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
+  ELITE_BANKERS: "Elite / Bankers",
+  TOP39: "Top best 39",
+  BTTS_GG: "BTTS/GG",
+  GOALS_ONLY: "Goals",
+  CORNERS_OVER: "Corners",
+  MORNING_KO: "Morning kickoffs",
+  EVENING_KO: "Evening kickoffs",
   ELITE: "Elite Gate",
   GOALS_RICH: "Goals rich",
   OVER15: "Over 1.5",
@@ -480,6 +518,13 @@ export function bookLongShotsEnabled(env: NodeJS.ProcessEnv = process.env): bool
 export const MAX_SAME_CAP_TYPE_PER_SLIP = 12;
 /** Per-slip leg ceilings. FULL = null: spec §10.6 sets no count limit. */
 export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
+  ELITE_BANKERS: 15, // §23.5: slips7.max_legs
+  TOP39: BOOKING_CODE_MAX_LEGS,
+  BTTS_GG: BOOKING_CODE_MAX_LEGS,
+  GOALS_ONLY: BOOKING_CODE_MAX_LEGS,
+  CORNERS_OVER: BOOKING_CODE_MAX_LEGS,
+  MORNING_KO: BOOKING_CODE_MAX_LEGS,
+  EVENING_KO: BOOKING_CODE_MAX_LEGS,
   ELITE: BOOKING_CODE_MAX_LEGS, // §18: slips.max_legs = 39 for every one of the eleven
   GOALS_RICH: BOOKING_CODE_MAX_LEGS,
   OVER15: BOOKING_CODE_MAX_LEGS,
@@ -551,6 +596,8 @@ export function isTypeCapExempt(
   kind: BookingCodeKind,
   leg: Pick<SlipLeg, "marketType" | "marketId">
 ): boolean {
+  // §23 (2026-10-15.1): no per-market-type cap in the seven slips.
+  if (isSevenKind(kind)) return true;
   if (kind === "BHU15_NO") return false;
   return (
     isGoalMarketType(leg.marketType) ||
@@ -580,13 +627,18 @@ export interface LegBookingRules {
 }
 
 /** §18.1 / §18.3 / §19.5 for one leg of an eleven-slip method file (legacy kinds
- *  get only the goal-market cap exemption, as before). */
+ *  get only the goal-market cap exemption, as before). §23 (2026-10-15.1):
+ *  seven-slip legs carry no odds floor/ceiling and no live gate (B11) — they
+ *  book at whatever live price exists. */
 export function legBookingRules(
   kind: BookingCodeKind,
   leg: Pick<SlipLeg, "marketType" | "marketId" | "goalRich">,
-  k: SlipRuleConstants
+  k?: SlipRuleConstants
 ): LegBookingRules {
   const typeCapExempt = isTypeCapExempt(kind, leg);
+  // `k` is optional so a seven-slip leg still gets its cap exemption when the
+  // retired eleven-slip constants are gone from the contract.
+  if (isSevenKind(kind) || !k) return { typeCapExempt };
   if (!isElevenKind(kind)) return { typeCapExempt };
   const gate = k.gateByKind[kind];
   // [§18.2] the slip's own odds window, re-applied at the live price.
@@ -718,6 +770,8 @@ export interface MethodFileLike {
   slips?: Record<string, readonly MethodSlipEntry[] | undefined>;
   slips_meta?: Record<string, MethodSlipMeta | undefined>;
   records?: readonly MethodRecordLike[];
+  seven?: boolean;
+  method?: { seven?: unknown } | undefined;
 }
 
 export const methodLegKey = (eventId: string, typeKey: string): string => `${eventId}|${typeKey}`;
@@ -734,7 +788,8 @@ function legOfCandidate(
   rec: MethodRecordLike,
   c: MethodCandidateLike,
   tier: string | undefined,
-  pivotedFrom: string | null
+  pivotedFrom: string | null,
+  sevenFile = false
 ): SlipLeg {
   const push = typeof c.push === "number" && c.push > 0 ? c.push : undefined;
   return {
@@ -744,7 +799,12 @@ function legOfCandidate(
     kickoffUtc: rec.kickoff_utc ?? null,
     market: methodLabel(c),
     marketType: c.contract_market_type ?? null,
+    // [§23] seven-file (directive) legs book at whatever live price exists:
+    // `modelProb` stays for the slip's displayed chance, but `skipPriceGuard`
+    // keeps every price check off the leg and `buildSlipTicketPicks` withholds
+    // `modelProb` from the binder, so its price rule cannot refuse.
     modelProb: c.p ?? null,
+    ...(sevenFile ? { skipPriceGuard: true } : {}),
     marketFair: c.fair ?? null,
     odds: c.odds,
     corroborationCount: c.green?.length ?? 0,
@@ -770,16 +830,26 @@ function legOfCandidate(
  *  fixture) fill the rest. */
 export function methodLegIndex(file: MethodFileLike): Map<string, SlipLeg> {
   const out = new Map<string, SlipLeg>();
+  const sevenFile =
+    file.seven === true ||
+    file.method?.seven === true ||
+    slipKindsOf(file).some((k) => isSevenKind(k));
   for (const rec of file.records ?? []) {
     if (rec.pick) {
       out.set(
         methodLegKey(rec.eventId, rec.pick.type_key),
-        legOfCandidate(rec, rec.pick, rec.pick.tier, rec.pick.pivot?.from_type_key ?? null)
+        legOfCandidate(
+          rec,
+          rec.pick,
+          rec.pick.tier,
+          rec.pick.pivot?.from_type_key ?? null,
+          sevenFile
+        )
       );
     }
     for (const c of recordCandidatesOf(rec)) {
       const k = methodLegKey(rec.eventId, c.type_key);
-      if (!out.has(k)) out.set(k, legOfCandidate(rec, c, c.tier, null));
+      if (!out.has(k)) out.set(k, legOfCandidate(rec, c, c.tier, null, sevenFile));
     }
   }
   return out;
@@ -851,13 +921,18 @@ export function isGoalMarketType(marketType: string | null | undefined): boolean
 }
 
 /** The leg ceiling for a slip: the tighter of the fixed `SLIP_MAX_LEGS` and the
- *  method's own `slips_meta.max_legs` (never looser than the fixed one). */
+ *  method's own `slips_meta.max_legs` (never looser than the fixed one), except
+ *  the seven kinds, which prefer the method's own value (capped at 39). */
 export function slipCeiling(
   kind: BookingCodeKind,
   meta: MethodSlipMeta | undefined
 ): number | null {
   const fixed = SLIP_MAX_LEGS[kind];
   const m = _finite(meta?.max_legs) && meta.max_legs > 0 ? Math.floor(meta.max_legs) : null;
+  // [§23] seven kinds: the method's own `slips_meta[kind].max_legs` wins; the
+  // fixed value (15 Elite / 39 others) is only the fallback when it is absent.
+  // Never above the 39-leg booking-code limit.
+  if (isSevenKind(kind)) return m === null ? fixed : Math.min(m, BOOKING_CODE_MAX_LEGS);
   if (fixed === null) return m;
   return m === null ? fixed : Math.min(fixed, m);
 }
@@ -923,11 +998,18 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
         why("no candidate record for this entry in the method file");
       } else if (!(leg.odds > 1)) {
         why(`unpriced leg (odds ${String(leg.odds)})`);
-      } else if (isUnderDesc(leg.market) || isUnderDesc(leg.marketType)) {
+      } else if (
+        leg.marketId !== "ou_u35" &&
+        leg.marketId !== "ou_u45" &&
+        leg.marketType !== "under35" &&
+        leg.marketType !== "under45" &&
+        (isUnderDesc(leg.market) || isUnderDesc(leg.marketType))
+      ) {
         // [2026-10-11] each field on its own: `isUnderDesc` exempts "Both Halves Under 1.5 No" only when the
         // WHOLE string is that label, so the old `${market} ${marketType}` concatenation
         // ("Both Halves Under 1.5 No bh_under15_no") defeated the exemption and dropped that Over-type pick
         // from every booked slip as an "Under leg" (13 drops across the five codes on 2026-10-11).
+        // [§23 / B12] Under 3.5 (ou_u35) and Under 4.5 (ou_u45) are allowed markets and ship.
         why("Under leg (owner rule 2 - never ships)");
       } else if (seenEvents.has(e.eventId)) {
         why("second leg on one fixture in the same slip");

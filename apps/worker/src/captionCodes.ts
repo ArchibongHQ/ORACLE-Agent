@@ -39,6 +39,15 @@ export interface BookedTicket {
  *  when its text before the " — " is one of these names plus its leg count, e.g.
  *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
 const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+  // [§23] the seven slips of METHOD_VERSION 2026-10-15.1 (same text as SLIP_NAMES in
+  // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
+  ELITE_BANKERS: "Elite / Bankers",
+  TOP39: "Top best 39",
+  BTTS_GG: "BTTS/GG",
+  GOALS_ONLY: "Goals",
+  CORNERS_OVER: "Corners",
+  MORNING_KO: "Morning kickoffs",
+  EVENING_KO: "Evening kickoffs",
   // [§18] the twelve slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE: "Elite Gate",
@@ -60,7 +69,15 @@ const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   ACCA39: "ACCA 39",
   FULL: "Full board",
 };
-const SLIP_NAMES = new Set(Object.values(SLIP_NAME_BY_KIND));
+/** [§23] The caption-only short names of deliveryCaption.ts CAPTION_SHORT_NAMES that differ
+ *  from the full seven-slip names; a caption that overflowed prints these, and the line
+ *  must still take its booked code. */
+const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
+  "Top 39": "Top best 39",
+  Morning: "Morning kickoffs",
+  Evening: "Evening kickoffs",
+};
+const SLIP_NAMES = new Set([...Object.values(SLIP_NAME_BY_KIND), ...Object.keys(SHORT_NAME_ALIAS)]);
 const _LINE_RE = /^(\S+)\s+([^—\n]+?)\s+—\s+(.*)$/;
 /** "Bankers (5)" / "Bankers (5 legs)" -> "Bankers". */
 const nameOf = (label: string): string => label.replace(/\s*\(\d+(?: legs?)?\)\s*$/, "").trim();
@@ -90,8 +107,9 @@ export function withBookingCodes(caption: string, date: string, root: string): s
     .map((line) => {
       const m = _LINE_RE.exec(line);
       if (!m) return line;
-      const name = nameOf((m[2] ?? "").trim());
-      if (!SLIP_NAMES.has(name)) return line;
+      const printed = nameOf((m[2] ?? "").trim());
+      if (!SLIP_NAMES.has(printed)) return line;
+      const name = SHORT_NAME_ALIAS[printed] ?? printed;
       const t = byName.get(name);
       if (!t) return line;
       // [§17.3] An optional long shot that was not booked on purpose keeps the

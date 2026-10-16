@@ -2,9 +2,9 @@
 
 Structural (slate + sidecar only; always run, also in safety-only mode): the leg is a §20.4 corner Over
 row (Under is restricted), market_id / cap_type / book_as match the row, odds verbatim from the sidecar
-(both outcomes priced), odds window [corners.slip.odds_min, gates.odds_max], kickoff > analysis_min_minutes
+(both outcomes priced), no odds floor or window (§23.6), kickoff > analysis_min_minutes
 away, Shin fair of the sidecar two-way book, g = p_vote - fair, g >= g_min, |g| <= veto, >= min_green_groups
-green groups, tier STRONG.
+green groups, tier STRONG, and the §23.6 game-state flag on Home/Away team lines.
 Method (NORMAL mode, against the verifier's own derive): the ordered leg list (checks18.method), every
 leg's numbers and flags, and every record's `corners` eligibility / reason / expected_total.
 """
@@ -55,10 +55,8 @@ def leg_structural(leg, ev, P, prof, now) -> list:
         return out + ["LABEL_MISSING"]
     if o != feed:
         out.append(f"ODDS_NOT_VERBATIM(leg {o} vs sidecar {feed})")
-    if feed < S["odds_min"]:
-        out.append(f"ODDS_FLOOR_MISUSE(CORNERS: odds {feed} < {S['odds_min']})")
-    if feed > G_["odds_max"]:
-        out.append(f"ODDS_WINDOW(CORNERS: odds {feed} > {G_['odds_max']})")
+    # §23.6 (2026-10-15.1): no odds floor or window on corner legs. At booking
+    # every leg books at whatever live price exists.
     try:
         ko = parse_iso(ev.get("kickoff_utc")).timestamp()
     except (TypeError, ValueError, AttributeError):
@@ -83,6 +81,25 @@ def leg_structural(leg, ev, P, prof, now) -> list:
         out.append(f"TIER_GROUPS(CORNERS green_groups {gg} < {S['min_green_groups']})")
     if leg.get("tier") != "STRONG":
         out.append(f"TIER_GROUPS(CORNERS tier {leg.get('tier')!r} != 'STRONG')")
+    # §23.6 game-state flag: a Home/Away team-corners leg must not stand when the
+    # backed side is a heavy 1X2 favourite (missing book = na, ok).
+    subj = {"Corners - Over/Under": "T", "Home Team Total Corners": "H",
+            "Away Team Total Corners": "A"}.get(row["name"])
+    if subj in ("H", "A"):
+        from .devig import shin_book
+        x = market_index(ev).get(("1X2", "")) or {}
+        try:
+            r_ = shin_book([x.get("Home"), x.get("Draw"), x.get("Away")],
+                           P["devig"]["z_tol"], P["devig"]["max_iter"])
+            fav = r_[0][0] if subj == "H" else r_[0][2]
+        except Exception:
+            fav = None
+        try:
+            maxf = float((P.get("corners") or {}).get("fav_fair_max", 0.60))
+        except (TypeError, ValueError):
+            maxf = 0.60
+        if fav is not None and fav >= maxf:
+            out.append(f"GAME_STATE(team {subj} backed at 1X2 fair {fav:.3f} >= {maxf})")
     return out
 
 

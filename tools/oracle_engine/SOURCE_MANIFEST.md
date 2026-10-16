@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    8eb00eeca36dd152
-- run:      d19fe47094a94591
+- run:      70de22853d199361
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -33,18 +33,40 @@ manifest being updated):
 - gates_protocol:     914eb055424211ac
 - gates_policy:       599be14d1c4aaa0e
 - pivot:              3496133aaffb4eac
-- selection:          e7af7310b2227ac9
+- selection:          c7cb84d4386b2099
 - staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst:             495e8b1dd14aaf95
-- audit:               73bd2f7d28c27f34
+- analyst:             295001e08d615ed4
+- audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
-- run:                 70de22853d199361
+- run:                 f28147f34cf688f2
 
 Changelog (post-merge edits reflected above):
+- 2026-10-15.2 (owner decisions after the 10-15 probe): `run` feeds hygiene-filtered
+  events to the analyst packet and self-audit.
+- 2026-10-15 (probe fix 2): `analyst` SDK fallback accepts CLAUDE_API_KEY.
+- 2026-10-15 (probe fix): `analyst` `_prune` no longer raises on numpy scalars (every
+  goal leg's review packet failed in-process); status judged against the whole shortlist.
+- 2026-10-15 (wave B review fixes): `run` (oracle_indep_run.py) line restored to
+  its real hash (the earlier entry had overwritten it with run.py's — two files
+  share the stem `run`); `run.py` filters fixture cards to allowed markets;
+  `selection` drops the unused band constants; `analyst` evidence roots, λ and
+  corner fields in the leg packet.
+- 2026-10-15 (METHOD_VERSION 2026-10-15.1, spec §23: allowed markets, seven
+  slips, no price gates). `selection` hash moves: the legacy fallback's Value
+  band (1.15–3.5), Banker band (1.15–1.45) and MIN_SHIPPABLE_ODDS are removed
+  (owner B7); all other legacy bars stay. `run` hash moves (directive branch
+  only): review_fn wiring into run_method (Opus review inside the method),
+  board-level analyst call skipped in directive mode (verdicts already
+  applied), legacy reserves list is [] in directive mode, viable/divergence/
+  catalogue outputs filtered to allowed contract types, engineMeta.method also
+  stamps seven/allowed_markets/analyst/board. `analyst` hash moves: analyst-v3
+  prompt (claude-opus-5-5, per-market checklist, GAME_STATE reason),
+  MAX_SHORTLIST 300, TOTAL_BUDGET_S 480, new review_method_legs stage.
+  `audit` hash moves: Under 3.5/4.5 exempt from the under_leak quarantine (B12).
 - 2026-10-13 (venueSplit gap-honesty fix). `candidates` and `run` hashes move;
   every other locked file is UNCHANGED. `candidates.py` no longer hardcodes
   `venueSplitUsed: None` - it reads `model.get("venueSplitUsed")` so fixtures

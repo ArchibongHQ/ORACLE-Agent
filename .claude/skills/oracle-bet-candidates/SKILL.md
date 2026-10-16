@@ -1,23 +1,26 @@
 ---
 name: oracle-bet-candidates
-description: Generate and deliver ORACLE's daily picks board under the green-flag-first directive method (2026-10-09). The market most supported by independent data families (green flags) wins; edge is a filter, not the ranking. Under, BTTS-No and "X or Over N - No" never ship (the engine pivots to Asian Handicap). 39 is a MAXIMUM, never a quota (0 allowed). Five slips: Bankers, Goals, Goal-rich, 39-acca, Full board. Older 6-code / Selection Policy v3 / post-mortem gate text is history.
+description: Generate and deliver ORACLE's daily picks board under the allowed-markets method (METHOD_VERSION 2026-10-15.1). Only 17 market families are analysed and picked (goals, BTTS, corners, Under 3.5/4.5, Both Halves Under 1.5 No); every fixture is analysed, each market is checked by its own SOP screens, and the live Opus 5.5 review is veto-only. Seven slips, each a maximum and never padded - Elite / Bankers, Top best 39, BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs. No odds gates - legs book at whatever live price SportyBet shows (only exception - Over 1.5, Home Over 0.5 and Away Over 0.5 are picked only above 1.25). The 13 older slips, the Under-to-Asian-Handicap pivot, the 6-code and 5-slip (2026-10-09) layouts and the older odds bands are history.
 triggers: /oracle-bet-candidates
 ---
-## Read this first — current method (2026-10-09, green-flag-first)
+## Read this first — current method (METHOD_VERSION 2026-10-15.1: allowed markets + seven slips, no price gates)
 
-The live selection is the **directive method** (`ORACLE_SELECTION_MODE=directive`, the default; `legacy` is the rollback). Spec: `docs/method/ORACLE_METHOD.md`. Every number: `contract/method_params.json`. Engine: Python in `tools/oracle_engine/` (module table in the `oracle-engine` skill, §1c).
+The live selection is the directive method with an allowed-market list (`ORACLE_SELECTION_MODE=directive`, the default; `legacy` is the rollback). Spec: `docs/method/ORACLE_METHOD.md` §23. Every number: `contract/method_params.json` (`allowed_markets`, `slips7`). Engine: Python in `tools/oracle_engine/` (module table in the `oracle-engine` skill, §1c).
 
-1. **How a pick is chosen.** ORACLE picks the market supported by the most **green flags**. A green flag is one independent data family (season, last 5, real xG, head-to-head, league table, context) rating the bet at least 2 points above the bookmaker's **fair price** (the price with the margin removed). **Edge** (our probability minus fair) must be between 3 and 15 points. It is a filter only and never ranks picks.
-2. **Gates.** STRONG = at least 3 green flags, zero opposing flags (a family rating it 2+ points below fair), edge and probability gates passed (probability at least 50%). SUPPORTED = at least 2 applicable families, all green, none opposing. SUPPORTED picks only fill the 39-acca.
-3. **Banned markets never ship.** Under N, BTTS-No and "Home/Away/Draw or Over N - No". If the best-supported market is one of these, the engine **pivots** to the best-supported Asian Handicap line (between -2.5 and +2.5). A match with no qualifying market is a NO BET with a stated reason and its closest candidate.
-4. **39 is a maximum, never a quota.** 0 is allowed.
-5. **Five slips**: Bankers, Goals, Goal-rich, 39-acca, Full board. Caps: at most 12 legs of one market type per slip; no league cap. Bankers = senior men's only, at most 6 legs, probability at least 70%, odds 1.65 or less, every applicable family agreeing.
-6. **Before booking**: the independent verifier (`tools/oracle_verify`) re-derives every pick from raw data. `packages/runtime/src/reprice.ts` drops any leg whose live odds fell below 0.96 x analysed odds, fell below 1.25, or are under 10 minutes from kickoff.
-7. **Settle** the previous day with `python tools/settle_daily.py --method <method_file> --recorded-results <results.json> [--dry-run]`. The tally panel shows Brier score and log-loss against the market price (Brier skill above 0 means ORACLE beat the market), claimed vs realised edge, per-family hit rates ("too few" below 20 settled bets), and per-slip results.
+1. **Only 17 market families are analysed, picked and reported.** Over 1.5; Asian Over 2; Over 2.5; Asian Over 3; Under 3.5; Under 4.5; Home Over 0.5; Away Over 0.5; Home Over 1.5; Away Over 1.5; Home or Over 2.5; Away or Over 2.5; Both Halves Under 1.5 – No; BTTS/GG (Yes); Total Corners Over; Home Corners Over; Away Corners Over. Goal Bounds twins are booked when they pay more (2-5+ for Over 1.5, 3-5+ for Over 2.5, team 1-3+ for team Over 0.5, team 2-3+ for team Over 1.5). Everything else (1X2, double chance, draw-no-bet, Asian Handicap, halves, the rest) is out of the live universe. Under 3.5 and Under 4.5 now ship; they were wrongly dropped at booking before.
+2. **How a pick is chosen.** Every scraped fixture is analysed. Each market must pass its own SOP screens (per-market checklist rules such as low scoring, form, consistency, game state). A market is also a green-flag candidate: an independent data family (season, last 5, head-to-head, real xG, table, corners) rating it at least 2 points above the bookmaker's **fair price** (price with margin removed). STRONG = at least 3 green families, or at least 2 with every applicable one green, and none opposing. SUPPORTED = every applicable family green, not STRONG. Edge (our probability minus fair) must be at least 3 points and the gap to fair at most 15 points. Model probability (`p_vote`) must be at least 50%.
+3. **Pick floor.** Over 1.5, Home Over 0.5 and Away Over 0.5 are picked only when their analysed price is strictly above 1.25. No other price floor or ceiling exists anywhere.
+4. **Ranking (no odds in the key).** STRONG before SUPPORTED, then most green families, then highest green share, then biggest edge (`p_vote` minus fair), then highest `p_vote`.
+5. **Totals rule.** A fixture never carries both an Over and an Under total leg. The side whose best candidate ranks higher wins.
+6. **Seven slips replace the old thirteen.** Each is a maximum, never padded; one leg per fixture per slip; no per-market-type cap. In order: **Elite / Bankers** (max 15: no youth, women, reserve or cup fixtures; `p_vote` at least 0.70; edge at least 0.05; every evidence group green; not downgraded by the analyst); **Top best 39** (the single-pick board, max 39); **BTTS/GG** (max 39); **Goals** (max 39; cup fixtures excluded); **Corners** (max 39); **Morning kickoffs** (10:00–14:00 UTC); **Evening kickoffs** (14:00 UTC onward). Kickoffs before 10:00 UTC appear only in the other slips.
+7. **No odds gates anywhere.** No price window, no slip price bands, no drift drop. Legs book at whatever live price SportyBet shows. Booking still drops non-price problems: kickoff under 10 minutes away, market not offered, suspended or unmappable, wrong market bound, not submitted. A leg whose live price cannot be fetched is kept.
+8. **Live Opus 5.5 review (analyst-v3)** is on by default and is veto-only: each leg gets KEEP, DOWNGRADE or VETO with cited stats. DOWNGRADE only removes a leg from Elite; VETO removes it. It never adds a leg or changes a number, and an outage passes through as KEEP. `ORACLE_ANALYST=off` disables it.
+9. **Before booking**: the independent verifier (`tools/oracle_verify`) re-derives every pick from raw data. The booking step (`packages/runtime/src/reprice.ts`) applies only the non-price checks in item 7.
+10. **Settle** the previous day with `python tools/settle_daily.py --method <method_file> --recorded-results <results.json> [--dry-run]`. The tally panel shows Brier score and log-loss against the market price (Brier skill above 0 means ORACLE beat the market), claimed vs realised edge, per-family hit rates ("too few" below 20 settled bets), and per-slip results.
 
-Anything below labelled **History** (and the older Phase 0–10, insured-selection and staking sections) describes the pre-2026-10-09 legacy TS path. It is kept for reference, not as current behaviour.
+Anything below labelled **History** (and the older Phase 0–10, insured-selection and staking sections) describes earlier legacy paths. It is kept for reference, not as current behaviour.
 
-## History — pre-2026-10-09 rules (superseded; kept for reference)
+## History — rules before 2026-10-15 (superseded; kept for reference)
 
 Three facts that were correct until 2026-10-09 (owner rulings R1–R5,
 `docs/PIPELINE_MAP.md` §3b; rulings in `handoff.md` §0a):
@@ -89,7 +92,7 @@ cd ../..; python packages/runtime/scripts/render_top39_html.py 2026-08-07
 
 ### Reusable scripts
 
-Current (directive method):
+Current (directive method, 2026-10-15.1):
 
 | Script | Role |
 |---|---|
@@ -394,6 +397,15 @@ reference to one in older docs is stale.
 
 ## Changelog
 
+- **2026-10-15 (allowed markets + seven slips — METHOD_VERSION 2026-10-15.1)** — Branch
+  `feature/allowed-markets-seven-slips`. Only 17 market families are analysed, picked and reported;
+  every other market is removed from the live universe. Seven slips (Elite / Bankers, Top best 39,
+  BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs) replace the five 2026-10-09 slips and
+  the thirteen earlier ones. No odds gates (only Over 1.5 / Home Over 0.5 / Away Over 0.5 need a
+  price above 1.25 at pick time). Ranking is green flags, then edge, with no odds in the key. Per-market
+  SOP screens and a totals-direction rule apply to every pick. Corners use a negative binomial model.
+  Live Opus 5.5 review is on by default and veto-only (`ORACLE_ANALYST=off` disables it). Under 3.5 and
+  Under 4.5 now ship (they were dropped at booking before). Spec: `docs/method/ORACLE_METHOD.md` §23.
 - **2026-10-11 (directive method implemented — green-flag-first)** — Current
   selection is the directive method (`ORACLE_SELECTION_MODE=directive`, default).
   Five slips (Bankers, Goals, Goal-rich, 39-acca, Full board) replace the old

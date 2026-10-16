@@ -41,8 +41,27 @@ FAMILY_ORDER = (SEASON, RECENT, XG, H2H, TABLE, CONTEXT)
 RESULTS_ONLY = frozenset((TABLE, CONTEXT))
 
 _STOP = frozenset(METHOD_PARAMS["labels"]["h2h_name_stopwords"])
-_THIN_LEAGUE = re.compile(METHOD_PARAMS["senior"]["non_senior_league_pattern"], re.IGNORECASE)
-_CUP_LEAGUE = re.compile(METHOD_PARAMS["senior"]["cup_pattern"], re.IGNORECASE)
+
+
+def _compile_senior(key: str, fallback: str) -> "re.Pattern":
+    """§23 (2026-10-15.1, B6): compile a ``senior.*`` regex from the contract.
+
+    The widened 2026-10-15.1 patterns (women/frauen/u-19/pokal/coppa/…,
+    continental cups) live in ``contract/method_params.json``; a bad pattern
+    falls back to the pre-widening default so import never fails."""
+    try:
+        pat = (METHOD_PARAMS.get("senior") or {}).get(key) or fallback
+    except (AttributeError, TypeError):
+        pat = fallback
+    try:
+        return re.compile(pat, re.IGNORECASE)
+    except re.error:  # pragma: no cover - invalid params pattern falls back to the default
+        return re.compile(fallback, re.IGNORECASE)
+
+
+_THIN_LEAGUE = _compile_senior("non_senior_league_pattern",
+                               "women|\\bw\\b|ladies|reserve|youth|junior|academy")
+_CUP_LEAGUE = _compile_senior("cup_pattern", "cup|copa|trophy|shield")
 #: §16.1: the team pattern is case-insensitive (normative); the 2026-10-09
 #: reference never ran the team check (``reference_profile.team_name_senior_check``).
 _THIN_TEAM = re.compile(METHOD_PARAMS["senior"]["non_senior_team_pattern"], re.IGNORECASE)
@@ -206,6 +225,103 @@ def fam_season(ev: dict, mu, ratings: dict | None = None,
     return dict(lh=lh, la=la, w=w, rates=rates, n=min(nh, na), ppg=ppg)
 
 
+def row_date(row: Any):
+    """§23.10 (2026-10-15.2, D4) a recent row's calendar date: ``DD/MM/YY``
+    (the scraper's spelling) or ISO ``YYYY-MM-DD``; None when absent/unparseable."""
+    s = str((row or {}).get("date") or "").strip() if isinstance(row, dict) else ""
+    for fmt in ("%d/%m/%y", "%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def drop_stale_recent(ev: dict, now: datetime, max_age_days: int) -> tuple[dict, int, int]:
+    """§23.10 (D4): ``(ev', dropped, undated)`` — a copy of ``ev`` whose
+    ``stats.recentMatchDetails`` rows dated more than ``max_age_days`` calendar
+    days before NOW are removed BEFORE any last-5 window is cut (a row exactly
+    ``max_age_days`` old is kept). Undated rows are kept and counted. ``ev`` is
+    returned unchanged (same object) when nothing is dropped."""
+    st = stats_of(ev)
+    rm = st.get("recentMatchDetails")
+    if not isinstance(rm, dict):
+        return ev, 0, 0
+    today = now.date()
+    dropped = undated = 0
+    clean = {}
+    for side, rows in rm.items():
+        if not isinstance(rows, list):
+            clean[side] = rows
+            continue
+        keep = []
+        for r in rows:
+            d = row_date(r)
+            if d is None:
+                undated += 1
+                keep.append(r)
+            elif (today - d).days > max_age_days:
+                dropped += 1
+            else:
+                keep.append(r)
+        clean[side] = keep
+    if not dropped:
+        return ev, 0, undated
+    return {**ev, "stats": {**st, "recentMatchDetails": clean}}, dropped, undated
+
+
+#: §23.10 (D4, rule ``level_or_no_overlap``): name affixes and team-level marker words
+#: (contract ``data_hygiene._entity_mismatch_doc``).
+_ENTITY_AFFIX = frozenset(("fc", "fk", "sk", "ca", "jk", "cd", "ac", "sc", "afc", "club", "de", "the"))
+_LEVEL_WORDS = frozenset(("reserve", "reserves", "res", "r", "youth", "women", "woman", "ladies"))
+_YOUTH_TOKEN = re.compile(r"^u-?\d{2}$")
+
+
+def _ascii_lower(name: Any) -> str:
+    return unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def entity_level(name: Any) -> frozenset:
+    """Team-level markers of a display name: reserve (reserve / reserves / res / res. and
+    ``r.`` ONLY as the last word after another word, as in "S. L. de Almagro R."; a leading
+    "R." is a name initial, e.g. "R. Charleroi"), youth (``youth``, ``U-nn`` / ``Unn``) and
+    women (women / woman / ladies). "Juniors" is NOT a level marker (Boca Juniors)."""
+    out = set()
+    words = _ascii_lower(name).split()
+    for i, raw in enumerate(words):
+        t = raw.strip(".,;:()[]")
+        if t in ("reserve", "reserves", "res") or (raw.rstrip(",;:)") == "r." and i == len(words) - 1 and i > 0):
+            out.add("reserve")
+        elif t == "youth" or _YOUTH_TOKEN.match(t):
+            out.add("youth")
+        elif t in ("women", "woman", "ladies"):
+            out.add("women")
+    return frozenset(out)
+
+
+def entity_tokens(name: Any) -> list[str]:
+    """Lower-case, accents stripped, punctuation -> space; affixes and level words dropped."""
+    s = re.sub(r"[^a-z0-9]+", " ", _ascii_lower(name))
+    return [t for t in s.split() if t not in _ENTITY_AFFIX and t not in _LEVEL_WORDS and not _YOUTH_TOKEN.match(t)]
+
+
+def real_entity_mismatch(listed: Any, profile: Any) -> bool:
+    """§23.10 (D4, ``data_hygiene.entity_mismatch_rule = level_or_no_overlap``): True when
+    the listed team name and the stats-profile name are a REAL mismatch: (a) the team
+    level differs (``entity_level``), or (b) the normalised names (``entity_tokens``) share
+    no token of length >= 3 and neither contains the other. A missing name on either side
+    is no evidence of a mismatch (False)."""
+    if not listed or not profile:
+        return False
+    if entity_level(listed) != entity_level(profile):
+        return True
+    ta, tb = entity_tokens(listed), entity_tokens(profile)
+    if {t for t in ta if len(t) >= 3} & {t for t in tb if len(t) >= 3}:
+        return False
+    ja, jb = " ".join(ta), " ".join(tb)
+    return not (ja and jb and (ja in jb or jb in ja))
+
+
 def recent_rows(ev: dict, side: str) -> list[dict]:
     rm = stats_of(ev).get("recentMatchDetails") or {}
     return list(rm.get(side) or [])[: _FAM["recent_n"]]
@@ -219,12 +335,24 @@ def fam_recent(ev: dict, mu, ratings: dict | None = None) -> dict | None:
     vw = float(_FAM["recent_venue_weight"])
 
     def wavg(ms, side, key):
-        ws = [vw if m.get("venue") == side else 1.0 for m in ms]
-        return sum((num(m.get(key)) or 0) * w for m, w in zip(ms, ws)) / sum(ws)
+        # A row with a missing score is skipped (never counted as 0 goals);
+        # mirrors tools/oracle_verify/method.py wavg. None when no row has it.
+        tot = den = 0.0
+        for m in ms:
+            v = num(m.get(key))
+            if v is None:
+                continue
+            w = vw if m.get("venue") == side else 1.0
+            tot += v * w
+            den += w
+        return tot / den if den else None
 
     k = _FAM["recent_shrink_k"]
-    ah, dh = shrink(wavg(H, "home", "gf"), len(H), mu, k), shrink(wavg(H, "home", "ga"), len(H), mu, k)
-    aa, da = shrink(wavg(A, "away", "gf"), len(A), mu, k), shrink(wavg(A, "away", "ga"), len(A), mu, k)
+    avgs = (wavg(H, "home", "gf"), wavg(H, "home", "ga"), wavg(A, "away", "gf"), wavg(A, "away", "ga"))
+    if None in avgs:
+        return None
+    ah, dh = shrink(avgs[0], len(H), mu, k), shrink(avgs[1], len(H), mu, k)
+    aa, da = shrink(avgs[2], len(A), mu, k), shrink(avgs[3], len(A), mu, k)
     ah, dh, aa, da = _rated(ah, dh, aa, da, ev, ratings)
     lh, la = lam_mult(ah, dh, aa, da, mu, _FAM["recent_hfa"])
     return dict(lh=lh, la=la, w=_FAM["recent_weight"], n=min(len(H), len(A)))

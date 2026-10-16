@@ -4,6 +4,12 @@ Written from docs/method/ORACLE_METHOD.md §18.1–§18.5 and contract/method_pa
 DC12: C1-C9 screen (C6 recent combined goals, C7 scored/conceded 3/5, C8 combined draws + H2H
 last5, C9 fair caps); Draw GREEN iff passed, OPPOSING iff C1-C4/C8 fails; slip ranks draw-fair
 asc, 39 legs max, uncapped dc_12 type.
+
+LEGACY (2026-10-15.1): the pre-§23 normative eleven-slip path. Neither live
+profile reaches it (seven -> slips7/checks7; reference -> method.build_slips),
+and the 2026-10-15.1 contract no longer carries the keys it reads (old `slips`
+block, `dc12`, gates odds window, `caps.max_same_market_per_slip`); nothing here
+runs at import time.
 """
 
 from __future__ import annotations

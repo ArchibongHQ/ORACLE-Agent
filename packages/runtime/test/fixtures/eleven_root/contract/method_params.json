@@ -1,0 +1,697 @@
+{
+  "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
+  "METHOD_VERSION": "2026-10-15.1",
+  "seven": true,
+  "allowed_markets": {
+    "_doc": "§23 (2026-10-15.1): the ONLY markets the live profile scores, picks, books and reports. Engine and verifier both read it.",
+    "ids": [
+      "ou_o15",
+      "ou_o2",
+      "ou_o25",
+      "ou_o3",
+      "ou_u35",
+      "ou_u45",
+      "tth_o05",
+      "tta_o05",
+      "tth_o15",
+      "tta_o15",
+      "orh25",
+      "ora25",
+      "bhu15_no",
+      "btts_yes"
+    ],
+    "corner_prefixes": ["cor_t_o", "cor_h_o", "cor_a_o"],
+    "goal_ids": [
+      "ou_o15",
+      "ou_o2",
+      "ou_o25",
+      "ou_o3",
+      "ou_u35",
+      "ou_u45",
+      "tth_o05",
+      "tta_o05",
+      "tth_o15",
+      "tta_o15",
+      "orh25",
+      "ora25",
+      "bhu15_no"
+    ],
+    "total_over_ids": ["ou_o15", "ou_o2", "ou_o25", "ou_o3"],
+    "total_under_ids": ["ou_u35", "ou_u45"],
+    "pick_odds_floor_exclusive": { "ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25 }
+  },
+  "slips7": {
+    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap.",
+    "kinds": [
+      "ELITE_BANKERS",
+      "TOP39",
+      "BTTS_GG",
+      "GOALS_ONLY",
+      "CORNERS_OVER",
+      "MORNING_KO",
+      "EVENING_KO"
+    ],
+    "labels": {
+      "ELITE_BANKERS": "Elite / Bankers",
+      "TOP39": "Top best 39",
+      "BTTS_GG": "BTTS/GG",
+      "GOALS_ONLY": "Goals",
+      "CORNERS_OVER": "Corners",
+      "MORNING_KO": "Morning kickoffs",
+      "EVENING_KO": "Evening kickoffs"
+    },
+    "max_legs": {
+      "ELITE_BANKERS": 15,
+      "TOP39": 39,
+      "BTTS_GG": 39,
+      "GOALS_ONLY": 39,
+      "CORNERS_OVER": 39,
+      "MORNING_KO": 39,
+      "EVENING_KO": 39
+    },
+    "book_all_by_default": true,
+    "elite": {
+      "p_vote_min": 0.7,
+      "g_min": 0.05,
+      "min_applicable": 2,
+      "exclude_thin": true,
+      "exclude_cup": true,
+      "exclude_downgraded": true
+    },
+    "goals": { "exclude_cup": true },
+    "btts_gg": { "exclude_cup": false },
+    "morning": { "start_utc": "10:00", "end_utc": "14:00" },
+    "evening": { "start_utc": "14:00" }
+  },
+  "sop": {
+    "_doc": "§23.6 per-market SOP screens; binding on picks and every slip. na (pass-through) on short data.",
+    "empirical": { "k_prior": 4, "contradict_margin": 0.1, "min_rows": 6 },
+    "over_low": { "strong_side_scored_rate_min": 0.8, "other_side_scored_rate_min": 0.4 },
+    "team_over05": { "backed_scored_min": 4, "opp_clean_sheets_max": 2 },
+    "or_over": { "side_fair_min": 0.4, "over25_fair_min": 0.5 },
+    "btts": { "scored_rate_min": 0.6, "conceded_rate_min": 0.6 },
+    "direction_rule": true
+  },
+  "flags": {
+    "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
+    "green_margin": 0.02,
+    "oppose_margin": 0.02
+  },
+  "gates": {
+    "_doc": "D4-D6 + script odds window. edge = combined p - de-vigged fair. veto when |edge| > veto_abs_gap (DATA_DISAGREEMENT). STRONG = >= strong_min_flags green and <= strong_max_opposing opposing. SUPPORTED = >= supported_min_applicable applicable families, ALL green, 0 opposing. 2026-10-11: EV gate (filter only, never ranking): EV_gate = c*(1-Q)*odds + Q - 1 >= ev_min where c = Benter gate probability (§16.6).",
+    "edge_min": 0.03,
+    "veto_abs_gap": 0.15,
+    "p_min": 0.5,
+    "strong_min_flags": 3,
+    "strong_max_opposing": 0,
+    "supported_min_applicable": 2,
+    "odds_min": 1.25,
+    "odds_max": 3.2,
+    "candidate_min_applicable": 2,
+    "ev_min": 0.0,
+    "odds_min_goalrich_over": 1.1,
+    "goalrich_over_markets": [
+      "ou_o1.5",
+      "total_o0.5",
+      "tth_o0.5",
+      "tta_o0.5",
+      "ou_o0.5",
+      "fh_o0.5"
+    ],
+    "pick_edge_on": "p_vote",
+    "banker_odds_min": 1.25,
+    "banker_odds_max": 1.65,
+    "banker_p_min": 0.8,
+    "goalrich_low_floor": 1.15,
+    "over35_asymmetric": { "enabled": true, "min_teams": 6 }
+  },
+  "calibration": {
+    "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
+    "H_grid": [1.0, 1.04, 1.08, 1.12, 1.16, 1.2],
+    "rho_grid": [-0.05, -0.1, -0.15, -0.2],
+    "S_grid": [0.9, 0.95, 1.0, 1.05, 1.1],
+    "debias_min_n": 15,
+    "kappa_grid": [1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5],
+    "kappa_min_n": 15
+  },
+  "grid": {
+    "_doc": "Score grid is (max_goals+1) x (max_goals+1) (script N=11 cells per side, goals 0..10), Dixon-Coles tau on 0-0/0-1/1-0/1-1, renormalised. push_cap: conditional win prob = win/(1-push) only when push < push_cap, else 0.",
+    "max_goals": 10,
+    "n_cells": 11,
+    "push_cap": 0.999
+  },
+  "families": {
+    "_doc": "D2 families. Lambda for a side = attack * opp_defence / mu * hfa (floor lambda_floor). Season/xG/H2H hfa=(home,away) multipliers below. Family weights: season=min(n,season_weight_cap_games)/cap; recent=recent_weight; xg=xg_weight; h2h=h2h_weight_base*min(n,h2h_weight_cap_meetings)/cap; table=table_weight. Shrink: (r*n + mu*k)/(n+k).",
+    "recent_n": 5,
+    "recent_venue_weight": 2,
+    "season_shrink_k": 4,
+    "recent_shrink_k": 3,
+    "h2h_shrink_k": 3,
+    "h2h_min_meetings": 3,
+    "h2h_max_years": 6,
+    "h2h_weight_base": 0.35,
+    "h2h_weight_cap_meetings": 6,
+    "h2h_mu_hfa": [1.08, 0.93],
+    "fh_share_prior": 0.44,
+    "fh_share_prior_weight": 25,
+    "fh_share_clamp": [0.4, 0.5],
+    "league_mu_shrink_k": 4,
+    "league_mu_min_played": 4,
+    "lambda_floor": 0.12,
+    "season_hfa": [1.08, 0.93],
+    "recent_hfa": [1.04, 0.965],
+    "xg_hfa": [1.08, 0.93],
+    "season_weight_cap_games": 15,
+    "recent_weight": 0.7,
+    "xg_weight": 0.8,
+    "table_weight": 0.6,
+    "table_ppg_coef": 0.55,
+    "table_form_coef": 0.35,
+    "table_home_const": 0.25,
+    "table_lambda_floor": 0.15,
+    "season_ou_rate_blend": 0.5,
+    "context_rest_gap_days": 2,
+    "xg_nominal_n": 8,
+    "context_tilt": 0.05,
+    "context_weight": 0.0,
+    "league_mu_group": "leagueId"
+  },
+  "minimums": {
+    "_doc": "D7 hard minimums per team. Owner 2026-10-14: season_games_min 5->1 (continental league-phases on MD1 and cup groups gated out despite full Recent5 + table rows); thin samples are down-weighted by shrink + w, not gated. The 2026-10-09 reference profile pins 5 (reference_profile.season_games_min).",
+    "season_games_min": 1,
+    "recent_records_min": 4
+  },
+  "kickoff": {
+    "_doc": "D8, minutes before kickoff.",
+    "analysis_min_minutes": 25,
+    "booking_min_minutes": 10
+  },
+  "booking": {
+    "_doc": "D17 live re-price: drop a leg when live < reprice_min_ratio * stale odds (a fall > 4%) or live < odds_min.",
+    "reprice_min_ratio": 0.96,
+    "odds_min": 1.25,
+    "max_rounds": 8
+  },
+  "caps": {
+    "_doc": "D12: 39 is a maximum, never a quota; no league cap.",
+    "max_picks": 39,
+    "max_same_market_per_slip": 12,
+    "goal_markets_uncapped": true,
+    "_goal_markets_doc": "Owner 2026-10-12: goal markets (Over/Under Over lines, team-total Overs, Goal Bounds, Both Halves Under 1.5 No) are NOT capped per market type in any slip; only the 39-leg booking-code limit (caps.max_picks) applies.",
+    "dc12_uncapped": true
+  },
+  "slips": {
+    "_doc": "D19 Bankers: senior men's only (see senior), every applicable family agrees (bankers_require_all_families_agree), p >= p_min, odds <= odds_max, at most max_legs.",
+    "bankers": {
+      "max_legs": 6,
+      "p_min": 0.7,
+      "odds_max": 1.65,
+      "senior_only": true
+    },
+    "bankers_require_all_families_agree": true,
+    "goals": {
+      "max_legs": 39
+    },
+    "goalrich": {
+      "max_legs": 39
+    },
+    "long_shots": {
+      "_doc": "§17.3 ACCA39/FULL are reported but only booked when env ORACLE_BOOK_LONG_SHOTS=on.",
+      "book_by_default": false,
+      "env": "ORACLE_BOOK_LONG_SHOTS"
+    },
+    "_doc18": "§18 (2026-10-12.2): eleven daily booking slips replace the five of §10/§17.3 in the normative profile (reference profile keeps the five). Every slip is booked by default and holds at most caps.max_picks legs (owner: 39 for all). Gate % g = p_vote - fair (vote edge). Slips 3 (OVER15) and 10 (GOALS_FAV) lift the odds floor to low_odds_floor; 3, 9 and 10 need only g >= 0.",
+    "eleven": true,
+    "_doc20": "§20 (2026-10-12.3): twelfth slip CORNERS (Corners Only), built from corners.slip; normative only (reference_profile.corners_slip=false).",
+    "twelve": true,
+    "kinds": [
+      "ELITE",
+      "GOALS_RICH",
+      "OVER15",
+      "AH",
+      "INSURANCE",
+      "MORNING",
+      "EVENING",
+      "LONGSHOTS",
+      "RANDOM",
+      "GOALS_FAV",
+      "DC12",
+      "CORNERS",
+      "BHU15_NO"
+    ],
+    "book_all_by_default": true,
+    "max_legs": 39,
+    "low_odds_floor": 1.01,
+    "gate_g_min": 0.03,
+    "elite": {
+      "p_vote_min": 0.7,
+      "g_min": 0.05,
+      "odds_max": 1.65,
+      "min_applicable": 2,
+      "require_consistency": true,
+      "exclude_cup": true
+    },
+    "goals_rich": {
+      "over_lines": [0.5, 2.5, 3.0, 3.5],
+      "team_total_any_line": true
+    },
+    "over15": {
+      "markets": ["ou_o15", "ou_o2"],
+      "floor": 1.2,
+      "ceiling": 1.5,
+      "over_lines": [1.5],
+      "asian_over_lines": [2.0],
+      "both_halves_under_1_5_no": false,
+      "g_min": 0.0
+    },
+    "morning": {
+      "start_utc": "10:00",
+      "end_utc": "14:00"
+    },
+    "evening": {
+      "start_utc": "14:00"
+    },
+    "longshots": {
+      "odds_min": 1.6,
+      "odds_max": 2.6,
+      "g_min": 0.05,
+      "dq_min": 0.7
+    },
+    "random": {
+      "g_min": 0.0,
+      "weight": "fair*(1+green_group_share)",
+      "hash": "sha256",
+      "one_per_fixture": true
+    },
+    "goals_fav": {
+      "lambda_fav_min": 2.0,
+      "lambda_total_min": 2.5,
+      "odds_max_exclusive": 1.2,
+      "g_min": 0.0,
+      "markets": ["ou_o15", "ou_o2", "ou_o05", "tth_o05", "tta_o05"]
+    },
+    "ah": {
+      "uncapped": true
+    },
+    "bhu15_no": {
+      "max_legs": 39,
+      "g_min": 0.03
+    },
+    "fh_over_lines": [0.5]
+  },
+  "senior": {
+    "_doc": "D15: a league whose name matches this regex (case-insensitive) is non-senior (women/youth/reserve); labelled and excluded from Bankers.",
+    "non_senior_league_pattern": "women|\\bw\\b|ladies|femenin|feminin|frauen|vrouwen|damallsvenskan|u-?1[0-9]|u-?2[0-3]|under[- ]?(1[0-9]|2[0-3])|reserve|youth|junior|academy|primavera|olympic",
+    "non_senior_team_pattern": "(^Jong\\s|\\s(B|II|2|U-?1[0-9]|U-?2[0-3]|Am|Amateur)$|\\sReserves?$|\\sYouth$)",
+    "cup_pattern": "cup|copa|coupe|coppa|pokal|beker|ta[cç]a|kupa|cupa|puchar|pohar|trophy|shield|super ?cup|champions league|europa league|conference league|libertadores|sudamericana|concacaf|afc champions|caf champions|play-?off"
+  },
+  "goal_rich": {
+    "_doc": "D14: a fixture is goal-rich when its sidecar `leagueId` equals a listed `tournament_id` (Sportradar id; globally unique, so 'Ligue 2' Algeria sr:tournament:14321 or 'National League' England/Israel/Myanmar can never match), OR its league is senior men's with slate mean goals >= slate_mean_min over >= min_fixtures fixtures. NEVER match on league name: the sidecar has no country field and names collide (8+ 'Premier League's on 2026-10-09). country/league/aliases are labels for humans only. id_verified=false = id from Sofascore convention not yet seen in a sidecar; confirm on first sighting. Ranking/slips only.",
+    "slate_mean_min": 2.9,
+    "min_fixtures": 2,
+    "leagues": [
+      {
+        "country": "Germany",
+        "league": "Bundesliga",
+        "tournament_id": "sr:tournament:35",
+        "id_verified": true
+      },
+      {
+        "country": "Germany",
+        "league": "2. Bundesliga",
+        "tournament_id": "sr:tournament:44",
+        "id_verified": true
+      },
+      {
+        "country": "Netherlands",
+        "league": "Eredivisie",
+        "tournament_id": "sr:tournament:37",
+        "id_verified": true
+      },
+      {
+        "country": "Netherlands",
+        "league": "Eerste Divisie",
+        "tournament_id": "sr:tournament:131",
+        "id_verified": true
+      },
+      {
+        "country": "Switzerland",
+        "league": "Super League",
+        "tournament_id": "sr:tournament:215",
+        "id_verified": true
+      },
+      {
+        "country": "Switzerland",
+        "league": "Challenge League",
+        "tournament_id": "sr:tournament:216",
+        "id_verified": true
+      },
+      {
+        "country": "Belgium",
+        "league": "Pro League",
+        "aliases": ["Jupiler Pro League"],
+        "tournament_id": "sr:tournament:38",
+        "id_verified": true
+      },
+      {
+        "country": "Australia",
+        "league": "A-League",
+        "aliases": ["A League", "A-League Men"],
+        "tournament_id": "sr:tournament:136",
+        "id_verified": false
+      },
+      {
+        "country": "USA",
+        "league": "MLS",
+        "aliases": ["Major League Soccer"],
+        "tournament_id": "sr:tournament:242",
+        "id_verified": false
+      },
+      {
+        "country": "Norway",
+        "league": "Eliteserien",
+        "tournament_id": "sr:tournament:20",
+        "id_verified": true
+      },
+      {
+        "country": "Norway",
+        "league": "OBOS-ligaen",
+        "aliases": ["OBOS Ligaen", "1. Divisjon"],
+        "tournament_id": "sr:tournament:22",
+        "id_verified": false
+      },
+      {
+        "country": "Iceland",
+        "league": "Besta Deildin",
+        "aliases": ["Besta deild karla"],
+        "tournament_id": "sr:tournament:188",
+        "id_verified": true
+      },
+      {
+        "country": "Singapore",
+        "league": "Singapore Premier League",
+        "aliases": ["Premier League"],
+        "tournament_id": "sr:tournament:634",
+        "id_verified": true
+      },
+      {
+        "country": "Malaysia",
+        "league": "Malaysia Super League",
+        "aliases": ["Super League"],
+        "tournament_id": "sr:tournament:1000",
+        "id_verified": true
+      },
+      {
+        "country": "New Zealand",
+        "league": "New Zealand National League",
+        "aliases": ["National League"],
+        "tournament_id": "sr:tournament:594",
+        "id_verified": true
+      },
+      {
+        "country": "France",
+        "league": "Ligue 2",
+        "tournament_id": "sr:tournament:182",
+        "id_verified": true
+      }
+    ]
+  },
+  "restricted": {
+    "_doc": "D9/D10/D24: markets that NEVER ship from the analysis engine (effectively Under N / BTTS No). If a fixture's best-supported market is restricted it pivots to Asian Handicap (ah_ladder). A market is restricted when ANY rule matches: re.search(category_pattern, category, IGNORECASE) AND re.search(side_pattern, side, IGNORECASE). The booking tool may still bind both Yes and No of these markets.",
+    "markets": [
+      {
+        "id": "under",
+        "category_pattern": ".*",
+        "side_pattern": "^(Under ([12](\\.[05])?|3(\\.0)?)(?![.\\d]))\\b"
+      },
+      {
+        "id": "btts_no",
+        "category_pattern": "^(Both Teams To Score|BTTS|GG/NG)\\b",
+        "side_pattern": "^(No|NG)$"
+      },
+      {
+        "id": "x_or_over_no",
+        "category_pattern": "^(Home|Away|Draw)( Team)? or Over\\b",
+        "side_pattern": "(^|[\\s-])No$"
+      }
+    ]
+  },
+  "ah_ladder": {
+    "_doc": "D10: pivot scores every offered AH line in [min, max] for both sides, ranked by green flags, same gates.",
+    "min": -2.5,
+    "max": 2.5
+  },
+  "corners": {
+    "_doc": "D11: Corners O/U priced at this line only when both teams' corner averages and a corner market exist; otherwise 'no corner data'.",
+    "line": 7.5,
+    "lambda_clamp": [1.5, 12],
+    "fav_fair_max": 0.6,
+    "slip": {
+      "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n) and SeasonTable (possessionValue.corners_avg, sample standings.played); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote.",
+      "total_lines": [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5],
+      "team_lines": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
+      "rich_min_total": 10.0,
+      "min_samples": 5,
+      "min_groups": 2,
+      "min_green_groups": 2,
+      "max_opposing": 0,
+      "season_weight": 1.0,
+      "g_min": 0.03,
+      "distribution": "negbin",
+      "var_ratio": 1.2,
+      "var_ratio_fit_min_n": 200,
+      "var_ratio_clamp": [1.0, 2.0]
+    }
+  },
+  "disagreement": {
+    "_doc": "D20e(3): if more than this share of picks disagree between the two engines it is an engine mismatch (safety-checked picks ship labelled + alert).",
+    "engine_mismatch_share": 0.25
+  },
+  "dq": {
+    "_doc": "§9.6 data-quality penalties (display + last tie-break only). DQ = 1 - sum(fired penalties).",
+    "no_real_xg": 0.15,
+    "proxy_xg": 0.075,
+    "no_baseline": 0.1,
+    "baseline_n": 10,
+    "no_h2h": 0.1,
+    "key_player_out": 0.05,
+    "no_league_mu": 0.15
+  },
+  "verify": {
+    "_doc": "§11 verifier tolerances.",
+    "ah_dnb_fair_tol": 0.02
+  },
+  "labels": {
+    "_doc": "§3.6 H2H team-name matching.",
+    "h2h_name_stopwords": ["club", "sport", "fc", "afc", "united"]
+  },
+  "reference_profile": {
+    "_doc": "§13.1 overrides used ONLY by the W9 reproduction test to match myindep.json bit-for-bit. season_games_min pins the pre-2026-10-14 §2.4 gate (5) for the replay; normative reads minimums.season_games_min (1).",
+    "seven": false,
+    "season_games_min": 5,
+    "odds_min": 1.25,
+    "odds_max": 3.2,
+    "ah_rungs": [1, -1],
+    "restricted_pivot": false,
+    "extra_markets": false,
+    "context_family": false,
+    "rank_key": "reference",
+    "supported_fill": false,
+    "type_caps": false,
+    "league_mu_group": "name",
+    "team_name_senior_check": false,
+    "goal_rich": "reference_tokens",
+    "ev_gate": false,
+    "evidence_groups": false,
+    "context_votes": true,
+    "recalibration": "offsets",
+    "benter": false,
+    "devig": "proportional",
+    "halves_coherent": false,
+    "h2h_fix": false,
+    "reserve_pattern": "2026-10-09",
+    "shrink_to_market": false,
+    "ah_class": false,
+    "eleven_slips": false,
+    "dc12": false,
+    "identity_votes": false,
+    "ev_gate_picks": true,
+    "strength_gap": false,
+    "odds_floor_goalrich_over": false,
+    "km_lowest_odds": false,
+    "kf_market_chance": false,
+    "pick_edge_on_vote": false,
+    "corners_slip": false,
+    "bankers": { "max_legs": 6, "p_min": 0.7, "odds_max": 1.65, "senior_only": true },
+    "type_cap": 12,
+    "restricted": {
+      "markets": [
+        {
+          "id": "under",
+          "category_pattern": ".*",
+          "side_pattern": "^(Under ([12](\\.[05])?|3(\\.0)?)(?![.\\d]))\\b"
+        },
+        {
+          "id": "btts_no",
+          "category_pattern": "^(Both Teams To Score|BTTS|GG/NG)\\b",
+          "side_pattern": "^(No|NG)$"
+        },
+        {
+          "id": "x_or_over_no",
+          "category_pattern": "^(Home|Away|Draw)( Team)? or Over\\b",
+          "side_pattern": "(^|[\\s-])No$"
+        }
+      ]
+    },
+    "ah_ladder": { "min": -2.5, "max": 2.5 },
+    "long_shots": { "book_by_default": false, "env": "ORACLE_BOOK_LONG_SHOTS" },
+    "corners_line": 7.5
+  },
+  "evidence_groups": {
+    "_doc": "§16.3 votes are counted per evidence group, not per family. A group is applicable if any member is applicable; GREEN iff every applicable member is green; OPPOSING iff any applicable member is opposing; else NEUTRAL. Context is display-only (§16.2).",
+    "groups": [
+      {
+        "name": "SeasonTable",
+        "members": ["Season", "Table"]
+      },
+      {
+        "name": "Recent5",
+        "members": ["Recent5"]
+      },
+      {
+        "name": "H2H",
+        "members": ["H2H"]
+      },
+      {
+        "name": "xG",
+        "members": ["xG(real)"]
+      }
+    ],
+    "display_only_families": ["Context"],
+    "strong_min_groups": 3,
+    "strong_alt_min_groups": 2,
+    "strong_alt_requires_all_applicable_green": true,
+    "strong_max_opposing": 0,
+    "supported_min_applicable": 2
+  },
+  "recalibration": {
+    "_doc": "§16.4 replaces per-market-type offsets (normative only). Per market class k: logit p' = a_k + b_k*logit p_raw, applied to every family p and to the combined p. Source \"slate\" (interim) = least squares of logit(fair) on logit(p_raw combined) over the slate candidates of class k; source \"outcomes\" = logistic regression on settled outcomes from contract/method_state.json once n >= outcomes_min_n for that class.",
+    "classes": ["R", "G", "H", "C"],
+    "slate_min_n": 15,
+    "outcomes_min_n": 1500,
+    "b_clamp": [0.3, 1.5],
+    "p_clip": [0.01, 0.99],
+    "interim_source": "identity",
+    "interim_b": 1.0
+  },
+  "benter": {
+    "_doc": "§16.6 gate/stake probability only (owner waived §1.4 for this use). c = p^a f^b / (p^a f^b + (1-p)^a (1-f)^b) with f = Shin fair. Interim a=b=0.5 until fitted by MLE on settled outcomes (method_state.json) with n >= outcomes_min_n.",
+    "alpha_default": 0.5,
+    "beta_default": 0.5,
+    "outcomes_min_n": 1500,
+    "ev_gate_picks": false
+  },
+  "devig": {
+    "_doc": "§16.5 fair price method. shin for 2-way and n-way books; DC/2H-DC fair = sum of the two Shin 1X2 (or 2H 1X2) fair outcomes when that book exists, else sum-2. proportional kept as display (fair_prop).",
+    "method": "shin",
+    "z_tol": 1e-12,
+    "max_iter": 200
+  },
+  "halves": {
+    "_doc": "§16.7 coherent HT/FT: the full-time grid is the convolution of the first-half and second-half grids (each Dixon-Coles adjusted with rho); every FT and half market reads that one joint distribution.",
+    "coherent": true
+  },
+  "h2h": {
+    "_doc": "§16.8 name matching + auto-drop.",
+    "skill_min_n": 300,
+    "drop_if_brier_skill_le": 0.0
+  },
+  "method_state": {
+    "_doc": "§16.9 learned state written nightly by tools/settlement (fits), read by BOTH engines; absent or insufficient -> interim behaviour. Its sha256 is stamped into the output.",
+    "path": "contract/method_state.json"
+  },
+  "staking": {
+    "_doc": "Daily single-bet staking plan (tools/staking/plan.py), read by that tool and the report ONLY. Not read by either engine, so it carries no METHOD_VERSION weight. Flat mode (default): flat_pct of bankroll on every STRONG single with ev_gate >= ev_min; SUPPORTED = 0. Kelly mode (auto-enabled only when method_state.json holds a Benter fit with n >= benter.outcomes_min_n AND the learning panel shows Brier skill > kelly_min_brier_skill over >= kelly_min_settled_picks settled picks): stake = kelly_fraction * (c*o-1)/(o-1), capped at kelly_cap_pct per pick; a stake under min_stake_pct is dropped. Both modes: at most max_daily_pct of bankroll per day (best-ranked picks first); at most same_league_full_max full-size stakes per league per day, extras multiplied by same_league_extra_factor.",
+    "default_bankroll": 100,
+    "flat_pct": 0.005,
+    "kelly_fraction": 0.25,
+    "kelly_cap_pct": 0.01,
+    "max_daily_pct": 0.08,
+    "min_stake_pct": 0.001,
+    "same_league_full_max": 3,
+    "same_league_extra_factor": 0.5,
+    "kelly_min_settled_picks": 300,
+    "kelly_min_brier_skill": 0.0
+  },
+  "shrink": {
+    "_doc": "§17.2 shrink of the value probability toward the market. w_k interim = cap; learned w from method_state.shrink when n >= outcomes_min_n (cap lifted when w-1.96se > 0).",
+    "w_cap_default": 0.15,
+    "w_cap_ah": 0.1,
+    "outcomes_min_n": 1500,
+    "classes": ["R", "G", "H", "C", "A"]
+  },
+  "dc12": {
+    "_doc": "§18.5 Double Chance 'Home or Away' (full time) draw-risk screen (checks C1-C9) and slip DC12. Each check is evaluable only when its data exists; pass = no evaluable check fails and >= min_evaluable evaluable.",
+    "odds_min_exclusive": 1.01,
+    "g_min": 0.0,
+    "draw_odds_min": 3.6,
+    "total_lambda_min": 2.5,
+    "fair_over25_min": 0.5,
+    "h2h_last_n": 5,
+    "h2h_min_meetings": 3,
+    "h2h_draws_max": 1,
+    "recent_draws_max": 2,
+    "favourite_fair_min": 0.5,
+    "recent_goals_min": 2.5,
+    "combined_draws_max": 2,
+    "draw_fair_max": 0.28,
+    "fav_fair_max": 0.62,
+    "min_evaluable": 3,
+    "uncapped": true
+  },
+  "goals_consistency": {
+    "_doc": "WP3 goals consistency screen (§4.10, normative-only; the reference profile ignores it). Team Over 1.5 needs the backed side scoring 2+ in >= scored_min of its last window_n games at its venue; match Over 2.5/3.5 needs both scored-rates >= scored_min/window_n and at least one side conceding in >= concede_min (else CONSISTENCY); shippable Unders are vetoed (SLUMP) when pooled season goals/game exceeds pooled recent goals/game by > slump_gap. Short data (< minimums.recent_records_min rows) is na (pass-through, never fail).",
+    "scored_min": 3,
+    "concede_min": 3,
+    "window_n": 5,
+    "slump_gap": 0.8
+  },
+  "team_gates": {
+    "_doc": "WP4+WP7 away-side special bars (§4.11/§8.4, normative-only; the reference profile ignores them). Away Over 1.5/2.5 (tta_o15/tta_o25) ships only when the away side scored 2+ in >= away_over_min_scored of its last 5 away-venue rows, the vote edge >= away_over_min_edge and the booked odds <= away_over_odds_max (else AWAY_FORM). Away DNB (dnb_a) ships only when the Table family is green (when dnb_away_table_agree) and the home side is winless across its last dnb_away_home_winless_n recent rows, any venue/comp (else DNB_HOME_FORM). Double Chance legs on the underdog side (fair < 0.5: shdc_1x/shdc_x2/shdc_12/dc_12/dc_1x/dc_x2) ship only with vote edge >= h2_underdog_min_edge (else H2_UNDERDOG). Short data (< minimums.recent_records_min rows) is na (pass-through, never fail); refused legs stay scored with their reason code.",
+    "away_over_min_scored": 3,
+    "away_over_min_edge": 0.05,
+    "away_over_odds_max": 2.2,
+    "dnb_away_table_agree": true,
+    "dnb_away_home_winless_n": 3,
+    "h2_underdog_min_edge": 0.05
+  },
+  "evidence_groups_extra": {
+    "Draw": {
+      "applies_to": "DC12 only",
+      "counts_in_group_tallies": true
+    }
+  },
+  "rank19": {
+    "_doc": "§19.2/19.6",
+    "km": ["grn", "goal_pref", "-odds", "share", "edge_vote", "p_vote"],
+    "kf": ["grn", "share", "priority", "fair", "edge_vote", "p_vote", "dq"]
+  },
+  "ratings": {
+    "enabled": false,
+    "halflife_days": 90,
+    "cap_margin": 4,
+    "prior_n": 4,
+    "min_n": 50
+  },
+  "proposed": {
+    "_doc": "WP1 proposed wording keys (non-normative). Engines MUST ignore everything under proposed.*.",
+    "banker_overlay": "banker short-price overlay wording (proposed, non-normative)",
+    "ah_tripwire": "asian-handicap tripwire wording (proposed, non-normative)",
+    "lineup": "lineup signal wording (proposed, non-normative)",
+    "discipline": "discipline signal wording (proposed, non-normative)",
+    "squad": "squad signal wording (proposed, non-normative)",
+    "injury": "injury signal wording (proposed, non-normative)",
+    "referee": "referee signal wording (proposed, non-normative)",
+    "weather": "weather signal wording (proposed, non-normative)"
+  }
+}

@@ -292,7 +292,7 @@ export interface EngineSlateRun {
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
-export const ENGINE_DEFAULT_TIMEOUT_MS = 15 * 60_000;
+export const ENGINE_DEFAULT_TIMEOUT_MS = 25 * 60_000;
 export const VERIFIER_DEFAULT_TIMEOUT_MS = 5 * 60_000;
 export const ENGINE_TAIL_BYTES = 4096;
 export const ENGINE_CAUSE_DETAIL_MAX = 300;
@@ -630,7 +630,10 @@ export function contractViolations(slate: unknown): string[] {
       } else if (!MARKET_TYPE_SET.has(mt)) {
         v.push(`${at}: unknown marketType "${mt}"`);
       } else if (MARKET_TYPE_CLASS[mt as MarketType].underLeg) {
-        v.push(`${at}: Under leg "${mt}" on the board (owner rule 2 — pivot, never ship)`);
+        // [§23 / B12] Under 3.5 / Under 4.5 are allowed markets and ship.
+        if (mt !== "under35" && mt !== "under45") {
+          v.push(`${at}: Under leg "${mt}" on the board (owner rule 2 — pivot, never ship)`);
+        }
       }
       const fx = fixtureIdOf(r);
       const prev = seen.get(fx);

@@ -85,10 +85,11 @@ SHORT = _ev("short", [_row("home", 0, 3), _row("away", 0, 2)],
 
 # ── params ───────────────────────────────────────────────────────────────
 def test_params_block_exact_and_version_untouched():
-    assert P["METHOD_VERSION"] == "2026-10-14.2"
+    assert P["METHOD_VERSION"] == "2026-10-15.2"
     assert TG["away_over_min_scored"] == 3
     assert TG["away_over_min_edge"] == 0.05
-    assert TG["away_over_odds_max"] == 2.20
+    # [2026-10-15.1 §23, plan §6.1 item 5 / §4 step 3] the price bar (rule 3) is dropped: key retired.
+    assert "away_over_odds_max" not in TG
     assert TG["dnb_away_table_agree"] is True
     assert TG["dnb_away_home_winless_n"] == 3
     assert TG["h2_underdog_min_edge"] == 0.05
@@ -110,13 +111,14 @@ def test_away_over_sub_gates_fail_independently():
     assert MS.away_over_ok(LOTTERY, "tta_o15", 0.10, 1.90) == (False, MS.AWAY_FORM)
     # Edge fails alone (form passes, price passes).
     assert MS.away_over_ok(STRONG_AWAY, "tta_o15", 0.04, 1.90) == (False, MS.AWAY_FORM)
-    # Price fails alone (form + edge pass).
-    assert MS.away_over_ok(STRONG_AWAY, "tta_o25", 0.10, 2.21) == (False, MS.AWAY_FORM)
+    # [2026-10-15.1 §23] Price is NOT a sub-gate any more (rule 3 dropped, no odds gates): form + edge pass.
+    assert MS.away_over_ok(STRONG_AWAY, "tta_o25", 0.10, 2.21) == (True, None)
+    assert MS.away_over_ok(STRONG_AWAY, "tta_o25", 0.10, 9.99) == (True, None)
 
 
 def test_away_over_boundaries_pass():
     assert MS.away_over_form_ok(STRONG_AWAY) is True
-    # edge == 0.05 and odds == 2.20 are inclusive boundaries.
+    # edge == 0.05 is an inclusive boundary (odds are ignored since 2026-10-15.1).
     assert MS.away_over_ok(STRONG_AWAY, "tta_o15", 0.05, 2.20) == (True, None)
     assert MS.away_over_ok(STRONG_AWAY, "tta_o25", 0.06, 2.20) == (True, None)
 
@@ -265,13 +267,19 @@ def test_team_gate_exclusion_dispatcher():
 
 
 def test_slip_wrapper_refuses_gated_legs():
+    # [2026-10-15.1 §23.5] the seven slips: qualifies() = is_eligible() first, which refuses
+    # team_gate_ok False (item 6). The retired ELITE / RANDOM kinds are replaced by the seven keys.
     from . import directive_select as D
     rec = {"labels": {"goal_rich": False, "senior": True}}
-    live = _cand("x12_h", team_gate_ok=True, team_gate_reason=None)
-    assert D.DS.qualifies("ELITE", live, rec) is True
-    dead = _cand("x12_h", team_gate_ok=False, team_gate_reason="H2_UNDERDOG")
-    assert D.DS.qualifies("ELITE", dead, rec) is False
-    assert D.DS.qualifies("RANDOM", dead, rec) is False
+    live = _cand("tta_o15", cat="Away O/U", side="Over 1.5", type_key="Away O/U Over 1.5",
+                 team_gate_ok=True, team_gate_reason=None)
+    assert D.DS.qualifies("ELITE_BANKERS", live, rec) is True
+    assert D.DS.qualifies("TOP39", live, rec) is True
+    dead = _cand("tta_o15", cat="Away O/U", side="Over 1.5", type_key="Away O/U Over 1.5",
+                 team_gate_ok=False, team_gate_reason="AWAY_FORM")
+    assert D.DS.qualifies("ELITE_BANKERS", dead, rec) is False
+    assert D.DS.qualifies("TOP39", dead, rec) is False
+    assert D.DS.qualifies("GOALS_ONLY", dead, rec) is False
 
 
 def test_choose_normative_drops_refused_reference_keeps():
@@ -282,10 +290,18 @@ def test_choose_normative_drops_refused_reference_keeps():
     norm = D._profile_cfg("normative")
     ch = D.choose(refused, norm, labels)
     assert ch["pick"] is None and ch["reason"] == "NO_MARKET_PASSES"
-    assert ch["closest"]["why_rejected"][-1] == "AWAY_FORM"
     ref = D._profile_cfg("reference")
     ch_ref = D.choose(refused, ref, labels)
     assert ch_ref["pick"] is not None  # reference never reads the stash
+
+
+def test_choose_normative_closest_names_the_team_gate_reason():
+    from . import directive_select as D
+    labels = {"goal_rich": False, "senior": True}
+    refused = [_cand("tta_o15", type_key="Away O/U Over 1.5",
+                     team_gate_ok=False, team_gate_reason="AWAY_FORM")]
+    ch = D.choose(refused, D._profile_cfg("normative"), labels)
+    assert ch["closest"]["why_rejected"][-1] == "AWAY_FORM"
 
 
 def test_score_fixture_reference_has_no_team_gate_keys():

@@ -19,7 +19,7 @@ from tools.oracle_verify.devig import fair_three_way, shin_book, shin_two_way
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-14.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.2"
 
 
 # --- §16.5 Shin ------------------------------------------------------------------
@@ -57,30 +57,24 @@ def test_shin_no_overround_falls_back_to_proportional():
     assert f == [0.5, 0.5] and z == 0.0
 
 
-def test_normative_fair_is_shin_and_dc_from_1x2(norm_derived, P):
-    """Normative fair: two-way Shin per market / AH rung; DC = sum of two Shin 1X2 outcomes."""
-    seen = set()
+def test_normative_fair_is_shin_two_way(norm_derived, P):
+    """Normative fair: two-way Shin per market (§16.5). The 1X2-sum Double Chance and AH-rung fairs
+    belonged to rows that left the live universe (§2 / §1B B1, 2026-10-15.1); every live goal row is a
+    two-way book (or its Goal Bounds complement)."""
+    seen = 0
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
             pr = c["price"]
-            if pr["kind"] == "sum2" and "1X2" not in seen:
-                x12 = r["mk"].get((mt.DC_BOOK[pr["name"]], "")) or {}
-                if all(x12.get(k) for k in ("Home", "Draw", "Away")):
-                    ds = list(x12)
-                    f, _ = shin_book([x12[k] for k in ds])
-                    sf = dict(zip(ds, f))
-                    a, b = mt.DC_PARTS[pr["sel"]]
-                    assert c["fair"] == pytest.approx(sf[a] + sf[b], abs=1e-12)
-                    assert c["fair_method"] == "shin_1x2_sum"
-                    seen.add("1X2")
-            if pr["kind"] == "ah" and "ah" not in seen:
-                _, rung = mt.ladder_lookup(r["ladder"], pr["key"])
-                oh, oa = float(rung["home"]), float(rung["away"])
-                o, op = (oh, oa) if pr["side"] == "home" else (oa, oh)
-                assert c["fair"] == pytest.approx(shin_two_way(o, op), abs=1e-12)
-                assert c["fair_prop"] == pytest.approx((1 / o) / (1 / o + 1 / op), abs=1e-15)
-                seen.add("ah")
-    assert seen == {"1X2", "ah"}
+            if pr["kind"] != "two" or c["fair_method"] != "two_way":
+                continue
+            m = r["mk"][(pr["name"], pr["spec"])]
+            o, op = float(m[pr["sel"]]), float(m[pr["partner"]])
+            assert c["fair"] == pytest.approx(shin_two_way(o, op), abs=1e-12)
+            assert c["fair_prop"] == pytest.approx((1 / o) / (1 / o + 1 / op), abs=1e-15)
+            seen += 1
+    assert seen > 100
+    assert not any(c["price"]["kind"] in ("sum2", "ah") for r in norm_derived["fixtures"]
+                   for c in r.get("cands") or [])
 
 
 # --- §16.7 coherent HT/FT -----------------------------------------------------------
@@ -118,9 +112,10 @@ ALL5 = ["Season", "Recent5", "xG(real)", "H2H", "Table"]
     (["Season", "Recent5", "Table"], ["Season", "Recent5"], [], {"SeasonTable": "neutral", "Recent5": "green"}, False, False),
     # 2 green of 2 applicable groups -> STRONG through the alt rule
     (["Season", "Recent5", "Table"], ["Season", "Recent5", "Table"], [], {"SeasonTable": "green", "Recent5": "green"}, True, False),
-    # 2 green of 3 applicable (H2H neutral) -> neither
+    # 2 green of 3 applicable (H2H neutral) -> SUPPORTED live (§23.10 D2, 2026-10-15.2: >= 2 green,
+    # 0 opposing, neutral groups allowed); before 2026-10-15.2 it was neither
     (["Season", "Recent5", "H2H", "Table"], ["Season", "Recent5", "Table"], [],
-     {"SeasonTable": "green", "Recent5": "green", "H2H": "neutral"}, False, False),
+     {"SeasonTable": "green", "Recent5": "green", "H2H": "neutral"}, False, True),
     # 3 green groups (xG neutral) -> STRONG
     (ALL5, ["Season", "Recent5", "H2H", "Table"], [],
      {"SeasonTable": "green", "Recent5": "green", "H2H": "green", "xG": "neutral"}, True, False),
@@ -150,23 +145,31 @@ def test_supported_requires_all_groups_green_when_not_strong(P):
 
 
 def test_normative_ranks_by_green_groups(norm_derived, P):
+    """§7.3 (2026-10-15.1): the board order is R = tier, then most green groups, highest green share,
+    biggest g, highest p_vote ... (A3 'flags, then edge'); odds appear in no live key."""
+    from tools.oracle_verify.slips7 import rank_key
     for r in norm_derived["ranked"]:
         c = r["pick"]
         assert c["vg"] == len(c["green_groups"]) and c["va"] == len(c["applicable_groups"])
-    prof = resolve_profile(P, "normative")
-    keys = [mt.kf_of(r["pick"], r, prof) for r in norm_derived["ranked"]]
-    assert keys == sorted(keys, reverse=True)
+    keys = [rank_key(r, r["pick"]) for r in norm_derived["ranked"]]
+    assert keys == sorted(keys)
+    flags = [(-k[0], -k[1], -k[2]) for k in keys]
+    assert flags == sorted(flags, reverse=True)
 
 
 # --- §16.2 Context display-only ----------------------------------------------------
 
 def test_context_display_only(norm_derived):
-    shown = 0
+    """§16.2: Context never votes. It is a class-R family (result markets), and 2026-10-15.1 removed every
+    result row from the live universe (§2), so no live candidate even shows it any more."""
+    assert norm_derived["display_only_families"] == ["Context"]
+    n = 0
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
             assert "Context" not in c["applicable"] and "Context" not in c["green"] and "Context" not in c["opposing"]
-            shown += "Context" in c["per_display"]
-    assert shown > 0  # still computed and reported
+            assert c["per_display"] == {} and c["cls"] != "R"
+            n += 1
+    assert n > 0
 
 
 # --- §16.4 recalibration -------------------------------------------------------------
@@ -239,6 +242,7 @@ def evg_derived(sidecar, P):
     """§16.6 gate as a pick gate (benter.ev_gate_picks = true; §19.3 turns it off in the params)."""
     Q = copy.deepcopy(P)
     Q["benter"]["ev_gate_picks"] = True
+    Q["benter"]["ev_gate_source"] = "c"  # §16.6 c-gate under test (§23.10 D3 live default is "auto")
     return mt.derive(sidecar, Q, "normative", NOW)
 
 
@@ -251,7 +255,7 @@ def test_ev_gate_applied_in_derive(evg_derived, P):
             assert c["ev_gate"] == pytest.approx(exp_c * (1 - c["push"]) * c["book_as"]["odds"] + c["push"] - 1, abs=1e-15)
             if c["ev_gate"] < P["gates"]["ev_min"]:
                 neg += 1
-                assert not c["strong"] and not c["supported"] and "EV_NEGATIVE" in c["why_rejected"]
+                assert not c["strong"] and not c["supported"] and "EV" in c["why_rejected"]  # §23.10 D3 code
         if r.get("pick"):
             assert r["pick"]["ev_gate"] >= P["gates"]["ev_min"]
     assert neg > 0
@@ -382,11 +386,13 @@ def test_check_ev_gate_drop(norm_w1_output, sidecar, P_w1, norm_w1_derived):
         pk.pop(k, None)
     Q = copy.deepcopy(P_w1)
     Q["benter"]["ev_gate_picks"] = True  # §16.6 gate on
+    Q["benter"]["ev_gate_source"] = "c"  # the c-gate (live "auto" reads p_vote until Benter is fitted)
     v = checks.verify(slate, sidecar, Q, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == _pick_rec(slate)["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("EV_GATE(") for x in o["reasons"])
-    # §19.3 (params): arithmetic only, no EV_GATE drop
-    v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
+    # §19.3 (gate off): arithmetic only, no EV_GATE drop. §23.10 D3 turned it on in the params.
+    Q["benter"]["ev_gate_picks"] = False
+    v = checks.verify(slate, sidecar, Q, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == _pick_rec(slate)["eventId"])
     assert not any(x.startswith("EV_GATE(") for x in o["reasons"])
 

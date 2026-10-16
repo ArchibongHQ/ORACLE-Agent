@@ -1322,6 +1322,17 @@ export async function sendPuntPrompt(slipIndex: number): Promise<void> {
   );
 }
 
+/** [2026-10-15 — no empty prompts] The 10:00 WAT punt cron used to fire on
+ *  days the board was withheld (engine crash / harness FAIL), producing the
+ *  "Full Board, drop it here" x3 + "0 analysed, 0 actionable" sequence on a
+ *  day with no picks. Call this instead: one honest notice naming the cause. */
+export async function sendBoardWithheldNotice(reason: string): Promise<void> {
+  await sendMessage(
+    `⚠️ *ORACLE — no board today.* ${reason}\n` +
+      `No booking-code prompts will follow until the board is delivered.`
+  );
+}
+
 // ══════════════════════════════════════════════════════════════════════════════
 // Long-poll loop
 // ══════════════════════════════════════════════════════════════════════════════

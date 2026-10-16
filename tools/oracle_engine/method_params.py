@@ -1,0 +1,154 @@
+"""[2026-10-15 contract guard] Validated loader for contract/method_params.json.
+
+WHY THIS MODULE EXISTS
+    The 2026-10-15 outage: an uncommitted working-tree edit renamed
+    ``slips7`` -> ``slips`` and deleted ~180 keys (``gates.odds_min``,
+    ``caps.max_picks``, ``booking.reprice_min_ratio``, ``dc12``, ...).
+    ``directive.py`` read every one of those keys BARE at import time, so
+    the whole Python engine died with ``KeyError: 'odds_min'`` before
+    touching a single fixture: 131 scraped -> 0 analysed, 0 fixtureReports,
+    V-HARNESS V2-STATUS FAIL, 3 empty punt prompts + "0 analysed" summary.
+
+    This module is the single choke point: load + validate + fail LOUD with
+    the exact missing key path, instead of a bare KeyError three imports
+    deep. The worker surfaces ``MethodParamsError`` text in the Telegram
+    alert (see engineSlate.ts ENGINE_CAUSE_DETAIL_MAX), so the owner sees
+    "contract missing gates.odds_min" instead of "0 analysed".
+
+HOW TO ADD/REMOVE A KEY
+    1. Update REQUIRED_PATHS below (dotted path -> expected python type).
+    2. Update contract/method_params.json.
+    3. Update tools/oracle_engine/test_method_params.py APPROVED + mirrors.
+    All three must agree; CI runs the test, production runs this loader.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+
+class MethodParamsError(Exception):
+    """contract/method_params.json is missing or has a missing/mistyped key."""
+
+
+# Dotted path -> expected type(s). Every bare ``_MP["a"]["b"]`` read in
+# directive.py (and every ``P["a"]["b"]`` in oracle_verify) must have an
+# entry here, so a rename/deletion fails HERE with the path named.
+REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
+    "METHOD_VERSION": str,
+    "method_state.path": str,
+    "flags.green_margin": (int, float),
+    "flags.oppose_margin": (int, float),
+    "gates.edge_min": (int, float),
+    "gates.veto_abs_gap": (int, float),
+    "gates.p_min": (int, float),
+    "gates.strong_min_flags": int,
+    "gates.strong_max_opposing": int,
+    "gates.supported_min_applicable": int,
+    "gates.ev_min": (int, float),
+    "gates.pick_edge_on": str,
+    "calibration.H_grid": list,
+    "calibration.rho_grid": list,
+    "calibration.S_grid": list,
+    "calibration.debias_min_n": int,
+    "grid.max_goals": int,
+    "families.recent_n": int,
+    "families.recent_venue_weight": (int, float),
+    "families.season_shrink_k": (int, float),
+    "families.recent_shrink_k": (int, float),
+    "families.h2h_min_meetings": int,
+    "families.h2h_max_years": int,
+    "families.fh_share_prior_weight": (int, float),
+    "families.fh_share_clamp": list,
+    "families.league_mu_shrink_k": (int, float),
+    "families.context_rest_gap_days": int,
+    "minimums.season_games_min": int,
+    "minimums.recent_records_min": int,
+    # §23.10 (2026-10-15.2) owner decisions D1-D4.
+    "minimums.season_required": bool,
+    "gates.supported_min_green": int,
+    "benter.ev_gate_picks": bool,
+    "data_hygiene.recent_max_age_days": int,
+    "data_hygiene.block_entity_mismatch": bool,
+    "data_hygiene.entity_mismatch_rule": str,
+    "benter.ev_gate_source": str,
+    "kickoff.analysis_min_minutes": (int, float),
+    "kickoff.booking_min_minutes": (int, float),
+    "booking.max_rounds": int,
+    "caps.max_picks": int,
+    "goal_rich.slate_mean_min": (int, float),
+    "goal_rich.min_fixtures": int,
+    "disagreement.engine_mismatch_share": (int, float),
+    # §23 (2026-10-15.1) live seven-slip method: profile switch, allow-list,
+    # the seven slips block (renamed from slips7), SOP switch.
+    "seven": bool,
+    "allowed_markets.ids": list,
+    "allowed_markets.corner_prefixes": list,
+    "allowed_markets.total_over_ids": list,
+    "allowed_markets.total_under_ids": list,
+    "slips.kinds": list,
+    "slips.labels": dict,
+    "slips.max_legs": dict,
+    "slips.elite.p_vote_min": (int, float),
+    "sop.direction_rule": bool,
+    # Frozen 2026-10-09 reference profile: every retired key the replay still
+    # reads lives here (plan §4 Step 3).
+    "reference_profile.seven": bool,
+    "reference_profile.odds_min": (int, float),
+    "reference_profile.odds_max": (int, float),
+    "reference_profile.type_cap": int,
+    "reference_profile.corners_line": (int, float),
+    "reference_profile.ah_ladder.min": (int, float),
+    "reference_profile.ah_ladder.max": (int, float),
+    "reference_profile.restricted.markets": list,
+    "reference_profile.bankers.max_legs": int,
+    "reference_profile.slips.bankers.max_legs": int,
+    "reference_profile.slips.goals.max_legs": int,
+    "reference_profile.slips.goalrich.max_legs": int,
+    "reference_profile.slips.long_shots.book_by_default": bool,
+}
+
+
+def _resolve(params: dict[str, Any], path: str) -> Any:
+    node: Any = params
+    for part in path.split("."):
+        if not isinstance(node, dict) or part not in node:
+            raise MethodParamsError(
+                f"contract/method_params.json missing required key '{path}' "
+                f"(absent part '{part}'). Refusing to run with an incomplete "
+                f"method contract rather than crashing mid-board."
+            )
+        node = node[part]
+    return node
+
+
+def load_method_params(path: str | Path) -> dict[str, Any]:
+    """Load + validate the method contract. Raises MethodParamsError."""
+    p = Path(path)
+    try:
+        params = json.loads(p.read_text(encoding="utf-8"))
+    except OSError as err:
+        raise MethodParamsError(f"contract unreadable at {p}: {err}") from err
+    except json.JSONDecodeError as err:
+        raise MethodParamsError(f"contract invalid JSON at {p}: {err}") from err
+    if not isinstance(params, dict):
+        raise MethodParamsError(f"contract at {p} is not a JSON object")
+    problems: list[str] = []
+    for dotted, want in REQUIRED_PATHS.items():
+        try:
+            value = _resolve(params, dotted)
+        except MethodParamsError as err:
+            problems.append(str(err))
+            continue
+        if not isinstance(value, want):
+            problems.append(
+                f"contract key '{dotted}' has type {type(value).__name__}, "
+                f"expected {getattr(want, '__name__', want)}"
+            )
+    if problems:
+        raise MethodParamsError(
+            f"contract/method_params.json failed validation "
+            f"({len(problems)} problem(s)):\n- " + "\n- ".join(problems[:12])
+        )
+    return params

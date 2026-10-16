@@ -26,15 +26,23 @@ def resolve_profile(params: dict, profile: str) -> dict:
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r} (expected one of {PROFILES})")
     if profile == "normative":
+        seven = bool(params.get("seven", False))
         return {
             "name": "normative",
-            "ah_rungs": None,  # every offered rung in [ah_ladder.min, ah_ladder.max]
-            "restricted_pivot": True,
+            # §23 (2026-10-15.1): the live seven-switch. When on, the old odds
+            # windows, banker pools, AH/restricted rows, DC12, eleven/twelve
+            # slips and lowest-odds ranking leave the live path (§7.0).
+            "seven": seven,
+            # Pre-2026-10-15.1 normative only (seven never builds AH rungs or
+            # restricted rows, §23.3): every offered rung in the ladder window.
+            "ah_rungs": None,
+            "restricted_pivot": not seven,
             "extra_markets": True,
             "context_family": True,
-            "rank_key": "normative",
+            "rank_key": "seven" if seven else "normative",
             "supported_fill": True,
-            "type_caps": True,
+            # §23 (2026-10-15.1): no per-market-type cap on the seven slips.
+            "type_caps": False if seven else True,
             "league_mu_group": params["families"]["league_mu_group"],
             "team_name_senior_check": True,
             "goal_rich": "tournament_id",
@@ -53,26 +61,48 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "shrink_to_market": True,
             "ah_class": True,
             # §18 (METHOD_VERSION 2026-10-12.2)
-            "eleven_slips": bool((params.get("slips") or {}).get("eleven", False)),
-            "dc12": isinstance(params.get("dc12"), dict),
+            # §23 (2026-10-15.1): resolved from the `seven` switch alone; the
+            # retired keys (slips.eleven/twelve, dc12, gates.odds_min_goalrich_over)
+            # are never read. seven=False is the pre-2026-10-15.1 normative
+            # profile (2026-10-14.2 switches; no contract carries it any more).
+            "eleven_slips": not seven,
+            "dc12": not seven,
             # §19 (same METHOD_VERSION 2026-10-12.2)
             "identity_votes": (params["recalibration"].get("interim_source") == "identity"),
             "ev_gate_picks": bool(params["benter"].get("ev_gate_picks", True)),
             "strength_gap": bool(params["calibration"].get("kappa_grid")),
-            "odds_floor_goalrich_over": params["gates"].get("odds_min_goalrich_over") is not None,
-            "km_lowest_odds": True,
-            "kf_market_chance": True,
+            # §23 (2026-10-15.1): the goal-rich Over floor is gone live; no
+            # inference from key presence anymore.
+            "odds_floor_goalrich_over": not seven,
+            "km_lowest_odds": False if seven else True,
+            "kf_market_chance": False if seven else True,
             # §19.7: single-pick edge gate and p floor on p_vote
             "pick_edge_on_vote": params["gates"].get("pick_edge_on") == "p_vote",
             # §20 (METHOD_VERSION 2026-10-12.3): twelfth slip CORNERS
-            "corners_slip": bool((params.get("slips") or {}).get("twelve", False))
-            and isinstance((params.get("corners") or {}).get("slip"), dict),
-            # §2.4 (owner 2026-10-14): normative analyses from played>=1.
+            # §23 (2026-10-15.1): corner scoring stays on under `seven`,
+            # independent of the deleted `slips.twelve`.
+            "corners_slip": True,
+            # §2.4 / §23.10 D1 (2026-10-15.2): the SeasonTable group votes only
+            # when both teams have played >= season_games_min (5).
             "season_games_min": params["minimums"]["season_games_min"],
+            # §23.10 D1: live, a missing/thin season table is not INSUFFICIENT_DATA
+            # (only Recent5 is required). Pre-seven normative keeps Season required.
+            "season_required": (bool(params["minimums"].get("season_required", True)) if seven else True),
+            # §23.10 D4 data hygiene (live only).
+            "recent_max_age_days": (int(_hyg(params)["recent_max_age_days"])
+                                    if seven and _hyg(params).get("recent_max_age_days") is not None else None),
+            "block_entity_mismatch": bool(seven and _hyg(params).get("block_entity_mismatch")),
+            # §23.10 D4 (owner 2026-10-15): which entityMismatch flags are real ("level_or_no_overlap"
+            # = level marker on one side only, or no shared token / containment); None = every flag.
+            "entity_mismatch_rule": (_hyg(params).get("entity_mismatch_rule") if seven else None),
+            # §23.10 D3 (owner 2026-10-15): EV gate probability. "auto" = p_vote until method_state
+            # carries a fitted Benter calibration (n >= outcomes_min_n), then c. Pre-seven: c.
+            "ev_gate_source": (str(params["benter"].get("ev_gate_source", "c")) if seven else "c"),
         }
     rp = params["reference_profile"]
     return {
         "name": "reference",
+        "seven": bool(rp.get("seven", False)),
         "ah_rungs": list(rp["ah_rungs"]),
         "restricted_pivot": bool(rp["restricted_pivot"]),
         "extra_markets": bool(rp["extra_markets"]),
@@ -108,7 +138,20 @@ def resolve_profile(params: dict, profile: str) -> dict:
         # §2.4 (owner 2026-10-14): the reference profile pins 5 for the
         # 2026-10-09 replay; normative reads minimums.season_games_min (1).
         "season_games_min": int(rp.get("season_games_min", 5)),
+        # §23.10: the reference profile has no season_required (Season stays
+        # required), no data hygiene.
+        "season_required": True,
+        "recent_max_age_days": None,
+        "block_entity_mismatch": False,
+        "entity_mismatch_rule": None,
+        "ev_gate_source": "c",
     }
+
+
+def _hyg(params: dict) -> dict:
+    """§23.10 D4: the `data_hygiene` block (absent -> {})."""
+    h = params.get("data_hygiene")
+    return h if isinstance(h, dict) else {}
 
 
 def method_state_path(params: dict) -> Path:

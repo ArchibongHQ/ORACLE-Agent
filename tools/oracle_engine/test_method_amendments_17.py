@@ -51,7 +51,7 @@ def ref_run():
 
 
 def test_method_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-14.2"     # §17 kept under WP1 + goal fixes
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-15.2"     # §17 kept under WP1 + goal fixes
     assert SH["classes"] == ["R", "G", "H", "C", "A"]
     assert (SH["w_cap_default"], SH["w_cap_ah"]) == (0.15, 0.1)
     ref = METHOD_PARAMS["reference_profile"]
@@ -121,7 +121,9 @@ def test_interim_day_census(interim_run):
     cen = interim_run["census"]
     assert cen["STRONG"] + cen["SUPPORTED"] + cen["NO_BET"] == cen["analysed"]
     assert set(cen["no_bet_reasons"]) <= set(D.NO_BET_REASONS)
-    assert cen["STRONG"] > 0
+    # §23.10 (2026-10-15.2, D3): the EV-on-c gate is a pick test; under the interim shrink it may
+    # empty the day (10-09: every otherwise-eligible leg has EV_gate < 0), and says so in the census.
+    assert cen["STRONG"] > 0 or cen["ev_gate_killed_fixtures"] > 0
     for r in interim_run["records"]:
         if r["pick"]:
             assert r["pick"]["edge"] == r["pick"]["edge_vote"] >= METHOD_PARAMS["gates"]["edge_min"]
@@ -131,17 +133,15 @@ def test_interim_day_census(interim_run):
 
 # ── §17.2 shrink weights ─────────────────────────────────────────────────────
 def test_class_a_for_every_ah_rung(interim_run):
+    # The helper keeps the AH class mapping (reference_profile.ah_class); the 2026-10-15.1 live profile
+    # scores no AH rung at all (plan §1B B1), so the run-level check becomes "no candidate is class A".
     assert D.shrink_class({"cat": "Asian Handicap", "recal_class": "R"}) == "A"
     assert D.shrink_class({"cat": "Asian Handicap", "recal_class": "R"}, ah_class=False) == "R"
     assert D.shrink_class({"cat": "Over/Under", "recal_class": "G"}) == "G"
     assert D.shrink_class({"cat": "2nd Half - 1X2", "recal_class": "H"}) == "H"
-    ah = [c for r in interim_run["records"] for c in r["candidates"] if c["cat"] == "Asian Handicap"]
-    assert ah
-    for c in ah:
-        assert c["shrink_class"] == "A" and c["w"] == SH["w_cap_ah"]
-        assert c["recal_class"] in ("R", "H")                   # the vote path keeps its §16.4 class
-    other = [c for r in interim_run["records"] for c in r["candidates"] if c["cat"] != "Asian Handicap"]
-    assert all(c["shrink_class"] == c["recal_class"] and c["w"] == SH["w_cap_default"] for c in other)
+    cands = [c for r in interim_run["records"] for c in r["candidates"]]
+    assert cands and not [c for c in cands if c["cat"] == "Asian Handicap"]
+    assert all(c["shrink_class"] == c["recal_class"] and c["w"] == SH["w_cap_default"] for c in cands)
 
 
 def test_interim_weights_and_stamp(interim_run):
@@ -195,10 +195,12 @@ def test_reference_profile_has_no_section_17(ref_run):
 # ── §17.3 slips (superseded in the normative profile by the §18 eleven slips) ─
 # The run-level slip checks moved to test_method_amendments_18.py; the §17.3 helpers stay locked here.
 def test_slip_caps():
+    # Reference-profile helper (the five pre-2026-10-15 slips): old slip settings live at reference_profile.*
+    ref = METHOD_PARAMS["reference_profile"]
     lim = D.slip_limits(True)
-    assert lim == {"BANKERS": METHOD_PARAMS["slips"]["bankers"]["max_legs"],
-                   "GOALS": METHOD_PARAMS["slips"]["goals"]["max_legs"],
-                   "GOALRICH": METHOD_PARAMS["slips"]["goalrich"]["max_legs"],
+    assert lim == {"BANKERS": ref["bankers"]["max_legs"],
+                   "GOALS": ref["slips"]["goals"]["max_legs"],
+                   "GOALRICH": ref["slips"]["goalrich"]["max_legs"],
                    "ACCA39": METHOD_PARAMS["caps"]["max_picks"], "FULL": None}
     # owner 2026-10-12: GOALS / GOALRICH are capped only by the 39-leg booking-code limit
     assert lim["GOALS"] == lim["GOALRICH"] == METHOD_PARAMS["caps"]["max_picks"] == 39
@@ -211,28 +213,33 @@ def test_goal_market_predicate():
         assert not D.is_goal_market(mid), mid
 
 
+#: The per-type cap is a reference-profile primitive (``reference_profile.type_cap``); the seven slips
+#: have no per-type cap (plan §1B B3), so these unit tests drive ``cap_walk`` with a hand-built cfg.
+_CAP_CFG = dict(type_caps=True, goal_uncapped=True)
+_TYPE_CAP = METHOD_PARAMS["reference_profile"]["type_cap"]
+
+
 def test_goal_bounds_bookings_are_goal_markets():
     """Spec 17.3 lists Goal Bounds as goal markets (exempt from the per-type cap). A Goal Bounds booking is
     the O/U candidate at the better Goal Bounds price (5.5), so the booked market name decides, not only the id."""
     assert D.is_goal_market("ou_o25", "Goal Bounds") and D.is_goal_market("tth_o05", "Goal Bounds - Home")
     assert D.is_goal_market("orh25", "Goal Bounds - Away") and D.is_goal_market("gb_match_3_5")
     assert not D.is_goal_market("orh25", "Home Team Or Over X.5") and not D.is_goal_market(None, None)
-    cfg = D._profile_cfg("normative")
     rec = dict(eventId="e")
     gb = [(rec, dict(cap_type="Goal Bounds|", market_id="odd_id", book_as=dict(market_name="Goal Bounds"))) for _ in range(20)]
     other = [(rec, dict(cap_type="Odd|", market_id="odd_id", book_as=dict(market_name="Something Else"))) for _ in range(20)]
-    assert len(D.cap_walk(gb, 39, cfg)) == 20
-    assert len(D.cap_walk(other, 39, cfg)) == METHOD_PARAMS["caps"]["max_same_market_per_slip"]
+    assert len(D.cap_walk(gb, 39, _CAP_CFG)) == 20
+    assert len(D.cap_walk(other, 39, _CAP_CFG)) == _TYPE_CAP
 
 
 def test_cap_walk_goal_markets_exempt():
-    cfg = D._profile_cfg("normative")
     rec = dict(eventId="e")
     goal = [(rec, dict(cap_type="Over/Under|total=2.5", market_id="ou_o25")) for _ in range(20)]
     other = [(rec, dict(cap_type="Draw No Bet|", market_id="dnb_h")) for _ in range(20)]
-    assert len(D.cap_walk(goal, 39, cfg)) == 20
-    assert len(D.cap_walk(other, 39, cfg)) == METHOD_PARAMS["caps"]["max_same_market_per_slip"]
+    assert len(D.cap_walk(goal, 39, _CAP_CFG)) == 20
+    assert len(D.cap_walk(other, 39, _CAP_CFG)) == _TYPE_CAP
     assert len(D.cap_walk(goal, 39, D._profile_cfg("reference"))) == 20      # reference: no type caps at all
+    assert len(D.cap_walk(other, 39, D._profile_cfg("reference"))) == 20
 
 
 def test_slips_meta_arithmetic_by_hand():
@@ -256,7 +263,9 @@ def test_records_carry_green_groups(interim_run):
             assert isinstance(c["green_groups"], list)
         if r["no_bet"] and r["no_bet"]["closest_candidate"]:
             cc = r["no_bet"]["closest_candidate"]
-            assert "green_groups" in cc and {"p_vote", "w", "shrink_class"} <= set(cc)
+            # 2026-10-15.1 (§7.4 _choose_seven): the closest-candidate summary carries the vote fields,
+            # not the shrink weight / class.
+            assert "green_groups" in cc and {"p_vote", "edge_vote"} <= set(cc)
 
 
 # ── directive_audit: value gates on p_val, vote checks on p_vote ─────────────

@@ -1085,6 +1085,9 @@ def test_green_group_section_without_a_file_says_not_enough_results(tmp_path):
 
 def test_self_audit_exempts_goal_markets_from_the_per_type_cap():
     # [§17.3] caps.goal_markets_uncapped: 3 x 14 legs of one goal market type are fine ...
+    # [2026-10-15.1] caps.max_same_market_per_slip / goal_markets_uncapped were deleted from the live
+    # contract (only the retired eleven-slip files still use them), so this historical-file behaviour is
+    # pinned with the frozen 2026-10-14.2 values instead of the live params.
     def build(contract):
         method = _load(f"method_{DATE}.json")
         for r in method["records"]:
@@ -1092,7 +1095,9 @@ def test_self_audit_exempts_goal_markets_from_the_per_type_cap():
                 if c:
                     c["contract_market_type"], c["cap_type"] = contract, "one-type"
         method["slips"]["FULL"] = method["slips"]["FULL"] * 3
-        return _model(method)
+        P = rd.load_params()
+        P["caps"] = {**P.get("caps", {}), "max_same_market_per_slip": 12, "goal_markets_uncapped": True}
+        return rd.build_model(_load(f"slate_{DATE}.json"), method, None, None, P, DATE)
 
     assert "cap_per_type" not in _fail_ids(build("over25"))
     assert "cap_per_type" not in _fail_ids(build("gb_match_3_5"))

@@ -176,7 +176,10 @@ engine modules). Verified locations — check a path before citing it:
 | `packages/runtime/src/pipelineAlerts.ts` | the four `[pipeline][ALERT]` conditions (incl. "board size exactly 39 three days running" — the R1 padding smell). **Built, not wired** |
 | `packages/runtime/src/goldenReplay.ts` | the frozen 2026-10-02 capture + `buildGoldenIndex`; wired via `pnpm replay:golden` |
 
-### Selection Policy v3 (replaces the fixed bars)
+### Selection Policy v3 (replaces the fixed bars; historical for live runs)
+
+**Current method (METHOD_VERSION 2026-10-15.1).** Live picks no longer use the Value/Banker tracks or the odds bands below. Only 17 market families are analysed and picked, and each market must pass its own checklist (SOP screens). Picks are ranked by green flags, then edge, with no odds in the ranking key. Seven slips are built (Elite / Bankers, Top best 39, BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs), each a maximum and never padded. There are no odds gates at booking. The only pick-time price floor is above 1.25, for Over 1.5, Home Over 0.5 and Away Over 0.5. Spec: `docs/method/ORACLE_METHOD.md` §23. The table below is the 2026-10-02 to 2026-10-14 record; its odds-band rows (`MIN_SHIPPABLE_ODDS`, `VALUE_ODDS_*`, `BANKER_ODDS_*`) no longer gate live picks.
+
 
 `selectionV3.ts` replaced the old selection wholesale. Every owner decision is
 one exported constant, so a reviewer changes a parameter without reading

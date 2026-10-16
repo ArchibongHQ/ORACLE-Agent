@@ -3281,6 +3281,7 @@ export function sideOfMarket(mt: string): "home" | "away" | "neutral" {
     s === "dnb_home" ||
     s.startsWith("ah_home_") ||
     s.startsWith("team_home_") ||
+    s.startsWith("corners_home_") ||
     s === "home_either_half" ||
     s === "home_or_over25" ||
     s === "home_or_under25" ||
@@ -3297,6 +3298,7 @@ export function sideOfMarket(mt: string): "home" | "away" | "neutral" {
     s === "dnb_away" ||
     s.startsWith("ah_away_") ||
     s.startsWith("team_away_") ||
+    s.startsWith("corners_away_") ||
     s === "away_either_half" ||
     s === "away_or_over25" ||
     s === "away_or_under25" ||

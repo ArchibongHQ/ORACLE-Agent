@@ -1,0 +1,516 @@
+"""[§23] Tests for the report of the seven slips (METHOD_VERSION 2026-10-15.1).
+
+The report must draw a seven-slip method file: the seven slips in the owner's order, allowed
+markets only, no odds-band text, no "Restricted markets and pivots" section, an Opus badge on
+each reviewed leg, the booked price and its drift when a booking file names them, and the failed
+rule checks of a closest market. An older (five or eleven slip) file must draw as it did.
+
+The method file is built from the frozen normative fixture: the picks are re-pointed to allowed
+markets, the seven slips are cut by simple, deterministic rules, in the shape of
+`tools/oracle_engine/directive_slips.py`.
+
+Run: python -m pytest tools/test_render_directive_seven.py -q --basetemp=.tmp/pytest_tmp_rt23 -p no:cacheprovider
+"""
+import copy
+import json
+import math
+import pathlib
+import re
+import subprocess
+import sys
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+SCRIPTS = REPO / "packages" / "runtime" / "scripts"
+RENDERER = SCRIPTS / "render_top39_html.py"
+FIXTURES = REPO / "packages" / "runtime" / "test" / "fixtures" / "directive_render" / "normative"
+DATE = "2026-10-09"
+
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(REPO))
+import render_directive as rd  # noqa: E402
+
+SEVEN = rd.SLIP_ORDER_SEVEN
+LABELS = ["Elite / Bankers", "Top best 39", "BTTS/GG", "Goals", "Corners", "Morning kickoffs", "Evening kickoffs"]
+
+#: market id -> (cat, side, type_key, contract type, market_name, specifier, selection_desc)
+TEMPLATES = {
+    "ou_o25": ("Over/Under", "Over 2.5", "Over/Under Over 2.5", "over25", "Over/Under", "total=2.5", "Over 2.5"),
+    "ou_u35": ("Over/Under", "Under 3.5", "Over/Under Under 3.5", "under35", "Over/Under", "total=3.5", "Under 3.5"),
+    "btts_yes": ("GG/NG", "Yes", "GG/NG Yes", "btts_yes", "GG/NG", "", "Yes"),
+    "ou_o2": ("Over/Under", "Over 2", "Over/Under Over 2", "over20", "Over/Under", "total=2", "Over 2"),
+    "tth_o05": ("Home O/U", "Over 0.5", "Home O/U Over 0.5", "team_home_over05", "Home O/U", "total=0.5", "Over 0.5"),
+    "bhu15_no": ("Both Halves Under 1.5", "No", "Both Halves Under 1.5 No", "bh_under15_no",
+                 "Both Halves Under X.5", "total=1.5", "No"),
+}
+ROTATION = list(TEMPLATES)
+
+
+def _load(name):
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def _leg(rec, c, g=None):
+    groups = c.get("groups") or {}
+    return {
+        "eventId": rec["eventId"],
+        "type_key": c["type_key"],
+        "market_id": c["market_id"],
+        "cap_type": c.get("cap_type"),
+        "tier": "STRONG",
+        "odds": c["odds"],
+        "fair": c["fair"],
+        "p": c["p"],
+        "p_vote": c.get("p_vote", c["p"]),
+        "g": c.get("edge_vote", c["edge"]) if g is None else g,
+        "kickoff_utc": rec.get("kickoff_utc"),
+        "book_as": dict(c.get("book_as") or {}),
+        "green_groups": list(c.get("green_groups") or []),
+        "opposing_groups": list(c.get("opposing_groups") or []),
+        "applicable_groups": list(groups.keys()),
+        "analyst": dict(c.get("analyst") or {}),
+    }
+
+
+def _corner_candidate(rec):
+    base = copy.deepcopy(rec["pick"])
+    for k in ("rank", "slips", "booking", "tier", "pivot", "eventId", "ah"):
+        base.pop(k, None)
+    base.update(
+        market_id="cor_h_o35", cat="Home Team Total Corners", side="Over 3.5",
+        type_key="Home Team Total Corners Over 3.5", cap_type="Home Team Total Corners|total=3.5",
+        market_name="Home Team Total Corners", specifier="total=3.5", selection_desc="Over 3.5",
+        contract_market_type="corners_home_over_3_5", odds=1.62, fair=0.58, p=0.64, p_vote=0.7,
+        edge=0.12, edge_vote=0.12, game_state_ok=True,
+        book_as={"market_name": "Home Team Total Corners", "specifier": "total=3.5", "selection_desc": "Over 3.5", "odds": 1.62},
+        groups={"Recent5": "green", "SeasonTable": "green"}, green_groups=["Recent5", "SeasonTable"],
+        opposing_groups=[],
+    )
+    return base
+
+
+def make_seven(m, with_stray=True):
+    """Turn the five-slip fixture into a seven-slip method file (in place)."""
+    picks = [r for r in m["records"] if r["status"] == "PICK"]
+    # one pick stays a market the seven slips do not allow: the report must hide it and the audit must say so
+    stray = picks[-1] if with_stray else None
+    body = picks[:-1] if with_stray else picks
+    for i, rec in enumerate(body):
+        mid = ROTATION[i % len(ROTATION)]
+        cat, side, tk, ct, mname, spec, sel = TEMPLATES[mid]
+        p = rec["pick"]
+        p.update(
+            market_id=mid, cat=cat, side=side, type_key=tk, contract_market_type=ct, cap_type=f"{cat}|{spec}",
+            market_name=mname, specifier=spec, selection_desc=sel, pivot=None, ah=None,
+            book_as={"market_name": mname, "specifier": spec, "selection_desc": sel, "odds": p["odds"]},
+            ev_gate_applies=False, floor_ok=True, direction_ok=True,
+        )
+        p.update(sop_ok=True, sop_reasons=[], sop_detail={"verdicts": {"EMPIRICAL": "pass"}})
+        rec.setdefault("candidates", []).append(copy.deepcopy(p))
+    # a corner candidate on the first pick's record (in `candidates`, as the engine writes it)
+    corner = _corner_candidate(picks[0])
+    picks[0]["candidates"].append(corner)
+
+    def hour(r):
+        return int(r["kickoff_utc"][11:13])
+
+    def green_all(c):
+        g = c.get("groups") or {}
+        return len(g) >= 2 and len(c.get("green_groups") or []) == len(g) and not c.get("opposing_groups")
+
+    legs = {k: [] for k in SEVEN}
+    for rec in body:
+        c = rec["pick"]
+        leg = _leg(rec, c)
+        lab = rec.get("labels") or {}
+        if green_all(c) and c["p"] >= 0.7 and leg["g"] >= 0.05 and lab.get("senior") and not lab.get("thin"):
+            legs["ELITE_BANKERS"].append(leg)
+        legs["TOP39"].append(leg)
+        if c["market_id"] == "btts_yes":
+            legs["BTTS_GG"].append(leg)
+        if c["market_id"] != "btts_yes":
+            legs["GOALS_ONLY"].append(leg)
+        if 10 <= hour(rec) < 14:
+            legs["MORNING_KO"].append(leg)
+        if hour(rec) >= 14:
+            legs["EVENING_KO"].append(leg)
+    legs["CORNERS_OVER"].append(_leg(picks[0], corner))
+    # the stray (not allowed) pick sits on the Top best 39 slip: the report must hide it
+    if stray is not None:
+        legs["TOP39"].append(_leg(stray, stray["pick"]))
+    m["slips"] = legs
+    m["slips_meta"] = {
+        k: {"max_legs": 15 if k == "ELITE_BANKERS" else 39, "label": LABELS[i], "legs": len(v), "n_legs": len(v),
+            "fair_joint": math.prod(x["fair"] for x in v) if v else None,
+            "p_joint": math.prod(x["p"] for x in v) if v else None,
+            "total_odds": math.prod(x["odds"] for x in v) if v else None, "description": "test",
+            "book_by_default": True}
+        for i, (k, v) in enumerate(legs.items())
+    }
+    m["METHOD_VERSION"] = "2026-10-15.1"
+    m["seven"] = True
+    m.setdefault("method", {}).update(seven=True, eleven_slips=False, dc12=False, ev_gate_picks=True)
+    # NO_BET records: no pivot reason in a seven-slip file; two get a closest market
+    nb = [r for r in m["records"] if r["status"] == "NO_BET" and r.get("no_bet", {}).get("closest_candidate")]
+    for r in m["records"]:
+        if r.get("no_bet", {}) and r["no_bet"].get("reason") == "RESTRICTED_NO_PIVOT":
+            r["no_bet"]["reason"] = "NO_MARKET_PASSES"
+    allowed, stray_nb = nb[0], nb[1]
+    row = copy.deepcopy(picks[1]["pick"])
+    for k in ("rank", "slips", "booking", "tier", "eventId"):
+        row.pop(k, None)
+    allowed["candidates"] = [row]
+    allowed["no_bet"]["closest_candidate"] = {
+        "cat": row["cat"], "side": row["side"], "type_key": row["type_key"], "odds": row["odds"],
+        "fair": row["fair"], "p": row["p"], "edge": row["edge"], "green": [], "opposing": [], "applicable": [],
+        "why_rejected": ["FLAGS(1 of 3)", "EMPIRICAL", "LOW_SCORING", "PICK_FLOOR(<=1.25)"],
+        "groups": {"SeasonTable": "green", "Recent5": "neutral", "H2H": "neutral"},
+        "green_groups": ["SeasonTable"],
+    }
+    # the other closest candidate names a market that the seven slips do not allow
+    stray_nb["no_bet"]["closest_candidate"]["why_rejected"] = ["P(<0.50)"]
+    m["analyst"] = {
+        "status": "partial", "reviewed": 2,
+        "verdicts": {
+            f"{picks[1]['eventId']}|{picks[1]['pick']['type_key']}": {"action": "DOWNGRADE", "reason": "the home side keeps blanking"},
+            f"{picks[2]['eventId']}|{picks[2]['pick']['type_key']}": {"action": "KEEP", "reason": "both attacks are live"},
+        },
+    }
+    m["_stray"] = stray["eventId"] if stray is not None else None
+    m["_closest_allowed"] = allowed["eventId"]
+    m["_closest_stray"] = stray_nb["eventId"]
+    m["_closest_stray_tk"] = stray_nb["no_bet"]["closest_candidate"]["type_key"]
+    return m
+
+
+def _verify(m):
+    """A verifier verdict file for the seven-slip picks (all PASS)."""
+    rows = [{"eventId": r["eventId"], "market": r["pick"]["type_key"], "verdict": "PASS", "reasons": []}
+            for r in m["records"] if r["status"] == "PICK"]
+    base = _load(f"verify_{DATE}.json")
+    base.update(picks=rows, summary={"total": len(rows), "PASS": len(rows), "DROP": 0, "SAFETY_ONLY": 0},
+                METHOD_VERSION=m["METHOD_VERSION"], engine_METHOD_VERSION=m["METHOD_VERSION"], alerts=[],
+                all_checks_pass=True)
+    return base
+
+
+def _booking(m):
+    """Elite / Bankers booked with every leg: the first leg moved from 1.50 to 1.425 (-5%)."""
+    legs = m["slips"]["ELITE_BANKERS"] or m["slips"]["TOP39"][:2]
+    out = []
+    for i, x in enumerate(legs):
+        live = round(x["odds"] * 0.95, 4) if i == 0 else x["odds"]
+        out.append({"eventId": x["eventId"], "typeKey": x["type_key"], "odds": live, "oddsAnalysed": x["odds"],
+                    "oddsLive": live, "drift": live / x["odds"] - 1})
+    t = {"kind": "ELITE_BANKERS", "label": "Elite / Bankers", "code": "ELT777", "legCount": len(out),
+         "totalOdds": math.prod(x["odds"] for x in out), "legs": out}
+    return {"date": DATE, "codes": {"ELITE_BANKERS": {"code": "ELT777", "legCount": len(out), "totalOdds": t["totalOdds"]}},
+            "tickets": [t]}
+
+
+def _model(mutate=None, booking=None, with_stray=True):
+    m = make_seven(_load(f"method_{DATE}.json"), with_stray=with_stray)
+    if mutate:
+        mutate(m)
+    b = booking(m) if booking else None
+    model = rd.build_model(_load(f"slate_{DATE}.json"), m, _verify(m), b, rd.load_params(), DATE)
+    model["stakes"] = None
+    model["outcomes"] = []
+    return model, m
+
+
+def _text(html):
+    return re.sub(r"\s+", " ", rd.visible_text(html))
+
+
+@pytest.fixture(scope="module")
+def board():
+    model, m = _model(booking=_booking)
+    html = rd.render_page(model)
+    return {"model": model, "m": m, "html": html, "text": _text(html)}
+
+
+@pytest.fixture(scope="module")
+def clean():
+    """The same file without the stray (not allowed) pick: its page must name no other market."""
+    model, m = _model(booking=_booking, with_stray=False)
+    html = rd.render_page(model)
+    return {"model": model, "m": m, "html": html, "text": _text(html)}
+
+
+# ── detection, labels, keys ──────────────────────────────────────────────────
+
+def test_the_seven_slips_are_detected_before_the_older_sets():
+    assert len(SEVEN) == 7
+    assert rd.slip_kinds({"slips": {k: [] for k in SEVEN}}) == SEVEN
+    assert rd.slip_kinds({"slips": {}, "slips_meta": {"CORNERS_OVER": {}}}) == SEVEN
+    assert rd.slip_kinds({"seven": True, "slips": {}}) == SEVEN
+    assert rd.slip_kinds({"method": {"seven": True}, "slips": {}}) == SEVEN
+    # older files keep their sets
+    assert rd.slip_kinds({"slips": {k: [] for k in rd.SLIP_ORDER_ELEVEN}}) == rd.SLIP_ORDER_ELEVEN
+    assert rd.slip_kinds({"slips": {k: [] for k in rd.SLIP_ORDER}}) == rd.SLIP_ORDER
+    assert rd.slip_kinds(None) == rd.SLIP_ORDER
+
+
+def test_labels_are_the_owners_names_in_the_owners_order():
+    assert [rd.SLIP_LABELS_SEVEN[k] for k in SEVEN] == LABELS
+    assert [rd.slip_labels_of(SEVEN)[k] for k in SEVEN] == LABELS
+    # the older kind labels are kept for old reports
+    assert rd.SLIP_LABELS_ELEVEN["CORNERS"] == "Corners Only" and rd.slip_labels_of(["GOALS"])["GOALS"] == "Goals"
+
+
+def test_slip_key_reads_the_seven_names_and_labels():
+    for k, lab in zip(SEVEN, LABELS):
+        assert rd.slip_key(k, True) == k and rd.slip_key(k) == k
+        assert rd.slip_key(f"{lab} (12)", True) == k
+    # the old reading is unchanged without the flag
+    assert rd.slip_key("Corners Only (3)") == "CORNERS" and rd.slip_key("Morning kickoffs 10:00-14:00 UTC") == "MORNING"
+
+
+def test_market_labels_of_the_allowed_markets():
+    ml = lambda tk: rd.market_label(tk, True)  # noqa: E731
+    assert ml("GG/NG Yes") == "BTTS / GG"
+    assert ml("Over/Under Over 2") == "Asian Over 2" and ml("Over/Under Over 3") == "Asian Over 3"
+    assert ml("Over/Under Over 1.5") == "Over 1.5" and ml("Over/Under Under 3.5") == "Under 3.5"
+    assert ml("Home O/U Over 0.5") == "Home Over 0.5" and ml("Away O/U Over 1.5") == "Away Over 1.5"
+    assert ml("Home Team Or Over Home or Over 2.5") == "Home or Over 2.5"
+    assert ml("Corners - Over/Under Over 9.5") == "Total Corners Over 9.5"
+    assert ml("Home Team Total Corners Over 3.5") == "Home Corners Over 3.5"
+    assert ml("Away Team Total Corners Over 6.5") == "Away Corners Over 6.5"
+    # an older file keeps its labels
+    assert rd.market_label("GG/NG Yes") == "GG/NG Yes" and rd.market_label("Over/Under Over 2") == "Over/Under Over 2"
+
+
+# ── the page ─────────────────────────────────────────────────────────────────
+
+def test_the_seven_slips_are_drawn_in_order_one_code_row_each(board):
+    html = board["html"]
+    assert [re.search(r'data-slip="(\w+)"', r).group(1) for r in re.findall(r"<tr data-slip=[^>]*>", html)] == list(SEVEN)
+    pos = [board["text"].index(lab) for lab in LABELS]
+    assert pos == sorted(pos), "the labels appear in the owner's order"
+    row = re.search(r'<tr data-slip="ELITE_BANKERS".*?</tr>', html, re.S).group(0)
+    assert "ELT777" in row
+    empty = re.search(r'<tr data-slip="MORNING_KO".*?</tr>', html, re.S).group(0)
+    assert "no qualifying legs today" in _text(empty) or "no code yet" in _text(empty)
+
+
+def test_no_old_slip_names_and_no_odds_band_text(clean):
+    text, html = clean["text"], clean["html"]
+    for old in ("Elite Gate", "Goals rich", "Over 1.5 and Asian Over 2.0", "Insurance", "Long shots", "Random draw",
+                "Goals favourites", "Double Chance Home or Away", "Draw-risk screen", "Corners Only", "39-acca",
+                "Full board", "Shortest-priced", "optional long shot", "Banker selection"):
+        assert old not in text, old
+    for old_key in ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS", "RANDOM",
+                    "GOALS_FAV", "DC12", "CORNERS", "BHU15_NO", "BANKERS", "ACCA39", "FULL"):
+        assert f'data-slip="{old_key}"' not in html, old_key
+    # no odds-band prose, no band table, no banker badge, no odds limit on any slip note
+    assert 'id="odds"' not in html and "Odds of the selections" not in text and "odds band" not in text.lower()
+    assert "Lower odds in the same match" not in text and "Settled results by odds" not in text
+    assert ">banker<" not in html
+    assert not re.search(r"odds (are )?(of )?[\d.]+ (or less|to [\d.]+)", text)
+    assert "odds limit" not in text.replace("have no odds limit", "")
+
+
+def test_the_restricted_and_pivot_section_is_hidden(clean):
+    html, text = clean["html"], clean["text"]
+    assert 'id="pivots"' not in html and 'href="#pivots"' not in html
+    assert "Restricted markets and pivots" not in text and "moved to Asian Handicap" not in text
+    assert "Asian Handicap" not in text and "Restricted" not in text
+    assert rd.render_pivots(clean["model"]) == ""
+    assert rd.render_odds_profile(clean["model"]) == ""
+    # the RESTRICTED_NO_PIVOT tile is gone from the no-selection counts
+    assert "No Asian Handicap line took its place" not in text
+
+
+def test_only_allowed_markets_are_shown_and_the_audit_names_the_hidden_row(board):
+    m, model = board["m"], board["model"]
+    stray = m["_stray"]
+    assert [r["eventId"] for r in model["picks"] if r["eventId"] == stray] == []
+    for k in SEVEN:
+        assert all(l["eventId"] != stray for l in model["slips"][k])
+    assert len(model["hidden_not_allowed"]) == 2          # the pick and its Top best 39 leg
+    audit = {i["id"]: i for i in rd.self_audit(model)}
+    assert audit["allowed_markets"]["ok"] is False and "2 failures" in audit["allowed_markets"]["detail"]
+    assert board["text"].count("Double Chance") == 0 and "Draw No Bet" not in board["text"]
+    assert "Asian Handicap" not in board["text"].replace("Asian Handicap Away (+1.5)", "")  # only the audit names the hidden row
+
+
+def test_the_self_audit_has_the_seven_slip_items_and_no_odds_or_type_cap_item(clean):
+    ids = [i["id"] for i in rd.self_audit(clean["model"])]
+    for want in ("allowed_markets", "one_per_fixture", "slip_sizes", "flags", "value_gates", "kickoff",
+                 "slip_rules", "board_is_top39", "direction", "census"):
+        assert want in ids, want
+    for gone in ("restricted", "cap_per_type", "ev_gate", "dc12_screen", "supported_scope", "bankers", "board_is_acca"):
+        assert gone not in ids, gone
+    audit = {i["id"]: i for i in rd.self_audit(clean["model"])}
+    for ok in ("allowed_markets", "one_per_fixture", "slip_sizes", "flags", "value_gates", "slip_rules", "board_is_top39",
+               "direction", "census"):
+        assert audit[ok]["ok"], audit[ok]
+
+
+def test_the_opus_badge_shows_on_the_leg_the_summary_row_and_the_card(board):
+    html, text, m = board["html"], board["text"], board["m"]
+    assert "Opus: DOWNGRADE — the home side keeps blanking" in text
+    assert "Opus: KEEP — both attacks are live" in text
+    assert "Opus review" in text and "Opus 5.5 review: reviewed 2 of" in text
+    assert "The legs it did not read shipped without the Opus check" in text
+    # the verdict key is "<eventId>|<type_key>"
+    p1 = [r for r in board["model"]["picks"] if r["pick"]["type_key"] and f"{r['eventId']}|{r['pick']['type_key']}" in m["analyst"]["verdicts"]]
+    assert p1
+    summary = re.search(r'<section class="panel" id="summary">.*?</section>', html, re.S).group(0)
+    assert "Opus: DOWNGRADE" in summary
+    assert "Opus: DOWNGRADE" in re.search(r'<section class="panel" id="cards">.*?</section>', html, re.S).group(0)
+    # a leg with no verdict shows a dash in the Opus column, never a badge
+    assert rd.opus_chip(board["model"], "sr:match:none", "x") == ""
+
+
+def test_the_opus_verdict_is_read_from_the_leg_when_the_map_has_none():
+    model, m = _model(mutate=lambda x: x.update(analyst={"status": "on", "reviewed": 1, "verdicts": {}}))
+    assert rd.opus_chip(model, "e1", "t", {"analyst": {"action": "VETO", "reason": "dead rubber"}}) .count("Opus: VETO — dead rubber") == 1
+    assert rd.opus_chip(model, "e1", "t", {"analyst": {}}) == ""
+    assert "Opus 5.5 review: reviewed 1 of" in _text(rd.render_codes(model))
+
+
+def test_the_opus_line_says_off_and_unavailable():
+    off, _ = _model(mutate=lambda x: x.update(analyst={"status": "off", "reviewed": 0, "verdicts": {}}))
+    assert "The Opus review is off for this board." in _text(rd.render_codes(off))
+    un, _ = _model(mutate=lambda x: x.update(analyst={"status": "unavailable", "reviewed": 0, "verdicts": {}}))
+    t = _text(rd.render_codes(un))
+    assert "Opus 5.5 review: not available." in t and "The legs it did not read shipped without the Opus check" in t
+
+
+def test_the_opus_line_does_not_claim_a_review_that_reviewed_nothing():
+    z, _ = _model(mutate=lambda x: x.update(analyst={"status": "on", "reviewed": 0, "shortlisted": 36, "verdicts": {}}))
+    t = _text(rd.render_codes(z))
+    assert "reviewed 0 of 36 legs" in t and "The legs it did not read shipped without the Opus check" in t
+    assert "review ran" not in t
+    full, _ = _model(mutate=lambda x: x.update(analyst={"status": "on", "reviewed": 5, "shortlisted": 5, "verdicts": {}}))
+    t = _text(rd.render_codes(full))
+    assert "reviewed 5 of 5 legs" in t and "did not read every leg" not in t
+
+
+def test_the_slip_legs_table_has_booked_price_and_drift_columns(board):
+    html = board["html"]
+    block = re.search(r'<details class="slip-legs" id="slip-ELITE_BANKERS">.*?</details>', html, re.S).group(0)
+    assert "<th class=\"n\">Booked @</th>" in block and "<th class=\"n\">Drift %</th>" in block and "<th>Opus review</th>" in block
+    rows = re.findall(r"<tr><td class=\"cell n\" data-label=\"#\">.*?</tr>", block, re.S)
+    first = rows[0]
+    legs = board["m"]["slips"]["ELITE_BANKERS"] or board["m"]["slips"]["TOP39"][:2]
+    cell = lambda r, lab: re.search(rf'data-label="{re.escape(lab)}">(.*?)</td>', r, re.S).group(1)  # noqa: E731
+    assert cell(first, "Booked @") == rd.num(round(legs[0]["odds"] * 0.95, 4))
+    assert cell(first, "Drift %") == "-5.0%"
+    assert cell(rows[1], "Drift %") == "+0.0%" if len(rows) > 1 else True
+    # a slip without a booking shows dashes
+    top = re.search(r'<details class="slip-legs" id="slip-TOP39">.*?</details>', html, re.S).group(0)
+    r0 = re.findall(r"<tr><td class=\"cell n\" data-label=\"#\">.*?</tr>", top, re.S)[0]
+    assert cell(r0, "Booked @") == "—" and cell(r0, "Drift %") == "—"
+    # the summary table keeps its 8 sortable columns
+    assert len(re.findall(r"<th[^>]*data-sort=", html)) == 8
+
+
+def test_booked_price_reads_the_live_price_and_the_drift():
+    info = {"e1": [{"typeKey": "A", "oddsAnalysed": 2.0, "oddsLive": 1.8, "drift": -0.1}, {"typeKey": "B", "odds": 3.0}]}
+    assert rd.booked_price(info, {"eventId": "e1", "type_key": "A"}) == (1.8, -0.1)
+    # no `drift` in the file: live / analysed - 1
+    info = {"e1": [{"oddsAnalysed": 1.5, "oddsLive": 1.8}]}
+    live, drift = rd.booked_price(info, {"eventId": "e1", "type_key": "A"})
+    assert live == 1.8 and drift == pytest.approx(0.2)
+    # the bound price is the fallback live price
+    assert rd.booked_price({"e1": [{"bound": {"odds": 2.2}, "oddsAnalysed": 2.0}]}, {"eventId": "e1"}) == (2.2, pytest.approx(0.1))
+    assert rd.booked_price({}, {"eventId": "e1"}) == (None, None)
+
+
+def test_collect_codes_keeps_the_booked_leg_prices():
+    codes = rd.collect_codes({}, {"codes": {"ELITE_BANKERS": {"code": "X1", "legCount": 1}},
+                                  "tickets": [{"kind": "ELITE_BANKERS", "code": "X1", "legs": [
+                                      {"eventId": "sr:match:1", "oddsAnalysed": 1.5, "oddsLive": 1.4, "drift": -0.0667}]}]}, True)
+    assert codes["ELITE_BANKERS"]["event_ids"] == ["sr:match:1"]
+    assert codes["ELITE_BANKERS"]["leg_info"]["sr:match:1"][0]["oddsLive"] == 1.4
+
+
+def test_the_closest_market_shows_failed_rule_checks_and_only_allowed_markets(board):
+    html, text, m = board["html"], board["text"], board["m"]
+    rows = re.findall(r"<tr><td class=\"cell\"><span class=\"fr-fixture-name\">.*?</tr>", html, re.S)
+    hit = next(r for r in rows if "Rule checks failed" in r)
+    t = _text(hit)
+    assert "the recent matches have too few goals for this Over" in t           # LOW_SCORING
+    assert "past matches of the same kind do not support the price" in t        # EMPIRICAL
+    assert "this market is picked only when the odds are above 1.25" in t       # PICK_FLOOR(<=1.25)
+    assert "only 1 of 3 sources agree" in t                                    # FLAGS stays
+    # the closest market that is not allowed is not shown
+    assert "no allowed market could be scored" in text
+    assert m["_closest_stray_tk"] not in text and m["_closest_stray_tk"] != "none"
+
+
+def test_why_plain_words_for_the_new_codes():
+    P = rd.load_params()
+    assert rd.why_plain("DIRECTION", P, True) == "the match has a selection on the other side of the goal total"
+    assert rd.why_plain("ANALYST_VETO", P, True) == "the Opus review vetoed it"
+    assert rd.why_plain("PICK_FLOOR(<=1.25)", P, True).startswith("this market is picked only")
+    # the older reading of the same code is unchanged
+    assert rd.why_plain("GAME_STATE", P) == "GAME_STATE" and rd.why_plain("EDGE(<0.03)", P, True) == rd.why_plain("EDGE(<0.03)", P)
+
+
+def test_the_card_shows_the_rule_check_rows_and_no_ev_gate_row(board):
+    html = board["html"]
+    card = re.search(r'<details class="pick-card".*?</details>', html, re.S).group(0)
+    assert "Rule check of the market" in card and "all rules pass" in card
+    assert "EV gate" not in re.search(r"<h3>Rules</h3>.*?</table>", card, re.S).group(0)
+    assert "Rank key (tier, green groups, share, edge, probability, priority, data quality, match, order)" in card
+
+
+def test_the_seven_glossary_has_the_new_terms_and_not_the_removed_ones(board):
+    terms = [_text(t) for t in re.findall(r"<dt[^>]*>(.*?)</dt>", board["html"], re.S)]
+    for term in ("Elite / Bankers", "Opus review", "Rule check", "Booked price and price change", "Both Halves Under 1.5 No"):
+        assert any(term in t for t in terms), term
+    for gone in ("Pivot", "Restricted market", "Asian Handicap", "Elite Gate", "Draw-risk screen", "Market type", "Optional long shot"):
+        assert not any(gone == t for t in terms), gone
+
+
+def test_the_calibration_tables_list_the_classes_of_the_allowed_markets_only(clean):
+    html = clean["html"]
+    sec = re.search(r'<section class="panel" id="calibration">.*?</section>', html, re.S).group(0)
+    assert "Asian Handicap lines" not in sec and "results and handicaps" not in sec
+    assert "Home win" not in sec and "Draw</td>" not in sec
+
+
+def test_an_older_file_renders_exactly_as_before(tmp_path):
+    """The five-slip fixture draws the same page with the seven-slip code in place (no seven markers)."""
+    model = rd.build_model(_load(f"slate_{DATE}.json"), _load(f"method_{DATE}.json"), _load(f"verify_{DATE}.json"),
+                           None, rd.load_params(), DATE)
+    model["stakes"] = None
+    model["outcomes"] = []
+    assert model["seven"] is False and model["hidden_not_allowed"] == []
+    html = rd.render_page(model)
+    assert 'id="pivots"' in html and 'id="odds"' in html and "Shortest-priced, all sources agree" in _text(html)
+    assert "Opus" not in _text(html) and "Booked @" not in html
+
+
+# ── end to end: the renderer script, QC and the language gate ────────────────
+
+def test_the_renderer_script_passes_qc_and_the_language_gate(tmp_path):
+    d = tmp_path / "in"
+    d.mkdir()
+    m = make_seven(_load(f"method_{DATE}.json"), with_stray=False)
+    for k in ("_stray", "_closest_allowed", "_closest_stray", "_closest_stray_tk"):
+        m.pop(k)
+    (d / f"slate_{DATE}.json").write_text(json.dumps(_load(f"slate_{DATE}.json")), encoding="utf-8")
+    (d / f"method_{DATE}.json").write_text(json.dumps(m), encoding="utf-8")
+    (d / f"verify_{DATE}.json").write_text(json.dumps(_verify(m)), encoding="utf-8")
+    (d / f"booking_{DATE}.json").write_text(json.dumps(_booking(m)), encoding="utf-8")
+    out = tmp_path / "out" / f"oracle-top39-bets-{DATE}.html"
+    res = subprocess.run([sys.executable, str(RENDERER), DATE, str(d / f"slate_{DATE}.json"), str(out)],
+                         cwd=REPO, capture_output=True, text=True, encoding="utf-8", timeout=300)
+    assert res.returncode == 0, res.stdout + res.stderr
+    qc = json.loads((out.parent / f"oracle-top39-qc-{DATE}.json").read_text(encoding="utf-8"))
+    assert qc["qcPass"] is True, qc["assertions"]
+    html = out.read_text(encoding="utf-8")
+    assert len(re.findall(r"<tr data-slip=", html)) == 7
+    from tools.ste_lint import lint_html
+
+    rep = lint_html(html)
+    found = [(v.rule, v.message, v.sentence[:80]) for v in rep.errors + rep.warnings]
+    assert rep.nodes_untagged == 0 and not found, found[:8]
+    # the page without the stray pick passes its own audit
+    assert qc["informational"]["selfAuditAllPass"] is True

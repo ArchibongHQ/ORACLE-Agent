@@ -108,6 +108,7 @@ import {
   goalRichOverFloorOf,
   isLongShotKind,
   isPushCapableMarketType,
+  isSevenKind,
   legBookingRules,
   type MethodFileLike,
   methodLegIndex,
@@ -969,7 +970,11 @@ export function boardRepriceRow(
 ): RepriceRow {
   const cr = c as Record<string, unknown>;
   const n = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-  const floor = hit && slipRules ? goalRichOverFloorOf(hit.leg, slipRules) : undefined;
+  // [§23] A seven-file row (skipPriceGuard leg) has no odds floor of any kind.
+  const floor =
+    hit && slipRules && hit.leg.skipPriceGuard !== true
+      ? goalRichOverFloorOf(hit.leg, slipRules)
+      : undefined;
   return {
     eventId: (cr.eventId as string | undefined) ?? null,
     market: c.market,
@@ -1083,7 +1088,9 @@ export async function bookDirectiveSlips(input: {
       const bind = binds.get(methodLegKey(l.eventId ?? "", l.typeKey ?? ""));
       if (!bind) return [];
       // [§18.1/§18.3/§19.5] the slip's own odds floor, gate and cap exemption.
-      const rules = params.slipRules ? legBookingRules(kind, l, params.slipRules) : null;
+      // [§23] a seven-slip leg needs no constants: only the cap exemption (no odds rules).
+      const rules =
+        params.slipRules || isSevenKind(kind) ? legBookingRules(kind, l, params.slipRules) : null;
       return [
         {
           ...l,
@@ -1330,12 +1337,28 @@ export async function bookDirectiveSlips(input: {
         // [§18.4] the method's own numbers for this leg (report: booked-leg chance).
         ...(() => {
           const m = bl.pick.eventId ? bookedByEvent.get(bl.pick.eventId) : undefined;
+          // [§23] every booked leg records the analysed price, the live bound
+          // price and their drift (display): legs book at the live price.
+          const oddsAnalysed =
+            typeof m?.odds === "number" && Number.isFinite(m.odds) ? m.odds : null;
+          const oddsLive =
+            typeof bl.boundOdds === "number" && Number.isFinite(bl.boundOdds) ? bl.boundOdds : null;
           return m
             ? {
                 fair: m.marketFair,
                 p: m.modelProb,
                 pVote: m.pVote ?? null,
                 typeKey: m.typeKey ?? null,
+                ...(oddsAnalysed != null ? { oddsAnalysed } : {}),
+                ...(oddsLive != null
+                  ? {
+                      oddsLive,
+                      drift:
+                        oddsAnalysed != null && oddsAnalysed > 0
+                          ? oddsLive / oddsAnalysed - 1
+                          : null,
+                    }
+                  : {}),
               }
             : {};
         })(),
@@ -1798,9 +1821,11 @@ export async function runTop39Pipeline(
   // [2026-10-04 P8 — engine-merge seam] ONE call site for the slate, whichever
   // engine decides it — always Python now (D20a); a Python failure yields the
   // NO-BET card plus an operator alert, never a TS board.
+  // [§23] The live Opus 5.5 review is ON by default (veto-only); outage =
+  // pass-through. ORACLE_ANALYST=off disables only the review.
   const analyst: AnalystMode =
     opts.analyst ??
-    (opts.sidecarPath != null ? "replay" : process.env.ORACLE_ANALYST === "on" ? "on" : "off");
+    (opts.sidecarPath != null ? "replay" : process.env.ORACLE_ANALYST === "off" ? "off" : "on");
   // [D20a] The TS engine no longer decides or backs up a board, so no `tsRun`
   // is passed (runEngineSlate never called it).
   const engineRun = await runEngineSlate({
@@ -2352,6 +2377,17 @@ export async function runTop39Pipeline(
         })()
       : null;
     const safetyParams = repriceBinds ? loadBookingSafetyParams() : null;
+    // [§23] Seven-slip boards book at whatever live price exists: the board
+    // re-price skips its price window, EV floor and live value re-check.
+    const sevenBoard = (() => {
+      try {
+        const di = isDirectiveEngineMeta(slate.engineMeta) ? loadDirectiveInputs(TMP, date) : null;
+        const m = di?.method;
+        return !!m && slipKindsOf(m).some((k) => isSevenKind(k));
+      } catch {
+        return false;
+      }
+    })();
     liveCache ??= createLiveFetchCache(booking.fetchEventData);
     const repriced = await repriceBoardRows(
       boardRows.map((c) =>
@@ -2365,7 +2401,9 @@ export async function runTop39Pipeline(
       ),
       {
         fetchEventData: liveCache.fetch,
-        ...(safetyParams ? { directive: safetyParams } : {}),
+        ...(safetyParams
+          ? { directive: { ...safetyParams, ...(sevenBoard ? { seven: true as const } : {}) } }
+          : {}),
         resolveLive: (liveData, target) => {
           const res = booking.resolveSelection(
             liveData as Parameters<typeof booking.resolveSelection>[0],

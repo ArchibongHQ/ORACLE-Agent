@@ -230,13 +230,12 @@ def test_banker_eligible_unit(P):
         "BANKER_ODDS", "BANKER_P", "BANKER_EDGE"]
 
 
-def test_all_normative_picks_are_banker_eligible(norm_derived, P):
-    bad = []
-    for r in norm_derived["fixtures"]:
-        pk = r.get("pick")
-        if pk and not mt.banker_eligible({"goal_rich": bool(r.get("goal_rich"))}, pk, P):
-            bad.append((r["eventId"], pk["market_id"]))
-    assert bad == []
+def test_normative_picks_have_no_banker_window(norm_w1_derived, P):
+    """Plan section 1B B2 / 7.4: the hidden 1.25-1.65 banker window on single picks is deleted live, so the
+    seven-profile board holds picks priced above 1.65 (banker_eligible survives for the reference profile only)."""
+    # P_w1 lens: the real-params 10-09 board is empty under the §23.10 D3 EV pick gate.
+    odds = [r["pick"]["odds"] for r in norm_w1_derived["fixtures"] if r.get("pick")]
+    assert odds and max(odds) > P["reference_profile"]["bankers"]["odds_max"]
 
 
 def test_ah_tripwire_unit(P):
@@ -248,70 +247,6 @@ def test_ah_tripwire_unit(P):
     assert not mt.ah_tripwire_passes(dict(base, green_groups=["Recent5"]), 0.44, P)
     assert mt.ah_tripwire_passes(dict(base, fair=0.55), None, P)         # favourites pass
     assert mt.ah_tripwire_passes({"fair": 0.45}, None, P)                # unevaluable passes
-
-
-# --- §18.6 BHU15_NO slip -------------------------------------------------------------------
-
-def test_bhu_slip_shape(norm_derived, P):
-    legs = norm_derived["slips"]["BHU15_NO"]
-    assert legs, "expected BHU15_NO legs on the normative derive"
-    assert len(legs) <= P["slips"]["bhu15_no"]["max_legs"] <= P["caps"]["max_picks"]
-    assert len(legs) <= P["caps"]["max_same_market_per_slip"]  # BHU counts toward the type cap
-    assert len({l["eventId"] for l in legs}) == len(legs)       # one leg per fixture
-    for leg in legs:
-        assert leg["market_id"] == "bhu15_no"
-        assert leg["g"] >= P["slips"]["bhu15_no"]["g_min"]
-
-
-def test_bhu_cap_treatment(P):
-    """BHU legs stay goal markets for the generic cap walk (exempt elsewhere) but the
-    BHU15_NO slip itself always counts the per-type cap (mirrors the engine)."""
-    from tools.oracle_verify import slips18 as s18
-    norm = resolve_profile(P, "normative")
-    cmax = P["caps"]["max_same_market_per_slip"]
-    bhu = [({"eventId": i}, {"cat": "Both Halves Under 1.5", "side": "No", "market_id": "bhu15_no",
-                             "cap_type": "Both Halves Under X.5|total=1.5",
-                             "book_as": {"market_name": "Both Halves Under X.5"}}) for i in range(cmax + 2)]
-    assert len(mt.cap_walk(bhu, 39, True, cmax, mt.goal_cap_exempt(P, norm))) == cmax + 2
-    one = {"cat": "Both Halves Under 1.5", "side": "No", "market_id": "bhu15_no"}
-    assert s18.cap_exempt("BHU15_NO", one, P) is False
-    assert s18.cap_exempt("INSURANCE", one, P) is True  # goal market elsewhere
-
-
-def test_low_goal_rich_overs_join_goals_rich_and_over15(P):
-    from tools.oracle_verify import slips18 as s18
-    r = {"goal_rich": True}
-    ctx = {"lam": (2.5, 1.0)}
-    for mid in ("ou_o05", "fh_o05"):
-        c = {"market_id": mid, "cat": "X", "side": "Over 0.5", "odds": 1.30, "edge_vote": 0.04}
-        assert s18.qualifies("GOALS_RICH", r, c, P, ctx)
-        # WP1 narrow window: OVER15 is ou_o15/ou_o2 at 1.20-1.50 only; sub-1.20
-        # goal legs belong to GOALS_FAV, so ou_o05/fh_o05 never qualify OVER15.
-        assert not s18.qualifies("OVER15", r, c, P, ctx)
-        lo = dict(c, odds=1.15)
-        if mid == "ou_o05":
-            assert s18.qualifies("GOALS_FAV", r, lo, P, ctx)
-        # fh_o05 is a half-market: GOALS_FAV takes full-time lines only.
-    for mid in ("ou_o15", "ou_o2"):
-        c = {"market_id": mid, "cat": "Over/Under", "side": "Over 1.5", "odds": 1.30, "edge_vote": 0.04}
-        assert s18.qualifies("OVER15", r, c, P, ctx)
-    c = {"market_id": "ou_o25", "cat": "Over/Under", "side": "Over 2.5",
-         "odds": 1.30, "edge_vote": 0.04}
-    assert not s18.qualifies("OVER15", r, c, P, ctx)
-
-
-def test_single_window_floors(P):
-    G_ = P["gates"]
-    lo_gr = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
-    assert lo_gr == 1.15
-    gro = set(mt.goalrich_over_ids(P))
-    row = {"id": "ou_o15"}
-    assert mt.single_window({"goal_rich": True}, row, P, lo_gr, gro) == (1.15, G_["odds_max"], True)
-    assert mt.single_window({"goal_rich": False}, row, P, lo_gr, gro) == (
-        G_["odds_min"], G_["odds_max"], True)
-    low = {"id": "fh_o05"}
-    assert mt.single_window({"goal_rich": False}, low, P, lo_gr, gro) is None
-    assert mt.single_window({"goal_rich": True}, low, P, lo_gr, gro) == (1.15, G_["odds_max"], True)
 
 
 # --- in-engine audit mirror ------------------------------------------------------------------

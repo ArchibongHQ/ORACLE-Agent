@@ -1,14 +1,13 @@
-"""WP6: team-corner Overs ship only for non-favorites; favorites take the total line.
+"""WP6 -> 2026-10-15.1 (plan §6.4, §23): the corner game-state flag.
 
-Normative-only selection rule (spec §20, ``P.corners.fav_fair_max`` = 0.60):
-a home/away team-total corner candidate ships only when that team's 1X2 Shin
-fair is below the max (i.e. the backed team is not a strong favorite likely to
-lead early and slow down). A favorite-backed team line reroutes to the
-fixture's qualifying total-line Over (same line when offered, else nearest);
-a favorite with no qualifying total yields no corner leg (reason GAME_STATE,
-reported on the record's corners block). A missing 1X2 book means the rule is
-na and the team line stands as before. The reference profile has no CORNERS
-slip, so it is unaffected.
+Spec §20.8 / §23 (``P.corners.fav_fair_max`` = 0.60): a home/away team-total corner candidate is
+ineligible (``game_state_ok`` False, reason GAME_STATE) when that team's 1X2 Shin fair is at or above
+the max (a strong favourite leads early and slows the game down). Total lines are always ok; a missing
+1X2 book is na (ok). The old "favourite reroutes to the total line" slip builder belonged to the retired
+CORNERS slip (2026-10-14.2) and is not asserted here: in the seven-slip method the flag only removes the
+team line, and the fixture's total line then wins on ``K_c`` (no odds term, plan A3). Corner Overs are
+priced with the negative binomial (B10), so these fixtures assert the flag on every candidate rather than
+on which rows happen to clear the green-group bar.
 """
 from __future__ import annotations
 
@@ -45,58 +44,64 @@ def _rec(ev):
     return dict(eventId=ev["eventId"], kickoff_utc=ev.get("kickoff_utc"), corners=blk)
 
 
+FAV = (1.45, 5.2, 5.9)      # home Shin fair ~0.67 >= MAXF
+DOG = (5.9, 5.2, 1.45)      # home fair ~0.15
+
+
+def _by_id(rec):
+    return {c["market_id"]: c for c in rec["corners"]["candidates"]}
+
+
 def test_params_carry_fav_fair_max():
     assert METHOD_PARAMS["corners"]["fav_fair_max"] == MAXF
 
 
-def test_favorite_team_line_reroutes_to_total():
-    # Home is a strong favorite (Shin fair ~0.67 >= 0.60); the best candidate by
-    # K_c is the home team line (lowest odds), but the slip must take total 8.5.
+def test_favorite_team_line_is_flagged_game_state():
     mkts = [_mk("Home Team Total Corners", 4.5, 1.40, 2.9),
-            _mk("Corners - Over/Under", 8.5, 1.55, 2.5),
-            _x12(1.45, 5.2, 5.9)]
+            _mk("Away Team Total Corners", 3.5, 1.50, 2.6),
+            _mk("Corners - Over/Under", 8.5, 1.55, 2.5), _x12(*FAV)]
     rec = _rec(_ev(mkts))
-    qs = [c for c in rec["corners"]["candidates"] if c["qualifies"]]
-    assert {c["market_id"] for c in qs} == {"cor_h_o45", "cor_t_o85"}
-    assert max(qs, key=CS.k_c)["market_id"] == "cor_h_o45"  # team line wins pre-rule
+    c = _by_id(rec)
     assert rec["corners"]["fav_fair_home"] >= MAXF
-    legs = CS.build_corners_slip([rec])
-    assert len(legs) == 1 and legs[0]["market_id"] == "cor_t_o85"
-    assert legs[0]["type_key"] == "Corners - Over/Under Over 8.5"
+    assert c["cor_h_o45"]["game_state_ok"] is False and c["cor_h_o45"]["game_state_reason"] == CS.GAME_STATE
+    assert c["cor_t_o85"]["game_state_ok"] is True and c["cor_t_o85"]["game_state_reason"] is None
+    assert c["cor_a_o35"]["game_state_ok"] is True            # the underdog's own line is fine
 
 
-def test_underdog_team_line_ships():
-    # Same corner prices, but the backed home team is the underdog (fair ~0.15).
+def test_underdog_team_line_is_ok_and_away_favorite_flags_away():
     mkts = [_mk("Home Team Total Corners", 4.5, 1.40, 2.9),
-            _mk("Corners - Over/Under", 8.5, 1.55, 2.5),
-            _x12(5.9, 5.2, 1.45)]
+            _mk("Away Team Total Corners", 3.5, 1.50, 2.6), _x12(*DOG)]
     rec = _rec(_ev(mkts))
+    c = _by_id(rec)
     assert rec["corners"]["fav_fair_home"] < MAXF
-    legs = CS.build_corners_slip([rec])
-    assert len(legs) == 1 and legs[0]["market_id"] == "cor_h_o45"
+    assert c["cor_h_o45"]["game_state_ok"] is True
+    assert rec["corners"]["fav_fair_away"] >= MAXF
+    assert c["cor_a_o35"]["game_state_ok"] is False
 
 
 def test_missing_book_passes_through():
-    # No 1X2 book at all: rule na, the winning team line stands as before.
-    mkts = [_mk("Home Team Total Corners", 4.5, 1.40, 2.9),
-            _mk("Corners - Over/Under", 8.5, 1.55, 2.5)]
+    # No 1X2 book at all: the rule is na and the team line stands.
+    mkts = [_mk("Home Team Total Corners", 4.5, 1.40, 2.9), _mk("Corners - Over/Under", 8.5, 1.55, 2.5)]
     rec = _rec(_ev(mkts))
     assert rec["corners"]["fav_fair_home"] is None and rec["corners"]["fav_fair_away"] is None
-    legs = CS.build_corners_slip([rec])
-    assert len(legs) == 1 and legs[0]["market_id"] == "cor_h_o45"
+    assert all(c["game_state_ok"] is True for c in rec["corners"]["candidates"])
 
 
-def test_favorite_without_qualifying_total_yields_game_state():
-    # Favorite-backed team line qualifies, but the only total offered fails the
-    # odds floor: no leg, reason GAME_STATE reported on the block.
-    mkts = [_mk("Home Team Total Corners", 4.5, 1.40, 2.9),
-            _mk("Corners - Over/Under", 8.5, 1.10, 5.0),
-            _x12(1.45, 5.2, 5.9)]
-    rec = _rec(_ev(mkts))
-    assert any(c["market_id"] == "cor_h_o45" and c["qualifies"] for c in rec["corners"]["candidates"])
-    assert not any(c.get("subject") == "T" and c["qualifies"] for c in rec["corners"]["candidates"])
-    assert CS.build_corners_slip([rec]) == []
-    assert (rec["corners"].get("team_vs_total") or {}).get("reason") == "GAME_STATE"
+def test_every_corner_candidate_carries_the_live_pool_fields():
+    rec = _rec(_ev([_mk("Home Team Total Corners", 4.5, 1.40, 2.9), _mk("Corners - Over/Under", 8.5, 1.55, 2.5),
+                    _x12(*FAV)]))
+    assert rec["corners"]["candidates"]
+    for c in rec["corners"]["candidates"]:
+        for k in ("floor_ok", "sop_ok", "sop_reasons", "sop_detail", "direction_ok", "game_state_ok", "analyst",
+                  "ev_gate_applies", "push", "cls"):
+            assert k in c, (c["market_id"], k)
+        assert c["floor_ok"] is True and c["direction_ok"] is True and c["cls"] == "C"
+
+
+def test_k_c_has_no_odds_term():
+    base = dict(green_groups=["Recent5", "SeasonTable"], group_share=1.0, g=0.05, p_vote=0.6)
+    assert CS.k_c(dict(base, odds=1.3)) == CS.k_c(dict(base, odds=3.0))
+    assert CS.k_c(dict(base, g=0.08)) > CS.k_c(dict(base, g=0.05, odds=1.1))     # bigger edge beats lower odds
 
 
 def test_verifier_parity():
@@ -104,21 +109,18 @@ def test_verifier_parity():
     from tools.oracle_verify.data import market_index
 
     P = METHOD_PARAMS
-    for books, want in (("[fav]", "cor_t_o85"), ("[dog]", "cor_h_o45"), ("[nobook]", "cor_h_o45")):
-        if books == "[fav]":
-            book = [_x12(1.45, 5.2, 5.9)]
-        elif books == "[dog]":
-            book = [_x12(5.9, 5.2, 1.45)]
-        else:
-            book = []
-        mkts = ([_mk("Home Team Total Corners", 4.5, 1.40, 2.9),
-                 _mk("Corners - Over/Under", 8.5, 1.55, 2.5)] + book)
+    for book in ([_x12(*FAV)], [_x12(*DOG)], []):
+        mkts = [_mk("Home Team Total Corners", 4.5, 1.40, 2.9),
+                _mk("Away Team Total Corners", 3.5, 1.50, 2.6),
+                _mk("Corners - Over/Under", 8.5, 1.55, 2.5)] + book
         ev = _ev(mkts)
         rec = _rec(ev)
-        legs_e = CS.build_corners_slip([rec])
         r = {"eventId": ev["eventId"], "ev": ev, "mk": market_index(ev)}
-        r["corners"] = s20.score_fixture(r, P, "shin", lambda p: p, None)
-        legs_v, _meta = s20.build_slip([r], P)
-        assert [x["market_id"] for x in legs_e] == [want]
-        assert [(x["eventId"], x["type_key"]) for x in legs_v] == [
-            (x["eventId"], x["type_key"]) for x in legs_e]
+        blk = s20.score_fixture(r, P, "shin", lambda p: p, None, seven=True)
+        mine, theirs = _by_id(rec), {c["market_id"]: c for c in blk["candidates"]}
+        assert mine and set(mine) == set(theirs)
+        for mid, c in mine.items():
+            v = theirs[mid]
+            assert c["game_state_ok"] == v["game_state_ok"], mid
+            assert c["qualifies"] == v["qualifies"] and c["why_not"] == v["why_not"], mid
+            assert abs(c["p_raw"] - v["p_raw"]) < 1e-9 and abs(c["g"] - v["g"]) < 1e-9, mid

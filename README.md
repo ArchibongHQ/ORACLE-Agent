@@ -45,7 +45,7 @@ python -m pytest tools/ -q                # Python tool tests
 
 ## How ORACLE picks
 
-**The rule in one line:** for each match, ORACLE picks the market that the most independent data sources agree with. It does not pick the bet with the biggest theoretical profit.
+**The rule in one line:** for each match, ORACLE picks the allowed market that the most independent data sources agree with, provided it passes that market's own checklist. It does not pick the bet with the biggest theoretical profit, and odds do not decide the ranking.
 
 Plain-English terms:
 - **Fair price**: the bookmaker's odds with their built-in profit margin removed, turned into a probability.
@@ -55,14 +55,15 @@ Plain-English terms:
 
 How a day runs:
 1. Six data families vote on every match: Season, Recent5 (last five games), xG (real expected-goals shot data), H2H (head-to-head, last six years), Table (league points) and Context (rest, missing key players).
-2. Every market for the match is scored against its fair price (over/under, Asian Handicap, Draw No Bet, Double Chance, and others).
-3. Gates. STRONG = at least 3 green flags, zero opposing flags, edge between 3 and 15 points, probability at least 50%. SUPPORTED = every applicable family green, none opposing, same value gates. SUPPORTED picks only fill the 39-acca.
-4. Ranking: more green flags first, then the share of families that agree, then league priority, then edge, probability and data quality. Edge only breaks ties.
-5. Banned markets never ship: Under N, BTTS-No, and "Home/Away/Draw or Over N - No". If the best-supported market is banned, ORACLE pivots to the best-supported Asian Handicap line (between -2.5 and +2.5).
-6. A match with no qualifying market is a NO BET, with a stated reason and the closest market that nearly qualified.
-7. 39 is a maximum, never a quota. Fewer picks, or zero, is a valid day.
-8. Five slips: Bankers (senior men's, up to 6 legs, each at 70%+ probability and odds 1.65 or less), Goals, Goal-rich (leagues that score a lot), 39-acca, and Full board. No more than 12 legs of one market type per slip.
-9. Before booking, an independent verifier re-derives every pick from the raw data. Live re-price then drops any leg whose odds fell more than 4%, fell below 1.25, or kicks off in under 10 minutes.
+2. Every fixture is analysed, but only 17 market families are picked: Over 1.5, Asian Over 2, Over 2.5, Asian Over 3, Under 3.5, Under 4.5, Home and Away Over 0.5, Home and Away Over 1.5, Home or Over 2.5, Away or Over 2.5, Both Halves Under 1.5 No, BTTS/GG (Yes), and total, home and away Corners Over. Goal Bounds twins are booked when they pay more. Asian Handicap, 1X2, Double Chance and the rest are out of the live method.
+3. Gates. Each market must pass its own checklist (per-market rules such as low-scoring, form and consistency). STRONG = at least 3 green flags, or 2 with every applicable one green, and zero opposing flags. SUPPORTED = every applicable family green, none opposing. Edge must be between 3 and 15 points, and probability at least 50%.
+4. A fixture never carries both an Over and an Under total leg. The side whose best candidate ranks higher wins.
+5. Ranking: STRONG before SUPPORTED, then more green flags, then the share of families that agree, then the biggest edge, then the highest probability. Odds are not in the ranking.
+6. A live Opus 5.5 review can only veto or downgrade a leg; it never adds one or changes a number. Turn it off with `ORACLE_ANALYST=off`.
+7. A match with no qualifying market is a NO BET, with a stated reason and the closest market that nearly qualified.
+8. 39 is a maximum, never a quota. Fewer picks, or zero, is a valid day.
+9. Seven slips, each a maximum and never padded: Elite / Bankers (up to 15: no youth, women, reserve or cup fixtures; probability at least 70%; edge at least 5 points), Top best 39 (the single-pick board), BTTS/GG, Goals (cup fixtures excluded), Corners, Morning kickoffs (10:00 to 14:00 UTC) and Evening kickoffs (14:00 UTC onward).
+10. No odds gates. Before booking, an independent verifier re-derives every pick from the raw data. Booking then drops only legs that are not bookable (kickoff under 10 minutes away, market not offered or suspended, wrong market bound). A leg books at whatever live price SportyBet shows. The one exception is the pick-time floor above 1.25 for Over 1.5, Home Over 0.5 and Away Over 0.5.
 
 Full spec: `docs/method/ORACLE_METHOD.md`. Every number: `contract/method_params.json`.
 

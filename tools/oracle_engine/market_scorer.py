@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 
 import numpy as np
 
@@ -26,7 +27,17 @@ from .source_families import season_recent_gap as _season_recent_gap
 _G = METHOD_PARAMS["grid"]
 _GATES = METHOD_PARAMS["gates"]
 _CORN = METHOD_PARAMS["corners"]
-_LADDER = METHOD_PARAMS["ah_ladder"]
+#: §23 (2026-10-15.1): the live profile never builds AH rungs or the single
+#: ``cor75`` row, so ``_LADDER`` / the corners line read ``reference_profile.*``
+#: only (the top-level ``ah_ladder`` / ``corners.line`` keys are deleted;
+#: import must never fail). Reference behaviour is unchanged (it hard-codes
+#: rungs 1/-1 and never scores corners).
+_REF_PROFILE = METHOD_PARAMS.get("reference_profile") or {}
+_LADDER = _REF_PROFILE.get("ah_ladder") or {"min": -2.5, "max": 2.5}
+try:
+    _CORN_LINE_REF = float(_REF_PROFILE.get("corners_line", 7.5))
+except (TypeError, ValueError):
+    _CORN_LINE_REF = 7.5
 _BLEND = METHOD_PARAMS["families"]["season_ou_rate_blend"]
 EPS = 1e-9
 
@@ -243,7 +254,6 @@ def _tg_cfg() -> dict:
         winless_n = 3
     return {"away_over_min_scored": int(_num("away_over_min_scored", 3)),
             "away_over_min_edge": _num("away_over_min_edge", 0.05),
-            "away_over_odds_max": _num("away_over_odds_max", 2.20),
             "dnb_away_table_agree": bool(cfg.get("dnb_away_table_agree", True)),
             "dnb_away_home_winless_n": winless_n,
             "h2_underdog_min_edge": _num("h2_underdog_min_edge", 0.05)}
@@ -279,10 +289,12 @@ def away_over_form_ok(ev: dict) -> bool:
 def away_over_ok(ev: dict, market_id: str, edge_vote: float | None = None,
                  odds: float | None = None) -> tuple[bool, str | None]:
     """WP4 full bar for ``tta_o15`` / ``tta_o25``: away scoring form (§4.11 leg 1)
-    AND vote edge ``edge_vote >= away_over_min_edge`` (0.05) AND booked odds
-    ``<= away_over_odds_max`` (2.20), else ``(False, AWAY_FORM)``. Ungated ids
-    (home Overs and everything else) and short data pass through ``(True, None)``.
-    A missing edge/odds/table verdict never meets the bar (fail, not na)."""
+    AND vote edge ``edge_vote >= away_over_min_edge`` (0.05), else
+    ``(False, AWAY_FORM)``. §23 (2026-10-15.1): price rule 3
+    (``odds <= away_over_odds_max`` 2.20) is dropped — the ``odds`` argument is
+    accepted for call-site compatibility but ignored. Ungated ids (home Overs
+    and everything else) and short data pass through ``(True, None)``.
+    A missing edge/table verdict never meets the bar (fail, not na)."""
     if market_id not in _WP4_GATED_IDS:
         return True, None
     if _tg_short(ev):
@@ -291,8 +303,6 @@ def away_over_ok(ev: dict, market_id: str, edge_vote: float | None = None,
     if not away_over_form_ok(ev):
         return False, AWAY_FORM
     if edge_vote is None or not (edge_vote >= cfg["away_over_min_edge"]):
-        return False, AWAY_FORM
-    if odds is None or not (odds <= cfg["away_over_odds_max"]):
         return False, AWAY_FORM
     return True, None
 
@@ -564,10 +574,13 @@ _EXTRA_ROWS += [
      _team_over("home", 0.5), ("Goal Bounds - Home", "", "1-3+", "0")),
     ("tta_o05", "Away O/U", "Over 0.5", "G", ("Away O/U", "total=0.5", "Over 0.5", "Under 0.5"),
      _team_over("away", 0.5), ("Goal Bounds - Away", "", "1-3+", "0")),
+    #: §23 (2026-10-15.1) row 14: BTTS Yes = both teams score, i.e.
+    #: ``g[1:, 1:].sum()`` on the coherent half-convolved grid (Q = 0).
+    ("btts_yes", "GG/NG", "Yes", "G", ("GG/NG", "", "Yes", "No"), _BTTS_YES, None),
 ]
-CORNERS_ROW = ("cor75", "Corners - Over/Under", f"Over {_CORN['line']:g}", "C",
-               ("Corners - Over/Under", f"total={_CORN['line']:g}", f"Over {_CORN['line']:g}",
-                f"Under {_CORN['line']:g}"), None, None)
+CORNERS_ROW = ("cor75", "Corners - Over/Under", f"Over {_CORN_LINE_REF:g}", "C",
+               ("Corners - Over/Under", f"total={_CORN_LINE_REF:g}", f"Over {_CORN_LINE_REF:g}",
+                f"Under {_CORN_LINE_REF:g}"), None, None)
 _RESTRICTED_ROWS: list[tuple] = []
 for _L in (1.5, 2.0, 2.5, 3.0):  # WP1: ou_u35 moved to _NORM_ROWS (before the AH rungs)
     _ls = f"{_L:g}"
@@ -751,9 +764,34 @@ _NORM_ROWS: list[tuple] = [
 
 
 # ── universe per profile ─────────────────────────────────────────────────────
+def _seven_live(reference: bool) -> bool:
+    """§23 live branch: the normative profile with the ``seven`` switch on.
+
+    ``True`` when ``reference`` is False and ``METHOD_PARAMS["seven"]`` is
+    truthy. The reference branch (``reference=True``) is always the frozen
+    2026-10-09 behaviour, bit-exact."""
+    try:
+        return (not reference) and bool(METHOD_PARAMS.get("seven"))
+    except (AttributeError, TypeError):
+        return False
+
+
+def _allowed_ids() -> frozenset:
+    try:
+        ids = (METHOD_PARAMS.get("allowed_markets") or {}).get("ids") or []
+        return frozenset(ids)
+    except (AttributeError, TypeError):
+        return frozenset()
+
+
 def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict]:
     """Market rows for one fixture in canonical order (spec §4.8 / §13.1).
-    ``slip_rows`` (§18, normative) appends the slip-only rows (``slip_only=True``)."""
+    ``slip_rows`` (§18, normative) appends the slip-only rows (``slip_only=True``).
+
+    §23 (2026-10-15.1): the live branch (``seven`` on, ``reference`` off)
+    builds the goal rows then keeps only ``allowed_markets.ids`` in canonical
+    order; it never appends ``CORNERS_ROW``, AH rungs or ``_RESTRICTED_ROWS``.
+    The reference branch is unchanged."""
     def row(t, restricted=False):
         mid, cat, side, cls, src, fn, gb = t
         return dict(id=mid, cat=cat, side=side, cls=cls, src=src, fn=fn, gb=None if reference else gb,
@@ -768,6 +806,13 @@ def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict
                              src=("ahLadder", k, side, "away" if side == "home" else "home"),
                              fn=(lambda s, h: lambda g, F, S: _ah_whole(g, s, h))(side, v), gb=None,
                              restricted=False, rung=ladder_rung(ladder, k)))
+        return rows
+    if _seven_live(reference):
+        rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1 draws out (no-op: draws not allowed)
+        rows += [row(t) for t in _EXTRA_ROWS] + [row(t) for t in _NORM_ROWS]
+        allowed = _allowed_ids()
+        if allowed:
+            rows = [r for r in rows if r["id"] in allowed]
         return rows
     rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1: Draws out, normatively
     rows += [row(t) for t in _EXTRA_ROWS] + [row(CORNERS_ROW)] + [row(t) for t in _NORM_ROWS]
@@ -845,9 +890,49 @@ def corner_over_p(lc: float, line: float) -> float:
 
 
 # ── scoring (spec §4.7, §4.9) ────────────────────────────────────────────────
+#: §23 (E7) process-wide count of ``market_sop.screen`` exceptions. A failing
+#: screen still passes through (``sop_ok=True``) but is logged to stderr, the
+#: candidate carries ``sop_error=True`` and this counter feeds the run census.
+SOP_ERRORS = 0
+
+
+def _floor_map() -> dict:
+    """``{market_id: floor}`` for the §23 pick-time floor (strict ``>``)."""
+    try:
+        m = (METHOD_PARAMS.get("allowed_markets") or {}).get("pick_odds_floor_exclusive") or {}
+        return {str(k): float(v) for k, v in m.items()} if isinstance(m, dict) else {}
+    except (AttributeError, TypeError, ValueError):
+        return {}
+
+
+def _sop_fairs(ev: dict, am: dict) -> dict:
+    """Fixture Shin fairs for the SOP ``orh25``/``ora25`` route check.
+
+    ``{"home_1x2", "away_1x2", "over25"}``; any missing entry is None (the
+    rule then returns na). Always Shin, regardless of the scoring ``devig``.
+    """
+    out: dict[str, float | None] = {"home_1x2": None, "away_1x2": None, "over25": None}
+    try:
+        book = am.get(("1X2", "")) or {}
+        h, d, a = book.get("Home"), book.get("Draw"), book.get("Away")
+        if h and d and a:
+            f = shin([h, d, a])
+            out["home_1x2"], out["away_1x2"] = f[0], f[2]
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+        pass
+    try:
+        book25 = am.get(("Over/Under", "total=2.5")) or {}
+        o, u = book25.get("Over 2.5"), book25.get("Under 2.5")
+        if o and u:
+            out["over25"] = _two(o, u, "shin")
+    except (AttributeError, TypeError, ValueError, ZeroDivisionError):
+        pass
+    return out
+
+
 def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: str = "proportional",
                   display_only: frozenset | tuple = (), odds_floor: float | None = None,
-                  slip_rows: bool = False) -> list[dict]:
+                  slip_rows: bool = False, now=None) -> list[dict]:
     """Every admitted candidate for one fixture, in canonical order, with raw
     (pre-de-bias) combined p, push and per-family conditional p.
 
@@ -855,24 +940,59 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
     ``per_raw`` but never count as applicable and never enter p / push.
     ``odds_floor`` (§18.1) replaces ``gates.odds_min`` as the lower odds bound
     and ``slip_rows`` adds the slip-only rows (both for the §18 slip pool; the
-    caller keeps sub-floor and slip-only candidates out of single picks)."""
+    caller keeps sub-floor and slip-only candidates out of single picks).
+
+    §23 (2026-10-15.1): the live branch (``seven`` on, ``reference`` off)
+    admits when ``odds > 1.0`` and ``fair > 0`` (no odds window), stamps the
+    pick-time ``floor_ok`` (strict ``>`` for
+    ``allowed_markets.pick_odds_floor_exclusive`` ids) and calls
+    ``market_sop.screen`` for every live goal candidate (``sop_ok`` /
+    ``sop_reasons`` / ``sop_detail``). The reference branch reads its window
+    from ``reference_profile.odds_min/max`` and is otherwise unchanged.
+    ``now`` (datetime / UNIX ts; None = wall clock) is the run clock passed to
+    ``market_sop.screen`` (anchors the empirical rule's H2H window)."""
+    global SOP_ERRORS
     am = market_book(ev)
     out = []
     corner_fams = None
-    lo = _GATES["odds_min"] if odds_floor is None else odds_floor
+    seven = _seven_live(reference)
+    lo_ref = hi_ref = lo = hi = None
+    if reference:
+        # §23: the frozen 2026-10-09 window lives ONLY at reference_profile.odds_min/max.
+        lo_ref, hi_ref = float(_REF_PROFILE["odds_min"]), float(_REF_PROFILE["odds_max"])
+    elif not seven:
+        # Pre-§23 normative ("eleven") branch: unreachable under the 2026-10-15.1
+        # contract (gates.odds_min/max deleted). Kept for history; never raises.
+        lo = _GATES.get("odds_min") if odds_floor is None else odds_floor
+        hi = _GATES.get("odds_max")
+    floors = _floor_map() if seven else {}
+    fairs = _sop_fairs(ev, am) if seven else {}
     for r in universe(ev, reference=reference, slip_rows=slip_rows):
         price = price_row(am, r, devig)
         if price is None:
             continue
         o = price["odds"]
-        if o < lo or o > _GATES["odds_max"]:
-            continue
+        if seven:
+            if not (o and o > 1.0):
+                continue
+            try:
+                fair_v = float(price.get("fair") or 0)
+            except (TypeError, ValueError):
+                fair_v = 0
+            if not fair_v > 0:
+                continue
+        elif reference:
+            if o < lo_ref or o > hi_ref:
+                continue
+        else:
+            if (lo is not None and o < lo) or (hi is not None and o > hi):
+                continue
         per: dict[str, tuple] = {}
         wts: dict[str, float] = {}
         if r["cls"] == "C":
             if corner_fams is None:
                 corner_fams = corner_families(ev)
-            line = _CORN["line"]
+            line = _CORN_LINE_REF                    # pre-§23 cor75 row only (never live/reference)
             for k, v in corner_fams.items():
                 w = corner_over_p(v["lc"], line)
                 per[k], wts[k] = (w, w, 0.0), v["w"]
@@ -908,7 +1028,29 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
                         app=[k for k in per if k not in display_only]))
         if r.get("slip_only"):
             out[-1]["slip_only"] = True
-        if not reference and r["id"] in _WP3_GATED_IDS:
+        if seven:
+            try:
+                b_odds = float((price.get("book_as") or {}).get("odds") or price.get("odds") or 0)
+            except (TypeError, ValueError):
+                b_odds = 0
+            fl = floors.get(r["id"])
+            out[-1]["floor_ok"] = (b_odds > fl) if fl is not None else True
+            try:
+                from . import market_sop as _SOP
+                _res = _SOP.screen(
+                    {"market_id": r["id"], "fair": price.get("fair"), "p_raw": p_raw,
+                     "odds": price.get("odds")},
+                    ev, fairs, now)
+            except Exception as exc:  # noqa: BLE001 - pass-through, but counted + logged (E7)
+                SOP_ERRORS += 1
+                print(f"[market_sop] screen error on {ev.get('eventId')} {r['id']}: "
+                      f"{type(exc).__name__}: {exc}", file=sys.stderr)
+                _res = {"ok": True, "reasons": [], "detail": {"note": "sop-unavailable"}}
+                out[-1]["sop_error"] = True
+            out[-1]["sop_ok"] = bool(_res.get("ok", True))
+            out[-1]["sop_reasons"] = list(_res.get("reasons") or [])
+            out[-1]["sop_detail"] = dict(_res.get("detail") or {})
+        elif not reference and r["id"] in _WP3_GATED_IDS:
             # WP3 §4.10 (normative-only): annotate the judged goals candidates with
             # their consistency verdict. Refused candidates stay scored and carry
             # their reason (CONSISTENCY / SLUMP) via the existing WP5 passthrough
@@ -928,7 +1070,7 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
 
 
 __all__ = ["grid", "family_grids", "convolve_halves", "masks", "shin", "recal_class", "HALF_MARKET_IDS", "p_side", "ah_wq", "fair_of", "market_book", "universe", "price_row",
-           "score_fixture", "ah_sign_proof", "fmt_hcp", "hcp_label", "ladder_keys", "corner_families", "corner_over_p",
+           "score_fixture", "SOP_ERRORS", "ah_sign_proof", "fmt_hcp", "hcp_label", "ladder_keys", "corner_families", "corner_over_p",
            "is_cup_fixture", "over35_asymmetry_ok",
            "CONSISTENCY", "SLUMP", "team_o15_ok", "match_scored_ok", "match_concede_ok", "match_over_ok",
            "slump_fires", "goals_consistency_ok",

@@ -16,7 +16,7 @@ NORM_ENUM = {"RESTRICTED_NO_PIVOT", "DATA_DISAGREEMENT", "NO_MARKET_PASSES"}
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-14.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.2"
 
 
 # --- §17.1 shrink formula ----------------------------------------------------------
@@ -78,16 +78,16 @@ def test_learned_weights_cap_lift(P):
 
 
 def test_class_a_and_weights_in_derive(norm_derived, P):
+    """§17.2 weights ride every live candidate. Class A (Asian Handicap) left the live universe with the AH rows
+    (2026-10-15.1 §1B B1): no AH candidate exists, so every live row shrinks with its own vote class and the
+    default cap; the A weight stays in the stamp (it is still part of the contract shape)."""
     seen = set()
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
-            if c["cat"] == "Asian Handicap":
-                assert c["shrink_class"] == "A" and c["rcls"] == "R"  # vote class unchanged
-                assert c["w"] == P["shrink"]["w_cap_ah"]
-            else:
-                assert c["shrink_class"] == c["rcls"] and c["w"] == P["shrink"]["w_cap_default"]
+            assert c["cat"] != "Asian Handicap"
+            assert c["shrink_class"] == c["rcls"] and c["w"] == P["shrink"]["w_cap_default"]
             seen.add(c["shrink_class"])
-    assert {"A", "R", "G", "H"} <= seen
+    assert {"G", "H", "C"} <= seen and not {"A", "R"} & seen
     assert norm_derived["shrink"]["A"]["w_used"] == P["shrink"]["w_cap_ah"]
 
 
@@ -125,12 +125,16 @@ def test_interim_1009_no_bet_reasons(norm_derived, P):
         assert r["pick"]["edge"] >= P["gates"]["edge_min"]
 
 
-def test_rank_uses_vote_values(norm_w1_derived, P_w1):
-    prof = resolve_profile(P_w1, "normative")
+def test_rank_uses_vote_values(norm_w1_derived):
+    """§17.1 / §7.3: the live key R = (-tier, -|green|, -share, -g, -p_vote, ...) reads the VOTE edge and VOTE
+    probability (g = edge_vote = p_vote - fair); odds and the market's chance (fair) are in no live key."""
+    from tools.oracle_verify.slips7 import rank_key
+    assert norm_w1_derived["ranked"]
     for r in norm_w1_derived["ranked"]:
-        k = mt.kf_of(r["pick"], r, prof)
-        # §19.6 normative K_f = (grn, share, priority, fair, edge_vote, p_vote, dq)
-        assert k[3] == r["pick"]["fair"] and k[4] == r["pick"]["edge_vote"] and k[5] == r["pick"]["p_vote"]
+        pk = r["pick"]
+        k = rank_key(r, pk)
+        assert k[3] == -pk["edge_vote"] == -(pk["p_vote"] - pk["fair"]) and k[4] == -pk["p_vote"]
+        assert pk["odds"] not in k[:5] and pk["fair"] not in k[:5]
 
 
 # --- reference profile unchanged --------------------------------------------------------------
@@ -148,30 +152,32 @@ def test_reference_profile_unchanged(ref_derived, P):
 
 # --- §17.3 slips ---------------------------------------------------------------------------------
 
-def test_slip_caps_and_meta(five_derived, P_w1_five):
-    s, m = five_derived["slips"], five_derived["slips_meta"]
-    assert 0 < len(s["GOALS"]) <= P_w1_five["slips"]["goals"]["max_legs"]
-    assert 0 < len(s["GOALRICH"]) <= P_w1_five["slips"]["goalrich"]["max_legs"]
-    # FULL is uncapped (lims FULL = None): it derives every STRONG pick, so the
-    # long-shot derivation holds at any pool size (owner 2026-10-14 gate change
-    # moved the 10-09 pool to exactly 39 STRONG; the old `> 39` literal died).
-    strong_ids = {r["eventId"] for r in five_derived["fixtures"]
-                  if r.get("pick") and r["pick"]["tier"] == "STRONG"}
-    assert strong_ids and {leg["eventId"] for leg in s["FULL"]} == strong_ids
-    for k in ("BANKERS", "GOALS", "GOALRICH"):
-        assert m[k]["optional_long_shot"] is False and m[k]["book_by_default"] is True
-    for k in ("ACCA39", "FULL"):
-        assert m[k]["optional_long_shot"] is True and m[k]["book_by_default"] is False
-    assert m["GOALS"]["max_legs"] == m["GOALRICH"]["max_legs"] == P_w1_five["caps"]["max_picks"] == 39
-    assert m["BANKERS"]["max_legs"] == 6 and m["ACCA39"]["max_legs"] == 39 and m["FULL"]["max_legs"] is None
-    by = {r["eventId"]: r for r in five_derived["fixtures"]}
+def test_slip_caps_and_meta(norm_w1_derived, P_w1, ref_derived, P):
+    """Slip maximums and meta arithmetic. Live (2026-10-15.1 §7.5): seven slips, each a maximum from
+    `slips.max_legs`, never padded; the five-slip limits survive only in `reference_profile.*` (§13.1)."""
+    s, m = norm_w1_derived["slips"], norm_w1_derived["slips_meta"]
+    S = P_w1["slips"]
+    assert list(s) == S["kinds"] == list(m)
+    for k, legs in s.items():
+        assert len(legs) <= S["max_legs"][k] and m[k]["max_legs"] == S["max_legs"][k] and m[k]["legs"] == len(legs)
+        assert m[k]["book_by_default"] is True and m[k]["label"] == S["labels"][k]
+    assert m["ELITE_BANKERS"]["max_legs"] == 15 and m["TOP39"]["max_legs"] == P_w1["caps"]["max_picks"] == 39
+    assert 0 < len(s["TOP39"]) <= 39 and 0 < len(s["ELITE_BANKERS"]) <= 15
+    by = {r["eventId"]: r for r in norm_w1_derived["fixtures"]}
     for k, legs in s.items():
         fj = pj = 1.0
         for leg in legs:
             c = next(c for c in by[leg["eventId"]]["cands"] if c["type_key"] == leg["type_key"])
             fj *= c["fair"]
             pj *= c["p"]
-        assert m[k]["fair_joint"] == pytest.approx(fj, rel=1e-12) and m[k]["p_joint"] == pytest.approx(pj, rel=1e-12)
+        if legs:
+            assert m[k]["fair_joint"] == pytest.approx(fj, rel=1e-12) and m[k]["p_joint"] == pytest.approx(pj, rel=1e-12)
+    # reference: the five slips, no meta, limits from reference_profile (BANKERS 6; GOALS/GOALRICH 39)
+    rs = ref_derived["slips"]
+    assert list(rs) == ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] and ref_derived["slips_meta"] is None
+    lims = mt.slip_limits(P, resolve_profile(P, "reference"))
+    assert lims["BANKERS"] == P["reference_profile"]["bankers"]["max_legs"] == 6
+    assert len(rs["BANKERS"]) <= 6 and len(rs["GOALS"]) <= lims["GOALS"]
 
 
 def test_empty_slips_meta(norm_derived):
@@ -188,20 +194,20 @@ def _o(v, eid):
     return next(x for x in v["picks"] if x["eventId"] == eid)
 
 
-def test_goals_slip_limits(five_output, sidecar, P_w1_five, five_derived):
-    """§17.3 (owner 2026-10-12): GOALS takes up to 39 legs (7 is fine); BANKERS stays <= 6."""
-    slate = copy.deepcopy(five_output)
+def test_goals_slip_limits(ref_slate, sidecar, P, ref_derived):
+    """§17.3 (owner 2026-10-12) in the reference profile: GOALS takes up to 39 legs (7 is fine); BANKERS stays
+    <= 6 (`reference_profile.bankers.max_legs`). The seven live slips' limits are in test_method_v23.py."""
+    slate = copy.deepcopy(ref_slate)
     ids = [p["eventId"] for p in slate["picks"]][:7]
     slate["slips"] = {"GOALS": ids, "BANKERS": ids}
-    v = _vw1(slate, sidecar, P_w1_five, five_derived)
+    v = checks.verify(slate, sidecar, P, NOW, "reference", derived=ref_derived)
     assert not any(x.startswith("SLIP_OVER_LIMIT(GOALS") for o in v["picks"] for x in o["reasons"])
     assert any(x.startswith("SLIP_OVER_LIMIT(BANKERS > 6)") for x in _o(v, ids[6])["reasons"])
-    # Over-limit detection is positional (checks.py: limit read from P): with a
-    # lowered booking cap the 6th leg of 7 fires. (The old `> 39` literal needed
-    # 40 picks; the 2026-10-14 gate change leaves 39 on this slate.)
-    small = copy.deepcopy(P_w1_five)
-    small["slips"]["goals"]["max_legs"] = 5
-    v = checks.verify(slate, sidecar, small, NOW, "normative", derived=five_derived)
+    # Over-limit detection is positional (checks.py: limit read from P): with a lowered booking cap
+    # (caps.max_picks, which bounds GOALS in the reference profile) the 6th leg of 7 fires.
+    small = copy.deepcopy(P)
+    small["caps"]["max_picks"] = 5
+    v = checks.verify(slate, sidecar, small, NOW, "reference", derived=ref_derived)
     assert any(x.startswith("SLIP_OVER_LIMIT(GOALS > 5)") for x in _o(v, ids[5])["reasons"])
 
 
@@ -226,30 +232,31 @@ def _goal_entries(n):
 
 
 def test_goal_markets_exempt_from_type_cap_in_derive(P):
-    cmax = P["caps"]["max_same_market_per_slip"]
-    assert P["caps"]["goal_markets_uncapped"] is True
+    """The per-type cap is a reference-only primitive now (`reference_profile.type_cap`, 12): the seven live
+    slips have no cap at all (§1B B3), so the §17.3 goal-market exemption (caps.goal_markets_uncapped) is
+    gone with the key. Goal markets are NOT exempt in the reference profile; the cap walk still works."""
+    cmax = P["reference_profile"]["type_cap"]
+    assert cmax == 12 and "goal_markets_uncapped" not in P["caps"] and "max_same_market_per_slip" not in P["caps"]
     norm, ref = resolve_profile(P, "normative"), resolve_profile(P, "reference")
-    assert len(mt.cap_walk(_goal_entries(20), 39, True, cmax, mt.goal_cap_exempt(P, norm))) == 20
-    assert len(mt.cap_walk(_goal_entries(20), 39, True, cmax, mt.goal_cap_exempt(P, ref))) == cmax  # reference unchanged
+    assert norm["type_caps"] is False and norm["seven"] is True
+    assert mt.goal_cap_exempt(P, norm) is False and mt.goal_cap_exempt(P, ref) is False
+    assert len(mt.cap_walk(_goal_entries(20), 39, norm["type_caps"], cmax, False)) == 20  # live: no cap
+    assert len(mt.cap_walk(_goal_entries(20), 39, True, cmax, mt.goal_cap_exempt(P, ref))) == cmax  # reference
     dc = [(r, dict(c, cat="Double Chance", side="Home or Draw", market_id="dc_1x", cap_type="Double Chance|"))
           for r, c in _goal_entries(20)]
-    assert len(mt.cap_walk(dc, 39, True, cmax, True)) == cmax  # non-goal types keep the 12 cap
+    assert len(mt.cap_walk(dc, 39, True, cmax, True)) == cmax  # the primitive: exempt only goal types
 
 
-def test_goal_markets_exempt_from_type_cap_in_checks(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+def test_no_type_cap_on_seven_slips(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    """§1B B3: the seven slips carry no per-type cap. The 10-09 TOP39 holds more than 12 legs of one market
+    type and the slate still verifies clean."""
     slate = copy.deepcopy(norm_w1_output)
-    goal = [r["eventId"] for r in slate["records"] if r.get("pick") and r["pick"]["cat"] == "Over/Under"
-            and r["pick"]["side"].startswith("Over")]
-    cmax = P_w1["caps"]["max_same_market_per_slip"]
-    # the cap counter, on synthetic slips of identical labels (goal type exempt, DC type capped)
-    picks = {f"g{i}": {"cat": "Over/Under", "side": "Over 2.5"} for i in range(cmax + 3)}
-    prof = resolve_profile(P_w1, "normative")
-    assert checks.slip_checks({"ACCA39": list(picks)}, picks, P_w1, prof) == {}
-    dc = {f"d{i}": {"cat": "Double Chance", "side": "Home or Draw"} for i in range(cmax + 1)}
-    out = checks.slip_checks({"ACCA39": list(dc)}, dc, P_w1, prof)
-    assert any(x.startswith("SLIP_TYPE_CAP(ACCA39") for x in out[f"d{cmax}"])
-    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)  # derived slips verify clean with the exemption
-    assert v["all_checks_pass"] and goal
+    counts: dict = {}
+    for leg in slate["slips"]["TOP39"]:
+        counts[leg["cap_type"]] = counts.get(leg["cap_type"], 0) + 1
+    assert max(counts.values()) > P_w1["reference_profile"]["type_cap"]
+    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)
+    assert v["all_checks_pass"] and not any("SLIP_TYPE_CAP" in x for o in v["picks"] for x in o["reasons"])
 
 
 def test_self_slate_with_candidates_passes(norm_w1_derived, sidecar, P_w1):
@@ -307,9 +314,8 @@ def test_shrink_input_missing(norm_w1_output, sidecar, P_w1, norm_w1_derived):
 
 def test_shrink_class_tamper(norm_w1_output, sidecar, P_w1, norm_w1_derived):
     slate = copy.deepcopy(norm_w1_output)
-    rec = next(r for r in slate["records"] if r.get("pick") and r["pick"]["cat"] == "Asian Handicap")
-    assert rec["pick"]["shrink_class"] == "A"
-    rec["pick"]["shrink_class"] = "R"
+    rec = next(r for r in slate["records"] if r.get("pick") and r["pick"]["shrink_class"] == "G")
+    rec["pick"]["shrink_class"] = "H"
     o = _o(_vw1(slate, sidecar, P_w1, norm_w1_derived), rec["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("SHRINK_CLASS_MISMATCH") for x in o["reasons"])
 
@@ -333,14 +339,16 @@ def test_shrink_stamp_consistency(norm_w1_output, sidecar, P_w1, norm_w1_derived
     assert not v["all_checks_pass"] and "SHRINK_STAMP_MISSING" in v["alerts"]
 
 
-def test_slips_meta_tamper(five_output, sidecar, P_w1_five, five_derived):
-    slate = copy.deepcopy(five_output)
-    slate["slips_meta"]["ACCA39"]["book_by_default"] = True
-    slate["slips_meta"]["BANKERS"]["p_joint"] *= 1.01
-    v = _vw1(slate, sidecar, P_w1_five, five_derived)
+def test_slips_meta_tamper(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    slate = copy.deepcopy(norm_w1_output)
+    slate["slips_meta"]["TOP39"]["p_joint"] *= 1.01
+    slate["slips_meta"]["ELITE_BANKERS"]["max_legs"] = 39
+    slate["slips_meta"]["BTTS_GG"]["total_odds"] *= 1.01
+    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)
     assert not v["all_checks_pass"]
-    assert any(a.startswith("SLIPS_META_MISMATCH(ACCA39.book_by_default") for a in v["alerts"])
-    assert any(a.startswith("SLIPS_META_MISMATCH(BANKERS.p_joint") for a in v["alerts"])
+    assert any(a.startswith("SLIPS_META_MISMATCH(TOP39.p_joint") for a in v["alerts"])
+    assert any(a.startswith("SLIPS_META_MISMATCH(ELITE_BANKERS.max_legs") for a in v["alerts"])
+    assert any(a.startswith("SLIPS_META_MISMATCH(BTTS_GG.total_odds") for a in v["alerts"])
 
 
 def test_odds_form_matches_logit_form():

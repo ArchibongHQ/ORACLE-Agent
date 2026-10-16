@@ -48,7 +48,7 @@ def banker(fx="B1", **kw) -> dict:
 # --- S1 tracks --------------------------------------------------------------
 def test_value_track_passes_and_bars_bite():
     assert S.evaluate(cand())["track"] == "value"
-    assert S.evaluate(cand(odds=3.6, p=0.55, q=0.27))["track"] is None      # odds band
+    assert S.evaluate(cand(odds=3.6, p=0.55, q=0.27))["track"] is None      # divergence 28pp (the Value 1.15-3.5 odds band is removed, B7)
     assert S.evaluate(cand(p=0.49, q=0.47))["track"] is None                # p >= 0.50
     assert S.evaluate(cand(p=0.60, q=0.59, edge=0.01))["track"] is None     # edge 1.5pp
     assert S.evaluate(cand(c=1))["track"] is None                           # C' >= 2
@@ -70,7 +70,8 @@ def test_banker_track_and_tolerance():
     assert S.evaluate(banker(c=2))["track"] is None                          # C' >= 3
     assert S.evaluate(banker(margin=0.11))["track"] is None                  # margin 10%
     assert S.evaluate(banker(sample_n={"home": 4, "away": 9}))["track"] is None
-    assert not S.passes_track(banker(odds=1.50), "banker")[0]                # odds band
+    # [2026-10-15.1 B7] the legacy Banker 1.15-1.45 odds band is removed (owner): 1.50 no longer fails on odds.
+    assert S.passes_track(banker(odds=1.50), "banker")[0]
 
 
 def test_value_outranks_banker_when_both_pass():
@@ -263,15 +264,11 @@ def test_supported_excluded_by_any_contradiction_or_low_c():
     assert S.select_board([sup(gate_reasons=["S5 kickoff"])])["supported"] == []
 
 
-def test_supported_respects_min_shippable_odds():
-    # [P8 review] 24/28 golden Supported rows were Over 1.5, some at 1.08: the
-    # 1.15 shippable floor is a rule gate, so it binds the Supported tier too.
-    assert S.select_board([sup(odds=1.08)])["supported"] == []
-    assert S.select_board([sup(odds=1.14)])["supported"] == []
-    assert len(S.select_board([sup(odds=S.MIN_SHIPPABLE_ODDS)])["supported"]) == 1
-    # a sub-floor leg yields to the fixture's next Supported leg at/above it
-    out = S.select_board([sup(label="lo", odds=1.08, margin=0.01), sup(label="ok", mt="btts_yes", odds=1.50)])
-    assert [r["label"] for r in out["supported"]] == ["ok"]
+def test_supported_has_no_shippable_odds_floor():
+    # [2026-10-15.1 B7] MIN_SHIPPABLE_ODDS (1.15) is removed from the rule gates (owner, no price gates):
+    # a low-priced Supported leg is no longer dropped on price.
+    assert len(S.select_board([sup(odds=1.08)])["supported"]) == 1
+    assert len(S.select_board([sup(odds=1.14)])["supported"]) == 1
 
 
 def test_supported_only_on_fixtures_without_value_pick():

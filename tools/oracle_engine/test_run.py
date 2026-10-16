@@ -139,9 +139,11 @@ def test_golden_invariants(golden_run):
     assert len(ids) == len(set(ids))                      # one row per fixture
     for r in board:
         assert r["marketType"] in types                   # contract vocabulary
-        assert not is_under_goals(r["marketType"]) and not types[r["marketType"]]["underLeg"]
-        # no Under goals row, ever ("Both Halves Under 1.5 No" is an Over-type claim)
-        assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
+        # [2026-10-15.1 plan B12] Under 3.5 / 4.5 are allowed markets and ship; every OTHER Under goals row
+        # is still banned ("Both Halves Under 1.5 No" is an Over-type claim).
+        if r["marketType"] not in ("under35", "under45"):
+            assert not is_under_goals(r["marketType"]) and not types[r["marketType"]]["underLeg"]
+            assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
         assert r["pShip"] <= r["pBlend"] + 1e-12          # shipped p <= blend
         assert r["marginSource"] in ("de-vig", "estimated", "dc-trio")
         g = evg.get(r["eventId"])
@@ -167,8 +169,10 @@ def test_golden_slate_carries_a_divergence_report(golden_run):
     res = golden_run[0]
     dv = res["slate"].get("divergenceReport")
     assert dv is not None and dv["mode"] == "shadow"
-    assert dv["candidatesExamined"] + dv["candidatesSkippedNoMarketFair"] == res["census"]["priced"] \
-        + res["census"]["pivotLegs"]
+    # [2026-10-15.1 plan 7.7] directive mode feeds the report ONLY allowed-market contract types, so the
+    # examined pool is a strict subset of the broad priced pool (it used to equal it).
+    assert 0 < dv["candidatesExamined"] + dv["candidatesSkippedNoMarketFair"] < (
+        res["census"]["priced"] + res["census"]["pivotLegs"])
     assert dv["candidatesExamined"] > 1000 and dv["generatedAt"] == NOW
     ranked = dv["marketGroupsRanked"]
     assert len(ranked) == min(80, dv["marketGroups"])
@@ -215,19 +219,26 @@ def test_analyst_replay_empty_cache_keeps_the_board(golden_run, tmp_path):
 
 # ── (d) analyst VETO removes the row and recomputes the board ────────────────
 def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
+    # [2026-10-15.1 plan §9 / §7.6] the Opus review is per LEG ("<eventId>|<type_key>" ids) and runs inside
+    # run_method BEFORE the final board: a VETO removes that leg from the board and every slip, and the
+    # fixture's next eligible candidate may take the slot. (The old board-row pickId stub no longer applies.)
     off = golden_run[0]["slate"]
     money = [r for r in _board(off) if r["track"] != "supported"]
     if not money:
         pytest.skip("golden board carries no money row to veto")
     target = money[0]["pickId"]
+    eid = target.split("|")[0]
+    mrec = json.loads((golden_run[2] / f"method_{DATE}.json").read_text(encoding="utf-8"))["records"]
+    tkey = next(r["pick"]["type_key"] for r in mrec if r["eventId"] == eid)
+    leg = f"{eid}|{tkey}"
 
     def call_fn(prompt: str, timeout_s: float) -> str:
         packets = json.loads(prompt[len(analyst._PROMPT_HEAD):])
         vs = []
         for pid in packets:
-            if pid == target:
+            if pid == leg:
                 vs.append({"pickId": pid, "action": "VETO", "reason": "STAT_CONTRADICTION",
-                           "evidence": ["pick.odds"], "note": "stub veto"})
+                           "evidence": ["model.p_vote"], "note": "stub veto"})
             else:
                 vs.append({"pickId": pid, "action": "KEEP", "evidence": [], "note": ""})
         return json.dumps({"verdicts": vs})
@@ -238,18 +249,20 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
     contract.validate_slate(s)
     board = _board(s)
     assert target not in [r["pickId"] for r in board]
-    assert len(board) == len(_board(off)) - 1
+    assert len(board) <= len(_board(off))                 # the fixture may be re-picked on its next candidate
+    meth = json.loads((tmp_path / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    for legs in meth["slips"].values():
+        assert (eid, tkey) not in [(x["eventId"], x["type_key"]) for x in legs]
     left = [r for r in board if r["track"] != "supported"]
-    assert len(left) == len(money) - 1
     assert s["boardCounts"]["selectedRows"] == len(board)
     assert s["boardCounts"]["moneyRows"] == len(left)
     assert s["noBet"] is (len(left) == 0)
     if s["noBet"]:
         assert s["noBetCause"]
     vc = s["vetoCensus"]["analyst"]
-    assert vc["total"] == 1 and vc["vetoes"][0]["pickId"] == target
+    assert vc["total"] == 1 and vc["vetoes"][0]["pickId"] == leg
     assert s["engineMeta"]["analystStatus"] == "on"
-    card = next(c for c in s["fixtureReports"] if c["key"] == target.split("|")[0])
+    card = next(c for c in s["fixtureReports"] if c["key"] == eid)
     assert card["analystVerdict"]["action"] == "VETO"
 
 

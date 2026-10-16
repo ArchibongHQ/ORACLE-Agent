@@ -10,8 +10,6 @@
  * booked, and what the caption prints. No network: the SportyBet layer is an
  * in-memory book built from each leg's own `book_as`.
  */
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   bindPick,
   mapMarket,
@@ -42,7 +40,6 @@ import {
   methodLegIndex,
   methodSlipMetaOf,
   methodSlipsOf,
-  SLIP_KINDS,
   SLIP_KINDS_ELEVEN,
   SLIP_KINDS_LEGACY,
   SLIP_MAX_LEGS,
@@ -56,11 +53,11 @@ import {
   type DirectiveBookingDeps,
   directiveBookingArtifact,
 } from "../src/top39Pipeline.js";
+import { ELEVEN_ROOT } from "./fixtures/elevenRoot.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: loose fixture JSON
 type Json = Record<string, any>;
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const params: BookingSafetyParams = loadBookingSafetyParams(ROOT);
+const params: BookingSafetyParams = loadBookingSafetyParams(ELEVEN_ROOT); // frozen pre-2026-10-15 constants
 const NOW = new Date("2026-10-12T09:25:00Z");
 const KO = "2026-10-12T18:00:00Z";
 
@@ -453,7 +450,9 @@ const ticket = (out: Awaited<ReturnType<typeof bookDirectiveSlips>>, kind: strin
 
 describe("§18 kinds, names, ceilings", () => {
   it("the thirteen slips, in delivery order, each with a plain-English name and a 39-leg ceiling", () => {
-    expect([...SLIP_KINDS]).toEqual([
+    // [§23] `SLIP_KINDS` (the current delivery set) is now the seven; the thirteen of
+    // 2026-10-14.2 stay as `SLIP_KINDS_ELEVEN` for historical method files.
+    expect([...SLIP_KINDS_ELEVEN]).toEqual([
       "ELITE",
       "GOALS_RICH",
       "OVER15",
@@ -484,7 +483,7 @@ describe("§18 kinds, names, ceilings", () => {
     expect(CAPTION_SLIP_NAMES).toEqual(SLIP_NAMES);
     for (const k of SLIP_KINDS_ELEVEN) expect(SLIP_MAX_LEGS[k]).toBe(BOOKING_CODE_MAX_LEGS);
     expect(BOOKING_CODE_MAX_LEGS).toBe(39);
-    expect(ALL_SLIP_KINDS).toHaveLength(18);
+    expect(ALL_SLIP_KINDS).toHaveLength(25); // seven + thirteen + legacy five
   });
 
   it("a method file is read as eleven-slip by its keys, else as the legacy five", () => {

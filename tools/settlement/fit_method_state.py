@@ -21,7 +21,16 @@ FORMULAS (y in {0,1}; logit(x) = ln(x/(1-x)); probabilities clipped to `recalibr
        brier_skill = 1 - Brier(h2h_p) / Brier(fair)          > 0: H2H beats the market
    written as `h2h = {brier_skill, n}` (the engine drops H2H when skill <= `h2h.drop_if_brier_skill_le`).
 
-OUTPUT: {version, fitted_at, n_by_class, recalibration, benter, h2h}. `version` is the
+4. Corner dispersion, n >= `corners.slip.var_ratio_fit_min_n` (200), over settled corner legs:
+       phi = sum((y - lam)^2) / sum(lam)           variance-to-mean ratio of the corner count
+   with y = the real corners for the leg's subject (match total, home team or away team) and lam = the
+   model's mean for that subject (`corner_lam`, from the record's corner groups). Clamped to
+   `corners.slip.var_ratio_clamp` ([1.0, 2.0]); 1.0 = Poisson. One observation per (date, match,
+   subject): the corner lines of one subject share one y and one lam, so repeating them would count one
+   match many times. Written as `corners_var_ratio = {phi, n}`; `tools/oracle_engine/corners_slip.py`
+   reads it once n reaches the same threshold. Rows carry `corner_y` / `corner_lam` (and `corner_subject`), stamped by learning.py.
+
+OUTPUT: {version, fitted_at, n_by_class, recalibration, benter, h2h, corners_var_ratio}. `version` is the
 METHOD_VERSION of `method_params.json` the fit ran under. The file is rewritten atomically and
 ONLY when the fit changed (ignoring `fitted_at`), so its sha256 - stamped by both engines - does
 not drift nightly for no reason.
@@ -235,6 +244,53 @@ def fit_h2h(rows: list[dict], min_n: int) -> Optional[dict]:
     return {"brier_skill": round(1.0 - se_h / se_f, 6), "n": n}
 
 
+def _corner_cfg(params: dict) -> tuple[int, float, float]:
+    """`(min_n, lo, hi)` for the corner dispersion fit (defaults 200, [1.0, 2.0])."""
+    slip = ((params.get("corners") or {}).get("slip") or {}) if isinstance(params, dict) else {}
+    try:
+        min_n = int(slip.get("var_ratio_fit_min_n", 200))
+    except (TypeError, ValueError):
+        min_n = 200
+    clamp = slip.get("var_ratio_clamp") or [1.0, 2.0]
+    try:
+        lo, hi = float(clamp[0]), float(clamp[1])
+    except (TypeError, ValueError, IndexError):
+        lo, hi = 1.0, 2.0
+    return min_n, lo, hi
+
+
+def corner_observations(rows: list[dict]) -> list[tuple[float, float]]:
+    """`[(y, lam)]`, one per (date, match, subject), from rows that carry `corner_y` (the real corners of
+    the leg's subject) and `corner_lam` (the model's mean for it, > 0). Pushes and half results stay in:
+    the count is known whatever the leg's result."""
+    seen: dict[tuple, tuple[float, float]] = {}
+    for r in rows:
+        if r.get("restricted"):
+            continue
+        y, lam = _f(r.get("corner_y")), _f(r.get("corner_lam"))
+        if y is None or lam is None or lam <= 0.0 or y < 0.0:
+            continue
+        mt, tk = str(r.get("market_type") or ""), str(r.get("type_key") or "")
+        subj = r.get("corner_subject") or (
+            "H" if mt.startswith("corners_home") or tk.startswith("Home Team Total Corners")
+            else "A" if mt.startswith("corners_away") or tk.startswith("Away Team Total Corners")
+            else "T"
+        )
+        seen.setdefault((r.get("date"), r.get("eventId"), subj), (y, lam))
+    return list(seen.values())
+
+
+def fit_corners_var_ratio(rows: list[dict], min_n: int = 200, lo: float = 1.0, hi: float = 2.0) -> Optional[dict]:
+    """`{phi, n}` with phi = sum((y - lam)^2) / sum(lam), clamped to [lo, hi]; None below `min_n`
+    observations (the engine then keeps its default `corners.slip.var_ratio`)."""
+    obs = corner_observations(rows)
+    den = sum(lam for _y, lam in obs)
+    if len(obs) < min_n or den <= 0.0:
+        return None
+    phi = sum((y - lam) ** 2 for y, lam in obs) / den
+    return {"phi": round(_clip(phi, lo, hi), 6), "n": len(obs)}
+
+
 def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None) -> Optional[dict]:
     """The `method_state.json` document, or None when no component reaches its threshold."""
     rc, bt, hh = params["recalibration"], params["benter"], params["h2h"]
@@ -242,7 +298,9 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
     recal = fit_recalibration(use, rc["classes"], rc["p_clip"], int(rc["outcomes_min_n"]))
     benter = fit_benter(use, rc["p_clip"], int(bt["outcomes_min_n"]))
     h2h = fit_h2h(use, int(hh["skill_min_n"]))
-    if not recal and benter is None and h2h is None:
+    cmin, clo, chi = _corner_cfg(params)
+    corners = fit_corners_var_ratio(rows, cmin, clo, chi)
+    if not recal and benter is None and h2h is None and corners is None:
         return None
     state: dict[str, Any] = {
         "version": params.get("METHOD_VERSION"),
@@ -255,6 +313,8 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
         state["benter"] = benter
     if h2h is not None:
         state["h2h"] = h2h
+    if corners is not None:
+        state["corners_var_ratio"] = corners
     return state
 
 
@@ -294,7 +354,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if state is None:
         rc = params["recalibration"]["outcomes_min_n"]
         print(f"[fit] no component reaches its threshold (recalibration n>={rc} per class, "
-              f"benter n>={params['benter']['outcomes_min_n']}, h2h n>={params['h2h']['skill_min_n']}) "
+              f"benter n>={params['benter']['outcomes_min_n']}, h2h n>={params['h2h']['skill_min_n']}, "
+              f"corners n>={_corner_cfg(params)[0]}) "
               "- nothing written; engines stay on interim behaviour")
         return 0
     print("[fit] " + json.dumps({k: v for k, v in state.items() if k not in ("fitted_at",)}))

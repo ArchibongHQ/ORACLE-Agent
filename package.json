@@ -9,6 +9,7 @@
     "test": "turbo run test",
     "lint": "turbo run lint",
     "start:local": "node scripts/start-local.js",
+    "supervise": "node scripts/supervise.mjs",
     "replay:golden": "node packages/runtime/scripts/replay_golden.mjs"
   },
   "devDependencies": {

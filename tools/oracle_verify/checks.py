@@ -52,22 +52,21 @@ def _label_rows():
         # resolves through), then the reference base (still carrying the WP1-banned draw
         # rows), so every shippable label resolves in both profiles: a shipped draw fails
         # as BANNED_MARKET, not LABEL_UNKNOWN, and a GB booking is not a LABEL_MISMATCH.
+        # §23 (2026-10-15.1): the seven goal rows (incl. btts_yes) resolve too.
         seen = set()
-        for row in mt.base_rows(True) + mt.base_rows(False) + mt.restricted_rows():
+        for row in mt.base_rows(True) + mt.base_rows(False) + mt.restricted_rows() + mt.seven_universe_rows():
             if row["id"] in seen:
                 continue
             seen.add(row["id"])
             _LABELS.setdefault((row["cat"], row["side"]), row)
-        corners = {"id": "cor75", "cat": "Corners - Over/Under", "cls": "C", "restricted": False}
-        _LABELS[("Corners - Over/Under", "Over 7.5")] = dict(
-            corners, side="Over 7.5",
-            price={"kind": "two", "name": "Corners - Over/Under", "spec": "total=7.5", "sel": "Over 7.5", "partner": "Under 7.5", "gb": None})
     return _LABELS
 
 
 def row_for_label(cat, side, P, prof=None):
     """Universe row for a display label, or None. AH labels map to the ladder key.
-    Without the profile's extra markets (reference §13.1) there is no Goal Bounds alt price."""
+    Without the profile's extra markets (reference §13.1) there is no Goal Bounds alt price.
+    §23: any §20.4 corner Over row (total / home / away) resolves from the live
+    corner lines, not from a single corners.line."""
     if cat == "Asian Handicap":
         m = _AH_SIDE.match(side or "")
         if not m:
@@ -79,10 +78,15 @@ def row_for_label(cat, side, P, prof=None):
             key = 0.0
         return {"id": f"ah_{sd}_{key:g}", "cat": cat, "side": side, "cls": "R", "restricted": False,
                 "price": {"kind": "ah", "key": key, "side": sd}}
-    if cat == "Corners - Over/Under":
-        L = P["corners"]["line"]
-        if side != "Over %g" % L:
-            return None
+    if cat in ("Corners - Over/Under", "Home Team Total Corners", "Away Team Total Corners"):
+        from . import slips20 as s20
+        for row in s20.candidate_rows(P):
+            if row["name"] == cat and row["sel"] == side:
+                return {"id": row["market_id"], "cat": cat, "side": side, "cls": "C", "restricted": False,
+                        "price": {"kind": "two", "name": row["name"], "spec": row["spec"], "sel": row["sel"],
+                                  "partner": row["partner"], "gb": None},
+                        "cap_type": row["cap_type"]}
+        return None
     row = _label_rows().get((cat, side))
     if row is not None and prof is not None and not prof["extra_markets"] and row["price"].get("gb"):
         row = dict(row, price=dict(row["price"], gb=None))
@@ -286,10 +290,12 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
     if (cat, side) in mt.BANNED_SINGLE_LABELS and mt.wp1_applies(prof):
         reasons.append(f"BANNED_MARKET({cat} / {side} never ships as a single pick, §8.1 WP1)")
     # 4. restricted (label and the booked triple; WP1 §8.1: Under 3.5/4.5 sides are shippable)
-    if cat is not None and (mt.is_restricted_wp1(cat, side or "", P) or (row is not None and row.get("restricted"))):
+    # §23.3: the seven profile has no restricted rows (NOT_ALLOWED_MARKET below covers
+    # anything outside allowed_markets); other profiles read reference_profile.restricted.
+    if cat is not None and (mt.is_restricted_wp1(cat, side or "", P, prof) or (row is not None and row.get("restricted"))):
         reasons.append("RESTRICTED_MARKET")
     trip = _feed_triple(p, row)
-    if trip is not None and trip[0] not in (None, "ahLadder") and mt.is_restricted_wp1(trip[0], trip[2] or "", P):
+    if trip is not None and trip[0] not in (None, "ahLadder") and mt.is_restricted_wp1(trip[0], trip[2] or "", P, prof):
         if "RESTRICTED_MARKET" not in reasons:
             reasons.append("RESTRICTED_MARKET")
 
@@ -342,18 +348,43 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
     if ba and ba.get("odds") is not None and _f(ba.get("odds")) != feed_price:
         reasons.append(f"ODDS_NOT_VERBATIM(book_as {ba.get('odds')} vs sidecar {feed_price})")
 
-    # WP1 §19.5 single-pick odds window: the goal-rich low floor (gates.goalrich_low_floor,
-    # 1.15) only for goal-rich Overs (Over 1.5 / Over 0.5 total, home, away, first half).
-    if o is not None and prof.get("eleven_slips") is not None:
-        lo = G_["odds_min"]
-        gr_floor = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
+    # §23 (2026-10-15.1) live: no odds window anywhere. A shipped pick whose
+    # market is outside the allowed universe drops as NOT_ALLOWED_MARKET; the
+    # three A2 ids drop as PICK_FLOOR at analysed odds <= 1.25 (strict >).
+    # Reference: the frozen 1.25–3.20 window from reference_profile.
+    if o is not None and prof.get("seven"):
+        if not mt.is_allowed_id(row["id"], P):
+            reasons.append(f"NOT_ALLOWED_MARKET({cat} / {side} is outside allowed_markets)")
+        floors = ((P.get("allowed_markets") or {}).get("pick_odds_floor_exclusive") or {})
+        if row["id"] in floors:
+            ba = p.get("book_as") if isinstance(p.get("book_as"), dict) else {}
+            ob = _f(ba.get("odds"))
+            ob = ob if ob is not None else o
+            try:
+                fl = float(floors[row["id"]])
+            except (TypeError, ValueError):
+                fl = None
+            if fl is not None and ob is not None and ob <= fl:
+                reasons.append(f"PICK_FLOOR({row['id']}: analysed odds {ob} <= {fl})")
+    elif o is not None and prof.get("eleven_slips") is not None:
+        # Reference: the frozen 1.25–3.20 window of reference_profile (§13.1). The
+        # pre-2026-10-15.1 normative profile (no contract any more) read the retired
+        # gates window and the WP1 §19.5 goal-rich low floor (gates.goalrich_low_floor).
+        if prof.get("name") == "reference":
+            rp = P["reference_profile"]
+            lo, hi = rp["odds_min"], rp["odds_max"]
+        else:
+            lo, hi = G_["odds_min"], G_["odds_max"]
+        gr_floor = None
         if prof.get("odds_floor_goalrich_over") and row["id"] in mt.GOALRICH_OVER_IDS and (goal_rich or {}).get(p.get("eventId")):
+            gr_floor = G_.get("goalrich_low_floor", G_.get("odds_min_goalrich_over"))
             lo = gr_floor
         if o < lo - TOL:
             reasons.append(f"ODDS_FLOOR_MISUSE(pick odds {o} < {lo}; the {gr_floor} floor is for "
-                           f"goal-rich Overs only)")
-        if o > G_["odds_max"] + TOL:
-            reasons.append(f"ODDS_WINDOW(pick odds {o} > {G_['odds_max']})")
+                           f"goal-rich Overs only)" if gr_floor is not None
+                           else f"ODDS_FLOOR_MISUSE(pick odds {o} < {lo})")
+        if o > hi + TOL:
+            reasons.append(f"ODDS_WINDOW(pick odds {o} > {hi})")
 
     # 7. kickoff
     ko = ev.get("kickoff_utc")
@@ -536,7 +567,7 @@ def slips_meta_check(slate, picks, P, prof) -> list:
             continue
         ls = kind in mt.LONG_SHOT_SLIPS
         exp = {"max_legs": lims[kind], "optional_long_shot": ls,
-               "book_by_default": bool(P["slips"]["long_shots"]["book_by_default"]) if ls else True}
+               "book_by_default": bool(P["reference_profile"]["long_shots"]["book_by_default"]) if ls else True}
         for f, v in exp.items():
             if m.get(f) != v:
                 out.append(f"SLIPS_META_MISMATCH({kind}.{f}: slate {m.get(f)} vs {v})")
@@ -640,7 +671,16 @@ def _draw_vote_from_stated(p, P, prof):
 def group_tier_check(p, P, prof=None) -> list:
     """§16.3 group-tier consistency: evidence-group votes rebuilt from the pick's family
     green / opposing / applicable lists must support the stated tier; group lists or
-    counts the slate states must match the rebuilt ones."""
+    counts the slate states must match the rebuilt ones.
+
+    §23: corner picks (market_id with a corner prefix) carry corner data groups,
+    not evidence groups — their votes are checked against the stated per-group
+    votes instead."""
+    mid = p.get("market_id") or ""
+    pfx = ((P.get("allowed_markets") or {}).get("corner_prefixes") or [])
+    if any(mid.startswith(x) for x in pfx) or p.get("cat") in (
+            "Corners - Over/Under", "Home Team Total Corners", "Away Team Total Corners"):
+        return corner_group_check(p, P)
     out = []
     gv = mt.group_votes(p.get("applicable") or [], p.get("green") or [], p.get("opposing") or [], P)
     dv = _draw_vote_from_stated(p, P, prof)
@@ -651,6 +691,39 @@ def group_tier_check(p, P, prof=None) -> list:
     grn = [g["group"] for g in gv if g["vote"] == "green"]
     opp = [g["group"] for g in gv if g["vote"] == "opposing"]
     app = [g["group"] for g in gv]
+    for key, mine in (("green_groups", grn), ("opposing_groups", opp), ("applicable_groups", app)):
+        st = p.get(key)
+        if st is None:
+            continue
+        if isinstance(st, (int, float)) and not isinstance(st, bool):
+            if int(st) != len(mine):
+                out.append(f"GROUP_RECOMPUTE({key}: slate {st} vs {len(mine)})")
+        elif set(st) != set(mine):
+            out.append(f"GROUP_RECOMPUTE({key}: slate {sorted(st)} vs {sorted(mine)})")
+    strong, supp = mt.flag_tiers(len(grn), len(opp), len(app), P, True)
+    tier = p.get("tier")
+    if tier == "STRONG" and not strong:
+        out.append(f"TIER_GROUPS(STRONG with {len(grn)} of {len(app)} groups green, {len(opp)} opposing)")
+    elif tier == "SUPPORTED" and not supp:
+        out.append(f"TIER_GROUPS(SUPPORTED with {len(grn)} of {len(app)} groups green, {len(opp)} opposing)")
+    elif tier not in ("STRONG", "SUPPORTED"):
+        out.append(f"TIER_UNKNOWN({tier})")
+    return out
+
+
+def corner_group_check(p, P) -> list:
+    """§23 corner-tier consistency: the pick's corner-group green / opposing /
+    applicable lists must match its stated per-group votes and support the
+    stated tier (flag thresholds, not evidence-group mapping)."""
+    out = []
+    pf = p.get("per_family") if isinstance(p.get("per_family"), dict) else {}
+    app = list(p.get("applicable") or [])
+    grn = [n for n in app if isinstance(pf.get(n), dict) and pf[n].get("vote") == "green"]
+    opp = [n for n in app if isinstance(pf.get(n), dict) and pf[n].get("vote") == "opposing"]
+    if set(grn) != set(p.get("green") or []):
+        out.append(f"GREEN_RECOMPUTE(slate {sorted(p.get('green') or [])} vs {sorted(grn)})")
+    if set(opp) != set(p.get("opposing") or []):
+        out.append(f"OPPOSING_RECOMPUTE(slate {sorted(p.get('opposing') or [])} vs {sorted(opp)})")
     for key, mine in (("green_groups", grn), ("opposing_groups", opp), ("applicable_groups", app)):
         st = p.get(key)
         if st is None:
@@ -684,16 +757,29 @@ def ev_gate_check(p, P, prof, bent, fair_s, p_s, o) -> list:
     q = _f(p.get("push")) or 0.0
     a, b = (bent["alpha"], bent["beta"]) if (prof["benter"] and bent) else (1.0, 0.0)
     c = mt.benter_c(p_s, fair_s, a, b)
-    evg = c * (1 - q) * ob + q - 1
+    evg = c * (1 - q) * ob + q - 1  # §16.6 EV on c (display field ev_gate)
+    evp = evg
+    on_vote = mt.ev_gate_on_vote(prof, bent)
+    if on_vote:
+        # §23.10 D3 (amended): the pick gate tests EV on p_vote until Benter is fitted ("auto").
+        pv = _f(p.get("p_vote"))
+        if pv is None:
+            return ["EV_GATE_INPUT_MISSING(p_vote)"]
+        evp = pv * (1 - q) * ob + q - 1
     out = []
-    c_s, evg_s = _f(p.get("c")), _f(p.get("ev_gate"))
+    c_s, evg_s, evp_s = _f(p.get("c")), _f(p.get("ev_gate")), _f(p.get("ev_pick"))
     if c_s is not None and not _close(c_s, c):
         out.append(f"BENTER_C_ARITH(c {c_s} != {c})")
     if evg_s is not None and not _close(evg_s, evg):
         out.append(f"EV_GATE_ARITH(ev_gate {evg_s} != {evg})")
+    if evp_s is not None and not _close(evp_s, evp):
+        out.append(f"EV_PICK_ARITH(ev_pick {evp_s} != {evp})")
+    src_s = p.get("ev_gate_source")
+    if src_s is not None and src_s != ("p_vote" if on_vote else "c"):
+        out.append(f"EV_GATE_SOURCE(slate {src_s} vs {'p_vote' if on_vote else 'c'})")
     # §19.3: with benter.ev_gate_picks = false the gate is arithmetic only (staking still requires it).
-    if prof.get("ev_gate_picks", True) and evg < P["gates"]["ev_min"] - TOL:
-        out.append(f"EV_GATE(ev_gate {evg:.6f} < {P['gates']['ev_min']})")
+    if prof.get("ev_gate_picks", True) and evp < P["gates"]["ev_min"] - TOL:
+        out.append(f"EV_GATE(ev_{'pick' if on_vote else 'gate'} {evp:.6f} < {P['gates']['ev_min']})")
     return out
 
 
@@ -737,7 +823,11 @@ def bound_market_check(p, row, legs, P) -> list:
 def slip_checks(slips, picks_by_id, P, prof) -> dict:
     """§11.2(6). Returns {eventId: [reasons]} for legs that break a slip limit."""
     out: dict = {}
-    cmax = P["caps"]["max_same_market_per_slip"]
+    # Per-type cap: the frozen reference_profile.type_cap (§13.1); the live seven
+    # profile has no cap and never reaches here (its slips are checks7's).
+    # The retired 2026-10-14.2 cap key may be absent: fall back to the frozen value.
+    cmax = (P["reference_profile"]["type_cap"] if prof.get("name") == "reference"
+            else P["caps"].get("max_same_market_per_slip", P["reference_profile"]["type_cap"]))
     lims = mt.slip_limits(P, prof)  # §17.3: GOALS / GOALRICH = slips.<kind>.max_legs (normative)
     ex = mt.goal_cap_exempt(P, prof)  # §17.3: goal markets exempt from the per-type cap
     for name, ids in slips.items():
@@ -834,16 +924,29 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         count_by_id[p.get("eventId")] = count_by_id.get(p.get("eventId"), 0) + 1
     picks_by_id = {p.get("eventId"): p for p in picks}
     eleven = bool(prof.get("eleven_slips"))
+    seven = bool(prof.get("seven"))
+    # §23.7 analyst verdicts are input data: VETO = ineligible, DOWNGRADE =
+    # Elite exclusion only (seven path; ignored elsewhere).
+    verdicts = {}
+    for container in (slate.get("analyst"), (slate.get("method") or {}).get("analyst")
+                      if isinstance(slate.get("method"), dict) else None):
+        if isinstance(container, dict) and isinstance(container.get("verdicts"), dict):
+            verdicts.update(container["verdicts"])
     # §18: slip legs are pool candidates, not picks -> slips are verified leg by leg (checks18), not per pick.
-    slip_fail = {} if eleven else slip_checks(slips, picks_by_id, P, prof)
+    # §23: the seven slips likewise (checks7).
+    slip_fail = {} if (eleven or seven) else slip_checks(slips, picks_by_id, P, prof)
     report_fail = []
     if shr is not None:
         # §17.2 shrink stamp and §17.3 slip report values: slate-level, they fail the run, not a pick.
         report_fail = shrink_stamp_check(slate, shr, P["shrink"]["outcomes_min_n"])
-        if not eleven:
+        if not eleven and not seven:
             report_fail += slips_meta_check(slate, picks, P, prof)
     leg_rows = []
-    if eleven:
+    if seven:
+        from . import checks7
+        leg_rows, f7 = checks7.structural(slate, events, P, prof, now)
+        report_fail += f7
+    elif eleven:
         from . import checks18
         leg_rows, f18 = checks18.structural(slate, events, P, prof, now)
         report_fail += f18
@@ -876,7 +979,12 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     share = None
     verifier_only = []
     if not safety_only:
-        d = derived if derived is not None else mt.derive(sidecar, P, profile, now_iso, state_path)
+        if derived is not None:
+            d = derived
+        elif seven:
+            d = mt.derive(sidecar, P, profile, now_iso, state_path, verdicts)
+        else:
+            d = mt.derive(sidecar, P, profile, now_iso, state_path)
         vpicks = {}
         for r in d["fixtures"]:
             if r.get("pick"):
@@ -898,7 +1006,16 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         for eid in vpicks:
             if eid not in eng_ids and eid not in picks_by_id:
                 verifier_only.append(eid)
-        if eleven:
+        if seven:
+            # §23: ordered seven-slip legs + the slate stamps (no dc12, no
+            # standalone corners block — corners ride the main pool).
+            m_fail, m_per = checks7.method(slate, d, P)
+            m_fail += calibration_check(slate, d, prof) + rank_order_check(slate, d)
+            for x in leg_rows:
+                x["reasons"].extend(m_per.get((x["slip"], x["index"]), []))
+            report_fail += m_fail
+            alerts.extend(m_fail)
+        elif eleven:
             # §18.5 screen of a DC 'Home or Away' pick is part of the method agreement for that pick.
             fxd = {r["eventId"]: r for r in d["fixtures"]}
             for p, _, info in per:

@@ -111,7 +111,7 @@
           "kickoff_utc": { "type": ["string", "null"] },
           "reason": {
             "type": "string",
-            "pattern": "^(BETTING_CLOSED|INSUFFICIENT_DATA|RESTRICTED_NO_PIVOT|DATA_DISAGREEMENT|NO_MARKET_PASSES|AUDIT_FAIL\\([A-Z_]+\\))$"
+            "pattern": "^(BETTING_CLOSED|INSUFFICIENT_DATA|RESTRICTED_NO_PIVOT|DATA_DISAGREEMENT|NO_MARKET_PASSES|DATA_ENTITY_MISMATCH|AUDIT_FAIL\\([A-Z_]+\\))$"
           },
           "closest": {
             "type": ["object", "null"],

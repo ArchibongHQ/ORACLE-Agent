@@ -11,8 +11,7 @@
  * No network: the live book is built in memory and bound by the REAL resolver.
  */
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import {
   bindPick,
   mapMarket,
@@ -41,11 +40,11 @@ import {
   directiveBoardIndex,
   verifierSlipLegDropMap,
 } from "../src/top39Pipeline.js";
+import { ELEVEN_ROOT } from "./fixtures/elevenRoot.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: loose fixture JSON
 type Json = Record<string, any>;
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const PARAMS: BookingSafetyParams = loadBookingSafetyParams(ROOT);
+const PARAMS: BookingSafetyParams = loadBookingSafetyParams(ELEVEN_ROOT); // frozen pre-2026-10-15 constants
 const NOW = new Date("2026-10-12T09:25:00Z");
 
 /* ── real slices (2026-10-12) ─────────────────────────────────────────────────── */
@@ -711,7 +710,7 @@ describe("[F6] slip-specific odds windows re-applied at the live price", () => {
 
   // [§18.2 odds ceiling live] LONGSHOTS and DC12 also close at gates.odds_max (3.20).
   const ODDS_MAX = (
-    JSON.parse(readFileSync(resolve(ROOT, "contract", "method_params.json"), "utf8")) as {
+    JSON.parse(readFileSync(resolve(ELEVEN_ROOT, "contract", "method_params.json"), "utf8")) as {
       gates: { odds_max: number };
     }
   ).gates.odds_max;

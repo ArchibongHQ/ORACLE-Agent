@@ -112,49 +112,57 @@ def test_kickoff_too_close_dropped(ref_slate, sidecar, P, ref_derived):
     assert "KICKOFF_TOO_CLOSE" in _verdict(v, p["eventId"])[0]["reasons"]
 
 
-def _ah_pick(norm_output):
-    for r in norm_output["records"]:
-        if r.get("pick") and r["pick"]["cat"] == "Asian Handicap":
-            return r
-    raise AssertionError("no AH pick on the normative slate")
+def _ah_ref_pick(ref_slate, ref_derived):
+    """An Asian Handicap pick in the REFERENCE profile (the live seven profile has no AH, §1B B1 / §23.3;
+    the AH sign proofs live on in the frozen 2026-10-09 reference rows, `reference_profile.ah_rungs`).
+    The reference slate carries no AH pick, so one is built from a selectable AH candidate on a fixture
+    that is on the slate. Returns (slate, pick, home-handicap key)."""
+    slate = copy.deepcopy(ref_slate)
+    picks = {p["eventId"]: p for p in slate["picks"]}
+    for r in ref_derived["fixtures"]:
+        if r["eventId"] not in picks:
+            continue
+        for c in r.get("cands") or []:
+            key = float(c["market_id"].rsplit("_", 1)[1]) if c["cat"] == "Asian Handicap" else 0.0
+            if c["cat"] == "Asian Handicap" and c["selectable"] and key:
+                p = picks[r["eventId"]]
+                p.update(cat=c["cat"], side=c["side"], type_key=c["type_key"], odds=c["odds"], fair=c["fair"],
+                         p=c["p"], push=c["push"], edge=c["edge"], green=c["green"], opposing=c["opposing"],
+                         applicable=c["applicable"], per_family={n: {"p_debiased": x} for n, x in c["p_hat"].items()})
+                return slate, p, key
+    raise AssertionError("no AH candidate on the reference slate")
 
 
-def test_ah_sign_flipped_label_dropped(norm_w1_output, sidecar, P_w1, norm_w1_derived):
-    slate = copy.deepcopy(norm_w1_output)
-    rec = _ah_pick(slate)
-    # Flip the rung the pick claims (its own price triple when present, else book_as).
-    tgt = rec["pick"] if rec["pick"].get("market_name") is not None else rec["pick"]["book_as"]
-    flipped = -float(str(tgt["specifier"]).split("=")[-1])
-    tgt["specifier"] = "%g" % flipped if flipped != 0 else "1"
-    v = _v(slate, sidecar, P_w1, norm_w1_derived, profile="normative")
-    (o,) = _verdict(v, rec["eventId"])
+def test_ah_sign_flipped_label_dropped(ref_slate, sidecar, P, ref_derived):
+    slate, p, key = _ah_ref_pick(ref_slate, ref_derived)
+    # Flip the rung the pick claims (its own ladder price triple).
+    p["market_name"], p["selection_desc"] = "ahLadder", p["side"].split(" ")[0].lower()
+    p["specifier"] = "%g" % -key
+    v = _v(slate, sidecar, P, ref_derived)
+    (o,) = _verdict(v, p["eventId"])
     assert o["verdict"] == "DROP" and any(r.startswith("AH_SIGN") for r in o["reasons"])
 
 
-def test_ah_book_as_wrong_handicap_dropped(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+def test_ah_book_as_wrong_handicap_dropped(ref_slate, sidecar, P, ref_derived):
     """An engine-style pick whose SportyBet booking target sits on the wrong hcp line is dropped."""
-    slate = copy.deepcopy(norm_w1_output)
-    rec = _ah_pick(slate)
-    pk = rec["pick"]
-    key = float(str(pk.get("specifier") or pk["book_as"]["specifier"]).split("=")[-1])
-    pk["book_as"] = {"market_name": "Handicap", "specifier": "hcp=%g" % (-key if key else 1),
-                     "selection_desc": pk["side"], "odds": pk["odds"]}
-    v = _v(slate, sidecar, P_w1, norm_w1_derived, profile="normative")
-    (o,) = _verdict(v, rec["eventId"])
+    slate, p, key = _ah_ref_pick(ref_slate, ref_derived)
+    p["book_as"] = {"market_name": "Handicap", "specifier": "hcp=%g" % -key, "selection_desc": p["side"],
+                    "odds": p["odds"]}
+    v = _v(slate, sidecar, P, ref_derived)
+    (o,) = _verdict(v, p["eventId"])
     assert o["verdict"] == "DROP" and any(r.startswith("AH_SIGN(book_as") for r in o["reasons"])
 
 
-def test_ah_ladder_swapped_fails_sign_proof(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+def test_ah_ladder_swapped_fails_sign_proof(ref_slate, sidecar, P, ref_derived):
     """Swap home/away on the sidecar ladder: the §5.4 DNB anchor and monotonicity proofs fail."""
-    slate = copy.deepcopy(norm_w1_output)
-    rec = _ah_pick(slate)
+    slate, p, key = _ah_ref_pick(ref_slate, ref_derived)
     sc = copy.deepcopy(sidecar)
-    ev = _event(sc, rec["eventId"])
+    ev = _event(sc, p["eventId"])
     for k, rung in ev["odds"]["ahLadder"].items():
         rung["home"], rung["away"] = rung["away"], rung["home"]
-    assert checks.ah_sign_proof(_event(sidecar, rec["eventId"]), P_w1) == []
-    v = _v(slate, sc, P_w1, norm_w1_derived, profile="normative")
-    (o,) = _verdict(v, rec["eventId"])
+    assert checks.ah_sign_proof(_event(sidecar, p["eventId"]), P) == []
+    v = _v(slate, sc, P, ref_derived)
+    (o,) = _verdict(v, p["eventId"])
     assert o["verdict"] == "DROP"
     assert any(r.startswith("AH_MONOTONIC") for r in o["reasons"])
     assert any(r.startswith(("AH_DNB_ORDER", "AH_DNB_FAIR", "AH_LABEL_IDENTITY")) for r in o["reasons"])
@@ -166,21 +174,24 @@ def test_ah_sign_proof_holds_on_whole_sidecar(sidecar, P):
     assert {k: v for k, v in fails.items() if v} == {}
 
 
-def test_slip_type_cap_and_limits(five_output, sidecar, P_w1_five, five_derived):
-    slate = copy.deepcopy(five_output)
-    strong = [p["eventId"] for p in slate["picks"] if p["tier"] == "STRONG"]
-    slate["slips"] = {"ACCA39": strong,
-                      "BANKERS": strong[: P_w1_five["slips"]["bankers"]["max_legs"] + 1]}
-    v = _v(slate, sidecar, P_w1_five, five_derived, profile="normative")
-    over = _verdict(v, strong[P_w1_five["slips"]["bankers"]["max_legs"]])[0]
-    assert any(r.startswith("SLIP_OVER_LIMIT(BANKERS") for r in over["reasons"])
-    # the per-type cap: 13 Double Chance legs (a capped, non-goal type) trim the 13th.
-    # (Frozen five-slips no longer guarantee 13 same-type legs under WP1 banker pools.)
+def test_slip_type_cap_and_limits(ref_slate, sidecar, P, ref_derived):
+    """Reference five-slip limits and the per-type cap (frozen `reference_profile.slips` / `.type_cap`, §13.1).
+    The seven live slips have their own limit tests in test_method_v23.py (no type cap, §1B B3)."""
     from tools.oracle_verify.data import resolve_profile
-    prof = resolve_profile(P_w1_five, "normative")
+    RP = P["reference_profile"]
+    bmax = RP["bankers"]["max_legs"]
+    slate = copy.deepcopy(ref_slate)
+    strong = [p["eventId"] for p in slate["picks"] if p["tier"] == "STRONG"]
+    slate["slips"] = {"ACCA39": strong, "BANKERS": strong[: bmax + 1]}
+    v = _v(slate, sidecar, P, ref_derived)
+    over = _verdict(v, strong[bmax])[0]
+    assert any(r.startswith("SLIP_OVER_LIMIT(BANKERS") for r in over["reasons"])
+    # the per-type cap: 13 Double Chance legs (a capped, non-goal type) trim the 13th. The 10-09 replay itself
+    # runs with type_caps off, so the cap primitive is exercised with the switch on over the reference copy.
+    prof = dict(resolve_profile(P, "reference"), type_caps=True)
     picks = {f"g{i}": {"cat": "Double Chance", "side": "Home or Draw"} for i in range(13)}
-    out = checks.slip_checks({"ACCA39": [f"g{i}" for i in range(13)]}, picks, P_w1_five, prof)
-    assert out == {"g12": ["SLIP_TYPE_CAP(ACCA39: Double Chance| > 12)"]}
+    out = checks.slip_checks({"ACCA39": [f"g{i}" for i in range(13)]}, picks, P, prof)
+    assert out == {"g12": [f"SLIP_TYPE_CAP(ACCA39: Double Chance| > {RP['type_cap']})"]}
 
 
 def test_bound_market(norm_w1_output, sidecar, P_w1, norm_w1_derived):

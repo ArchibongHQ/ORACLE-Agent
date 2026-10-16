@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOW_FLOOR_SURVIVAL_MIN } from "./directiveGuard.js";
-import type { SlipRuleConstants } from "./slipPolicy.js";
+import {
+  MAX_SAME_CAP_TYPE_PER_SLIP,
+  SLIP_KINDS_SEVEN,
+  type SlipRuleConstants,
+} from "./slipPolicy.js";
 
 /** [Phase 6 R8] Live re-price: re-check every board row against the LIVE book
  *  between the scrape and the booking step.
@@ -140,11 +144,13 @@ export interface RepriceDeps {
   pushAwareEv: (p: number, pushProb: number | null, odds: number) => number;
   /** [review F1] Contract constants for directive rows (rows with `bookAs`): the
    *  kickoff buffer, the odds floor + drift rule and the pick edge gate. Absent =
-   *  directive rows only skip the EV floor (unless staked). */
+   *  directive rows only skip the EV floor (unless staked).
+   *  [§23] `seven` = the method file uses the seven slips: no price checks at
+   *  all — every leg books at whatever live price exists. */
   directive?: Pick<
     BookingSafetyParams,
     "repriceMinRatio" | "oddsMin" | "bookingMinMinutes" | "liveValue" | "goalrichLowFloor"
-  >;
+  > & { seven?: boolean };
   now?: () => Date;
 }
 
@@ -296,7 +302,8 @@ export async function repriceBoardRows(
     }
     const liveOdds = resolved.liveOdds;
     // [review F1] Directive rows: the §10.7 price window (odds floor + drift).
-    if (dirParams && scrape != null) {
+    // [§23] Seven-slip rows book at whatever live price exists: no window.
+    if (dirParams && !dirParams.seven && scrape != null) {
       const w = priceWindowDrop(
         { odds: scrape, ...(r.oddsFloor !== undefined ? { oddsFloor: r.oddsFloor } : {}) },
         liveOdds,
@@ -317,7 +324,11 @@ export async function repriceBoardRows(
     // judged on the EV floor: its p is the value probability shrunk toward the
     // market, so ~every row fails the floor at an unchanged price. The EV test
     // stays only for a STAKED directive row; legacy rows are unchanged.
-    const floored = (track === "value" || track === "banker") && (!bookAs || r.staked === true);
+    // [§23] Seven-slip rows never take the EV floor (no price gates live).
+    const floored =
+      (track === "value" || track === "banker") &&
+      !dirParams?.seven &&
+      (!bookAs || r.staked === true);
     let evLive: number | null = null;
     if (p != null && scrape != null) {
       // [Review fix] π comes from the row's explicit pPush when present, else
@@ -363,7 +374,8 @@ export async function repriceBoardRows(
     // [review F1 — §19.7] Directive rows: the pick edge gate on the VOTE
     // probability at the live fair: p_vote - fair_live >= gates.edge_min. No live
     // fair (book shape unknown / partial) or no p_vote ⇒ kept (no evidence).
-    const lv = dirParams?.liveValue;
+    // [§23] Seven-slip rows skip the live value re-check (no price gates live).
+    const lv = dirParams?.seven ? undefined : dirParams?.liveValue;
     if (bookAs && lv) {
       const v = slipGateVerdict({ pVote: num(r.pVote), gateMin: lv.edgeMin }, live, bookAs, lv);
       if (v.kind === "gone") {
@@ -479,12 +491,40 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
     }
     return v;
   };
+  // [§23] Tolerant: the 2026-10-15.1 contract retires the price gates
+  // (booking.odds_min / reprice_min_ratio, caps.max_same_market_per_slip, the
+  // old `slips.*` block and the banker/goal-rich gates); seven-slip legs never
+  // read them. "Seven" = `seven: true`, a `slips7` block, or `slips.kinds`
+  // naming the seven keys (after the Wave 2 rename). Legacy eleven files keep the
+  // pinned values when present; a non-seven contract still throws on a missing key.
+  const maybe = (v: unknown, fallback: number): number =>
+    typeof v === "number" && Number.isFinite(v) ? v : fallback;
+  const slipKinds = (raw.slips as { kinds?: unknown } | undefined)?.kinds;
+  const seven =
+    (raw as { seven?: unknown }).seven === true ||
+    !!(raw as { slips7?: unknown }).slips7 ||
+    (Array.isArray(slipKinds) && SLIP_KINDS_SEVEN.some((k) => slipKinds.includes(k)));
+  const num = (v: unknown, name: string, fallback: number): number =>
+    seven ? maybe(v, fallback) : need(v, name);
+  let slipRules: SlipRuleConstants | undefined;
+  if (raw.slips?.eleven === true) {
+    try {
+      slipRules = loadSlipRuleConstants(raw);
+    } catch (e) {
+      // seven contract with some retired keys already deleted: eleven rules are moot.
+      if (!seven) throw e;
+    }
+  }
   return {
-    repriceMinRatio: need(raw.booking?.reprice_min_ratio, "booking.reprice_min_ratio"),
-    oddsMin: need(raw.booking?.odds_min, "booking.odds_min"),
+    repriceMinRatio: num(raw.booking?.reprice_min_ratio, "booking.reprice_min_ratio", 0.96),
+    oddsMin: num(raw.booking?.odds_min, "booking.odds_min", 1.25),
     bookingMinMinutes: need(raw.kickoff?.booking_min_minutes, "kickoff.booking_min_minutes"),
     maxRounds: need(raw.booking?.max_rounds, "booking.max_rounds"),
-    maxSameMarketPerSlip: need(raw.caps?.max_same_market_per_slip, "caps.max_same_market_per_slip"),
+    maxSameMarketPerSlip: num(
+      raw.caps?.max_same_market_per_slip,
+      "caps.max_same_market_per_slip",
+      MAX_SAME_CAP_TYPE_PER_SLIP
+    ),
     maxPicks: need(raw.caps?.max_picks, "caps.max_picks"),
     // [WP1] Tolerant: a contract from before the low floor still loads (the
     // fallback is the guard's pin, so behaviour is identical either way).
@@ -494,7 +534,7 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
         ? raw.gates.goalrich_low_floor
         : LOW_FLOOR_SURVIVAL_MIN,
     liveValue: loadLiveValueParams(repoRoot, raw),
-    ...(raw.slips?.eleven === true ? { slipRules: loadSlipRuleConstants(raw) } : {}),
+    ...(slipRules ? { slipRules } : {}),
   };
 }
 
@@ -682,6 +722,10 @@ export interface SafetyLeg {
   /** [§18.1] The leg skips the per-market-type cap (goal markets, OVER15, GOALS_FAV,
    *  DC12); the slip's total limit still applies. */
   typeCapExempt?: boolean;
+  /** [§23] The leg books at whatever live price exists: skip the price-window
+   *  drop, the live value re-check, the unverified-thin drop and the post-bind
+   *  price check (the market/selection comparison still runs). */
+  skipPriceGuard?: boolean;
   /** The method's `cap_type` (the engine's per-slip cap key). When present the
    *  safety loop caps on it, exactly as the engine and the slip policy do. */
   capType?: string;
@@ -1560,6 +1604,10 @@ function unverifiedVerdict(
     };
   };
   if (!lv) return keep("no contract thresholds loaded: nothing to judge the margin against");
+  // [§23 / B11] A seven-slip leg whose live price cannot be fetched is kept
+  // (booked at the live price SportyBet binds): no price checks live.
+  if (leg.skipPriceGuard === true)
+    return keep("seven-slip leg: no price checks live (kept at the live price)");
   if (slipGated) {
     // No EV test for a slip leg: keep it only when g clears ITS gate by the margin.
     const bar = (leg.gateMin as number) + UNVERIFIED_EDGE_MARGIN;
@@ -1689,6 +1737,10 @@ async function checkLegLive<L extends SafetyLeg>(
     };
   }
   const live = res.liveOdds;
+  // [§23] Seven-slip legs (skipPriceGuard) book at whatever live price exists:
+  // no price-window drop and no live value re-check (market/selection binding
+  // still verified; kickoff/unmappable/suspended drops still run).
+  if (leg.skipPriceGuard === true) return { ok: true, liveOdds: live };
   const win = priceWindowDrop(leg, live, params);
   if (win) return { ok: false, drop: { ...base, ...win, liveOdds: live } };
   // [§16.11] Live value re-check (directive legs only: they carry `bookAs`).
@@ -1895,8 +1947,10 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
       // [review F4] The identity is right; now the PRICE it was booked at: the
       // slip's odds window and the drift rule against the stale price, exactly
       // as at re-price (the book can move between the re-price and the bind).
+      // [§23] Seven-slip legs skip the post-bind price check (the market /
+      // selection comparison above still runs: WRONG MARKET BOUND).
       const bo = bl.boundOdds;
-      if (typeof bo === "number" && Number.isFinite(bo)) {
+      if (typeof bo === "number" && Number.isFinite(bo) && leg.skipPriceGuard !== true) {
         const w = priceWindowDrop(leg, bo, params);
         if (w) flag(leg, w.reason, `booked price: ${w.detail}`, bo);
       }

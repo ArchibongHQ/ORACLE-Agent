@@ -111,17 +111,14 @@ def test_second_pick_on_one_fixture_fails_one_per_fixture():
 
 
 def test_slip_over_cap_is_trimmed():
+    # [2026-10-15.1 §23, plan B3] the seven live slips have NO per-type cap and the normative five-slip
+    # trim (Over 2.5 exempt as a goal market, BANKERS max_legs) is retired; the five-slip trim with the
+    # per-type cap of 12 (reference_profile.type_cap) and bankers max_legs survives in the reference profile.
     picks = [_pick(f"e{i}") for i in range(14)]
-    # normative (§17.3, owner 2026-10-12): Over 2.5 is a goal market -> exempt from the per-type cap
-    res = _result(picks)
-    aud = DA.audit_method(res, [_event(f"e{i}") for i in range(14)])
-    assert not aud["failed"] and len(res["slips"]["ACCA39"]) == 14 and len(res["slips"]["GOALS"]) == 14
-    assert len(res["slips"]["BANKERS"]) == 6                     # bankers max_legs still applies
-    # reference profile: the per-type cap of 12 still trims
     res = _result(picks)
     aud = DA.audit_method(res, [_event(f"e{i}") for i in range(14)], profile="reference")
     assert not aud["failed"]
-    assert len(res["slips"]["ACCA39"]) == 12                     # max_same_market_per_slip, same cap type
+    assert len(res["slips"]["ACCA39"]) == DA._REF["type_cap"] == 12      # reference_profile.type_cap, same cap type
     assert len(res["slips"]["BANKERS"]) == 6                     # bankers max_legs
     assert {t["check"] for t in aud["slipTrims"]} == {"CAP"}
 
@@ -138,7 +135,7 @@ def test_goals_slip_leg_is_capped_under_its_own_market_type_not_the_picks():
     # reference profile: only the per-type cap trims (BTTS is not a §17.3 goal market either, the
     # normative goal-market exemption is locked in test_method_amendments_17.py)
     DA.audit_method(res, [_event(f"e{i}") for i in range(14)], profile="reference")
-    cap = DA._CAPS["max_same_market_per_slip"]
+    cap = DA._REF["type_cap"]            # [2026-10-15.1] caps.max_same_market_per_slip retired; reference_profile.type_cap
     assert len(res["slips"]["GOALS"]) == cap                      # trimmed by BTTS's own count (== cap)
     # mixed slip: 12 BTTS legs + 2 legs that ARE the pick (Over/Under) -> none trimmed (old code trimmed 2)
     res = _result(picks)

@@ -234,6 +234,12 @@ def build_rows(
                 score=f"{res.home_goals}-{res.away_goals}", result_source=res.source,
                 unsettleable_reason=reason,
             )
+            # [§23] corner legs carry the subject, model mean and real count for the φ fit.
+            subj = directive.corner_subject(cand)
+            if subj:
+                row["corner_subject"] = subj
+                row["corner_lam"] = directive.corner_lambda(rec, cand)
+                row["corner_y"] = directive.corner_actual(res.corners, cand)
             rows.append(row)
     summary = {
         "date": date, "fixtures": len(records), "candidates": n_cand,

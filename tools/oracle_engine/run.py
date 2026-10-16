@@ -267,6 +267,29 @@ def _tri_state(name: str, default: str = "shadow") -> str:
     return v if v in ("on", "shadow", "off") else default
 
 
+def _allowed_contract_types() -> frozenset:
+    """§23 (2026-10-15.1, §7.7) contract types the legacy-analysis outputs may
+    carry into the report: the CONTRACT_TYPE values of the allowed ids, their
+    Goal Bounds twins and the corner types."""
+    from .directive import METHOD_PARAMS as _MP
+    from .directive_select import CONTRACT_TYPE, _corner_contract_type
+    am = _MP.get("allowed_markets") or {}
+    out = {CONTRACT_TYPE[m] for m in am.get("ids", ()) if m in CONTRACT_TYPE}
+    out |= {"gb_match_2_5", "gb_match_3_5", "gb_home_1_3", "gb_away_1_3",
+            "gb_home_2_3", "gb_away_2_3"}
+    slip = (_MP.get("corners") or {}).get("slip") or {}
+    for _line in list(slip.get("total_lines") or []):
+        _ct = _corner_contract_type(f"cor_t_o{str(_line).replace('.', '')}")
+        if _ct:
+            out.add(_ct)
+    for _pre in ("cor_h_o", "cor_a_o"):
+        for _line in list(slip.get("team_lines") or []):
+            _ct = _corner_contract_type(f"{_pre}{str(_line).replace('.', '')}")
+            if _ct:
+                out.add(_ct)
+    return frozenset(out)
+
+
 def _reserves(pool: list[dict], board_fids: set[str], fixtures_by_id: dict, ledger_n: int,
               limit: int = MAX_RESERVES) -> list[dict]:
     """[2026-10-04 F] ``reserves`` = the next-best rows that did NOT ship (was
@@ -490,15 +513,38 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         # per-fixture analysis above still feeds the fixture cards / catalogue /
         # divergence report, but none of its gates, tally thresholds or pivots
         # choose a pick here.
-        method_res = directive_select.run_method(raw_events, now_dt, profile=profile, banned=banned, date=date)
+        # §23.10 (2026-10-15.2, D4): the analyst packet and the self-audit read the
+        # same hygiene-filtered events as the method (stale recent rows removed).
+        live_ev, _ = directive_select.live_events(raw_events, now_dt, profile)
+        method_res = directive_select.run_method(
+            raw_events, now_dt, profile=profile, banned=banned, date=date,
+            review_fn=lambda res, _ev=live_ev, _mode=analyst_mode, _cf=call_fn,
+                             _cd=(Path(out_dir) / "analyst_cache" if out_dir is not None
+                                   else ROOT / analyst_mod.DEFAULT_CACHE_DIR):
+                analyst_mod.review_method_legs(res, _ev, _mode, call_fn=_cf, cache_dir=_cd))
         # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
         # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
-        aud_m = directive_audit.audit_method(method_res, raw_events, profile)
+        aud_m = directive_audit.audit_method(method_res, live_ev, profile)
         census["directiveAudit"] = {"checked": aud_m["checked"], "passed": aud_m["passed"],
                                     "failed": len(aud_m["failed"]), "slipTrims": len(aud_m["slipTrims"])}
         sel = directive_select.select_board(method_res)
         census["noBetFixtures"] = len(sel.get("no_bet") or [])
         census["method"] = {"profile": profile, **method_res["census"]}
+        if method_res.get("seven"):
+            # §23 (§7.7, E2): the per-fixture report cards (absoluteSelection,
+            # topVetoes) read the legacy analysis; only allowed contract types
+            # may reach them, and no "pivot to AH" veto line survives.
+            # Card rows use the slate spelling (``marketType`` / ``market`` = label,
+            # candidates._report_candidates).
+            _allowed = _allowed_contract_types()
+            for fx in fixtures:
+                cands = fx.get("candidates") or []
+                keep = [c for c in cands if c.get("marketType") in _allowed]
+                labels = tuple(f"{c.get('market')}: " for c in keep)
+                fx["candidates"] = keep
+                if fx.get("vetoedBy"):
+                    fx["vetoedBy"] = [v for v in fx["vetoedBy"]
+                                      if v.startswith(labels) and "pivot to AH" not in v]
     else:
         sel = selection.select_board(pool, ceiling=CEILING, max_per_league_family=MAX_PER_LEAGUE_FAMILY,
                                      ledger_n=ledger_n)
@@ -542,10 +588,32 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # analyst (VETO / DOWNGRADE / KEEP only)
     analyzed_fx = {fx["eventId"]: fx for fx in fixtures if fx["status"] == "ANALYZED"}
     board = money + supp[: max(0, CEILING - len(money))]
-    packets = {r["eventId"]: analyst_mod.build_stats_packet(analyzed_fx[r["eventId"]])
-               for r in board if r.get("eventId") in analyzed_fx}
-    cache_dir = Path(out_dir) / "analyst_cache" if out_dir is not None else ROOT / analyst_mod.DEFAULT_CACHE_DIR
-    ares = analyst_mod.run_analyst(board, packets, analyst_mode, call_fn=call_fn, cache_dir=cache_dir)
+    if method_res is not None:
+        # §23 (2026-10-15.1, §7.7): the Opus review ran inside run_method and its
+        # verdicts are already applied (method_res["analyst"]); the board-level
+        # analyst call is skipped and unreviewed legs count as KEEP.
+        ma = method_res.get("analyst") or {}
+        ma_verdicts = ma.get("verdicts") or {}
+        _veto_rows = []
+        for k, v in ma_verdicts.items():
+            if not (isinstance(v, dict) and v.get("action") == "VETO"):
+                continue
+            row = {"pickId": k, "evidence": list(v.get("evidence") or []),
+                   "note": v.get("note") or v.get("reason") or ""}
+            if v.get("reason") in analyst_mod.REASONS:
+                row["reason"] = v["reason"]
+            _veto_rows.append(row)
+        ares = {"rows": list(board), "analystStatus": ma.get("status", "off"),
+                "reviewed": ma.get("reviewed", 0),
+                "vetoCensus": _veto_rows,
+                "downgraded": sorted(k for k, v in ma_verdicts.items()
+                                     if isinstance(v, dict) and v.get("action") == "DOWNGRADE"),
+                "promptVersion": None, "model": None}
+    else:
+        packets = {r["eventId"]: analyst_mod.build_stats_packet(analyzed_fx[r["eventId"]])
+                   for r in board if r.get("eventId") in analyzed_fx}
+        cache_dir = Path(out_dir) / "analyst_cache" if out_dir is not None else ROOT / analyst_mod.DEFAULT_CACHE_DIR
+        ares = analyst_mod.run_analyst(board, packets, analyst_mode, call_fn=call_fn, cache_dir=cache_dir)
     kept = ares["rows"]
     money_k = [r for r in kept if r.get("track") != "supported"]
     supp_k = [r for r in kept if r.get("track") == "supported"]
@@ -554,6 +622,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
 
     viable = [{"home": c.get("home"), "away": c.get("away"), "market": c["label"], "marketType": c["market_type"]}
               for c in pool if not c["gate_reasons"] and not c["is_under"]]
+    if method_res is not None:
+        # §23 (§7.7): legacy-analysis outputs reaching the report carry only
+        # allowed contract types (allowed ids + Goal Bounds twins + corners).
+        _allowed = _allowed_contract_types()
+        viable = [c for c in viable if c.get("marketType") in _allowed]
     dropped = [{"key": d.get("fixture_id"), "fixture": _fx_name(fixtures_by_id.get(str(d.get("fixture_id")))),
                 "league": (fixtures_by_id.get(str(d.get("fixture_id"))) or {}).get("league"),
                 "market": d.get("label"), "reason": d.get("reason")}
@@ -565,7 +638,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         elif sel["reason"]:
             no_bet_cause = sel["reason"]
     result = {"selected": money_k, "supported": supp_k, "candidates": viable, "fixtures": fixtures,
-              "reserves": _reserves(pool, {str(r.get("eventId")) for r in board}, fixtures_by_id, ledger_n),
+              # §23 (§7.7): no legacy reserves list is built in directive mode.
+              "reserves": ([] if method_res is not None
+                           else _reserves(pool, {str(r.get("eventId")) for r in board}, fixtures_by_id, ledger_n)),
               "dropped": dropped, "ceiling": CEILING,
               "priceIntegrityMode": _tri_state("ORACLE_PRICE_INTEGRITY"),
               "nullMapMode": _tri_state("ORACLE_TAIL_XG_GUARD")}
@@ -586,10 +661,15 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # nothing that prices or selects.
     # ORACLE_DIVERGENCE tri-state as TS (unrecognised -> shadow; off -> no key).
     div_mode = (os.environ.get("ORACLE_DIVERGENCE") or "").strip().lower()
+    _div_pool = pool
+    if method_res is not None:
+        # §23 (§7.7): the divergence report input carries only allowed types.
+        _allowed = _allowed_contract_types()
+        _div_pool = [c for c in pool if c.get("market_type") in _allowed]
     div = report.build_divergence_report(
         ({"home": c.get("home"), "away": c.get("away"), "league": c.get("league"), "market": c.get("label"),
           "marketType": c.get("market_type"), "modelProb": c.get("p_model"), "marketFair": c.get("q_fair")}
-         for c in pool),
+         for c in _div_pool),
         generated_at=now_iso, mode=div_mode if div_mode in ("on", "shadow", "off") else "shadow")
     if div is not None:
         slate["divergenceReport"] = div
@@ -618,6 +698,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
 
     # pre-ship audit: row-level fail-closed, infrastructure fail-open
     catalogue = {(fx["eventId"], mt): od for fx in fixtures for mt, od in (fx.get("catalogue") or {}).items()}
+    if method_res is not None:
+        # §23 (§7.7): the fixture catalogue reaching the report carries only
+        # allowed contract types.
+        _allowed = _allowed_contract_types()
+        catalogue = {k: od for k, od in catalogue.items() if k[1] in _allowed}
     if method_res is not None:
         # The audit traces each row's price against the SIDECAR's own price of the
         # pick's booked outcome (book_as) -- never against the pick itself, which
@@ -660,6 +745,10 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         # [2026-10-12 §17] the per-class shrink weights of the value probability and the per-slip
         # meta (leg cap, optional long shot, market-fair / model joint chance); normative only.
         for k in ("shrink", "slips_meta"):
+            if k in method_res:
+                meta["method"][k] = method_res[k]
+        # §23 (2026-10-15.1): seven-slip switch, allowed-markets echo and analyst verdicts.
+        for k in ("seven", "allowed_markets", "analyst", "board"):
             if k in method_res:
                 meta["method"][k] = method_res[k]
     slate = _sanitize(slate)
