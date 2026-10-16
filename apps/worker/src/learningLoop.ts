@@ -122,6 +122,7 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
   let settled = 0;
   let failed = 0;
   let empty = 0;
+  let fetchFailed = 0;
   for (const date of dates) {
     const method = methodFilePath(deps.root, date);
     if (!exists(method)) {
@@ -136,8 +137,10 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
       { cwd: deps.root, timeoutMs: TIMEOUT_MS }
     );
     if (fetched.stderr) process.stderr.write(fetched.stderr);
-    if (fetched.err) log(`[learning] ${date}: results fetch FAILED — ${fetched.err.message}\n`);
-    else if (fetched.stdout.trim())
+    if (fetched.err) {
+      fetchFailed++;
+      log(`[learning] ${date}: results fetch FAILED — ${fetched.err.message}\n`);
+    } else if (fetched.stdout.trim())
       log(fetched.stdout.endsWith("\n") ? fetched.stdout : `${fetched.stdout}\n`);
     const args = ["--method", method, "--date", date, "--learning", "--quiet"];
     const recorded = resultsFilePath(deps.root, date);
@@ -177,7 +180,7 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
   }
   if (fit.stdout.trim()) log(fit.stdout.endsWith("\n") ? fit.stdout : `${fit.stdout}\n`);
   if (failed > 0) return settled === 0 ? "failed" : "partial";
-  return empty > 0 ? "partial" : "ok";
+  return empty > 0 || fetchFailed > 0 ? "partial" : "ok";
 }
 
 export interface HealthVerdict {

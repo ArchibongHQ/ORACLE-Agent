@@ -48,6 +48,10 @@ from typing import Any, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "gismo-lastx"
+#: Stop spending time once gismo looks down: this many consecutive FETCH FAILURES (network
+#: exceptions, not "no such match"), or this many seconds in total (below the worker's 10 min timeout).
+MAX_CONSECUTIVE_ERRORS = 8
+DEADLINE_SEC = 480
 
 
 def _sf():
@@ -112,7 +116,13 @@ def _find_match(doc: Optional[dict], n: str) -> Optional[dict]:
 def _result_from_match(m: dict) -> Optional[dict]:
     """Full/half-time scores + corners (+ shots on target) from one lastx `matches[]` entry,
     or None when the entry carries no played result."""
-    ft = _pair((m.get("periods") or {}).get("ft")) or _pair(m.get("result"))
+    ft = _pair((m.get("periods") or {}).get("ft"))
+    if ft is None:
+        # `result` is the final score: it includes extra time / penalties (period "ot"/"ap"),
+        # which 90-minute markets must not settle on. Only a normal-time result is a fallback.
+        res = m.get("result")
+        if isinstance(res, dict) and res.get("period") in (None, "nt"):
+            ft = _pair(res)
     if ft is None:
         return None
     ht = _pair((m.get("periods") or {}).get("p1"))
@@ -153,10 +163,15 @@ def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tu
 
     results: list[dict] = []
     counts = {"fixtures": 0, "resolved": 0, "unplayed": 0, "errors": 0}
+    consecutive_errors = 0
+    deadline = time.monotonic() + DEADLINE_SEC
     for rec in method.get("records") or []:
         if not isinstance(rec, dict) or not rec.get("eventId"):
             continue
         counts["fixtures"] += 1
+        if consecutive_errors >= MAX_CONSECUTIVE_ERRORS or time.monotonic() > deadline:
+            counts["errors"] += 1          # gismo is down/slow: stop spending the worker's timeout
+            continue
         eid = str(rec["eventId"])
         n = eid.rsplit(":", 1)[-1]
         if not n.isdigit():
@@ -169,8 +184,10 @@ def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tu
             ids = _match_info_ids(n)
         except Exception as e:  # noqa: BLE001
             print(f"[fetch_results] match_info {n} failed: {e}", file=sys.stderr)
-            ids = None
-        if not ids:
+            counts["errors"] += 1
+            consecutive_errors += 1
+            continue
+        if not ids:                  # e.g. a synthetic id gismo has never heard of: not an outage
             counts["errors"] += 1
             continue
         match = None
@@ -185,7 +202,9 @@ def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tu
                 break
         if docs_ok == 0:
             counts["errors"] += 1
+            consecutive_errors += 1
             continue
+        consecutive_errors = 0
         res = _result_from_match(match) if match is not None else None
         if res is None:
             counts["unplayed"] += 1
@@ -224,7 +243,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     method = json.loads(mpath.read_text(encoding="utf-8"))
     out = Path(args.out) if args.out else ROOT / ".tmp" / "results" / f"results_{args.date}.json"
     blob, c = fetch_results(method, args.date)
-    # Never replace an earlier good file with an all-error (gismo unreachable) empty one.
+    # Never lose earlier good results: keep already-resolved fixtures this run did not resolve.
+    if out.exists():
+        try:
+            old = json.loads(out.read_text(encoding="utf-8")).get("results") or []
+        except (OSError, ValueError):
+            old = []
+        have = {r.get("event_id") for r in blob["results"]}
+        blob["results"].extend(r for r in old if isinstance(r, dict) and r.get("event_id") not in have)
     if blob["results"] or not out.exists():
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(out.suffix + ".tmp")

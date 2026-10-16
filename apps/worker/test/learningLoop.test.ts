@@ -142,6 +142,18 @@ describe("runLearningLoop", () => {
     expect(good.status).toBe("ok");
     expect(parseSettleSummary("nothing here")).toBeNull();
   });
+  it("is partial (not ok) when the results fetch itself fails, even if settle grades rows", async () => {
+    const { deps } = fakes();
+    deps.runPython = async (_py, script) =>
+      script.endsWith("fetch_results.py")
+        ? { err: new Error("timed out"), stdout: "", stderr: "" }
+        : {
+            err: null,
+            stdout: "[settle] 2026-10-09 graded=300 candidates=500 no_result=3",
+            stderr: "",
+          };
+    expect(await runLearningLoop(["2026-10-09"], deps)).toBe("partial");
+  });
   it("passes the next-day sidecar when present, honours the flag, and reports failures", async () => {
     const sidecar = join(ROOT, ".tmp", "fixtures", "sportybet_today.json");
     const withSidecar = fakes({

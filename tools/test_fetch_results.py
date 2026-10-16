@@ -91,3 +91,45 @@ def test_unreachable_gismo_counts_errors_and_future_kickoff_is_unplayed(monkeypa
     early = datetime(2026, 10, 15, 8, 0, tzinfo=timezone.utc)
     blob, c = fr.fetch_results(_method("sr:match:1"), "2026-10-15", early)
     assert c["unplayed"] == 1 and c["errors"] == 0
+
+
+def test_extra_time_result_without_ft_is_not_used(monkeypatch):
+    m = {"_id": 111, "result": {"home": 3, "away": 2, "period": "ot"}, "teams": {}}
+    _patch(monkeypatch, {10: {"matches": [m]}})
+    blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+    assert blob["results"] == [] and c["unplayed"] == 1
+    m["result"]["period"] = "nt"                       # normal time: a valid fallback when ft is absent
+    blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+    assert c["resolved"] == 1 and blob["results"][0]["home_goals"] == 3
+
+
+def test_gismo_down_stops_after_consecutive_fetch_failures(monkeypatch):
+    def boom(n):
+        raise OSError("down")
+    monkeypatch.setattr(fr, "_match_info_ids", boom)
+    eids = [f"sr:match:{i}" for i in range(100, 100 + fr.MAX_CONSECUTIVE_ERRORS + 5)]
+    calls = []
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: (calls.append(n), boom(n)))
+    blob, c = fr.fetch_results(_method(*eids), "2026-10-15", NOW)
+    assert len(calls) == fr.MAX_CONSECUTIVE_ERRORS and c["errors"] == len(eids) and blob["results"] == []
+
+
+def test_unknown_synthetic_id_is_not_counted_as_outage(monkeypatch):
+    seen = []
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: (seen.append(n), None)[1])
+    eids = [f"sr:match:{1000 + i}" for i in range(fr.MAX_CONSECUTIVE_ERRORS + 3)]
+    fr.fetch_results(_method(*eids), "2026-10-15", NOW)
+    assert len(seen) == len(eids)                      # every one still tried
+
+
+def test_main_keeps_earlier_resolved_results(monkeypatch, tmp_path):
+    out = tmp_path / "r.json"
+    mp = tmp_path / "m.json"
+    mp.write_text(json.dumps(_method("sr:match:111", "sr:match:222")), encoding="utf-8")
+    _patch(monkeypatch, {10: {"matches": [_m(111, 1, 0), _m(222, 2, 2)]}})
+    assert fr.main(["--date", "2026-10-15", "--method", str(mp), "--out", str(out)]) == 0
+    assert len(json.loads(out.read_text(encoding="utf-8"))["results"]) == 2
+    _patch(monkeypatch, {10: {"matches": [_m(111, 1, 0)]}})        # a throttled later run resolves only one
+    assert fr.main(["--date", "2026-10-15", "--method", str(mp), "--out", str(out)]) == 0
+    ids = {r["event_id"] for r in json.loads(out.read_text(encoding="utf-8"))["results"]}
+    assert ids == {"sr:match:111", "sr:match:222"}
