@@ -29,7 +29,7 @@ def _get(path: str):
 
 APPROVED = {
     "METHOD_VERSION": "2026-10-17.1",
-    # §23.11 (2026-10-17.1, PR C WS7): SeasonVenue / ShotsProxy families, the
+    # §23.12 (2026-10-17.1, PR C WS7): SeasonVenue / ShotsProxy families, the
     # direct league baseline, the season SOP evidence rows and the votes-only
     # Context signal thresholds.
     "families.venue_min_played": 3,

@@ -76,7 +76,7 @@ def corner_groups(ev, P) -> dict:
         out["Recent5"] = {"lh": lh, "la": la, "lt": lh + la, "w": P["families"]["recent_weight"],
                           "n_home": nh, "n_away": na}
     ch, ca = num(mt._g(st, "possessionValue", "home", "corners_avg")), num(mt._g(st, "possessionValue", "away", "corners_avg"))
-    # §23.11 (E4): true corner sample is possessionValue.matches, standings.played the fallback.
+    # §23.12 (E4): true corner sample is possessionValue.matches, standings.played the fallback.
     ph, pa = num(mt._g(st, "possessionValue", "home", "matches")), num(mt._g(st, "possessionValue", "away", "matches"))
     if ph is None or pa is None:
         ph, pa = num(mt._g(st, "standings", "home", "played")), num(mt._g(st, "standings", "away", "played"))
@@ -85,7 +85,7 @@ def corner_groups(ev, P) -> dict:
         if n >= ms:
             lh, la, w, shr = clamp(ch), clamp(ca), S["season_weight"], False
         elif n >= S["season_shrink_min_played"]:
-            lg = league_corners_avg(ev)                         # §23.11 (E4) shrink target
+            lg = league_corners_avg(ev)                         # §23.12 (E4) shrink target
             mu = (lg if lg is not None else CORNER_MU) / 2      # per-team league mean
             lh, la = clamp(mt.shrink(ch, ph, mu, SMALL_SAMPLE_K)), clamp(mt.shrink(ca, pa, mu, SMALL_SAMPLE_K))
             w, shr = S["season_weight"] * n / ms, True
@@ -97,7 +97,7 @@ def corner_groups(ev, P) -> dict:
 
 
 def league_corners_avg(ev):
-    """§23.11 (E4) the LEAGUE corner average per match (``stats.league.corners_avg``), or None."""
+    """§23.12 (E4) the LEAGUE corner average per match (``stats.league.corners_avg``), or None."""
     blk = mt._g(ev, "stats", "league")
     if not isinstance(blk, dict):
         return None
@@ -191,7 +191,7 @@ def score_fixture(r, P, devig, recal, w_c, phi=None, seven=False):
     app = [k for k in GROUPS if k in grp]
     E = (sum(grp[k]["lt"] for k in app) / len(app)) if app else None
     eligible = len(app) >= S["min_groups"] and E >= S["rich_min_total"]
-    # §23.11 (E4): the reason text also shows the league corner average when D4 provides it.
+    # §23.12 (E4): the reason text also shows the league corner average when D4 provides it.
     lg = league_corners_avg(ev)
     suffix = f" (league corners/match {lg:g})" if lg is not None else ""
     if not app:

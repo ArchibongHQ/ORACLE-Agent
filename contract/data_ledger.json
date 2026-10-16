@@ -1,0 +1,1307 @@
+[
+  {
+    "key": "availability",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "context:key_player",
+    "where": "tools/oracle_engine/source_families.py::availability_side"
+  },
+  {
+    "key": "liveInjuries",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "odds",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "screen:pricing",
+    "where": "tools/oracle_engine/core.py::devig_shin",
+    "reason": "The market prices every screen is measured against; de-vigged by the engine's power method."
+  },
+  {
+    "key": "referee",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "report",
+    "where": "tools/oracle_engine/source_families.py::stats_of",
+    "reason": "Container: the per-fixture stats blocks; every block inside has its own ledger entry."
+  },
+  {
+    "key": "stats.availability",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": "context:missing_starters",
+    "where": "tools/oracle_engine/source_families.py::availability_side"
+  },
+  {
+    "key": "stats.availability.confirmed_xi",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.availability.doubtful",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.availability.formation",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.availability.keyPlayerPresent",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": "context:key_player",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.availability.missing",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.availability.missing_top_scorer",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.availability.missing_usual_starters",
+    "source_query": "stats_season_injuries/{seasonid} + stats_team_averagesquad/{uid} + match_squads/{mid}",
+    "consumer": [
+      "context:missing_starters",
+      "analyst"
+    ],
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.commentary",
+    "source_query": "match_funfacts/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.conditions",
+    "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
+    "consumer": [
+      "context:travel",
+      "context:altitude",
+      "screen:conditions_under_vote"
+    ],
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.conditions.altitude_m",
+    "source_query": "open-meteo elevation at the stadium coords — WS6 D8",
+    "consumer": [
+      "context:altitude",
+      "analyst"
+    ],
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.conditions.away_home_altitude_m",
+    "source_query": "open-meteo elevation at the away team's home stadium — WS6 D8",
+    "consumer": "context:altitude",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.conditions.id",
+    "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Referee numeric id; the analyst gets the referee name, the id only identifies."
+  },
+  {
+    "key": "stats.conditions.name",
+    "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.conditions.precip_mm",
+    "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.conditions.referee",
+    "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.conditions.temp_c",
+    "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.conditions.travel_km",
+    "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
+    "consumer": [
+      "context:travel",
+      "analyst"
+    ],
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.conditions.weather_code",
+    "source_query": "match_info/{mid} weather — scraper key lands with WS6 D8",
+    "consumer": [
+      "screen:conditions_under_vote",
+      "analyst"
+    ],
+    "where": "tools/oracle_engine/source_families.py::conditions_under_vote"
+  },
+  {
+    "key": "stats.conditions.wind_kmh",
+    "source_query": "match_info/{mid} wind — scraper key lands with WS6 D8",
+    "consumer": [
+      "screen:conditions_under_vote",
+      "analyst"
+    ],
+    "where": "tools/oracle_engine/source_families.py::conditions_under_vote"
+  },
+  {
+    "key": "stats.congestion",
+    "source_query": "stats_season_fixtures/{seasonid}",
+    "consumer": [
+      "context:rest",
+      "context:rotation"
+    ],
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.congestion.next_competition",
+    "source_query": "stats_season_fixtures/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.congestion.next_days",
+    "source_query": "stats_season_fixtures/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.congestion.next_opponent",
+    "source_query": "stats_season_fixtures/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.congestion.rest_days",
+    "source_query": "stats_season_fixtures/{seasonid}",
+    "consumer": "context:rest",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.congestion.rotation_risk",
+    "source_query": "stats_season_fixtures/{seasonid}",
+    "consumer": "context:rotation",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.disciplinary",
+    "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.disciplinary.fouls_avg",
+    "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.disciplinary.red_avg",
+    "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.disciplinary.total_avg",
+    "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.disciplinary.yellow_avg",
+    "source_query": "stats_season_teamdisciplinary/{seasonid}/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.entityMismatch",
+    "source_query": "stats_team_info/{uid} vs the listed team name (derived)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/oracle_engine/directive_select.py::_entity_mismatch"
+  },
+  {
+    "key": "stats.entityMismatchSides",
+    "source_query": "stats_team_info/{uid} vs the listed team name (derived)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/oracle_engine/directive_select.py::run_method"
+  },
+  {
+    "key": "stats.form",
+    "source_query": "stats_match_form/{mid}",
+    "consumer": "family:Table",
+    "where": "tools/oracle_engine/source_families.py::fam_table"
+  },
+  {
+    "key": "stats.form.d",
+    "source_query": "stats_match_form/{mid}",
+    "consumer": "family:Table",
+    "where": "tools/oracle_engine/source_families.py::fam_table"
+  },
+  {
+    "key": "stats.form.l",
+    "source_query": "stats_match_form/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Losses are implied by w/d/last5, which the Table family reads; display only."
+  },
+  {
+    "key": "stats.form.last5",
+    "source_query": "stats_match_form/{mid}",
+    "consumer": "family:Table",
+    "where": "tools/oracle_engine/source_families.py::fam_table"
+  },
+  {
+    "key": "stats.form.name",
+    "source_query": "stats_match_form/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Team-name echo of the form doc; identifies the row, never a number."
+  },
+  {
+    "key": "stats.form.streak",
+    "source_query": "stats_match_form/{mid}",
+    "consumer": "context:streak",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.form.w",
+    "source_query": "stats_match_form/{mid}",
+    "consumer": "family:Table",
+    "where": "tools/oracle_engine/source_families.py::fam_table"
+  },
+  {
+    "key": "stats.goalMinutes",
+    "source_query": "stats_match_goalminutes/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Best-effort record shell (the goal-minute table sits behind the token host); raw display when it resolves."
+  },
+  {
+    "key": "stats.goals",
+    "source_query": "stats_season_goals/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "stats_season_goals is the scraper's xG-proxy input; the Season family reads standings gf/ga instead."
+  },
+  {
+    "key": "stats.goals.avg_conceded",
+    "source_query": "stats_season_goals/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "stats_season_goals is the scraper's xG-proxy input; the Season family reads standings gf/ga instead."
+  },
+  {
+    "key": "stats.goals.avg_scored",
+    "source_query": "stats_season_goals/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "stats_season_goals is the scraper's xG-proxy input; the Season family reads standings gf/ga instead."
+  },
+  {
+    "key": "stats.goals.n",
+    "source_query": "stats_season_goals/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "stats_season_goals is the scraper's xG-proxy input; the Season family reads standings gf/ga instead."
+  },
+  {
+    "key": "stats.goals.src",
+    "source_query": "stats_season_goals/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "stats_season_goals is the scraper's xG-proxy input; the Season family reads standings gf/ga instead."
+  },
+  {
+    "key": "stats.h2h",
+    "source_query": "stats_team_versusrecent/{home_uid}/{away_uid}",
+    "consumer": "family:H2H",
+    "where": "tools/oracle_engine/source_families.py::fam_h2h"
+  },
+  {
+    "key": "stats.injuries",
+    "source_query": "stats_team_injurylist/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Best-effort injury-list shell (token host); stats.availability carries the injury data the method uses."
+  },
+  {
+    "key": "stats.league",
+    "source_query": "stats_season_overunder/{seasonid} + stats_season_uniqueteamstats/{seasonid}",
+    "consumer": [
+      "family:league_mu_direct",
+      "family:Season"
+    ],
+    "where": "tools/oracle_engine/source_families.py::direct_league_mu"
+  },
+  {
+    "key": "stats.league.btts_rate",
+    "source_query": "stats_season_overunder/{seasonid} + stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.league.cards_avg",
+    "source_query": "stats_season_overunder/{seasonid} + stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.league.conversion",
+    "source_query": "stats_season_uniqueteamstats/{seasonid} (derived)",
+    "consumer": "family:ShotsProxy",
+    "where": "tools/oracle_engine/source_families.py::fam_shots_proxy"
+  },
+  {
+    "key": "stats.league.corners_avg",
+    "source_query": "stats_season_overunder/{seasonid} + stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "corners:SeasonTable",
+    "where": "tools/oracle_engine/corners_slip.py::league_corners_avg"
+  },
+  {
+    "key": "stats.league.goals_ft_avg",
+    "source_query": "stats_season_overunder/{seasonid} (league.totals)",
+    "consumer": "family:league_mu_direct",
+    "where": "tools/oracle_engine/source_families.py::direct_league_mu"
+  },
+  {
+    "key": "stats.league.matches",
+    "source_query": "stats_season_overunder/{seasonid} (league.totals)",
+    "consumer": "family:league_mu_direct",
+    "where": "tools/oracle_engine/source_families.py::direct_league_mu"
+  },
+  {
+    "key": "stats.league.over",
+    "source_query": "stats_season_overunder/{seasonid} + stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::league_rate_prior"
+  },
+  {
+    "key": "stats.lineup",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.lineup.away",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.count",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.didnotplay",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.formation_code",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.home",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.manager",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.lineup.minutesplayed",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.name",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.players",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.position",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.shirtnumber",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.substitute",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.lineup.substitutes",
+    "source_query": "stats_match_lineup/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Player-level lineup detail; the method uses stats.availability.confirmed_xi and the analyst the manager."
+  },
+  {
+    "key": "stats.matchStats",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.matchStats.minutes",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.matchStats.name",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.matchStats.position",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.matchStats.saves",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.matchStats.shots_off_goal",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.matchStats.shots_on_goal",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.matchStats.starting",
+    "source_query": "stats_match_stats/{mid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Post-match player stats, empty before kick-off; display only until WS2a reads them for settlement."
+  },
+  {
+    "key": "stats.overunder",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.overunder.ht_over05_pct",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "First-half over rate; no first-half market is allowed, display only."
+  },
+  {
+    "key": "stats.overunder.ht_over15_pct",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "First-half over rate; no first-half market is allowed, display only."
+  },
+  {
+    "key": "stats.overunder.matches",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Sample size of the season over/under rates; shown beside them."
+  },
+  {
+    "key": "stats.overunder.over15_pct",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.overunder.over25_pct",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.overunder.over35_pct",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.overunder.p1",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "First-half over/under lines; no first-half market is allowed, display only."
+  },
+  {
+    "key": "stats.overunder.p2",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Second-half over/under lines; no second-half market is allowed, display only."
+  },
+  {
+    "key": "stats.overunder.played",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Per-venue sample of the over/under split; shown beside it."
+  },
+  {
+    "key": "stats.overunder.venue",
+    "source_query": "stats_season_overunder/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Own-venue over/under rates shown in the report; SeasonVenue reads the venue table GF/GA."
+  },
+  {
+    "key": "stats.positionHistory",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "context:trend",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.positionHistory.best",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Position series shown in the report; the method votes on trend_last5 (Context signal trend)."
+  },
+  {
+    "key": "stats.positionHistory.current",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Position series shown in the report; the method votes on trend_last5 (Context signal trend)."
+  },
+  {
+    "key": "stats.positionHistory.n",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Position series shown in the report; the method votes on trend_last5 (Context signal trend)."
+  },
+  {
+    "key": "stats.positionHistory.rounds",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Position series shown in the report; the method votes on trend_last5 (Context signal trend)."
+  },
+  {
+    "key": "stats.positionHistory.tableSize",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Position series shown in the report; the method votes on trend_last5 (Context signal trend)."
+  },
+  {
+    "key": "stats.positionHistory.trend",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Position series shown in the report; the method votes on trend_last5 (Context signal trend)."
+  },
+  {
+    "key": "stats.positionHistory.trend_last5",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "context:trend",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.positionHistory.worst",
+    "source_query": "stats_season_teampositionhistory/{seasonid}/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Position series shown in the report; the method votes on trend_last5 (Context signal trend)."
+  },
+  {
+    "key": "stats.possessionValue",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": [
+      "family:ShotsProxy",
+      "context:dominance",
+      "corners:SeasonTable"
+    ],
+    "where": "tools/oracle_engine/source_families.py::fam_shots_proxy"
+  },
+  {
+    "key": "stats.possessionValue.clean_sheets",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season clean-sheet count; the screens read scoringConceding.clean_sheet_rate, display only."
+  },
+  {
+    "key": "stats.possessionValue.conversion",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Goals per ALL shots; ShotsProxy needs goals per shot on target (stats.league.conversion), display only."
+  },
+  {
+    "key": "stats.possessionValue.corners_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "corners:SeasonTable",
+    "where": "tools/oracle_engine/corners_slip.py::corner_groups"
+  },
+  {
+    "key": "stats.possessionValue.freekicks_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.possessionValue.goals_conceded_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "family:ShotsProxy",
+    "where": "tools/oracle_engine/source_families.py::fam_shots_proxy"
+  },
+  {
+    "key": "stats.possessionValue.goals_scored_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season goals average shown in the report; ShotsProxy reads the opponent goals_conceded_avg."
+  },
+  {
+    "key": "stats.possessionValue.matches",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": [
+      "family:ShotsProxy",
+      "corners:SeasonTable"
+    ],
+    "where": "tools/oracle_engine/source_families.py::fam_shots_proxy"
+  },
+  {
+    "key": "stats.possessionValue.offsides_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.possessionValue.possession_pct_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "context:dominance",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.possessionValue.red_cards_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.possessionValue.shots_blocked_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season shot/goal average shown in the report; not a model input."
+  },
+  {
+    "key": "stats.possessionValue.shots_off_target_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season shot/goal average shown in the report; not a model input."
+  },
+  {
+    "key": "stats.possessionValue.shots_on_target_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "family:ShotsProxy",
+    "where": "tools/oracle_engine/source_families.py::fam_shots_proxy"
+  },
+  {
+    "key": "stats.possessionValue.yellow_cards_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.recentCorners",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "corners:Recent5",
+    "where": "tools/oracle_engine/corners_slip.py::corner_groups"
+  },
+  {
+    "key": "stats.recentCornersAgainst",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "corners:Recent5",
+    "where": "tools/oracle_engine/corners_slip.py::corner_groups"
+  },
+  {
+    "key": "stats.recentGoals",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Last-5 goal means; the Recent5 family reads recentMatchDetails rows."
+  },
+  {
+    "key": "stats.recentGoals.conceded_avg",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Last-5 goal means; the Recent5 family reads recentMatchDetails rows."
+  },
+  {
+    "key": "stats.recentGoals.n",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Last-5 goal means; the Recent5 family reads recentMatchDetails rows."
+  },
+  {
+    "key": "stats.recentGoals.scored_avg",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Last-5 goal means; the Recent5 family reads recentMatchDetails rows."
+  },
+  {
+    "key": "stats.recentMatchDetails",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/oracle_engine/source_families.py::recent_rows"
+  },
+  {
+    "key": "stats.recentMatchDetails.date",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/oracle_engine/source_families.py::row_date"
+  },
+  {
+    "key": "stats.recentMatchDetails.ga",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/oracle_engine/source_families.py::fam_recent"
+  },
+  {
+    "key": "stats.recentMatchDetails.gf",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/oracle_engine/source_families.py::fam_recent"
+  },
+  {
+    "key": "stats.recentMatchDetails.htGa",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:fh_share",
+    "where": "tools/oracle_engine/source_families.py::fh_share"
+  },
+  {
+    "key": "stats.recentMatchDetails.htGf",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:fh_share",
+    "where": "tools/oracle_engine/source_families.py::fh_share"
+  },
+  {
+    "key": "stats.recentMatchDetails.venue",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/oracle_engine/source_families.py::fam_recent"
+  },
+  {
+    "key": "stats.scoringConceding",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "screen:season_rates",
+    "where": "tools/oracle_engine/market_sop.py::_side_season_block"
+  },
+  {
+    "key": "stats.scoringConceding.btts_rate",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.clean_sheet_rate",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "screen:season_rates",
+    "where": "tools/oracle_engine/market_sop.py::season_rates"
+  },
+  {
+    "key": "stats.scoringConceding.conceded",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.conceded_1h_avg",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.conceded_2h_avg",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.conceded_avg",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.failed_to_score_rate",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "screen:season_rates",
+    "where": "tools/oracle_engine/market_sop.py::season_rates"
+  },
+  {
+    "key": "stats.scoringConceding.goals_1h_avg",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.goals_2h_avg",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.matches",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "screen:season_rates",
+    "where": "tools/oracle_engine/market_sop.py::season_rates"
+  },
+  {
+    "key": "stats.scoringConceding.minutes",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.scored",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.scored_avg",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.scoringConceding.scoring_1h_rate",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Season scoring profile shown in the report; the screens read the fts/clean-sheet rates."
+  },
+  {
+    "key": "stats.seasonHalves",
+    "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10 (goalsscoredfirsthalf / goalsconcededfirsthalf)",
+    "consumer": "family:fh_share",
+    "where": "tools/oracle_engine/source_families.py::season_fh_share"
+  },
+  {
+    "key": "stats.seasonHalves.goals_p1",
+    "source_query": "stats_season_overunder/{seasonid} (per-side p1/p2) — scraper key lands with WS6 D3",
+    "consumer": "family:fh_share",
+    "where": "tools/oracle_engine/source_families.py::season_fh_share"
+  },
+  {
+    "key": "stats.seasonHalves.goals_p2",
+    "source_query": "stats_season_overunder/{seasonid} (per-side p1/p2) — scraper key lands with WS6 D3",
+    "consumer": "family:fh_share",
+    "where": "tools/oracle_engine/source_families.py::season_fh_share"
+  },
+  {
+    "key": "stats.seasonHalves.matches",
+    "source_query": "stats_season_overunder/{seasonid} (per-side matches) — scraper key lands with WS6 D3",
+    "consumer": "family:fh_share",
+    "where": "tools/oracle_engine/source_families.py::season_fh_share"
+  },
+  {
+    "key": "stats.squadAverages",
+    "source_query": "stats_team_squad/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.squadAverages.avg_age",
+    "source_query": "stats_team_squad/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.squadAverages.avg_height_cm",
+    "source_query": "stats_team_squad/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.squadAverages.avg_weight_kg",
+    "source_query": "stats_team_squad/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.standings",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.standings.ga",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.standings.gf",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.standings.played",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::fam_season"
+  },
+  {
+    "key": "stats.standings.points",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "family:Table",
+    "where": "tools/oracle_engine/source_families.py::_table_ppg"
+  },
+  {
+    "key": "stats.standings.pos",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::build_leg_packet"
+  },
+  {
+    "key": "stats.standings.tableSize",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Table size shown next to the position; not a model input."
+  },
+  {
+    "key": "stats.standings.venue",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": [
+      "family:SeasonVenue",
+      "family:Table"
+    ],
+    "where": "tools/oracle_engine/source_families.py::fam_season_venue"
+  },
+  {
+    "key": "stats.teamInfo",
+    "source_query": "stats_team_info/{uid} (manager membership start)",
+    "consumer": "context:new_manager",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.teamInfo.manager_days",
+    "source_query": "stats_team_info/{uid} manager.start — scraper key lands with WS6 D8",
+    "consumer": "context:new_manager",
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.teamProfiles",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": [
+      "context:new_manager",
+      "analyst"
+    ],
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.teamProfiles.base",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.capacity",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.city",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.founded",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.manager",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.teamProfiles.manager_days",
+    "source_query": "stats_team_info/{uid} (manager membership start)",
+    "consumer": [
+      "context:new_manager",
+      "analyst"
+    ],
+    "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.teamProfiles.manager_since",
+    "source_query": "stats_team_info/{uid} (manager membership start)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Appointment timestamp; the method reads the derived manager_days."
+  },
+  {
+    "key": "stats.teamProfiles.name",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.real",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.stadium",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.teamProfiles.type",
+    "source_query": "stats_team_info/{uid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Club identity/kit/stadium descriptor; display only, never a number."
+  },
+  {
+    "key": "stats.topAssists",
+    "source_query": "stats_season_topassists/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.topAssists.top_assister_assists",
+    "source_query": "stats_season_topassists/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.topAssists.top_assister_name",
+    "source_query": "stats_season_topassists/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.topGoals",
+    "source_query": "stats_season_topgoals/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.topGoals.top_scorer_goals",
+    "source_query": "stats_season_topgoals/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.topGoals.top_scorer_id",
+    "source_query": "stats_season_topgoals/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Top scorer's player id; the scraper matches it against the injury list for availability.missing_top_scorer."
+  },
+  {
+    "key": "stats.topGoals.top_scorer_name",
+    "source_query": "stats_season_topgoals/{seasonid}",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.venue",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.venue.capacity",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.venue.googlecoords",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Stadium coordinates; the scraper turns them into conditions.travel_km / altitude_m, which the method reads."
+  },
+  {
+    "key": "stats.venue.lat",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Stadium coordinates; the scraper turns them into conditions.travel_km / altitude_m, which the method reads."
+  },
+  {
+    "key": "stats.venue.lon",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Stadium coordinates; the scraper turns them into conditions.travel_km / altitude_m, which the method reads."
+  },
+  {
+    "key": "stats.venue.pitchsize",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.venue.x",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.venue.y",
+    "source_query": "match_info/{mid} (stadium)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "statscoverage",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::build_families"
+  },
+  {
+    "key": "statscoverage.granular",
+    "source_query": "statscoverage (derived)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Per-family acquisition flags; data-health shows them, they change no number."
+  },
+  {
+    "key": "statscoverage.granularTs",
+    "source_query": "statscoverage (derived)",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json",
+    "reason": "Timestamp of the granular coverage stamp; data-health display only."
+  },
+  {
+    "key": "statscoverage.standings_status",
+    "source_query": "stats_season_tables/{seasonid} (empty-table detection)",
+    "consumer": "family:Season",
+    "where": "tools/oracle_engine/source_families.py::build_families"
+  },
+  {
+    "key": "weather",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "xg",
+    "source_query": "derived (enrichment pass)",
+    "consumer": "family:xG(real)",
+    "where": "tools/oracle_engine/source_families.py::fam_xg"
+  }
+]

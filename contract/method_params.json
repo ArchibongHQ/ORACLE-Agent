@@ -30,7 +30,7 @@
     "team_over05": {"backed_scored_min": 4, "opp_clean_sheets_max": 2},
     "or_over": {"side_fair_min": 0.4, "over25_fair_min": 0.5},
     "btts": {"scored_rate_min": 0.6, "conceded_rate_min": 0.6},
-    "_doc_23_11": "§23.11 (2026-10-17.1, PR C WS7 E2): season_rates adds the season scoring/conceding block (stats.scoringConceding.<venue>.{btts_rate, clean_sheet_rate, failed_to_score_rate}) as extra evidence rows on the BTTS / team-scoring screens, using the SAME pass/fail convention as the WP3 rate rows. The block is only read when its stored sample (matches) is at least season_rates_min_matches; otherwise the screen is unchanged.",
+    "_doc_23_12": "§23.12 (2026-10-17.1, PR C WS7 E2): season_rates pools the side's own-venue D3 season block (stats.scoringConceding.<side>.<venue>.{failed_to_score_rate, clean_sheet_rate}) into the BTTS / team Over 0.5 screens AFTER the recent rows pass (it can only tighten, never rescue), weighted by its matches beyond the recent rows (max(matches - rows, 0), the /10 window already holds them), against rate bars over the 5-match window. Read only when the D3 sub-block exists (the flat pre-D3 shape is ignored) and its matches >= season_rates_min_matches. Screens run on the normative (seven) path only. The bad-weather vote is recorded in the Under screen detail and never changes a verdict.",
     "season_rates": true,
     "season_rates_min_matches": 5,
     "direction_rule": true
@@ -71,7 +71,7 @@
     "push_cap": 0.999
   },
   "families": {
-    "_doc": "D2 families. Lambda for a side = attack * opp_defence / mu * hfa (floor lambda_floor). Season/xG/H2H hfa=(home,away) multipliers below. Family weights: season=min(n,season_weight_cap_games)/cap; recent=recent_weight; xg=xg_weight; h2h=h2h_weight_base*min(n,h2h_weight_cap_meetings)/cap; table=table_weight. Shrink: (r*n + mu*k)/(n+k). §23.11 (2026-10-17.1) adds SeasonVenue (a side's own-venue GF/GA, venue_min_played) and ShotsProxy (shots-on-target x league conversion, shots_proxy_weight), the league-baseline mu (league_direct_min_matches) and the Context signals below.",
+    "_doc": "D2 families. Lambda for a side = attack * opp_defence / mu * hfa (floor lambda_floor). Season/xG/H2H hfa=(home,away) multipliers below. Family weights: season=min(n,season_weight_cap_games)/cap; recent=recent_weight; xg=xg_weight; h2h=h2h_weight_base*min(n,h2h_weight_cap_meetings)/cap; table=table_weight. Shrink: (r*n + mu*k)/(n+k). §23.12 (2026-10-17.1) adds SeasonVenue (a side's own-venue GF/GA, venue_min_played) and ShotsProxy (shots-on-target x league conversion, shots_proxy_weight), the league-baseline mu (league_direct_min_matches) and the Context signals below.",
     "recent_n": 5,
     "recent_venue_weight": 2,
     "season_shrink_k": 4,
@@ -105,7 +105,7 @@
     "context_tilt": 0.05,
     "context_weight": 0.0,
     "league_mu_group": "leagueId",
-    "_doc_23_11": "§23.11 (2026-10-17.1, PR C WS7). venue_min_played/venue_weight size the new SeasonVenue family (own-venue GF/GA, same shrink + lam_mult as Season, half of Season's cap); league_direct_min_matches gates the DIRECT league baseline mu_L = stats.league.goals_ft_avg/2; shots_proxy_weight and shots_proxy_min_matches size the ShotsProxy family (never labelled xG); the context_* keys threshold the new votes-only Context signals (trend, streak, travel, altitude, conditions, dominance, press, missing_starters, new_manager, rotation). A signal that is absent from the sidecar simply does not fire, so the frozen 2026-10-09 reference replay is unchanged.",
+    "_doc_23_12": "§23.12 (2026-10-17.1, PR C WS7). venue_min_played/venue_weight size the new SeasonVenue family (own-venue GF/GA shrunk to mu, normalised by the venue-adjusted means mu*season_hfa instead of applying hfa again, half of Season's cap; it never counts as an extra applicable family beside Season) and gate the Table venue PPG (both sides >= venue_min_played, then no table_home_const); league_direct_min_matches gates the DIRECT league baseline mu_L = stats.league.goals_ft_avg/2; shots_proxy_weight and shots_proxy_min_matches size the ShotsProxy family (SoT x stats.league.conversion x opponent goals-conceded/mu x season_hfa, shrunk to mu; never labelled xG); the context_* keys threshold the new votes-only Context signals (trend, streak, travel, altitude, conditions, dominance, press, missing_starters, new_manager, rotation). Every hook is normative-only (the reference profile never runs them, so the frozen 2026-10-09 reference replay is byte-identical). Context stays votes-only (context_weight 0, outside the evidence groups) until the owner approves the new signals after >= 300 graded rows; streak/dominance read keys older sidecars already carry, so they can fire on historical normative replays.",
     "venue_min_played": 3,
     "venue_weight": 0.45,
     "league_direct_min_matches": 20,

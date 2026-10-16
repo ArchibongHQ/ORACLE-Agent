@@ -1,0 +1,450 @@
+"""[2026-10-16 WS8] The data-consumption guard: nothing scraped goes unused.
+
+Contract: ``contract/data_ledger.json`` — one entry per key the scraper can put
+into a sidecar event::
+
+    {"key": ..., "source_query": ..., "consumer": ..., "where": ..., "reason": ...}
+
+``consumer`` is one of ``family:<name>`` | ``screen:<market>`` |
+``context:<signal>`` | ``corners:<group>`` | ``analyst`` | ``settlement`` |
+``report`` (a list is allowed when a datum reaches more than one consumer).
+``where`` is ``"<file>::<function>"`` — the code that reads the datum.
+
+The memory file ``oracle_sportybet_data_inventory`` drifted five times before
+this test existed, so the key set is **scanned from the real source**, never
+hand-maintained:
+
+1. every ``stats["<key>"] = …`` / ``stats.setdefault("<key>", …)`` block key;
+2. the output keys of the ``_parse_*`` function that feeds each block (the
+   literal dict-literal keys and the literal ``NAME["<key>"] = …`` writes that
+   the parser uses to build what it returns);
+3. the event-level enrichment keys — every string key of the sidecar rows that
+   carry the ``statscoverage`` marker.
+
+A key the scan finds and the ledger does not have fails the test. A ledger
+entry whose ``where`` function does not exist, or whose body never mentions the
+key, fails too, as does a report-only entry with no ``reason``.
+
+``where`` must be a CONSUMER, never the producer: a ``tools/scrape_fixtures.py``
+location is rejected (a parser trivially "mentions" every key it writes), except
+for a ``settlement`` / ``report`` entry that carries a ``reason``; a renderer
+location (the HTML report) is accepted only for consumer ``report`` with a
+``reason``; and an ``analyst`` entry must point into ``analyst.py``.
+
+The scan is literal on purpose. A key built at runtime (an f-string over a
+line table, a player-stat loop) is not attributable to a literal and is covered
+by its block entry; that is a documented limit of the scan, not an allowlist
+excuse — see ``SCAN_ALLOWLIST``.
+"""
+from __future__ import annotations
+
+import ast
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRAPER = ROOT / "tools" / "scrape_fixtures.py"
+LEDGER = ROOT / "contract" / "data_ledger.json"
+
+#: Consumer vocabulary from the WS8 ledger contract.
+CONSUMER_RE = re.compile(
+    r"^(?:family:[A-Za-z0-9_.()\-+]+|screen:.+|context:[a-z0-9_]+|corners:.+|analyst|settlement|report)$"
+)
+
+#: The sidecar row that carries this marker is an enrichment row; its keys are
+#: the event-level keys the stats scrape writes next to ``stats``.
+EVENT_ROW_MARKER = "statscoverage"
+
+#: Keys the scan attributes but that are genuinely unscannable/out of contract,
+#: with the reason. Keep this list small: an entry here is a key that does NOT
+#: need a ledger entry. Empty is the healthy state — the scan only reports
+#: literal keys that the parser itself writes.
+SCAN_ALLOWLIST: frozenset[str] = frozenset()
+
+
+def _literal_str(node: ast.AST) -> str | None:
+    """The value of a string constant node, else None."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _dict_literal_keys(node: ast.Dict) -> set[str]:
+    out = set()
+    for k in node.keys:
+        s = _literal_str(k) if k is not None else None
+        if s:
+            out.add(s)
+    return out
+
+
+def _parser_output_keys(fn: ast.FunctionDef) -> set[str]:
+    """Literal string keys the parser writes into its output.
+
+    Two literal output positions are collected: a dict-literal key and the
+    slice of a subscript write (``out["matches"] = …``). Nested record shapes
+    (a player row, a stadium block) are included on purpose — sportradar adding
+    a field to one of them is exactly the drift this guard must catch.
+    """
+    keys: set[str] = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Dict):
+            keys |= _dict_literal_keys(node)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                    s = _literal_str(target.slice)
+                    if s:
+                        keys.add(s)
+    return keys
+
+
+def _stats_block_keys(tree: ast.Module) -> dict[str, str]:
+    """``{"stats.<key>": "<line>"}`` for every block the scraper writes."""
+    found: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if (
+                    isinstance(target, ast.Subscript)
+                    and isinstance(target.value, ast.Name)
+                    and target.value.id == "stats"
+                ):
+                    s = _literal_str(target.slice)
+                    if s:
+                        found.setdefault(f"stats.{s}", f"stats[{s!r}] = (line {node.lineno})")
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "setdefault"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "stats"
+            and node.args
+        ):
+            s = _literal_str(node.args[0])
+            if s:
+                found.setdefault(f"stats.{s}", f"stats.setdefault({s!r}, …) (line {node.lineno})")
+    return found
+
+
+def _event_row_keys(tree: ast.Module) -> dict[str, str]:
+    """Event-level keys: every string key of a dict literal that carries the
+    ``statscoverage`` marker (the enrichment row shape)."""
+    found: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            keys = _dict_literal_keys(node)
+            if EVENT_ROW_MARKER in keys:
+                for k in sorted(keys):
+                    found.setdefault(k, f"enrichment row key (line {node.lineno})")
+    return found
+
+
+def _assignments(fn: ast.FunctionDef) -> list[tuple[ast.AST, ast.AST]]:
+    """Every ``(target, value)`` assignment pair in ``fn`` (plain and annotated)."""
+    out: list[tuple[ast.AST, ast.AST]] = []
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                out.append((target, node.value))
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            out.append((node.target, node.value))
+    return out
+
+
+def _parser_names(value: ast.AST, funcs: set[str]) -> set[str]:
+    """``_parse_*`` calls appearing anywhere inside an assignment value."""
+    out = set()
+    for node in ast.walk(value):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in funcs:
+            out.add(node.func.id)
+    return out
+
+
+def _ordered_statements(body: list[ast.stmt]):
+    """Every statement in ``body`` in depth-first source order.
+
+    Source order (not a union over the function) is what makes the ``parsed``
+    local resolvable: the scraper reassigns one local per parser, and each
+    container write must see only the parser assigned just above it.
+    """
+    for stmt in body:
+        yield stmt
+        for field in ("body", "orelse", "finalbody"):
+            sub = getattr(stmt, field, None)
+            if isinstance(sub, list) and sub:
+                yield from _ordered_statements(sub)
+        for handler in getattr(stmt, "handlers", []) or []:
+            yield from _ordered_statements(handler.body)
+
+
+def _parser_links(tree: ast.Module) -> dict[str, set[str]]:
+    """``{"stats.<key>": {parser function names}}``.
+
+    The link is taken from the real plumbing in ``_fetch_fixture_detail``, which
+    assigns through short-lived locals: ``parsed = _parse_disciplinary(doc, v)``
+    then ``disciplinary[side] = parsed`` then ``stats["disciplinary"] = …``.
+    The walk is in source order — the scraper reuses one ``parsed`` local for
+    several parsers, so a flow-insensitive union would attribute every parser's
+    keys to every block."""
+    # Only the ``_parse_*`` producers: a helper inside an assignment value (the
+    # elevation lookup's HTTP headers, say) writes nothing into the sidecar.
+    funcs = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name.startswith("_parse_")}
+    detail = next(
+        (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_fetch_fixture_detail"),
+        None,
+    )
+    if detail is None:  # pragma: no cover - the scraper lost its detail builder
+        return {}
+    var_parsers: dict[str, set[str]] = {}
+    container_parsers: dict[str, set[str]] = {}
+    stats_vars: list[tuple[str, str]] = []  # (stats key, source variable)
+    for stmt in _ordered_statements(detail.body):
+        if not isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+        value = stmt.value
+        found = _parser_names(value, funcs)
+        if isinstance(value, ast.Name):
+            found |= set(var_parsers.get(value.id, ()))
+        for target in targets:
+            if isinstance(target, ast.Name):
+                if found:
+                    var_parsers[target.id] = set(found)
+                else:
+                    var_parsers.pop(target.id, None)
+            elif isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name):
+                container = target.value.id
+                if (
+                    container == "stats"
+                    and isinstance(value, ast.Name)
+                    and _literal_str(target.slice)
+                ):
+                    stats_vars.append((_literal_str(target.slice), value.id))
+                elif found:
+                    container_parsers.setdefault(container, set()).update(found)
+                else:
+                    container_parsers.setdefault(container, set())
+    links: dict[str, set[str]] = {}
+    for key, var in stats_vars:
+        found = var_parsers.get(var, set()) | container_parsers.get(var, set())
+        if found:
+            links.setdefault(f"stats.{key}", set()).update(found)
+    return links
+
+
+def scan_scraped_keys() -> dict[str, str]:
+    """``{key: where the scan found it}`` — the live key set of the scraper."""
+    if _SCAN_CACHE is not None:
+        return dict(_SCAN_CACHE)
+    tree = ast.parse(SCRAPER.read_text(encoding="utf-8"))
+    out: dict[str, str] = {}
+    out.update(_stats_block_keys(tree))
+    out.update(_event_row_keys(tree))
+    fn_by_name = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    for block, parsers in _parser_links(tree).items():
+        for name in sorted(parsers):
+            fn = fn_by_name.get(name)
+            if fn is None:
+                continue
+            for leaf in sorted(_parser_output_keys(fn)):
+                out.setdefault(
+                    f"{block}.{leaf}",
+                    f"output key of {name}() feeding {block} ({SCRAPER.name})",
+                )
+    result = {k: v for k, v in out.items() if k not in SCAN_ALLOWLIST}
+    globals()["_SCAN_CACHE"] = result
+    return dict(result)
+
+
+_SCAN_CACHE: dict[str, str] | None = None
+
+
+def load_ledger() -> list[dict]:
+    return json.loads(LEDGER.read_text(encoding="utf-8"))
+
+
+def _ledger_by_key(entries: list[dict]) -> dict[str, dict]:
+    by_key: dict[str, dict] = {}
+    for entry in entries:
+        by_key.setdefault(entry["key"], entry)
+    return by_key
+
+
+def _consumers(entry: dict) -> list[str]:
+    consumer = entry.get("consumer")
+    return list(consumer) if isinstance(consumer, list) else [consumer]
+
+
+def _mentions(body: str, key: str) -> bool:
+    """True when the function body names the datum: its leaf as a whole token
+    (``next_days``), case-insensitively, or the whole dotted key."""
+    leaf = key.split(".")[-1]
+    if key in body:
+        return True
+    return bool(re.search(rf"(?<![A-Za-z0-9_]){re.escape(leaf)}(?![A-Za-z0-9_])", body, re.IGNORECASE))
+
+
+_FILE_TREES: dict = {}
+_FILE_LINES: dict = {}
+
+
+def _function_body(path: Path, name: str) -> str | None:
+    tree = _FILE_TREES.get(path)
+    if tree is None:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        tree = ast.parse("\n".join(lines))
+        _FILE_TREES[path] = tree
+        _FILE_LINES[path] = lines
+    lines = _FILE_LINES[path]
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == name:
+            end = node.end_lineno or node.lineno
+            return "\n".join(lines[node.lineno - 1: end])
+    return None
+
+
+def test_the_scan_finds_the_scrapers_key_set():
+    """Guard the guard: a silent no-op scan must never look like success."""
+    keys = scan_scraped_keys()
+    assert len(keys) >= 30, f"scan collapsed to {len(keys)} keys: {sorted(keys)}"
+    for expected in (
+        "stats.form", "stats.standings", "stats.recentMatchDetails",
+        "stats.scoringConceding", "stats.possessionValue", "stats.positionHistory",
+        "odds", "stats", "statscoverage", "xg", "availability",
+    ):
+        assert expected in keys, f"{expected} missing from the scan"
+
+
+def test_every_key_the_scraper_writes_has_a_ledger_entry():
+    scanned = scan_scraped_keys()
+    ledger = _ledger_by_key(load_ledger())
+    missing = {k: v for k, v in scanned.items() if k not in ledger}
+    assert not missing, "scraped keys with no contract/data_ledger.json entry: " + "; ".join(
+        f"{k} ({v})" for k, v in sorted(missing.items())
+    )
+
+
+def test_ledger_entries_are_well_formed():
+    entries = load_ledger()
+    keys = [e.get("key") for e in entries]
+    assert len(keys) == len(set(keys)), "duplicate key in the ledger"
+    for entry in entries:
+        key = entry.get("key")
+        assert isinstance(key, str) and key.strip(), f"entry with no key: {entry}"
+        assert entry.get("source_query"), f"{key}: missing source_query"
+        consumers = [c for c in _consumers(entry) if c]
+        assert consumers, f"{key}: missing consumer"
+        for consumer in consumers:
+            assert CONSUMER_RE.match(consumer), f"{key}: bad consumer {consumer!r}"
+        assert entry.get("where"), f"{key}: missing where (the code that reads it)"
+
+
+def test_each_where_function_exists_and_mentions_its_key():
+    problems = []
+    for entry in load_ledger():
+        where = entry["where"]
+        assert "::" in where, f"{entry['key']}: where must be '<file>::<function>', got {where!r}"
+        rel, _, func = where.partition("::")
+        path = ROOT / rel
+        if not path.is_file():
+            problems.append(f"{entry['key']}: file not found: {rel}")
+            continue
+        body = _function_body(path, func)
+        if body is None:
+            problems.append(f"{entry['key']}: {rel} has no function {func}()")
+            continue
+        if where in WHOLE_PAYLOAD_RENDERERS and {c for c in _consumers(entry) if c} == {"report"}:
+            continue  # embeds the full per-fixture payload verbatim (pinned below)
+        if not _mentions(body, entry["key"]):
+            problems.append(f"{entry['key']}: {where} never mentions the key")
+    assert not problems, "dangling ledger pointers:\n  " + "\n  ".join(problems)
+
+
+#: Producer and renderer locations (WS8 hardening, 2026-10-17).
+#: A report-only datum shown through the renderer's FULL per-fixture payload
+#: embed is not named there by key; that function is accepted for consumer
+#: ``report`` only, and the pin below proves it embeds the whole ``detail``.
+PRODUCER_FILES = frozenset({"tools/scrape_fixtures.py"})
+WHOLE_PAYLOAD_RENDERERS = frozenset({"packages/runtime/scripts/render_top39_html.py::render_raw_json"})
+
+
+def test_the_whole_payload_renderer_embeds_the_full_detail():
+    for where in WHOLE_PAYLOAD_RENDERERS:
+        rel, _, func = where.partition("::")
+        body = _function_body(ROOT / rel, func)
+        assert body is not None and "slim = dict(detail)" in body and "json.dumps(slim" in body, where
+RENDERER_FILES = frozenset({"packages/runtime/scripts/render_top39_html.py", "tools/oracle_engine/report.py"})
+
+
+def ledger_where_problems(entries: list[dict]) -> list[str]:
+    """Entries whose ``where`` is not a real consumer of their datum."""
+    problems = []
+    for entry in entries:
+        rel = str(entry.get("where") or "").partition("::")[0]
+        consumers = {c for c in _consumers(entry) if c}
+        has_reason = bool((entry.get("reason") or "").strip())
+        if rel in PRODUCER_FILES and not (consumers <= {"settlement", "report"} and has_reason):
+            problems.append(f"{entry['key']}: where is the producer ({rel}), not a consumer")
+        if rel in RENDERER_FILES and not (consumers == {"report"} and has_reason):
+            problems.append(f"{entry['key']}: renderer location is only valid for consumer 'report' with a reason")
+        if "analyst" in consumers and len(consumers) == 1 and rel != "tools/oracle_engine/analyst.py":
+            problems.append(f"{entry['key']}: an analyst entry must point into tools/oracle_engine/analyst.py")
+    return problems
+
+
+def test_where_is_a_consumer_not_the_producer_or_renderer():
+    problems = ledger_where_problems(load_ledger())
+    assert not problems, "ledger entries pointing at a non-consumer:\n  " + "\n  ".join(problems)
+
+
+def test_the_where_guard_rejects_producer_and_renderer_pointers():
+    """Guard the guard: the exact defect the 2026-10-16 ledger had must fail."""
+    bad = [
+        {"key": "stats.venue.capacity", "consumer": "analyst", "where": "tools/scrape_fixtures.py::_parse_venue"},
+        {"key": "stats.form.l", "consumer": "family:Table", "where": "tools/scrape_fixtures.py::_parse_form"},
+        {"key": "stats.squadAverages", "consumer": "analyst",
+         "where": "packages/runtime/scripts/render_top39_html.py::render_full_raw_stats"},
+        {"key": "stats.goals", "consumer": "report",
+         "where": "packages/runtime/scripts/render_top39_html.py::render_full_raw_stats"},
+    ]
+    # producer x2, analyst-outside-analyst.py x2, renderer misuse x2
+    assert len(ledger_where_problems(bad)) == 6
+    ok = [{"key": "stats.goals", "consumer": "report", "reason": "display only",
+           "where": "packages/runtime/scripts/render_top39_html.py::render_full_raw_stats"},
+          {"key": "stats.venue", "consumer": "analyst", "where": "tools/oracle_engine/analyst.py::soft_context"}]
+    assert ledger_where_problems(ok) == []
+
+
+def test_ledger_covers_the_scraper_side_additions():
+    """WS6 keys the scraper adds for E2 / the new-manager signal are ledgered."""
+    keys = {e["key"] for e in load_ledger()}
+    for k in ("stats.seasonHalves", "stats.seasonHalves.goals_p1", "stats.seasonHalves.goals_p2",
+              "stats.seasonHalves.matches", "stats.teamProfiles.manager_days", "stats.teamInfo.manager_days"):
+        assert k in keys, k
+
+
+def test_ledger_file_is_clean_utf8():
+    raw = LEDGER.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf")
+    assert "â€" not in raw.decode("utf-8")
+
+
+def test_a_report_only_entry_carries_a_reason():
+    problems = []
+    for entry in load_ledger():
+        consumers = {c for c in _consumers(entry) if c}
+        if consumers == {"report"} and not (entry.get("reason") or "").strip():
+            problems.append(entry["key"])
+    assert not problems, "report-only entries with no reason: " + ", ".join(problems)
+
+
+def test_report_reasons_are_short_one_liners():
+    for entry in load_ledger():
+        reason = entry.get("reason")
+        if reason is None:
+            continue
+        assert isinstance(reason, str) and reason.strip(), f"{entry['key']}: empty reason"
+        assert "\n" not in reason, f"{entry['key']}: reason must be one line"
