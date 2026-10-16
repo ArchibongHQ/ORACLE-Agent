@@ -15,6 +15,8 @@ import {
   type LoopDeps,
   methodFilePath,
   type PythonResult,
+  parseSettleSummary,
+  resultsFilePath,
   runLearningHealthCheck,
   runLearningLoop,
   runMethodClosingCapture,
@@ -94,11 +96,51 @@ describe("runLearningLoop", () => {
     const { deps, calls } = fakes();
     expect(await runLearningLoop(["2026-10-09", "2026-10-08", "2026-10-07"], deps)).toBe("ok");
     const scripts = calls.map((c) => fwd(c.script).split("/").pop());
-    expect(scripts).toEqual(["settle_daily.py", "settle_daily.py", "fit_method_state.py"]); // 10-07 has no method
-    expect(calls[0].args).toEqual(
+    // fetch_results.py runs before each date's settle; 10-07 has no method file
+    expect(scripts).toEqual([
+      "fetch_results.py",
+      "settle_daily.py",
+      "fetch_results.py",
+      "settle_daily.py",
+      "fit_method_state.py",
+    ]);
+    expect(calls[0].args).toEqual(["--date", "2026-10-09"]);
+    expect(calls[1].args).toEqual(
       expect.arrayContaining(["--method", methodFilePath(ROOT, "2026-10-09"), "--learning"])
     );
-    expect(calls[0].args).not.toContain("--sidecar-results"); // no next-day sidecar on disk in this fake
+    expect(calls[1].args).not.toContain("--sidecar-results"); // no next-day sidecar on disk in this fake
+    expect(calls[1].args).not.toContain("--recorded-results"); // no results file on disk in this fake
+  });
+  it("passes --recorded-results when the fetched results file exists (sidecar kept too)", async () => {
+    const rec = resultsFilePath(ROOT, "2026-10-09");
+    const sidecar = join(ROOT, ".tmp", "fixtures", "sportybet_today.json");
+    const { deps, calls } = fakes({
+      exists: (p) => p === rec || p === sidecar || p === methodFilePath(ROOT, "2026-10-09"),
+    });
+    await runLearningLoop(["2026-10-09"], deps);
+    const settle = calls.find((c) => fwd(c.script).endsWith("settle_daily.py"));
+    expect(settle?.args).toEqual(expect.arrayContaining(["--recorded-results", rec]));
+    expect(settle?.args).toEqual(expect.arrayContaining(["--sidecar-results", sidecar]));
+  });
+  it("is partial when nothing graded of many candidates, ok when graded", async () => {
+    const run = async (stdout: string) => {
+      const logs: string[] = [];
+      const { deps } = fakes({ log: (l) => logs.push(l) });
+      deps.runPython = async (_py, script) => ({
+        err: null,
+        stdout: script.endsWith("settle_daily.py") ? stdout : "ok",
+        stderr: "",
+      });
+      return { status: await runLearningLoop(["2026-10-09"], deps), logs };
+    };
+    const empty = await run("[settle] 2026-10-09 graded=0 candidates=500 no_result=40");
+    expect(empty.status).toBe("partial");
+    expect(empty.logs.join("")).toContain(
+      "[learning] 2026-10-09: 0 graded of 500 candidates — results source empty"
+    );
+    const good = await run("[settle] 2026-10-09 graded=300 candidates=500 no_result=3");
+    expect(good.status).toBe("ok");
+    expect(parseSettleSummary("nothing here")).toBeNull();
   });
   it("passes the next-day sidecar when present, honours the flag, and reports failures", async () => {
     const sidecar = join(ROOT, ".tmp", "fixtures", "sportybet_today.json");
@@ -106,9 +148,8 @@ describe("runLearningLoop", () => {
       exists: (p) => p === sidecar || p === methodFilePath(ROOT, "2026-10-09"),
     });
     await runLearningLoop(["2026-10-09"], withSidecar.deps);
-    expect(withSidecar.calls[0].args).toEqual(
-      expect.arrayContaining(["--sidecar-results", sidecar])
-    );
+    const settleCall = withSidecar.calls.find((c) => fwd(c.script).endsWith("settle_daily.py"));
+    expect(settleCall?.args).toEqual(expect.arrayContaining(["--sidecar-results", sidecar]));
 
     const off = fakes({ env: { [LEARNING_LOOP_FLAG]: "off" } });
     expect(await runLearningLoop(["2026-10-09"], off.deps)).toBe("disabled");

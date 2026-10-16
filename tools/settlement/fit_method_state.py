@@ -339,9 +339,9 @@ def write_state(state: dict, path: Path = STATE_PATH) -> bool:
 
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Fit contract/method_state.json from settled outcomes")
-    ap.add_argument("--outcomes", default=str(learning.OUTCOMES_PATH))
+    ap.add_argument("--outcomes", "--learning-store", default=str(learning.OUTCOMES_PATH), dest="outcomes")
     ap.add_argument("--params", default=str(PARAMS_PATH))
-    ap.add_argument("--state", default=str(STATE_PATH))
+    ap.add_argument("--state", "--state-out", default=str(STATE_PATH), dest="state")
     ap.add_argument("--dry-run", action="store_true", help="fit and print, write nothing")
     args = ap.parse_args(argv)
 

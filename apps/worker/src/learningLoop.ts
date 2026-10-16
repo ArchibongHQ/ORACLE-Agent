@@ -6,7 +6,9 @@
  *      parallel cron. For every fixture in today's `method_<date>.json` kicking off in the next
  *      20 min it records the live price of every scored candidate's booked outcome to
  *      `.tmp/closing_odds/<date>.jsonl`. Flag: ORACLE_CLOSING_ODDS (default ON).
- *   2. nightly learning (`LEARNING_LOOP_CRON`): `tools/settle_daily.py --method ... --learning`
+ *   2. nightly learning (`LEARNING_LOOP_CRON`): `tools/fetch_results.py --date` (real results by event id ->
+ *      `.tmp/results/results_<date>.json`, passed on as --recorded-results) then
+ *      `tools/settle_daily.py --method ... --learning`
  *      for yesterday (and the day before, to pick up late results / closes) appends EVERY
  *      analysed fixture's candidates to `.tmp/learning/outcomes.jsonl`, then
  *      `python -m tools.settlement.fit_method_state` refits `contract/method_state.json`.
@@ -42,6 +44,15 @@ export function flagEnabled(env: EnvLike, name: string): boolean {
 
 export const methodFilePath = (root: string, date: string): string =>
   join(root, ".tmp", "oracle_engine", `method_${date}.json`);
+
+export const resultsFilePath = (root: string, date: string): string =>
+  join(root, ".tmp", "results", `results_${date}.json`);
+
+/** `[settle] <date> graded=<n> candidates=<n> no_result=<n>` (settle_daily.py --quiet). */
+export function parseSettleSummary(stdout: string): { graded: number; candidates: number } | null {
+  const m = /graded=(\d+)\s+candidates=(\d+)/.exec(stdout);
+  return m ? { graded: Number(m[1]), candidates: Number(m[2]) } : null;
+}
 
 export interface PythonResult {
   err: Error | null;
@@ -110,13 +121,27 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
   const sidecar = join(deps.root, ".tmp", "fixtures", "sportybet_today.json");
   let settled = 0;
   let failed = 0;
+  let empty = 0;
   for (const date of dates) {
     const method = methodFilePath(deps.root, date);
     if (!exists(method)) {
       log(`[learning] ${date}: no method file — skipped\n`);
       continue;
     }
+    // Fetch real results by event id first (the sidecar alone matched 0 of 72 fixtures).
+    const fetched = await deps.runPython(
+      deps.python,
+      join(deps.root, "tools", "fetch_results.py"),
+      ["--date", date],
+      { cwd: deps.root, timeoutMs: TIMEOUT_MS }
+    );
+    if (fetched.stderr) process.stderr.write(fetched.stderr);
+    if (fetched.err) log(`[learning] ${date}: results fetch FAILED — ${fetched.err.message}\n`);
+    else if (fetched.stdout.trim())
+      log(fetched.stdout.endsWith("\n") ? fetched.stdout : `${fetched.stdout}\n`);
     const args = ["--method", method, "--date", date, "--learning", "--quiet"];
+    const recorded = resultsFilePath(deps.root, date);
+    if (exists(recorded)) args.push("--recorded-results", recorded);
     if (exists(sidecar)) args.push("--sidecar-results", sidecar);
     const r = await deps.runPython(deps.python, join(deps.root, "tools", "settle_daily.py"), args, {
       cwd: deps.root,
@@ -129,6 +154,13 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
     } else {
       settled++;
       if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
+      const sum = parseSettleSummary(r.stdout);
+      if (sum && sum.graded === 0 && sum.candidates > 0) {
+        empty++;
+        log(
+          `[learning] ${date}: 0 graded of ${sum.candidates} candidates — results source empty\n`
+        );
+      }
     }
   }
   // Fit even when only some days settled: it reads the whole dataset, not the new rows.
@@ -144,7 +176,8 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
     return "failed";
   }
   if (fit.stdout.trim()) log(fit.stdout.endsWith("\n") ? fit.stdout : `${fit.stdout}\n`);
-  return failed > 0 && settled === 0 ? "failed" : failed > 0 ? "partial" : "ok";
+  if (failed > 0) return settled === 0 ? "failed" : "partial";
+  return empty > 0 ? "partial" : "ok";
 }
 
 export interface HealthVerdict {

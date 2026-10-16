@@ -1400,8 +1400,13 @@ def _run_learning(args: Any, method: dict, date: str, srcs: dict) -> int:
         print(f"[settle] dry-run: would upsert {len(rows)} outcome rows -> {dest}")
     else:
         ins, rep = learning.upsert_rows(rows, dest)
-        print(f"[settle] learning -> {dest} (+{ins} new, {rep} replaced)")
-    if not args.quiet:
+        if not args.quiet:
+            print(f"[settle] learning -> {dest} (+{ins} new, {rep} replaced)")
+    if args.quiet:
+        # [WS2b] One line per run, so a silently empty result source is visible to the worker.
+        print(f"[settle] {date} graded={summ['rows']} candidates={summ['candidates']} "
+              f"no_result={summ['fixtures_no_result']}")
+    else:
         print(f"[settle] learning {date}: {summ['fixtures']} fixtures, {summ['candidates']} candidates, "
               f"{summ['rows']} rows ({summ['graded']} graded 1/0), no-result skipped "
               f"{summ['skipped_no_result']}, closing odds on {summ['closing']}, CLV on {summ['clv']}")
@@ -1441,7 +1446,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="[L16, --method only] ALSO grade EVERY scored candidate of EVERY analysed "
                          "fixture (not just picks) and upsert them into the learning dataset "
                          "(.tmp/learning/outcomes.jsonl) with closing odds + CLV; --dry-run writes nothing")
-    ap.add_argument("--outcomes-out", default=None,
+    ap.add_argument("--outcomes-out", "--learning-store", default=None, dest="outcomes_out",
                     help="[--learning] dataset path (default .tmp/learning/outcomes.jsonl)")
     ap.add_argument("--closing-dir", default=None,
                     help="[--learning] closing-odds capture dir (default .tmp/closing_odds)")
