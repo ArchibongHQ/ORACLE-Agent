@@ -13,10 +13,17 @@
  * agreeing on all 39 rows, i.e. a pure vocabulary drift, not a counting bug.
  *
  * This test reads the PYTHON source (the side that actually runs — the engine
- * is `python -m`, not the TS dist) and asserts the harness's two sets are
- * EXACTLY the engine's two vocabularies, both directions. A renamed, added or
+ * is `python -m`, not the TS dist) and asserts the harness's sets are
+ * EXACTLY the engine's vocabularies, both directions. A renamed, added or
  * removed block therefore fails CI on the engine commit instead of failing the
  * owner's card at 09:24.
+ *
+ * [2026-10-16 corner drift] A fourth producer landed 2026-10-12 (ea43386):
+ * `GROUPS` in `tools/oracle_engine/corners_slip.py` stamps `SeasonTable` on
+ * corner legs, which the three-set pin above never covered — the first seated
+ * corner legs (2026-10-16) failed V-1 board-scope with agreeing counts and
+ * withheld the card. The corner set is pinned below; source + corner merge
+ * into ONE method bucket because `Recent5` is spelled the same in both.
  */
 
 import { readFileSync } from "node:fs";
@@ -26,7 +33,9 @@ import { describe, expect, it } from "vitest";
 import {
   PYTHON_TALLY_BLOCKS,
   PYTHON_TALLY_BLOCKS_LEGACY,
+  PYTHON_TALLY_CORNER_BLOCKS,
   PYTHON_TALLY_FAMILY_BLOCKS,
+  PYTHON_TALLY_METHOD_BLOCKS,
   PYTHON_TALLY_SOURCE_BLOCKS,
 } from "../src/validationHarness.js";
 
@@ -78,30 +87,57 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
     expect(PYTHON_TALLY_SOURCE_BLOCKS.has("xG")).toBe(true);
   });
 
-  it("PYTHON_TALLY_BLOCKS is the union of all three vocabularies (and only that)", () => {
+  it("harness corner set == corners_slip.py GROUPS, exactly", () => {
+    // §16.3/§20.2 corner evidence groups, stamped by
+    // directive_select._corner_as_candidate via run.py::_enrich. Landed 2026-10-12
+    // (ea43386) as a FOURTH producer of tally-block names; no corner leg had been
+    // seated until 2026-10-16, when `SeasonTable` failed V-1 board-scope and
+    // withheld the card with the C'/X' counts agreeing.
+    const engine = setOf(tupleOfStrings("tools/oracle_engine/corners_slip.py", "GROUPS"));
+    expect([...PYTHON_TALLY_CORNER_BLOCKS].sort()).toEqual([...engine].sort());
+    for (const name of PYTHON_TALLY_CORNER_BLOCKS) expect(engine.has(name)).toBe(true);
+  });
+
+  it("method bucket == source ∪ corner (one voting vocabulary, not two)", () => {
+    const union = new Set([...PYTHON_TALLY_SOURCE_BLOCKS, ...PYTHON_TALLY_CORNER_BLOCKS]);
+    expect([...PYTHON_TALLY_METHOD_BLOCKS].sort()).toEqual([...union].sort());
+  });
+
+  it("PYTHON_TALLY_BLOCKS is the union of legacy + family + method (and only that)", () => {
     const union = new Set([
       ...PYTHON_TALLY_BLOCKS_LEGACY,
       ...PYTHON_TALLY_FAMILY_BLOCKS,
-      ...PYTHON_TALLY_SOURCE_BLOCKS,
+      ...PYTHON_TALLY_METHOD_BLOCKS,
     ]);
     expect([...PYTHON_TALLY_BLOCKS].sort()).toEqual([...union].sort());
+    // Recent5 is intentionally shared between the source and corner sets
+    // (same spelling, one method bucket), so the method bucket is one smaller
+    // than the sum of its parts.
+    expect(PYTHON_TALLY_METHOD_BLOCKS.size).toBe(
+      PYTHON_TALLY_SOURCE_BLOCKS.size + PYTHON_TALLY_CORNER_BLOCKS.size - 1
+    );
     expect(PYTHON_TALLY_BLOCKS.size).toBe(
       PYTHON_TALLY_BLOCKS_LEGACY.size +
         PYTHON_TALLY_FAMILY_BLOCKS.size +
-        PYTHON_TALLY_SOURCE_BLOCKS.size
+        PYTHON_TALLY_METHOD_BLOCKS.size
     );
   });
 
-  it("the three vocabularies are pairwise disjoint (a name cannot mean two things)", () => {
+  it("legacy / family / method are pairwise disjoint (Recent5 lives inside ONE method bucket)", () => {
     const sets = [
       PYTHON_TALLY_BLOCKS_LEGACY,
       PYTHON_TALLY_FAMILY_BLOCKS,
-      PYTHON_TALLY_SOURCE_BLOCKS,
+      PYTHON_TALLY_METHOD_BLOCKS,
     ];
     for (const [i, a] of sets.entries()) {
       for (const [j, b] of sets.entries()) {
         if (i < j) for (const name of a) expect(b.has(name)).toBe(false);
       }
     }
+    // Documented overlap: Recent5 is in BOTH the source set and the corner set
+    // by engine spelling — and that is exactly why the two are merged into the
+    // single method bucket above instead of being separate guard buckets.
+    expect(PYTHON_TALLY_SOURCE_BLOCKS.has("Recent5")).toBe(true);
+    expect(PYTHON_TALLY_CORNER_BLOCKS.has("Recent5")).toBe(true);
   });
 });
