@@ -1,0 +1,15 @@
+{
+  "home": "Hellas Verona",
+  "away": "Catanzaro",
+  "league": "Serie B",
+  "kickoff": "2026-10-16T18:30Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-16T06:48:04.523746+00:00"
+}

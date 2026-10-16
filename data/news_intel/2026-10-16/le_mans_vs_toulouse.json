@@ -1,0 +1,15 @@
+{
+  "home": "Le Mans",
+  "away": "Toulouse",
+  "league": "Ligue 1",
+  "kickoff": "2026-10-16T18:45Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-16T06:48:04.523311+00:00"
+}

@@ -1,0 +1,21 @@
+{
+  "home": "Deportivo",
+  "away": "Levante",
+  "league": "La Liga",
+  "kickoff": "2026-10-16T19:00Z",
+  "injuries": [
+    "Pierre-Emerick Aubameyang (Deportivo) \u2014 out, meniscus recovery, 5-8 weeks"
+  ],
+  "suspensions": [],
+  "lineupHints": [
+    "Deportivo probable XI (unconfirmed): Navarro, Gimenez, Ede, Quagliata, Peke, Nsongo, Mella, Soriano, Villares, Cruz"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.elgoldigital.com/futbol/rc-deportivo-coruna/deportivo-levante-horario-previa-jornada-9-riazor/"
+  ],
+  "confidence": 0.3,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-16T06:48:04.522621+00:00"
+}

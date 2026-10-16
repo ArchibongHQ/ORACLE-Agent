@@ -1,0 +1,15 @@
+{
+  "home": "Boca Juniors",
+  "away": "Talleres (Cordoba)",
+  "league": "Liga Profesional",
+  "kickoff": "2026-10-17T00:30Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-16T06:48:04.523895+00:00"
+}

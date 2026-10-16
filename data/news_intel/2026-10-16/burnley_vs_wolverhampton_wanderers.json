@@ -1,0 +1,15 @@
+{
+  "home": "Burnley",
+  "away": "Wolverhampton Wanderers",
+  "league": "Championship",
+  "kickoff": "2026-10-16T19:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-16T06:48:04.523032+00:00"
+}

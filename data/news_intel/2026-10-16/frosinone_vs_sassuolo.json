@@ -1,0 +1,15 @@
+{
+  "home": "Frosinone",
+  "away": "Sassuolo",
+  "league": "Serie A",
+  "kickoff": "2026-10-16T18:45Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-16T06:48:04.523245+00:00"
+}

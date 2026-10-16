@@ -1,0 +1,16 @@
+{
+  "date": "2026-10-16",
+  "slateSize": 8,
+  "attempted": 8,
+  "written": 8,
+  "withNews": 0,
+  "sourcesUsed": {
+    "rss": 0,
+    "transfermarkt": 0,
+    "perplexity": 0,
+    "agentic": 1
+  },
+  "startedAt": "2026-10-16T06:48:04.522564+00:00",
+  "finishedAt": "2026-10-16T06:48:04.524006+00:00",
+  "note": "acquire_daily scraper returned 0 (ESPN per-league endpoints empty); slate taken from ESPN all-soccer scoreboard, top 8 non-US fixtures researched; search results mostly stale/unconfirmed; withNews counts confidence>=0.4"
+}
