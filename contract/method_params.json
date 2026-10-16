@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-15.1",
+  "METHOD_VERSION": "2026-10-15.2",
   "seven": true,
   "allowed_markets": {
     "_doc": "§23 (2026-10-15.1): the ONLY markets the live profile scores, picks, books and reports. Engine and verifier both read it.",
@@ -45,6 +45,8 @@
     "strong_min_flags": 3,
     "strong_max_opposing": 0,
     "supported_min_applicable": 2,
+    "supported_min_green": 2,
+    "_supported_doc_2026_10_15_2": "Owner 2026-10-15: SUPPORTED = >= supported_min_green green groups, 0 opposing, neutral (applicable, not green, not opposing) groups allowed. STRONG unchanged and ranks first.",
     "candidate_min_applicable": 2,
     "ev_min": 0.0,
     "pick_edge_on": "p_vote",
@@ -103,7 +105,9 @@
   },
   "minimums": {
     "_doc": "D7 hard minimums per team. Owner 2026-10-14: season_games_min 5->1 (continental league-phases on MD1 and cup groups gated out despite full Recent5 + table rows); thin samples are down-weighted by shrink + w, not gated. The 2026-10-09 reference profile pins 5 (reference_profile.season_games_min).",
-    "season_games_min": 1,
+    "season_games_min": 5,
+    "season_required": false,
+    "_season_doc_2026_10_15_2": "Owner 2026-10-15 (probe of the 10-15 board): a Season/Table group votes only when BOTH teams have played >= season_games_min (5) games; below that, or with an empty/missing table, the group is not applicable and the fixture is analysed on its other groups (Recent5 still required). Supersedes the 2026-10-14 5->1 change.",
     "recent_records_min": 4
   },
   "kickoff": {
@@ -366,7 +370,10 @@
     "alpha_default": 0.5,
     "beta_default": 0.5,
     "outcomes_min_n": 1500,
-    "ev_gate_picks": false
+    "ev_gate_picks": true,
+    "ev_gate_source": "auto",
+    "_ev_gate_source_doc": "Owner 2026-10-15 (replays showed EV on c kills every leg while the shrink is the interim 0.15): auto = the EV gate uses p_vote (p_vote(1-Q)odds + Q - 1 >= gates.ev_min: the leg beats its price incl. margin) until method_state.json carries a fitted Benter calibration with n >= outcomes_min_n; from then on it uses c.",
+    "_ev_gate_doc_2026_10_15_2": "Owner 2026-10-15: a leg is eligible only when its EV on the Benter gate probability c is >= gates.ev_min (0.0) at its analysed book_as odds (board and every slip). Ranking unchanged."
   },
   "devig": {
     "_doc": "§16.5 fair price method. shin for 2-way and n-way books; DC/2H-DC fair = sum of the two Shin 1X2 (or 2H 1X2) fair outcomes when that book exists, else sum-2. proportional kept as display (fair_prop).",
@@ -439,5 +446,12 @@
     "injury": "injury signal wording (proposed, non-normative)",
     "referee": "referee signal wording (proposed, non-normative)",
     "weather": "weather signal wording (proposed, non-normative)"
+  },
+  "data_hygiene": {
+    "_doc": "Owner 2026-10-15: recent-form rows older than recent_max_age_days before NOW are ignored (Recent5, SOP screens, empirical); a fixture whose sidecar stats carry entityMismatch (possible wrong-team match) gets no pick (NO-BET reason DATA_ENTITY_MISMATCH).",
+    "recent_max_age_days": 120,
+    "block_entity_mismatch": true,
+    "entity_mismatch_rule": "level_or_no_overlap",
+    "_entity_mismatch_doc": "The scraper flags any listed-name vs stats-profile name difference (SK Brann vs Brann). Block only a REAL mismatch: (a) the team level differs (reserve / youth U-nn / women marker on one side only: Racing Club Reserve vs Racing Club Avellaneda, Tammeka U21 vs Tartu Tammeka), or (b) after normalising (lower-case, strip accents and punctuation, drop affixes fc fk sk ca jk cd ac sc afc club de the and level markers) the names share no token of length >= 3 and neither normalised name contains the other."
   }
 }

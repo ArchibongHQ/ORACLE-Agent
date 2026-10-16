@@ -190,12 +190,12 @@ def test_normative_smoke(norm_run):
             assert (g >= 3 or (g >= 2 and g == a)) and not pk["opposing_groups"]
         else:
             assert pk["tier"] == "SUPPORTED"
-            assert g == a >= 2 and not pk["opposing_groups"]
+            assert g >= 2 and a >= 2 and not pk["opposing_groups"]     # §23.10 (D2): neutral groups allowed
         assert "Context" not in pk["applicable"]                       # §16.2 display-only
         # §17.1: edge / p_min on p_val (``edge``/``p``), the 0.15 veto on the vote probability
         assert pk["edge"] >= 0.03 and abs(pk["edge_vote"]) <= 0.15 and pk["p"] >= 0.5
-        if pk["ev_gate_applies"]:                                      # §16.6 / §19.3 (off for picks)
-            assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]
+        if pk["ev_gate_applies"]:                     # §23.10 (D3 amended): the gate reads ev_pick
+            assert pk["ev_pick"] >= METHOD_PARAMS["gates"]["ev_min"]
         assert pk["eventId"] == r["eventId"]
         # §23.2 pick-time floor: the only price rule (strictly above 1.25 for these three ids)
         fl = _AM["pick_odds_floor_exclusive"].get(pk["market_id"])

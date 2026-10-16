@@ -111,7 +111,7 @@ def _leg_ids(legs):
 # 0. contract + version
 # ═════════════════════════════════════════════════════════════════════════════
 def test_version_and_live_switch():
-    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.1"
+    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.2"
     assert P["seven"] is True
     assert P["reference_profile"]["seven"] is False
     assert D._profile_cfg("normative")["seven"] is True
@@ -1071,9 +1071,17 @@ def _events():
         return json.load(fh)["events"]
 
 
+
+#: §23.10 (2026-10-15.2, D3): the EV-on-c pick gate empties the frozen 10-09 slate under the
+#: interim shrink (w = 0.15: c sits within a few points of fair, below the book margin). The
+#: whole-run slip / audit / analyst invariants below therefore run on a learned state with the
+#: shrink cap lifted (w = 1), where legs clear EV_gate >= 0 and the D3 gate stays ON.
+W1_STATE = {"shrink": {k: {"w": 1.0, "se": 0.01, "n": P["shrink"]["outcomes_min_n"]} for k in P["shrink"]["classes"]}}
+
+
 @pytest.fixture(scope="module")
 def run():
-    return D.run_method(_events(), EARLY, profile="normative", method_state=None, date=DATE)
+    return D.run_method(_events(), EARLY, profile="normative", method_state=W1_STATE, date=DATE)
 
 
 def _cands(run):
@@ -1084,7 +1092,7 @@ def test_run_has_exactly_seven_slip_keys_and_the_seven_flag(run):
     assert list(run["slips"]) == SEVEN and not (set(run["slips"]) & OLD_KEYS)
     assert list(run["slips_meta"]) == SEVEN
     assert run["seven"] is True and run["method"]["seven"] is True
-    assert run["METHOD_VERSION"] == "2026-10-15.1"
+    assert run["METHOD_VERSION"] == "2026-10-15.2"
     assert run["allowed_markets"]["ids"] == ALLOWED_IDS
 
 
@@ -1096,7 +1104,8 @@ def test_run_universe_is_allowed_only_no_ah_no_restricted_no_pivot(run):
     assert not [c for _, c in pairs if c.get("restricted") or c["cat"] == "Asian Handicap"]
     assert not [r for r in run["records"] if r.get("pick") and r["pick"].get("pivot")]
     reasons = {r["no_bet"]["reason"] for r in run["records"] if r.get("no_bet")}
-    assert reasons <= {"BETTING_CLOSED", "INSUFFICIENT_DATA", "DATA_DISAGREEMENT", "NO_MARKET_PASSES"}, reasons
+    assert reasons <= {"BETTING_CLOSED", "INSUFFICIENT_DATA", "DATA_DISAGREEMENT", "NO_MARKET_PASSES",
+                       "DATA_ENTITY_MISMATCH"}, reasons                    # §23.10 (D4)
     assert "RESTRICTED_NO_PIVOT" not in run["census"]["no_bet_reasons"]
     assert not any(w.startswith("BANKER") for r in run["records"] if r.get("no_bet") and r["no_bet"].get("closest_candidate")
                    for w in r["no_bet"]["closest_candidate"]["why_rejected"])
@@ -1254,7 +1263,7 @@ def sub_events():
 
 @pytest.fixture(scope="module")
 def sub_run(sub_events):
-    return D.run_method(sub_events, EARLY, profile="normative", method_state=None, date=DATE)
+    return D.run_method(sub_events, EARLY, profile="normative", method_state=W1_STATE, date=DATE)
 
 
 def test_run_analyst_veto_downgrade_and_outage(sub_run, sub_events):
@@ -1269,7 +1278,7 @@ def test_run_analyst_veto_downgrade_and_outage(sub_run, sub_events):
         down_leg = elite[1] if len(elite) > 1 else None
     if down_leg is not None:
         verdicts[f"{down_leg['eventId']}|{down_leg['type_key']}"] = {"action": "DOWNGRADE", "reason": "test"}
-    res = D.run_method(sub_events, EARLY, profile="normative", method_state=None, date=DATE,
+    res = D.run_method(sub_events, EARLY, profile="normative", method_state=W1_STATE, date=DATE,
                        review_fn=lambda prov: {"status": "ok", "reviewed": len(verdicts), "verdicts": verdicts})
     assert res["analyst"]["status"] == "ok" and set(res["analyst"]["verdicts"]) == set(verdicts)
     gone = (veto_leg["eventId"], veto_leg["type_key"])
@@ -1283,7 +1292,7 @@ def test_run_analyst_veto_downgrade_and_outage(sub_run, sub_events):
     # outage: the hook raising = unavailable = every leg counts as KEEP (identical to no review)
     def boom(prov):
         raise RuntimeError("analyst down")
-    out = D.run_method(sub_events, EARLY, profile="normative", method_state=None, date=DATE, review_fn=boom)
+    out = D.run_method(sub_events, EARLY, profile="normative", method_state=W1_STATE, date=DATE, review_fn=boom)
     assert out["analyst"]["status"] == "unavailable"
     assert out["slips"] == run["slips"] and out["board"] == run["board"]      # also proves determinism
 

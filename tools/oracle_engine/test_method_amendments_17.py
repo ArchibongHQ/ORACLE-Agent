@@ -51,7 +51,7 @@ def ref_run():
 
 
 def test_method_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-15.1"     # §17 kept under WP1 + goal fixes
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-15.2"     # §17 kept under WP1 + goal fixes
     assert SH["classes"] == ["R", "G", "H", "C", "A"]
     assert (SH["w_cap_default"], SH["w_cap_ah"]) == (0.15, 0.1)
     ref = METHOD_PARAMS["reference_profile"]
@@ -121,7 +121,9 @@ def test_interim_day_census(interim_run):
     cen = interim_run["census"]
     assert cen["STRONG"] + cen["SUPPORTED"] + cen["NO_BET"] == cen["analysed"]
     assert set(cen["no_bet_reasons"]) <= set(D.NO_BET_REASONS)
-    assert cen["STRONG"] > 0
+    # §23.10 (2026-10-15.2, D3): the EV-on-c gate is a pick test; under the interim shrink it may
+    # empty the day (10-09: every otherwise-eligible leg has EV_gate < 0), and says so in the census.
+    assert cen["STRONG"] > 0 or cen["ev_gate_killed_fixtures"] > 0
     for r in interim_run["records"]:
         if r["pick"]:
             assert r["pick"]["edge"] == r["pick"]["edge_vote"] >= METHOD_PARAMS["gates"]["edge_min"]

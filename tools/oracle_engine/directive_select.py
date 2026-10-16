@@ -61,9 +61,11 @@ _DEFAULT_STATE = object()
 PROFILES = ("normative", "reference")
 CEILING = _CAPS["max_picks"]          # a CEILING, never a quota (D12)
 
-#: §8.3 - exactly five reasons, in priority order.
+#: §8.3 - the five reasons, in priority order, plus §23.10 (2026-10-15.2, D4)
+#: ``DATA_ENTITY_MISMATCH`` (live only: sidecar stats flag a possible wrong-team match).
 NO_BET_REASONS = ("BETTING_CLOSED", "INSUFFICIENT_DATA", "RESTRICTED_NO_PIVOT",
-                  "DATA_DISAGREEMENT", "NO_MARKET_PASSES")
+                  "DATA_DISAGREEMENT", "NO_MARKET_PASSES", "DATA_ENTITY_MISMATCH")
+_HYG = _P.get("data_hygiene") or {}
 
 #: §13.4f - the 2026-10-07 reason names mapped onto the five normative ones.
 LEGACY_REASON_MAP = {"NO_MARKET_PASSED_GATES": "NO_MARKET_PASSES", "ODDS_TOO_LOW": "NO_MARKET_PASSES",
@@ -166,6 +168,17 @@ def _profile_cfg(profile: str) -> dict:
         # played<5 gate is removed); the reference profile pins 5 so the
         # 2026-10-09 replay stays bit-for-bit.
         season_min=int(_REF["season_games_min"]) if ref else int(_P["minimums"]["season_games_min"]),
+        # §23.10 (2026-10-15.2, D1): live, a missing/thin Season table is not
+        # applicable (the fixture is analysed on its other groups); only Recent5
+        # is required. Reference keeps Season required.
+        season_required=True if ref else bool(_P["minimums"].get("season_required", True)),
+        # §23.10 (D4) data hygiene (live only).
+        recent_max_age=(None if ref or _HYG.get("recent_max_age_days") is None
+                        else int(_HYG["recent_max_age_days"])),
+        block_entity=(not ref) and bool(_HYG.get("block_entity_mismatch")),
+        entity_rule=None if ref else _HYG.get("entity_mismatch_rule"),
+        # §23.10 (owner 2026-10-15, D3 amended): EV pick-gate probability source.
+        ev_gate_source=None if ref else str(_BENTER.get("ev_gate_source") or "c"),
         # §17 switches: p_val shrunk toward the market, class A for AH rungs,
         # the §17.3 slip caps + slips_meta (normative only; reference unchanged).
         shrink=not ref or bool(_REF["shrink_to_market"]),
@@ -341,7 +354,9 @@ def gate_flags(c: dict) -> dict:
     edge, p = c["edge"], c["p"]                  # value: p_val under §17.1 (= p_vote otherwise)
     if c.get("gate_on") == "p_vote":             # §19.7: edge (= p_vote - fair) and floor on p_vote
         p = c["p_vote"]
-    evg = c.get("ev_gate")
+    # §23.10 (2026-10-15.2): the pick gate reads ``ev_pick`` (EV on the source in force,
+    # ``ev_gate_source``: p_vote until a fitted Benter calibration, then c) when present.
+    evg = c["ev_pick"] if "ev_pick" in c else c.get("ev_gate")
     # §19.3: ``ev_gate_applies`` False (normative, benter.ev_gate_picks = false) -> c / ev_gate are
     # computed and shown but are no pass/fail test for picks or slips.
     return dict(edge=edge >= _G["edge_min"], veto=abs(c.get("edge_vote", edge)) <= _G["veto_abs_gap"],
@@ -358,9 +373,14 @@ def _flags_strong(c: dict) -> bool:
 
 
 def _flags_supported(c: dict) -> bool:
+    """SUPPORTED flags. §23.10 (2026-10-15.2, D2) evidence groups: >=
+    ``gates.supported_min_green`` green groups, 0 opposing, neutral groups
+    allowed. Family level (reference profile): all applicable green, 0 opposing."""
     g, a, o, _ = counts(c)
-    mn = _EG["supported_min_applicable"] if "groups" in c else _G["supported_min_applicable"]
-    return a >= mn and g == a and o == 0
+    if "groups" in c:
+        return (a >= _EG["supported_min_applicable"] and o == 0
+                and g >= int(_G.get("supported_min_green", _EG["supported_min_applicable"])))
+    return a >= _G["supported_min_applicable"] and g == a and o == 0
 
 
 def is_strong(c: dict) -> bool:
@@ -540,7 +560,7 @@ def best_of(cands: list[dict]) -> dict | None:
 
 
 def why_rejected(c: dict, labels: dict | None = None, banker: bool = True) -> list[str]:
-    """Every failing check, fixed order (§8.3, then the §16.6 ``EV_NEGATIVE``,
+    """Every failing check, fixed order (§8.3, then the §16.6 / §23.10 ``EV``,
     then the WP1 ``BANKER_*`` gates); first entry = headline. The reference
     profile passes ``banker=False`` (no banker gate there). §23 live (seven):
     SOP codes, ``PICK_FLOOR(<=1.25)``, ``DIRECTION``, ``GAME_STATE`` and
@@ -560,7 +580,7 @@ def why_rejected(c: dict, labels: dict | None = None, banker: bool = True) -> li
     if not gf["p"]:
         out.append(f"P(<{_G['p_min']:.2f})")
     if not gf["ev"]:
-        out.append("EV_NEGATIVE")
+        out.append("EV")
     if c.get("floor_ok") is False:
         out.append("PICK_FLOOR(<=1.25)")
     for r in c.get("sop_reasons") or []:
@@ -852,6 +872,8 @@ def _choose_seven(cands: list[dict], cfg: dict, labels: dict | None, rec: dict |
         closest.update(groups=dict(c["groups"]), green_groups=list(c.get("green_groups") or []))
     if c.get("p_vote") is not None:
         closest.update(p_vote=c.get("p_vote"), edge_vote=c.get("edge_vote"))
+    if "ev_pick" in c:                                   # §23.10 (D3 amended)
+        closest.update(ev_pick=c["ev_pick"], ev_gate_source=c["ev_gate_source"])
     return dict(pick=None, tier=None, pivot=None, reason=reason,
                 detail=f"closest {closest['cat']} {closest['side']}: {', '.join(why)}", closest=closest)
 
@@ -1139,6 +1161,8 @@ def _cand_record(c: dict) -> dict:
         out.update(goal_pref=c["goal_pref"], ev_gate_applies=c["ev_gate_applies"])
     elif "ev_gate_applies" in c:                # §23 (seven): EV gate display-only
         out["ev_gate_applies"] = c["ev_gate_applies"]
+    if "ev_pick" in c:                          # §23.10 (D3 amended): the value the pick gate tests
+        out.update(ev_pick=c["ev_pick"], ev_gate_source=c["ev_gate_source"])
     if c.get("slip_pool_only"):                 # §18.1: priced for the slip pool only (never a single pick)
         out["slip_pool_only"] = True
     if "over35_ok" in c:                          # WP5 (b): asymmetric-gate verdict for ou_o35 (normative only)
@@ -1212,6 +1236,71 @@ def apply_analyst_verdicts(records: list[dict], verdicts: dict | None) -> None:
                 c["analyst"] = {"action": v["action"], "reason": v.get("reason")}
 
 
+def live_events(events: list[dict], now: datetime, profile: str = "normative") -> tuple[list[dict], dict]:
+    """§23.10 (2026-10-15.2, D4) the events the live method reads: recent-form
+    rows older than ``data_hygiene.recent_max_age_days`` removed (before any
+    last-5 window). ``(events', {recent_rows_dropped_age, recent_undated,
+    fixtures_with_stale_rows})``. Reference profile: ``events`` unchanged. Pure
+    and idempotent (run.py hands the same list to the analyst and the audit)."""
+    cfg = _profile_cfg(profile)
+    info = dict(recent_rows_dropped_age=0, recent_undated=0, fixtures_with_stale_rows=0)
+    if cfg["recent_max_age"] is None:
+        return events, info
+    now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+    out = []
+    for ev in events:
+        ev2, dropped, undated = (SF.drop_stale_recent(ev, now, cfg["recent_max_age"]) if isinstance(ev, dict)
+                                 else (ev, 0, 0))
+        info["recent_rows_dropped_age"] += dropped
+        info["recent_undated"] += undated
+        info["fixtures_with_stale_rows"] += int(dropped > 0)
+        out.append(ev2)
+    return out, info
+
+
+def _entity_mismatch(ev: dict, rule: str | None = None) -> bool:
+    """§23.10 (D4): the sidecar stats carry a truthy ``entityMismatch`` and (rule
+    ``level_or_no_overlap``) at least one flagged side (``entityMismatchSides``, else
+    both) is a REAL mismatch between the listed name and ``stats.teamProfiles.<side>.name``
+    (``SF.real_entity_mismatch``). ``rule`` None = the contract rule."""
+    if not isinstance(ev, dict):
+        return False
+    st = SF.stats_of(ev)
+    if not st.get("entityMismatch"):
+        return False
+    rule = rule if rule is not None else _HYG.get("entity_mismatch_rule")
+    if rule != "level_or_no_overlap":
+        return True
+    prof = st.get("teamProfiles") or {}
+    sides = [s for s in (st.get("entityMismatchSides") or ("home", "away")) if s in ("home", "away")]
+    return any(SF.real_entity_mismatch(ev.get(s), (prof.get(s) or {}).get("name")) for s in sides)
+
+
+def ev_gate_source_used(cfg: dict, benter: dict | None) -> str | None:
+    """§23.10 (D3 amended): ``"p_vote"`` / ``"c"`` for the EV pick gate. ``auto`` = c only
+    once the Benter calibration is fitted (``benter.source == "outcomes"``, i.e.
+    n >= outcomes_min_n), else p_vote. None when no EV gate (reference profile)."""
+    src = cfg.get("ev_gate_source")
+    if src is None or not cfg.get("ev_gate"):
+        return None
+    if src == "auto":
+        return "c" if (benter or {}).get("source") == "outcomes" else "p_vote"
+    return "p_vote" if src == "p_vote" else "c"
+
+
+def _ev_pick(c: dict, source: str | None) -> None:
+    """Stamp ``ev_pick`` = EV of the pick-gate probability at the booked odds,
+    ``q (1-Q) odds + Q - 1`` with q = p_vote or c (``ev_gate_source``)."""
+    if source is None:
+        return
+    q = c.get("p_vote") if source == "p_vote" else c.get("c")
+    if q is None:
+        q = c.get("p")
+    push = c.get("push") or 0
+    c["ev_gate_source"] = source
+    c["ev_pick"] = q * (1 - push) * c["book_as"]["odds"] + push - 1
+
+
 def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                banned: Iterable[Any] = (), method_state: Any = _DEFAULT_STATE,
                method_state_sha256: str | None = None, date: str | None = None,
@@ -1229,6 +1318,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     sidecar event, sidecar order)."""
     cfg = _profile_cfg(profile)
     seven = bool(cfg.get("seven"))
+    raw_by_id = {str(e.get("eventId")): e for e in events if isinstance(e, dict)}
+    events, hygiene = live_events(events, now, profile)      # §23.10 (D4); reference: unchanged
     global _WP5_EVENTS
     _WP5_EVENTS = None if cfg["reference"] else events
     if cfg["reference"]:
@@ -1275,16 +1366,30 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                                  f"kickoff within {_P['kickoff']['analysis_min_minutes']} min of NOW or started",
                                  closest_candidate=None)
             continue
+        if cfg["block_entity"] and _entity_mismatch(ev, cfg["entity_rule"]):
+            # §23.10 (D4): possible wrong-team stats -> no pick, never analysed (live only).
+            sides = SF.stats_of(ev).get("entityMismatchSides") or []
+            rec["no_bet"] = dict(reason="DATA_ENTITY_MISMATCH",
+                                 detail="sidecar stats flag a possible wrong-team match"
+                                        + (" (" + ", ".join(map(str, sides)) + ")" if sides else ""),
+                                 closest_candidate=None)
+            continue
         fams, why_not = SF.build_families(ev, mu, now, h2h_fix=cfg["h2h_fix"],
                                               season_min=cfg["season_min"])
         rec["dq"] = dq_of(ev, fams, key is not None and key in nsamp)
-        if SF.SEASON not in fams or SF.RECENT not in fams:
-            rec["no_bet"] = dict(reason="INSUFFICIENT_DATA",
-                                 detail="; ".join(f"{k}: {v}" for k, v in why_not.items()
-                                                  if k in (SF.SEASON, SF.RECENT)),
-                                 closest_candidate=None)
+        required = (SF.SEASON, SF.RECENT) if cfg["season_required"] else (SF.RECENT,)
+        if any(k not in fams for k in required):
+            detail = "; ".join(f"{k}: {v}" for k, v in why_not.items() if k in required)
+            if (SF.RECENT not in fams and cfg["recent_max_age"] is not None
+                    and SF.fam_recent(raw_by_id.get(rec["eventId"]) or ev, mu) is not None):
+                detail += f" (rows older than {cfg['recent_max_age']} days ignored)"
+                hygiene["recent5_lost_by_age"] = hygiene.get("recent5_lost_by_age", 0) + 1
+            rec["no_bet"] = dict(reason="INSUFFICIENT_DATA", detail=detail, closest_candidate=None)
             rec["families"] = _fam_view(fams, why_not)
             continue
+        if SF.SEASON not in fams:
+            # §23.10 (D1): SeasonTable group not applicable; analysed on the other groups.
+            rec["season_applicable"] = False
         rec["_why_not"] = why_not
         pre.append((rec, ev, fams))
 
@@ -1411,6 +1516,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     recal = (SC.fit_recalibration(all_cands, state, interim="identity" if cfg["identity_votes"] else "slate")
              if cfg["recal"] == "logit" else None)
     benter = benter_params(state) if cfg["benter"] else None
+    ev_src = ev_gate_source_used(cfg, benter)        # §23.10 (D3 amended)
     shrink = shrink_weights(state) if cfg["shrink"] else None
     # §18.1 slip-pool-only candidates: a type is selectable when the whole scored
     # set (single-pick pool + slip pool) holds >= debias_min_n of it.
@@ -1452,6 +1558,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         if cfg["ev_gate"]:
             cc = c["c"] if c["c"] is not None else c["p"]
             c["ev_gate"] = cc * (1 - c["push"]) * c["book_as"]["odds"] + c["push"] - 1
+            _ev_pick(c, ev_src)
 
     if not cfg["reference"]:
         # WP4+WP7 (normative-only): the away-side bars over each fixture's scored
@@ -1486,6 +1593,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                 if cfg["ev_gate"]:
                     _cc = m["c"] if m["c"] is not None else m["p"]
                     m["ev_gate"] = _cc * (1 - m["push"]) * m["book_as"]["odds"] + m["push"] - 1
+                    _ev_pick(m, ev_src)
                 m["ev_gate_applies"] = cfg["ev_gate_picks"]
                 _seven_defaults(m)
                 if shrink is not None:
@@ -1524,7 +1632,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         rec["candidates"] = [_cand_record(c) for c in rec["_cands"] + rec.pop("_low", [])]
 
     def _fresh_census():
-        return {"events": len(events), "BETTING_CLOSED": 0, "INSUFFICIENT_DATA": 0, "analysed": len(pre),
+        return {"events": len(events), "BETTING_CLOSED": 0, "INSUFFICIENT_DATA": 0,
+                **({"DATA_ENTITY_MISMATCH": 0} if cfg["block_entity"] else {}), "analysed": len(pre),
                 "STRONG": 0, "SUPPORTED": 0, "NO_BET": 0, "no_bet_reasons": {}, "closest_headline": {},
                 "pivots": 0}
 
@@ -1558,12 +1667,38 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         for rec, ev, fams in pre:
             _settle(rec, ev, fams, census)
     for rec in records:
-        if rec["no_bet"] and rec["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
+        if rec["no_bet"] and rec["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA",
+                                                         "DATA_ENTITY_MISMATCH"):
             census[rec["no_bet"]["reason"]] += 1
     if seven:
         # §23 (E7): SOP screens that raised (pass-through, counted per run).
         census["sop_errors"] = sum(1 for rec in records for c in rec.get("_cands") or []
                                    if c.get("sop_error"))
+        # §23.10 census: D1 rescues, D3 EV-gate kills, D4 hygiene.
+        ev_fx = ev_cands = 0
+        if cfg["ev_gate_picks"]:
+            for rec, _, _ in pre:
+                killed = 0
+                for c in rec.get("_cands") or []:
+                    evp = c["ev_pick"] if "ev_pick" in c else c.get("ev_gate")
+                    if c.get("ev_gate_applies") and evp is not None and evp < _G["ev_min"]:
+                        c["ev_gate_applies"] = False
+                        killed += int(is_eligible(c, rec))
+                        c["ev_gate_applies"] = True
+                ev_cands += killed
+                ev_fx += int(killed > 0 and rec.get("pick") is None)
+        census["season_not_applicable"] = sum(1 for rec, _, _ in pre if rec.get("season_applicable") is False)
+        census["season_not_applicable_picked"] = sum(1 for rec, _, _ in pre
+                                                     if rec.get("season_applicable") is False and rec.get("pick"))
+        census["ev_gate_killed_candidates"] = ev_cands
+        census["ev_gate_killed_fixtures"] = ev_fx
+        census["ev_gate_source_used"] = ev_src
+        census["data_hygiene"] = dict(recent_max_age_days=cfg["recent_max_age"],
+                                      recent_rows_dropped_age=hygiene["recent_rows_dropped_age"],
+                                      recent_undated=hygiene["recent_undated"],
+                                      fixtures_with_stale_rows=hygiene["fixtures_with_stale_rows"],
+                                      recent5_lost_by_age=hygiene.get("recent5_lost_by_age", 0),
+                                      entity_mismatch_blocked=census.get("DATA_ENTITY_MISMATCH", 0))
 
     # §9-§10: rank + slips (pre-reprice). §23 (seven): no build_slips /
     # cap_walk — the board IS the TOP39 slip legs.
@@ -1640,6 +1775,11 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         if cfg["corners_slip"]:
             out["method"]["corners_slip"] = True
     if not cfg["reference"]:                     # §19 switches in force
+        out["method"].update(season_required=cfg["season_required"], season_games_min=cfg["season_min"],
+                             supported_min_green=_G.get("supported_min_green"),
+                             recent_max_age_days=cfg["recent_max_age"], block_entity_mismatch=cfg["block_entity"],
+                             entity_mismatch_rule=cfg["entity_rule"], ev_gate_source=cfg["ev_gate_source"],
+                             ev_gate_source_used=ev_src)
         out["method"].update(identity_votes=cfg["identity_votes"], ev_gate_picks=cfg["ev_gate_picks"],
                              strength_gap=cfg["strength_gap"], odds_floor_goalrich_over=cfg["odds_floor_goalrich_over"],
                              km_lowest_odds=cfg["km_lowest_odds"], kf_market_chance=cfg["kf_market_chance"],

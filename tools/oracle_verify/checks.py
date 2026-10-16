@@ -757,16 +757,29 @@ def ev_gate_check(p, P, prof, bent, fair_s, p_s, o) -> list:
     q = _f(p.get("push")) or 0.0
     a, b = (bent["alpha"], bent["beta"]) if (prof["benter"] and bent) else (1.0, 0.0)
     c = mt.benter_c(p_s, fair_s, a, b)
-    evg = c * (1 - q) * ob + q - 1
+    evg = c * (1 - q) * ob + q - 1  # §16.6 EV on c (display field ev_gate)
+    evp = evg
+    on_vote = mt.ev_gate_on_vote(prof, bent)
+    if on_vote:
+        # §23.10 D3 (amended): the pick gate tests EV on p_vote until Benter is fitted ("auto").
+        pv = _f(p.get("p_vote"))
+        if pv is None:
+            return ["EV_GATE_INPUT_MISSING(p_vote)"]
+        evp = pv * (1 - q) * ob + q - 1
     out = []
-    c_s, evg_s = _f(p.get("c")), _f(p.get("ev_gate"))
+    c_s, evg_s, evp_s = _f(p.get("c")), _f(p.get("ev_gate")), _f(p.get("ev_pick"))
     if c_s is not None and not _close(c_s, c):
         out.append(f"BENTER_C_ARITH(c {c_s} != {c})")
     if evg_s is not None and not _close(evg_s, evg):
         out.append(f"EV_GATE_ARITH(ev_gate {evg_s} != {evg})")
+    if evp_s is not None and not _close(evp_s, evp):
+        out.append(f"EV_PICK_ARITH(ev_pick {evp_s} != {evp})")
+    src_s = p.get("ev_gate_source")
+    if src_s is not None and src_s != ("p_vote" if on_vote else "c"):
+        out.append(f"EV_GATE_SOURCE(slate {src_s} vs {'p_vote' if on_vote else 'c'})")
     # §19.3: with benter.ev_gate_picks = false the gate is arithmetic only (staking still requires it).
-    if prof.get("ev_gate_picks", True) and evg < P["gates"]["ev_min"] - TOL:
-        out.append(f"EV_GATE(ev_gate {evg:.6f} < {P['gates']['ev_min']})")
+    if prof.get("ev_gate_picks", True) and evp < P["gates"]["ev_min"] - TOL:
+        out.append(f"EV_GATE(ev_{'pick' if on_vote else 'gate'} {evp:.6f} < {P['gates']['ev_min']})")
     return out
 
 

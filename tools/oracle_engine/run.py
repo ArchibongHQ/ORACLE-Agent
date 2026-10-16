@@ -513,15 +513,18 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         # per-fixture analysis above still feeds the fixture cards / catalogue /
         # divergence report, but none of its gates, tally thresholds or pivots
         # choose a pick here.
+        # §23.10 (2026-10-15.2, D4): the analyst packet and the self-audit read the
+        # same hygiene-filtered events as the method (stale recent rows removed).
+        live_ev, _ = directive_select.live_events(raw_events, now_dt, profile)
         method_res = directive_select.run_method(
             raw_events, now_dt, profile=profile, banned=banned, date=date,
-            review_fn=lambda res, _ev=raw_events, _mode=analyst_mode, _cf=call_fn,
+            review_fn=lambda res, _ev=live_ev, _mode=analyst_mode, _cf=call_fn,
                              _cd=(Path(out_dir) / "analyst_cache" if out_dir is not None
                                    else ROOT / analyst_mod.DEFAULT_CACHE_DIR):
                 analyst_mod.review_method_legs(res, _ev, _mode, call_fn=_cf, cache_dir=_cd))
         # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
         # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
-        aud_m = directive_audit.audit_method(method_res, raw_events, profile)
+        aud_m = directive_audit.audit_method(method_res, live_ev, profile)
         census["directiveAudit"] = {"checked": aud_m["checked"], "passed": aud_m["passed"],
                                     "failed": len(aud_m["failed"]), "slipTrims": len(aud_m["slipTrims"])}
         sel = directive_select.select_board(method_res)

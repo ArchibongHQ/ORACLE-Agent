@@ -12,7 +12,9 @@ is recomputed here from the sidecar prices, not by calling the scorer's
 ``fair_of`` (an independent second path, spec §11.1 style).
 
 Checks (names appear inside ``AUDIT_FAIL(...)``): ODDS, AH_SIGN, FAIR, BANNED, EDGE, VETO, TIER,
-EV, RESTRICTED, ONE_PER_FIXTURE, DC12_C6, DC12_C7, DC12_C8, DC12_C9. WP1 (2026-10-13.1, §8.1): AH_SIGN re-checks the rung key and
+EV, RESTRICTED, ONE_PER_FIXTURE, DATA_ENTITY_MISMATCH, DC12_C6, DC12_C7, DC12_C8, DC12_C9. 2026-10-15.2 (§23.10):
+EV is re-checked on corner picks too, and a pick on a fixture whose sidecar stats carry
+``entityMismatch`` fails DATA_ENTITY_MISMATCH (live only). WP1 (2026-10-13.1, §8.1): AH_SIGN re-checks the rung key and
 side of an AH pick's ``book_as`` against the ladder (the AH tripwire); BANNED fails a shipped
 ``x12_d`` / ``sh_d`` single pick (draws stay scored for the closest-candidate record and stay
 slip-eligible); Under 3.5 / 4.5 sides are ordinary shippable two-way candidates (§4.8 rows 34–35). METHOD_VERSION 2026-10-11.1 (§16): FAIR is
@@ -59,7 +61,7 @@ _RESTRICTED = [(re.compile(r["category_pattern"], re.I), re.compile(r["side_patt
 _DC12: dict = {}
 TOL = 1e-9
 CHECKS = ("ODDS", "AH_SIGN", "FAIR", "BANNED", "EDGE", "VETO", "TIER", "EV", "RESTRICTED", "ONE_PER_FIXTURE",
-          "DC12_C6", "DC12_C7", "DC12_C8", "DC12_C9")
+          "DATA_ENTITY_MISMATCH", "DC12_C6", "DC12_C7", "DC12_C8", "DC12_C9")
 _DC_1X2 = {"Double Chance": "1X2", "2nd Half - Double Chance": "2nd Half - 1X2"}
 _CLIP = P["recalibration"]["p_clip"]
 _DC_PAIR = {"Home or Draw": ("Home", "Draw"), "Draw or Away": ("Draw", "Away"), "Home or Away": ("Home", "Away")}
@@ -453,6 +455,28 @@ def _ah_sign_fails(pk: dict, row: dict) -> bool:
     return False
 
 
+def _ev_fails(pk: dict, benter: dict) -> bool:
+    """§16.6 / §23.10 (D3): ``c`` and ``EV_gate = c(1-Q)odds + Q - 1`` at the booked odds
+    re-derived; ``ev_pick`` (when stamped) re-derived on its stated source (p_vote or c); with the
+    gate in force for picks (``ev_gate_applies``) also ``ev_pick`` (else EV_gate) ``>= ev_min``."""
+    p, f, al, be = pk["p"], pk["fair"], benter["alpha"], benter["beta"]
+    c = p ** al * f ** be / (p ** al * f ** be + (1 - p) ** al * (1 - f) ** be)
+    q = pk.get("push") or 0
+    evg = c * (1 - q) * pk["book_as"]["odds"] + q - 1
+    if pk.get("c") is None or pk.get("ev_gate") is None or abs(c - pk["c"]) > TOL or abs(evg - pk["ev_gate"]) > TOL:
+        return True
+    gate = evg
+    if "ev_pick" in pk:                       # §23.10 (D3 amended): the gate's own source (p_vote | c)
+        src = pk.get("ev_gate_source")
+        pg = pk.get("p_vote") if src == "p_vote" else c if src == "c" else None
+        if pg is None:
+            return True
+        gate = pg * (1 - q) * pk["book_as"]["odds"] + q - 1
+        if pk["ev_pick"] is None or abs(gate - pk["ev_pick"]) > TOL:
+            return True
+    return bool(pk.get("ev_gate_applies", True) and gate < _G["ev_min"])   # §19.3 gate off for picks
+
+
 def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "proportional",
                benter: dict | None = None, ban_draws: bool = True, now: Any = None) -> list[str]:
     """Names of the failed checks for one pick (empty list = clean). ONE_PER_FIXTURE is cross-pick.
@@ -513,15 +537,8 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
     if (not tier_ok or not groups_ok or not draw_ok or green != pk["green"] or opp != pk["opposing"] or app != pk["applicable"]
             or pk["edge"] < _G["edge_min"] or (pk["p_vote"] if on_vote else pk["p"]) < _G["p_min"]):
         fails.append("TIER")
-    if benter is not None:                               # §16.6 Benter c + EV gate at the booked odds
-        p, f, al, be = pk["p"], pk["fair"], benter["alpha"], benter["beta"]
-        c = p ** al * f ** be / (p ** al * f ** be + (1 - p) ** al * (1 - f) ** be)
-        q = pk["push"]
-        evg = c * (1 - q) * pk["book_as"]["odds"] + q - 1
-        if (pk.get("c") is None or pk.get("ev_gate") is None or abs(c - pk["c"]) > TOL
-                or abs(evg - pk["ev_gate"]) > TOL
-                or (pk.get("ev_gate_applies", True) and evg < _G["ev_min"])):   # §19.3 gate off for picks
-            fails.append("EV")
+    if benter is not None and _ev_fails(pk, benter):    # §16.6 Benter c + EV gate at the booked odds
+        fails.append("EV")
     if pk.get("dc12_screen") is not None and ev is not None:   # DC12 C6..C9 re-derivation
         try:
             scr = pk["dc12_screen"] if isinstance(pk["dc12_screen"], dict) else {}
@@ -731,9 +748,15 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
             # §23 (§7.7): a corner pick traces to the record's corner candidate
             # (the live universe carries no corner rows), without any odds clause.
             fails = ["CORNER_LEG"] if _corner_pick_fails(pk, rec, ev, devig) else []
+            if benter is not None and _ev_fails(pk, benter):          # §23.10 (D3): corners too
+                fails.append("EV")
         else:
             fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter,
                                ban_draws=profile != "reference", now=now)
+        from .directive_select import _entity_mismatch   # noqa: PLC0415 - avoid an import cycle at load
+        if (result.get("seven") and (P.get("data_hygiene") or {}).get("block_entity_mismatch")
+                and ev is not None and _entity_mismatch(ev)):
+            fails.append("DATA_ENTITY_MISMATCH")                     # §23.10 (D4), live only
         if rec["eventId"] in seen or pk.get("eventId", rec["eventId"]) != rec["eventId"]:
             fails.append("ONE_PER_FIXTURE")
         seen.add(rec["eventId"])

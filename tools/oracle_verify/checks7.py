@@ -215,12 +215,10 @@ def _leg_gates(leg, ev, P, prof, feed):
     og = leg.get("opposing_groups")
     ag = leg.get("applicable_groups")
     if isinstance(gg, list) and isinstance(ag, list):
-        E = P["evidence_groups"]
         vg, va = len(gg), len(ag)
         vo = len(og) if isinstance(og, list) else 0
-        alt = vg >= E["strong_alt_min_groups"] and (vg == va or not E.get("strong_alt_requires_all_applicable_green", True))
-        strong = vo <= E["strong_max_opposing"] and (vg >= E["strong_min_groups"] or alt)
-        supp = va >= E["supported_min_applicable"] and vg == va and vo == 0
+        # §16.3 / §23.10 D2 (live SUPPORTED: >= supported_min_green green, 0 opposing).
+        strong, supp = mt.flag_tiers(vg, vo, va, P, True)
         tier = leg.get("tier")
         if tier == "STRONG" and not strong:
             out.append(f"TIER_GROUPS(STRONG with {vg} of {va} groups green, {vo} opposing)")

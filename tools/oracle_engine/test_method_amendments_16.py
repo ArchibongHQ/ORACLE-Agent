@@ -121,7 +121,8 @@ def _cand(groups, edge=0.05, p=0.6, ev_gate=0.01):
 
 @pytest.mark.parametrize("groups,strong,supported", [
     ({"SeasonTable": "green", "Recent5": "green", "H2H": "green"}, True, False),
-    ({"SeasonTable": "green", "Recent5": "green", "H2H": "neutral"}, False, False),
+    # §23.10 (2026-10-15.2, D2): 2 green + 1 neutral, 0 opposing = SUPPORTED.
+    ({"SeasonTable": "green", "Recent5": "green", "H2H": "neutral"}, False, True),
     ({"SeasonTable": "green", "Recent5": "green", "H2H": "green", "xG": "neutral"}, True, False),
     ({"SeasonTable": "green", "Recent5": "green"}, True, False),          # alt rule: 2 of 2 all green
     ({"SeasonTable": "green", "Recent5": "neutral"}, False, False),
@@ -148,10 +149,13 @@ def test_candidates_carry_groups_and_family_votes(norm_run):
             assert c["green_groups"] == [k for k in c["groups"] if c["groups"][k] == "green"]
         pk = r["pick"]
         if pk:
-            assert pk["tier"] == "STRONG"          # alt rule makes SUPPORTED unreachable at the 10-11 params
+            # §23.10 (2026-10-15.2, D2): SUPPORTED = >= 2 green, 0 opposing, neutral allowed
             assert not pk["opposing_groups"]
             g, a = len(pk["green_groups"]), len(pk["groups"])
-            assert g >= 3 or (g >= 2 and g == a)
+            if pk["tier"] == "STRONG":
+                assert g >= 3 or (g >= 2 and g == a)
+            else:
+                assert pk["tier"] == "SUPPORTED" and 2 <= g < a
 
 
 # ── §16.4 logit recalibration ────────────────────────────────────────────────
@@ -297,7 +301,7 @@ def test_ev_gate_blocks_strong_and_is_named():
     assert D.is_strong(_cand(groups, ev_gate=0.0))                 # >= ev_min passes
     bad = _cand(groups, ev_gate=-0.001)
     assert not D.is_strong(bad) and not D.is_supported(bad)
-    assert D.why_rejected(bad) == ["EV_NEGATIVE"]
+    assert D.why_rejected(bad) == ["EV"]                   # §23.10 (D3) code
 
 
 @pytest.mark.parametrize("run", ["norm_run", "norm_run_w1"])
@@ -318,13 +322,14 @@ def test_ev_gate_on_picks_and_candidates(run, request):
             n += 1
             # §19.3 (2026-10-12.2): the EV gate is no pick test in the normative profile (still computed)
             assert pk["ev_gate_applies"] is METHOD_PARAMS["benter"]["ev_gate_picks"]
-            if pk["ev_gate_applies"]:
-                assert pk["ev_gate"] >= METHOD_PARAMS["gates"]["ev_min"]
+            if pk["ev_gate_applies"]:              # §23.10 (D3 amended): the gate reads ev_pick (auto: p_vote)
+                assert pk["ev_pick"] >= METHOD_PARAMS["gates"]["ev_min"] and pk["ev_gate_source"] == "p_vote"
             assert {"ev", "ev_gate", "c", "push"} <= set(pk)
     assert n > 0 or run == "norm_run"                    # §17: 0 picks allowed under the interim shrink
     # §19.3: EV_NEGATIVE is dropped from why_rejected and the NO BET census while ev_gate_picks is false
-    assert ("EV_NEGATIVE" in norm_run["census"]["closest_headline"]) is False
-    assert METHOD_PARAMS["benter"]["ev_gate_picks"] is False
+    # §23.10 (2026-10-15.2, D3): the EV gate is a pick test again (code ``EV``).
+    assert "EV_NEGATIVE" not in norm_run["census"]["closest_headline"]
+    assert METHOD_PARAMS["benter"]["ev_gate_picks"] is True
 
 
 # ── §16.7 coherent HT/FT ─────────────────────────────────────────────────────

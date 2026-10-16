@@ -28,7 +28,7 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-15.1",
+    "METHOD_VERSION": "2026-10-15.2",
     # §20 Corners Only slip (2026-10-12.3 + B5 phi-fit widening cce40ae):
     # total/team lines widened to the fitted grid; odds floor lives in
     # corners_slip call sites (no corners.slip.odds_min key in the contract).
@@ -91,7 +91,16 @@ APPROVED = {
     "families.league_mu_shrink_k": 4,
     "families.context_rest_gap_days": 2,
     "grid.max_goals": 10,
-    "minimums.season_games_min": 1,
+    # §23.10 (2026-10-15.2, D1): Season/Table votes only from played >= 5; not required.
+    "minimums.season_games_min": 5,
+    "minimums.season_required": False,
+    # §23.10 D2-D4.
+    "gates.supported_min_green": 2,
+    "benter.ev_gate_picks": True,
+    "data_hygiene.recent_max_age_days": 120,
+    "data_hygiene.block_entity_mismatch": True,
+    "data_hygiene.entity_mismatch_rule": "level_or_no_overlap",
+    "benter.ev_gate_source": "auto",
     "minimums.recent_records_min": 4,
     "kickoff.analysis_min_minutes": 25,
     "kickoff.booking_min_minutes": 10,

@@ -82,8 +82,22 @@ def resolve_profile(params: dict, profile: str) -> dict:
             # §23 (2026-10-15.1): corner scoring stays on under `seven`,
             # independent of the deleted `slips.twelve`.
             "corners_slip": True,
-            # §2.4 (owner 2026-10-14): normative analyses from played>=1.
+            # §2.4 / §23.10 D1 (2026-10-15.2): the SeasonTable group votes only
+            # when both teams have played >= season_games_min (5).
             "season_games_min": params["minimums"]["season_games_min"],
+            # §23.10 D1: live, a missing/thin season table is not INSUFFICIENT_DATA
+            # (only Recent5 is required). Pre-seven normative keeps Season required.
+            "season_required": (bool(params["minimums"].get("season_required", True)) if seven else True),
+            # §23.10 D4 data hygiene (live only).
+            "recent_max_age_days": (int(_hyg(params)["recent_max_age_days"])
+                                    if seven and _hyg(params).get("recent_max_age_days") is not None else None),
+            "block_entity_mismatch": bool(seven and _hyg(params).get("block_entity_mismatch")),
+            # §23.10 D4 (owner 2026-10-15): which entityMismatch flags are real ("level_or_no_overlap"
+            # = level marker on one side only, or no shared token / containment); None = every flag.
+            "entity_mismatch_rule": (_hyg(params).get("entity_mismatch_rule") if seven else None),
+            # §23.10 D3 (owner 2026-10-15): EV gate probability. "auto" = p_vote until method_state
+            # carries a fitted Benter calibration (n >= outcomes_min_n), then c. Pre-seven: c.
+            "ev_gate_source": (str(params["benter"].get("ev_gate_source", "c")) if seven else "c"),
         }
     rp = params["reference_profile"]
     return {
@@ -124,7 +138,20 @@ def resolve_profile(params: dict, profile: str) -> dict:
         # §2.4 (owner 2026-10-14): the reference profile pins 5 for the
         # 2026-10-09 replay; normative reads minimums.season_games_min (1).
         "season_games_min": int(rp.get("season_games_min", 5)),
+        # §23.10: the reference profile has no season_required (Season stays
+        # required), no data hygiene.
+        "season_required": True,
+        "recent_max_age_days": None,
+        "block_entity_mismatch": False,
+        "entity_mismatch_rule": None,
+        "ev_gate_source": "c",
     }
+
+
+def _hyg(params: dict) -> dict:
+    """§23.10 D4: the `data_hygiene` block (absent -> {})."""
+    h = params.get("data_hygiene")
+    return h if isinstance(h, dict) else {}
 
 
 def method_state_path(params: dict) -> Path:

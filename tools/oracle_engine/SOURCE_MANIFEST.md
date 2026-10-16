@@ -42,9 +42,11 @@ manifest being updated):
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
-- run:                 2d92e9eeb2068aa5
+- run:                 f28147f34cf688f2
 
 Changelog (post-merge edits reflected above):
+- 2026-10-15.2 (owner decisions after the 10-15 probe): `run` feeds hygiene-filtered
+  events to the analyst packet and self-audit.
 - 2026-10-15 (probe fix 2): `analyst` SDK fallback accepts CLAUDE_API_KEY.
 - 2026-10-15 (probe fix): `analyst` `_prune` no longer raises on numpy scalars (every
   goal leg's review packet failed in-process); status judged against the whole shortlist.

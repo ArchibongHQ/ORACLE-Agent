@@ -1,4 +1,6 @@
-"""[2026-10-14] Season-minimum gate: played<5 no longer excludes.
+"""[2026-10-14] Season-minimum gate; 2026-10-15.2 (§23.10, D1): the Season /
+Table group votes only from played >= 5 (normative and reference), but a thin
+or missing table no longer excludes the fixture live (``season_required`` false).
 
 Normative analyses from played>=1 (owner decision: MD1 league-phases and cup
 groups gated out despite full Recent5 + table rows); the reference profile pins
@@ -32,10 +34,11 @@ def _event():
 NOW = datetime(2026, 10, 14, 9, tzinfo=timezone.utc)
 
 
-def test_normative_season_applicable_at_played_1():
+def test_normative_season_not_applicable_at_played_1():
+    # §23.10 (D1): played 1 < 5 -> Season + Table not applicable; Recent5 still there.
     fams, why = SF.build_families(_event(), 1.4, NOW)
-    assert SF.SEASON in fams and SF.TABLE in fams and SF.RECENT in fams
-    assert SF.SEASON not in why
+    assert SF.SEASON not in fams and SF.TABLE not in fams and SF.RECENT in fams
+    assert why[SF.SEASON] == "played < 5 or standings missing"
 
 
 def test_reference_pin_still_gates_played_1():
@@ -45,8 +48,10 @@ def test_reference_pin_still_gates_played_1():
 
 
 def test_profile_cfg_season_min():
-    assert D._profile_cfg("normative")["season_min"] == 1
+    assert D._profile_cfg("normative")["season_min"] == 5           # §23.10 (D1)
     assert D._profile_cfg("reference")["season_min"] == 5
+    assert D._profile_cfg("normative")["season_required"] is False
+    assert D._profile_cfg("reference")["season_required"] is True
 
 
 def test_knockout_cup_without_table_says_so():
@@ -62,4 +67,4 @@ def test_cup_without_status_keeps_generic_reason():
     ev = {"home": "Gainare Tottori", "away": "Cerezo Osaka", "league": "J.League Cup",
           "stats": {"recentMatchDetails": {"home": _rows(), "away": _rows()}}}
     _, why = SF.build_families(ev, 1.4, NOW)
-    assert why[SF.SEASON] == "played < 1 or standings missing"
+    assert why[SF.SEASON] == "played < 5 or standings missing"     # §23.10 (D1)

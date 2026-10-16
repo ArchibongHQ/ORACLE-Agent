@@ -247,6 +247,7 @@ NO_BET_ORDER = (
     "RESTRICTED_NO_PIVOT",
     "DATA_DISAGREEMENT",
     "INSUFFICIENT_DATA",
+    "DATA_ENTITY_MISMATCH",
     "BETTING_CLOSED",
 )
 NO_BET_PLAIN = {
@@ -254,8 +255,11 @@ NO_BET_PLAIN = {
     "RESTRICTED_NO_PIVOT": "The best market is not allowed. No Asian Handicap line took its place.",
     "DATA_DISAGREEMENT": "Our numbers and the market are too far apart to trust.",
     "INSUFFICIENT_DATA": "The data for the match is not enough.",
+    "DATA_ENTITY_MISMATCH": "The data for the match can be about a different team.",
     "BETTING_CLOSED": "The match starts soon or is in play.",
 }
+#: NO-BET reasons decided before any market is analysed (listed apart from the closest-market table).
+_PRE_ANALYSIS = ("INSUFFICIENT_DATA", "DATA_ENTITY_MISMATCH", "BETTING_CLOSED")
 PIVOT_STEP_PLAIN = {
     "a": "Asian Handicap line with 3 green flags or more",
     "b": "other allowed market with 3 green flags or more",
@@ -3425,7 +3429,7 @@ def render_nobet(m: dict) -> str:
     cen = nobet_census(m)
     # [§23] the seven-slip method has no Asian Handicap pivot, so RESTRICTED_NO_PIVOT is never a reason
     kp = "".join(_kpi(len(cen.get(k, [])), _prose(NO_BET_PLAIN[k])) for k in NO_BET_ORDER if not (sv and k == "RESTRICTED_NO_PIVOT"))
-    analysed = [k for k in NO_BET_ORDER if k not in ("INSUFFICIENT_DATA", "BETTING_CLOSED") and not (sv and k == "RESTRICTED_NO_PIVOT")]
+    analysed = [k for k in NO_BET_ORDER if k not in _PRE_ANALYSIS and not (sv and k == "RESTRICTED_NO_PIVOT")]
     heads: dict = {}
     detail_rows = []
     for k in analysed:
@@ -3444,7 +3448,7 @@ def render_nobet(m: dict) -> str:
         f'<tr><td>{esc(k)}</td><td class="n">{n}</td></tr>' for k, n in sorted(heads.items(), key=lambda kv: (-kv[1], kv[0]))
     )
     other = ""
-    for k in ("INSUFFICIENT_DATA", "BETTING_CLOSED"):
+    for k in _PRE_ANALYSIS:
         items = cen.get(k, [])
         if not items:
             continue

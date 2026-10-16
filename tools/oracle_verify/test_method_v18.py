@@ -23,7 +23,7 @@ from tools.oracle_verify.data import parse_iso, resolve_profile
 
 
 def test_version_and_profiles(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.2"
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
     # plan §7.0: seven live -> eleven/DC12 off; the reference five-slip profile is unchanged
     assert n["seven"] and not n["eleven_slips"] and not n["dc12"] and not r["eleven_slips"] and not r["dc12"]
@@ -48,16 +48,17 @@ def _cand(r, tk):
     return next(c for c in list(r["cands"]) + list(r.get("xcands") or []) if c["type_key"] == tk)
 
 
-def test_every_leg_obeys_its_slip(norm_derived, P):
+def test_every_leg_obeys_its_slip(norm_w1_derived, P_w1):
     """Plan §7.5 on the 10-09 replay: every leg of every seven slip is eligible, qualifies for its slip, is its
     fixture's best qualifying candidate by R, and the slip is R-sorted, one leg per fixture, within max_legs.
     No odds window: the only price rule is the strict pick-time floor on the three named ids (A2)."""
-    fx = _fx(norm_derived)
+    P = P_w1  # §23.10 D3: the real-params 10-09 board is empty under the EV pick gate
+    fx = _fx(norm_w1_derived)
     G_ = P["gates"]
     floor = P["allowed_markets"]["pick_odds_floor_exclusive"]
-    assert tuple(norm_derived["slips"]) == tuple(P["slips"]["kinds"])
+    assert tuple(norm_w1_derived["slips"]) == tuple(P["slips"]["kinds"])
     n_legs = 0
-    for kind, legs in norm_derived["slips"].items():
+    for kind, legs in norm_w1_derived["slips"].items():
         assert len(legs) <= P["slips"]["max_legs"][kind] <= P["caps"]["max_picks"]
         assert len({x["eventId"] for x in legs}) == len(legs)  # one leg per fixture
         keys = []
@@ -77,14 +78,15 @@ def test_every_leg_obeys_its_slip(norm_derived, P):
     assert n_legs > 0
 
 
-def test_kickoff_windows(norm_derived, P):
+def test_kickoff_windows(norm_w1_derived, P_w1):
     """Plan §7.5: Morning = UTC time-of-day in [10:00, 14:00); Evening >= 14:00; before 10:00 in neither."""
+    P = P_w1  # §23.10 D3: the real-params 10-09 board is empty under the EV pick gate
     assert P["slips"]["morning"] == {"start_utc": "10:00", "end_utc": "14:00"}
     assert P["slips"]["evening"] == {"start_utc": "14:00"}
-    assert norm_derived["slips"]["EVENING_KO"]
-    for x in norm_derived["slips"]["EVENING_KO"]:
+    assert norm_w1_derived["slips"]["EVENING_KO"]
+    for x in norm_w1_derived["slips"]["EVENING_KO"]:
         assert parse_iso(x["kickoff_utc"]).hour >= 14
-    for x in norm_derived["slips"]["MORNING_KO"]:
+    for x in norm_w1_derived["slips"]["MORNING_KO"]:
         assert 10 <= parse_iso(x["kickoff_utc"]).hour < 14
 
 

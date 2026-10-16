@@ -191,7 +191,8 @@ def test_no_bet_reasons_and_why_rejected_order():
     ch = D.choose([_c("y", A4, A4, selectable=False)], cfg)
     assert ch["reason"] == "NO_MARKET_PASSES" and ch["closest"] is None
     assert set(D.NO_BET_REASONS) == {"BETTING_CLOSED", "INSUFFICIENT_DATA", "RESTRICTED_NO_PIVOT",
-                                     "DATA_DISAGREEMENT", "NO_MARKET_PASSES"}
+                                     "DATA_DISAGREEMENT", "NO_MARKET_PASSES",
+                                     "DATA_ENTITY_MISMATCH"}       # §23.10 (2026-10-15.2, D4)
 
 
 # [2026-10-15.1 §7.4] live choice: eligible pool, min by R, never a pivot or RESTRICTED_NO_PIVOT.

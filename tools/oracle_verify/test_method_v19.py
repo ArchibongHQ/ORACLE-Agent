@@ -25,7 +25,7 @@ def test_profiles(P):
     # plan §7.0: seven -> goal-rich Over floor, lowest-odds K_m and market-chance K_f are off live
     for k in ("odds_floor_goalrich_over", "km_lowest_odds", "kf_market_chance"):
         assert n[k] is False and r[k] is False
-    assert n["rank_key"] == "seven" and n["ev_gate_picks"] is False
+    assert n["rank_key"] == "seven" and n["ev_gate_picks"] is True  # §23.10 D3 (2026-10-15.2)
 
 
 # --- §19.1 identity votes ------------------------------------------------------------------
@@ -86,14 +86,17 @@ def test_picks_are_min_r_among_eligible(norm_w1_derived, P_w1):
         assert s7.rank_key(r, pk) == min(s7.rank_key(r, c) for c in pool)  # the pick is a copy: compare by key
 
 
-# --- §19.3 EV gate off ----------------------------------------------------------------------
+# --- §19.3 EV gate: a pick gate again live (§23.10 D3, 2026-10-15.2) ------------------------------
 
-def test_ev_gate_not_a_pick_gate(norm_w1_derived, norm_derived):
+def test_ev_gate_is_a_pick_gate(norm_w1_derived, norm_derived, P):
     for d in (norm_derived, norm_w1_derived):
         for r in d["fixtures"]:
             for c in r.get("cands") or []:
                 assert "EV_NEGATIVE" not in c["why_rejected"] and "ev_gate" in c and "c" in c
-    assert any(r["pick"]["ev_gate"] < 0 for r in norm_w1_derived["ranked"])  # shipped, displayed, not gated
+                if c["ev_pick"] < P["gates"]["ev_min"]:  # §23.10 D3: the gate value
+                    assert "EV" in c["why_rejected"] and not c["strong"] and not c["supported"]
+        assert all(r["pick"]["ev_pick"] >= P["gates"]["ev_min"] for r in d["ranked"])
+    assert norm_w1_derived["ranked"]
 
 
 # --- §19.4 kappa ---------------------------------------------------------------------------------
@@ -113,7 +116,7 @@ def test_kappa_three_step_fit(norm_derived, P):
     assert k in P["calibration"]["kappa_grid"] and info["n"] >= P["calibration"]["kappa_min_n"]
     gaps = [abs(info["D_model"][x] - info["D_mkt"]) for x in P["calibration"]["kappa_grid"]]
     assert P["calibration"]["kappa_grid"][gaps.index(min(gaps))] == k  # first minimum
-    assert k == 1.05  # 10-09 (pinned clock)
+    assert k == 1.1  # 10-09 (pinned clock); 1.05 before §23.10 D1 widened the analysed set
     # family λ = κ-split raw λ, then (H, S)
     r = next(r for r in norm_derived["fixtures"] if r["status"] == "ANALYSED")
     f0, f = r["fams_raw"]["Season"], r["fams"]["Season"]
@@ -171,7 +174,7 @@ def test_pick_gates_read_p_vote(norm_derived, P):
             assert c["c"] == pytest.approx(mt.benter_c(c["p"], c["fair"], 0.5, 0.5), abs=1e-15)  # p_val for c
     for r in norm_derived["ranked"]:
         assert r["pick"]["edge"] >= G_["edge_min"] and r["pick"]["p_vote"] >= G_["p_min"]
-    assert len(norm_derived["ranked"]) > 0  # 10-09 is no longer an empty board
+    # §23.10 D3: the real-params 10-09 board is empty under the EV pick gate
 
 
 def test_reference_edge_unchanged(ref_derived):
@@ -180,33 +183,52 @@ def test_reference_edge_unchanged(ref_derived):
             assert "edge_val" not in c and c["edge"] == c["p"] - c["fair"]
 
 
-def test_check_pick_edge_arith(norm_output, sidecar, P, norm_derived):
-    s = copy.deepcopy(norm_output)
+@pytest.fixture(scope="module")
+def P_noev(P):
+    """Real params with the §23.10 D3 EV pick gate off: the real-w 10-09 board is empty with it on,
+    and the edge-on-p_val tamper needs real shrink weights (p_val != p_vote)."""
+    Q = copy.deepcopy(P)
+    Q["benter"]["ev_gate_picks"] = False
+    return Q
+
+
+@pytest.fixture(scope="module")
+def noev_derived(sidecar, P_noev):
+    return mt.derive(sidecar, P_noev, "normative", NOW)
+
+
+@pytest.fixture(scope="module")
+def noev_output(noev_derived, P_noev):
+    return mt.to_output(noev_derived, P_noev, include_candidates=False)
+
+
+def test_check_pick_edge_arith(noev_output, sidecar, P_noev, noev_derived):
+    s = copy.deepcopy(noev_output)
     rec = next(r for r in s["records"] if r.get("pick"))
     pk = rec["pick"]
     pk["edge"] = pk["p"] - pk["fair"]  # edge on p_val: wrong under §19.7
-    v = checks.verify(s, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(s, sidecar, P_noev, NOW, "normative", derived=noev_derived)
     o = next(x for x in v["picks"] if x["eventId"] == rec["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("EDGE_ARITH(edge") and "p_vote - fair" in x for x in o["reasons"])
-    s = copy.deepcopy(norm_output)
+    s = copy.deepcopy(noev_output)
     rec = next(r for r in s["records"] if r.get("pick"))
     del rec["pick"]["edge_val"]
-    v = checks.verify(s, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(s, sidecar, P_noev, NOW, "normative", derived=noev_derived)
     assert "EDGE_VAL_MISSING" in next(x for x in v["picks"] if x["eventId"] == rec["eventId"])["reasons"]
-    s = copy.deepcopy(norm_output)
+    s = copy.deepcopy(noev_output)
     rec = next(r for r in s["records"] if r.get("pick"))
     rec["pick"]["edge_val"] += 0.01
-    v = checks.verify(s, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(s, sidecar, P_noev, NOW, "normative", derived=noev_derived)
     assert any(x.startswith("EDGE_VAL_ARITH") for x in next(x for x in v["picks"] if x["eventId"] == rec["eventId"])["reasons"])
 
 
-def test_check_p_floor_on_p_vote(norm_output, sidecar, P, norm_derived):
-    s = copy.deepcopy(norm_output)
+def test_check_p_floor_on_p_vote(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    s = copy.deepcopy(norm_w1_output)
     rec = next(r for r in s["records"] if r.get("pick"))
-    rec["pick"]["p_vote"] = P["gates"]["p_min"] - 0.01
+    rec["pick"]["p_vote"] = P_w1["gates"]["p_min"] - 0.01
     rec["pick"]["edge"] = rec["pick"]["p_vote"] - rec["pick"]["fair"]
     rec["pick"].pop("edge_vote", None)
-    v = checks.verify(s, sidecar, P, NOW, "normative", derived=norm_derived)
+    v = checks.verify(s, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
     o = next(x for x in v["picks"] if x["eventId"] == rec["eventId"])
     assert o["verdict"] == "DROP" and any(x.startswith("P_GATE(p_vote") for x in o["reasons"])
 

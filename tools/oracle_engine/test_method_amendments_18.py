@@ -49,6 +49,18 @@ def run():
 
 
 @pytest.fixture(scope="module")
+def run_noev():
+    """§23.10 (2026-10-15.2, D3): with the EV-on-c pick gate the frozen 10-09 slate ships
+    no leg (every eligible leg has EV_gate < 0 under the interim shrink), so the slip /
+    audit mechanics below run with the D3 switch off."""
+    D._BENTER["ev_gate_picks"] = False
+    try:
+        return D.run_method(_events(), NOW, profile="normative", method_state=None, date=DATE)
+    finally:
+        D._BENTER["ev_gate_picks"] = True
+
+
+@pytest.fixture(scope="module")
 def early_run():
     return D.run_method(_events(), EARLY, profile="normative", method_state=None, date=DATE)
 
@@ -65,14 +77,14 @@ def _cand(res, leg):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-15.1"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-15.2"
     assert DS.KINDS == SEVEN_KEYS == tuple(SL7["kinds"])
     assert CAPS["max_picks"] == 39 and all(v <= 39 for v in SL7["max_legs"].values())
     assert "low_odds_floor" not in SL7 and "dc12" not in METHOD_PARAMS      # retired keys stay deleted
     for k in ("eleven_slips", "dc12", "identity_votes", "strength_gap", "odds_floor_goalrich_over",
               "km_lowest_odds", "kf_market_chance"):
         assert REF[k] is False, k
-    assert REF["ev_gate_picks"] is True and METHOD_PARAMS["benter"]["ev_gate_picks"] is False
+    assert REF["ev_gate_picks"] is True and METHOD_PARAMS["benter"]["ev_gate_picks"] is True   # §23.10 D3
     # the pre-2026-10-15 slip settings survive only at reference_profile.*
     assert REF["slips"]["twelve"] is True and REF["odds_min"] == 1.25 and REF["odds_max"] == 3.2
 
@@ -143,7 +155,8 @@ def test_slips_are_complete_and_ranked(run, early_run):
                 assert q == {x["eventId"] for x in want}
 
 
-def test_audit_seven_slips(run):
+def test_audit_seven_slips(run_noev):
+    run = run_noev                                             # §23.10 (D3): see the fixture
     res = copy.deepcopy(run)
     aud = DA.audit_method(res, _events(), "normative")
     assert not [t for t in aud["slipTrims"] if t["check"] == "LEG"]
@@ -180,17 +193,22 @@ def _km(**kw):
     return base
 
 
-# ── §19.3 EV gate off for picks ──────────────────────────────────────────────
-def test_ev_gate_off_for_picks(run):
+# ── §19.3 EV gate switch; §23.10 (2026-10-15.2, D3): ON for picks ───────────
+def test_ev_gate_on_for_picks(run, run_noev):
     c = _km(c=0.5, ev_gate=-0.05, ev_gate_applies=False)
-    assert D.is_strong(c) and "EV_NEGATIVE" not in D.why_rejected(dict(c, edge=0.0))
+    assert D.is_strong(c) and "EV" not in D.why_rejected(dict(c, edge=0.0))
     assert not D.is_strong(dict(c, ev_gate_applies=True))
+    assert "EV" in D.why_rejected(dict(c, ev_gate_applies=True))
     assert "EV_NEGATIVE" not in run["census"]["closest_headline"]
-    # the self-audit honours the switch (test_method_amendments_16 audits a w = 1 run whose picks carry
-    # negative ev_gate values without an EV failure)
     for r in run["records"]:
         for x in r["candidates"]:
-            assert x["ev_gate_applies"] is False and x["c"] is not None and x["ev_gate"] is not None
+            assert x["ev_gate_applies"] is True and x["c"] is not None and x["ev_gate"] is not None
+        if r["pick"]:                                          # §23.10 (D3 amended): auto = p_vote source
+            assert r["pick"]["ev_pick"] >= G["ev_min"] and r["pick"]["ev_gate_source"] == "p_vote"
+    # the switch off (diagnostic) leaves c / EV_gate computed but no pick test
+    for r in run_noev["records"]:
+        for x in r["candidates"]:
+            assert x["ev_gate_applies"] is False
 
 
 # ── §19.4 strength gap kappa ─────────────────────────────────────────────────
@@ -232,7 +250,8 @@ def test_kappa_stamped(run):
 
 
 # ── §19.7 pick edge and p floor on p_vote ────────────────────────────────────
-def test_pick_gates_on_p_vote(run):
+def test_pick_gates_on_p_vote(run_noev):
+    run = run_noev                                             # §23.10 (D3): see the fixture
     assert D._profile_cfg("normative")["pick_edge_on_vote"] and not D._profile_cfg("reference")["pick_edge_on_vote"]
     c = _km(gate_on="p_vote", edge=0.05, edge_vote=0.05, p_vote=0.55, p=0.48, edge_val=0.004)
     assert D.is_strong(c)                                         # p_val 0.48 < p_min, p_vote 0.55 passes

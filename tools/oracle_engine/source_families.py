@@ -225,6 +225,103 @@ def fam_season(ev: dict, mu, ratings: dict | None = None,
     return dict(lh=lh, la=la, w=w, rates=rates, n=min(nh, na), ppg=ppg)
 
 
+def row_date(row: Any):
+    """§23.10 (2026-10-15.2, D4) a recent row's calendar date: ``DD/MM/YY``
+    (the scraper's spelling) or ISO ``YYYY-MM-DD``; None when absent/unparseable."""
+    s = str((row or {}).get("date") or "").strip() if isinstance(row, dict) else ""
+    for fmt in ("%d/%m/%y", "%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def drop_stale_recent(ev: dict, now: datetime, max_age_days: int) -> tuple[dict, int, int]:
+    """§23.10 (D4): ``(ev', dropped, undated)`` — a copy of ``ev`` whose
+    ``stats.recentMatchDetails`` rows dated more than ``max_age_days`` calendar
+    days before NOW are removed BEFORE any last-5 window is cut (a row exactly
+    ``max_age_days`` old is kept). Undated rows are kept and counted. ``ev`` is
+    returned unchanged (same object) when nothing is dropped."""
+    st = stats_of(ev)
+    rm = st.get("recentMatchDetails")
+    if not isinstance(rm, dict):
+        return ev, 0, 0
+    today = now.date()
+    dropped = undated = 0
+    clean = {}
+    for side, rows in rm.items():
+        if not isinstance(rows, list):
+            clean[side] = rows
+            continue
+        keep = []
+        for r in rows:
+            d = row_date(r)
+            if d is None:
+                undated += 1
+                keep.append(r)
+            elif (today - d).days > max_age_days:
+                dropped += 1
+            else:
+                keep.append(r)
+        clean[side] = keep
+    if not dropped:
+        return ev, 0, undated
+    return {**ev, "stats": {**st, "recentMatchDetails": clean}}, dropped, undated
+
+
+#: §23.10 (D4, rule ``level_or_no_overlap``): name affixes and team-level marker words
+#: (contract ``data_hygiene._entity_mismatch_doc``).
+_ENTITY_AFFIX = frozenset(("fc", "fk", "sk", "ca", "jk", "cd", "ac", "sc", "afc", "club", "de", "the"))
+_LEVEL_WORDS = frozenset(("reserve", "reserves", "res", "r", "youth", "women", "woman", "ladies"))
+_YOUTH_TOKEN = re.compile(r"^u-?\d{2}$")
+
+
+def _ascii_lower(name: Any) -> str:
+    return unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def entity_level(name: Any) -> frozenset:
+    """Team-level markers of a display name: reserve (reserve / reserves / res / res. and
+    ``r.`` ONLY as the last word after another word, as in "S. L. de Almagro R."; a leading
+    "R." is a name initial, e.g. "R. Charleroi"), youth (``youth``, ``U-nn`` / ``Unn``) and
+    women (women / woman / ladies). "Juniors" is NOT a level marker (Boca Juniors)."""
+    out = set()
+    words = _ascii_lower(name).split()
+    for i, raw in enumerate(words):
+        t = raw.strip(".,;:()[]")
+        if t in ("reserve", "reserves", "res") or (raw.rstrip(",;:)") == "r." and i == len(words) - 1 and i > 0):
+            out.add("reserve")
+        elif t == "youth" or _YOUTH_TOKEN.match(t):
+            out.add("youth")
+        elif t in ("women", "woman", "ladies"):
+            out.add("women")
+    return frozenset(out)
+
+
+def entity_tokens(name: Any) -> list[str]:
+    """Lower-case, accents stripped, punctuation -> space; affixes and level words dropped."""
+    s = re.sub(r"[^a-z0-9]+", " ", _ascii_lower(name))
+    return [t for t in s.split() if t not in _ENTITY_AFFIX and t not in _LEVEL_WORDS and not _YOUTH_TOKEN.match(t)]
+
+
+def real_entity_mismatch(listed: Any, profile: Any) -> bool:
+    """§23.10 (D4, ``data_hygiene.entity_mismatch_rule = level_or_no_overlap``): True when
+    the listed team name and the stats-profile name are a REAL mismatch: (a) the team
+    level differs (``entity_level``), or (b) the normalised names (``entity_tokens``) share
+    no token of length >= 3 and neither contains the other. A missing name on either side
+    is no evidence of a mismatch (False)."""
+    if not listed or not profile:
+        return False
+    if entity_level(listed) != entity_level(profile):
+        return True
+    ta, tb = entity_tokens(listed), entity_tokens(profile)
+    if {t for t in ta if len(t) >= 3} & {t for t in tb if len(t) >= 3}:
+        return False
+    ja, jb = " ".join(ta), " ".join(tb)
+    return not (ja and jb and (ja in jb or jb in ja))
+
+
 def recent_rows(ev: dict, side: str) -> list[dict]:
     rm = stats_of(ev).get("recentMatchDetails") or {}
     return list(rm.get(side) or [])[: _FAM["recent_n"]]

@@ -39,7 +39,8 @@ def norm_run():
 
 def _analysed(res):
     return [r for r in res["records"]
-            if not (r["no_bet"] and r["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"))]
+            if not (r["no_bet"] and r["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA",
+                                                              "DATA_ENTITY_MISMATCH"))]
 
 
 def test_analysed_records_carry_families_and_lambda(norm_run):
@@ -48,8 +49,11 @@ def test_analysed_records_carry_families_and_lambda(norm_run):
     for r in recs:
         assert "_why_not" not in r                     # internal scratch never leaks to the slate
         fams = r["families"]
-        for k in (SF.SEASON, SF.RECENT):               # an analysed fixture has both by definition
-            assert fams[k]["applicable"] is True and fams[k]["lh"] > 0 and fams[k]["la"] > 0
+        # §23.10 (D1): Recent5 is the only required family; Season may be not applicable
+        assert fams[SF.RECENT]["applicable"] is True and fams[SF.RECENT]["lh"] > 0 and fams[SF.RECENT]["la"] > 0
+        assert fams[SF.SEASON]["applicable"] is (r.get("season_applicable") is not False)
+        if fams[SF.SEASON]["applicable"]:
+            assert fams[SF.SEASON]["lh"] > 0 and fams[SF.SEASON]["la"] > 0
         assert set(fams) <= set(SF.FAMILY_ORDER)
         for v in fams.values():
             assert (v["lh"] is None) == (not v["applicable"]) == (v["reason_if_not"] is not None)

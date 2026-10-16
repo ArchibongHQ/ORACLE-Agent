@@ -43,6 +43,10 @@ BANNED_SINGLE_IDS = frozenset({"x12_d", "sh_d"})
 BANNED_SINGLE_LABELS = frozenset({("1X2", "Draw"), ("2nd Half - 1X2", "Draw")})
 
 CENSUS_KEYS = ("BETTING_CLOSED", "INSUFFICIENT_DATA", "STRONG", "SUPPORTED", "NO_BET")
+#: §23.10 D4 (2026-10-15.2): fixture-level NO-BET status, live only (checked before scoring).
+ENTITY_MISMATCH = "DATA_ENTITY_MISMATCH"
+#: fixture-level statuses that carry no families, candidates or closest candidate.
+FIXTURE_NO_BET = ("BETTING_CLOSED", "INSUFFICIENT_DATA", ENTITY_MISMATCH)
 
 
 def q3(x: float) -> float:
@@ -590,6 +594,117 @@ def league_mu(events, P, group_by: str):
     return gmu, mus
 
 
+#: §23.10 D4 entity rule: affixes dropped before the token comparison (contract _entity_mismatch_doc).
+ENTITY_AFFIXES = frozenset({"fc", "fk", "sk", "ca", "jk", "cd", "ac", "sc", "afc", "club", "de", "the"})
+_LEVEL_WORDS = frozenset({"reserve", "reserves", "res", "r", "youth", "women", "woman", "ladies"})
+_YOUTH_RE = re.compile(r"^u-?\d{2}$")
+
+
+def _ascii_lower(name) -> str:
+    return unicodedata.normalize("NFKD", str(name or "")).encode("ascii", "ignore").decode("ascii").lower()
+
+
+def entity_level(name) -> frozenset:
+    """Team-level markers of a display name: reserve (reserve / reserves / res / res. / r.),
+    youth (youth, U-nn / Unn) and women. "r." counts only as the LAST word (suffix, as in
+    "S. L. de Almagro R."); a leading "R." is a name initial (e.g. "R. Charleroi" = Royal)."""
+    out = set()
+    words = _ascii_lower(name).split()
+    for i, raw in enumerate(words):
+        t = raw.strip(".,;:()[]")
+        if t in ("reserve", "reserves", "res") or (raw.rstrip(",;:)") == "r." and i == len(words) - 1 and i > 0):
+            out.add("reserve")
+        elif t == "youth" or _YOUTH_RE.match(t):
+            out.add("youth")
+        elif t in ("women", "woman", "ladies"):
+            out.add("women")
+    return frozenset(out)
+
+
+def entity_norm_tokens(name) -> list:
+    """Lower-case, accents and punctuation stripped (punctuation -> space), affixes and
+    level markers dropped."""
+    s = re.sub(r"[^a-z0-9]+", " ", _ascii_lower(name))
+    return [t for t in s.split() if t not in ENTITY_AFFIXES and t not in _LEVEL_WORDS and not _YOUTH_RE.match(t)]
+
+
+def entity_pair_real(listed, profile) -> bool:
+    """True = a REAL mismatch: (a) the level differs, or (b) no shared normalised token of
+    length >= 3 and neither normalised name contains the other."""
+    if entity_level(listed) != entity_level(profile):
+        return True
+    a, b = entity_norm_tokens(listed), entity_norm_tokens(profile)
+    if {t for t in a if len(t) >= 3} & {t for t in b if len(t) >= 3}:
+        return False
+    sa, sb = " ".join(a), " ".join(b)
+    return not (sa and sb and (sa in sb or sb in sa))
+
+
+def entity_mismatch_real(ev, rule) -> bool:
+    """§23.10 D4: a truthy stats.entityMismatch blocks the fixture. With rule
+    "level_or_no_overlap" it blocks only when a flagged side (stats.entityMismatchSides,
+    else both) is a real mismatch of the listed name vs stats.teamProfiles.<side>.name;
+    a side without a listed or profile name is no evidence of a real mismatch (not blocked)."""
+    if not _g(ev, "stats", "entityMismatch"):
+        return False
+    if rule != "level_or_no_overlap":
+        return True
+    sides = _g(ev, "stats", "entityMismatchSides")
+    sides = [s for s in sides if s in ("home", "away")] if isinstance(sides, list) and sides else ["home", "away"]
+    for s in sides:
+        prof_name = _g(ev, "stats", "teamProfiles", s, "name")
+        if prof_name and ev.get(s) and entity_pair_real(ev.get(s), prof_name):
+            return True
+    return False
+
+
+def recent_row_date(row):
+    """§23.10 D4: a recent row's calendar date. The scraper writes ``DD/MM/YY``
+    (Sportradar ``time.date``); ISO ``YYYY-MM-DD`` and ``DD/MM/YYYY`` are read too.
+    None when absent or unparseable (the row is then undated and kept)."""
+    from datetime import datetime as _dt
+    if not isinstance(row, dict):
+        return None
+    s = str(row.get("date") or "").strip()
+    if not s:
+        return None
+    for fmt in ("%d/%m/%y", "%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return _dt.strptime(s[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def hygiene_event(ev, now_date, max_age_days):
+    """§23.10 D4: ``(ev', stale, undated)``. Rows of ``stats.recentMatchDetails``
+    whose calendar age ``(NOW date - row date).days`` exceeds ``max_age_days`` are
+    removed BEFORE any last-n window is cut (age exactly ``max_age_days`` kept);
+    undated rows are kept and counted. ``ev`` itself is never mutated."""
+    st = ev.get("stats") if isinstance(ev.get("stats"), dict) else None
+    rm = (st or {}).get("recentMatchDetails")
+    if not isinstance(rm, dict):
+        return ev, 0, 0
+    stale = undated = 0
+    clean = {}
+    for side, rows in rm.items():
+        if not isinstance(rows, list):
+            clean[side] = rows
+            continue
+        keep = []
+        for row in rows:
+            d = recent_row_date(row)
+            if d is None:
+                undated += 1
+                keep.append(row)
+            elif (now_date - d).days > max_age_days:
+                stale += 1
+            else:
+                keep.append(row)
+        clean[side] = keep
+    return dict(ev, stats=dict(st, recentMatchDetails=clean)), stale, undated
+
+
 def recent_rows(ev, side, n):
     rows = _g(ev, "stats", "recentMatchDetails", side)
     return list(rows[:n]) if isinstance(rows, list) else []
@@ -835,6 +950,19 @@ def benter_params(P, prof, state) -> dict:
     return {"alpha": B["alpha_default"], "beta": B["beta_default"], "source": "default", "n": None}
 
 
+def ev_gate_on_vote(prof, bent) -> bool:
+    """§23.10 D3 (2026-10-15.2): True when the EV gate reads p_vote instead of c.
+    "auto": p_vote until the Benter calibration is fitted from method_state
+    (benter_params source "outcomes", i.e. n >= outcomes_min_n); "p_vote": always;
+    anything else ("c"): never."""
+    src = (prof or {}).get("ev_gate_source", "c")
+    if src == "p_vote":
+        return True
+    if src == "auto":
+        return not (isinstance(bent, dict) and bent.get("source") == "outcomes")
+    return False
+
+
 def benter_c(p, f, alpha, beta):
     """§16.6 c = p^α f^β / (p^α f^β + (1−p)^α (1−f)^β)."""
     if p <= 0 or f <= 0:
@@ -1037,6 +1165,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     cut = now_ts + P["kickoff"]["analysis_min_minutes"] * 60
 
     fx = []  # one entry per event, sidecar order
+    hyg_counts = {"recent_stale": 0, "recent_undated": 0}
     for idx, ev in enumerate(events):
         rec = {"idx": idx, "ev": ev, "eventId": ev.get("eventId"), "status": None}
         ko = ev.get("kickoff_utc")
@@ -1048,6 +1177,18 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
             rec["status"] = "BETTING_CLOSED"
             fx.append(rec)
             continue
+        if prof.get("block_entity_mismatch") and entity_mismatch_real(ev, prof.get("entity_mismatch_rule")):
+            # §23.10 D4: possible wrong-team match -> NO BET before scoring.
+            rec["status"] = ENTITY_MISMATCH
+            fx.append(rec)
+            continue
+        if prof.get("recent_max_age_days") is not None:
+            # §23.10 D4: stale recent rows leave every live reader (Recent5, SOP,
+            # team gates, first-half share) — the filtered copy replaces ev.
+            ev, n_stale, n_undated = hygiene_event(ev, now.date(), prof["recent_max_age_days"])
+            rec["ev"] = ev
+            hyg_counts["recent_stale"] += n_stale
+            hyg_counts["recent_undated"] += n_undated
         gkey = ev.get("league") if prof["league_mu_group"] == "name" else ev.get("leagueId")
         mu = mus.get(gkey, gmu) if gkey is not None else gmu
         rec["mu"] = mu
@@ -1056,7 +1197,9 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
                                      season_min=prof["season_games_min"])
         rec["fams_raw"] = fams
         rec["aux"] = aux
-        if "Season" not in fams or "Recent5" not in fams:
+        # §23.10 D1: live (season_required false) only Recent5 is required; a
+        # missing/thin table just leaves the SeasonTable group non-applicable.
+        if "Recent5" not in fams or (prof.get("season_required", True) and "Season" not in fams):
             rec["status"] = "INSUFFICIENT_DATA"
         else:
             rec["status"] = "ANALYSED"
@@ -1087,7 +1230,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
                 continue
             lh0, la0 = kappa_split(f["lh"], f["la"], kappa)
             fams[name] = dict(f, lh=lh0 * S * H, la=la0 * S / H)
-        if prof["context_family"]:
+        if prof["context_family"] and "Season" in fams:  # §3.8: built from Season λ
             cf = context_family(r["ev"], fams["Season"], P)
             if cf is not None:
                 fams["Context"] = cf
@@ -1354,8 +1497,12 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         slips, slips_meta = build_slips(analysed, ranked, P, prof)
 
     census = {k: 0 for k in CENSUS_KEYS}
+    if prof.get("block_entity_mismatch"):
+        census[ENTITY_MISMATCH] = 0
+    if prof.get("recent_max_age_days") is not None:
+        census.update(hyg_counts)
     for r in fx:
-        if r["status"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
+        if r["status"] in FIXTURE_NO_BET:
             census[r["status"]] += 1
         elif r.get("pick"):
             census[r["pick"]["tier"]] += 1
@@ -1670,7 +1817,12 @@ def flag_tiers(vg, vo, va, P, groups: bool):
         E = P["evidence_groups"]
         alt = vg >= E["strong_alt_min_groups"] and (vg == va or not E.get("strong_alt_requires_all_applicable_green", True))
         strong = vo <= E["strong_max_opposing"] and (vg >= E["strong_min_groups"] or alt)
-        supp = va >= E["supported_min_applicable"] and vg == va and vo == 0
+        if P.get("seven") and P["gates"].get("supported_min_green") is not None:
+            # §23.10 D2 (2026-10-15.2, live): >= supported_min_green green groups,
+            # 0 opposing; neutral groups allowed.
+            supp = vg >= P["gates"]["supported_min_green"] and vo == 0
+        else:
+            supp = va >= E["supported_min_applicable"] and vg == va and vo == 0
         return strong, supp
     G_ = P["gates"]
     return (vg >= G_["strong_min_flags"] and vo <= G_["strong_max_opposing"],
@@ -1709,6 +1861,7 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
     c["green"] = [n for n in c["applicable"] if c["p_hat"][n] >= gthr]
     c["opposing"] = [n for n in c["applicable"] if c["p_hat"][n] <= othr]
     c["ev"] = c["p"] * (1 - c["push"]) * c["odds"] + c["push"] - 1
+    vote_src = ev_gate_on_vote(prof, bent)
     if prof["evidence_groups"]:
         gv = group_votes(c["applicable"], c["green"], c["opposing"], P)
         if prof.get("dc12") and c.get("dc12_screen") is not None:
@@ -1738,8 +1891,13 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
         a_, b_ = (bent["alpha"], bent["beta"]) if (prof["benter"] and bent) else (1.0, 0.0)
         c["c"] = benter_c(c["p"], c["fair"], a_, b_)
         o_book = (c.get("book_as") or {}).get("odds") or c["odds"]
-        c["ev_gate"] = c["c"] * (1 - c["push"]) * o_book + c["push"] - 1
-        c["gate_ev"] = c["ev_gate"] >= G_["ev_min"]
+        c["ev_gate"] = c["c"] * (1 - c["push"]) * o_book + c["push"] - 1  # §16.6 EV on c (display)
+        # §23.10 D3 (amended): the pick gate tests ev_pick = EV on p_vote while Benter is
+        # unfitted ("auto"), else EV on c (then ev_pick == ev_gate).
+        q_gate = c["p_vote"] if vote_src else c["c"]
+        c["ev_gate_source"] = "p_vote" if vote_src else "c"
+        c["ev_pick"] = q_gate * (1 - c["push"]) * o_book + c["push"] - 1
+        c["gate_ev"] = c["ev_pick"] >= G_["ev_min"]
         if prof.get("ev_gate_picks", True):  # §19.3: computed + displayed, not a pick gate when off
             gates = gates and c["gate_ev"]
     fs, fp = flag_tiers(g, o, a, P, prof["evidence_groups"])
@@ -1748,7 +1906,10 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
     why = []
     if o > 0:
         why.append(f"OPPOSING({o})")
-    fs0, fp0 = flag_tiers(g, 0, a, P, prof["evidence_groups"])  # count part only; opposing is its own entry
+    # count part only (opposing is its own entry). §8.3 live (seven, 2026-10-15.2): FLAGS when the
+    # candidate is neither STRONG- nor SUPPORTED-flagged, opposing groups included (an opposing
+    # group voids both flag sets), matching "not STRONG-flagged" literally.
+    fs0, fp0 = flag_tiers(g, o if prof.get("seven") else 0, a, P, prof["evidence_groups"])
     if not fs0 and not fp0:
         why.append(f"FLAGS({g} of {a})")
     if not c["gate_edge"]:
@@ -1758,7 +1919,7 @@ def finish_candidate(c, P, prof=None, recal=None, bent=None, shr=None):
     if not c["gate_p"]:
         why.append(f"P(<{G_['p_min']:.2f})")
     if prof["ev_gate"] and prof.get("ev_gate_picks", True) and not c["gate_ev"]:
-        why.append("EV_NEGATIVE")
+        why.append("EV" if prof.get("seven") else "EV_NEGATIVE")  # §23.10 D3 live code
     c["why_rejected"] = why
 
 
@@ -2194,6 +2355,8 @@ def cand_record(c, with_rows=True):
                    opposing_groups=c["opposing_groups"], applicable_groups=c["applicable_groups"])
     if "ev_gate" in c:
         out.update(c=c["c"], ev_gate=c["ev_gate"])
+    if "ev_pick" in c:  # §23.10 D3 (amended): the value the pick gate tests
+        out.update(ev_pick=c["ev_pick"], ev_gate_source=c["ev_gate_source"])
     if "dc12_screen" in c:
         out["dc12_screen"] = c["dc12_screen"]
     if c.get("low_odds_extension"):
@@ -2242,7 +2405,7 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
         if r.get("cup"):  # WP5 (a): cup flag (normative only; reference never sets r["cup"])
             rec["labels"]["cup"] = True
             rec["labels"]["cup_exclusion"] = CUP_FIXTURE
-        if r["status"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA"):
+        if r["status"] in FIXTURE_NO_BET:
             rec["no_bet"] = {"reason": r["status"], "detail": None, "closest_candidate": None}
             rec["pick"] = None
             recs.append(rec)
@@ -2272,6 +2435,7 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
                 k: cl[k] for k in ("cat", "side", "odds", "fair", "p", "edge", "green", "opposing", "applicable",
                                    "p_vote", "w", "shrink_class", "edge_val",
                                    "green_groups", "opposing_groups", "applicable_groups", "ev_gate",
+                                   "ev_pick", "ev_gate_source",
                                    "why_rejected") if k in cl}
             if seven and cl is not None:
                 # seven_choose already stored why_rejected + the §7.4 closest
@@ -2680,8 +2844,11 @@ def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
         a_, b_ = (bent["alpha"], bent["beta"]) if (prof.get("benter") and bent) else (1.0, 0.0)
         cc_map["c"] = benter_c(p_val, cc["fair"], a_, b_)
         o_book = (cc.get("book_as") or {}).get("odds") or cc["odds"]
-        cc_map["ev_gate"] = cc_map["c"] * o_book - 1
-        cc_map["gate_ev"] = cc_map["ev_gate"] >= G_["ev_min"]
+        vote_src = ev_gate_on_vote(prof, bent)  # §23.10 D3 (push 0 on corner lines)
+        cc_map["ev_gate"] = cc_map["c"] * o_book - 1  # §16.6 EV on c (display)
+        cc_map["ev_pick"] = (p_vote if vote_src else cc_map["c"]) * o_book - 1
+        cc_map["ev_gate_source"] = "p_vote" if vote_src else "c"
+        cc_map["gate_ev"] = cc_map["ev_pick"] >= G_["ev_min"]
         if prof.get("ev_gate_picks", True):
             gates = gates and cc_map["gate_ev"]
     fs, fp = flag_tiers(vg, vo, va, P, True)
@@ -2689,7 +2856,7 @@ def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
     why = []
     if vo > 0:
         why.append(f"OPPOSING({vo})")
-    fs0, fp0 = flag_tiers(vg, 0, va, P, True)
+    fs0, fp0 = (fs, fp) if prof.get("seven") else flag_tiers(vg, 0, va, P, True)  # §8.3 live: see finish_candidate
     if not fs0 and not fp0:
         why.append(f"FLAGS({vg} of {va})")
     if not gate_edge:
@@ -2699,7 +2866,7 @@ def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
     if not gate_p:
         why.append(f"P(<{G_['p_min']:.2f})")
     if prof.get("ev_gate") and prof.get("ev_gate_picks", True) and not cc_map["gate_ev"]:
-        why.append("EV_NEGATIVE")
+        why.append("EV" if prof.get("seven") else "EV_NEGATIVE")  # §23.10 D3 live code
     c = {"market_id": cc["market_id"], "cat": cc["cat"], "side": cc["side"],
          "type_key": cc["type_key"], "cap_type": cc["cap_type"], "cls": "C",
          "restricted": False, "odds": cc["odds"], "fair": cc["fair"],
@@ -2727,7 +2894,8 @@ def seven_corner_candidate(r, cc, P, order_base, bent=None, prof=None) -> dict:
                    "partner": "Under " + str(cc["selection_desc"])[len("Over "):]
                    if str(cc["selection_desc"]).startswith("Over ") else None, "gb": None}}
     if prof.get("ev_gate"):
-        c.update(c=cc_map["c"], ev_gate=cc_map["ev_gate"])
+        c.update(c=cc_map["c"], ev_gate=cc_map["ev_gate"], ev_pick=cc_map["ev_pick"],
+                 ev_gate_source=cc_map["ev_gate_source"])
     return c
 
 

@@ -28,6 +28,9 @@ FIX = ROOT / "docs" / "evidence" / "directive" / "2026-10-09"
 EARLY = datetime(2026, 10, 9, 8, 0, tzinfo=timezone.utc)
 DATE = "2026-10-09"
 CSP = METHOD_PARAMS["corners"]["slip"]
+#: §23.10 (D3): learned state with the shrink cap lifted (w = 1), see the ``run`` fixture.
+W1_STATE = {"shrink": {k: {"w": 1.0, "se": 0.01, "n": METHOD_PARAMS["shrink"]["outcomes_min_n"]}
+                       for k in METHOD_PARAMS["shrink"]["classes"]}}
 
 
 def _events():
@@ -37,7 +40,9 @@ def _events():
 
 @pytest.fixture(scope="module")
 def run():
-    return D.run_method(_events(), EARLY, profile="normative", method_state=None, date=DATE)
+    # §23.10 (2026-10-15.2, D3): EV-on-c gate empties the 10-09 slate under the interim shrink;
+    # the corners-slip invariants run on a learned state with the shrink cap lifted (w = 1).
+    return D.run_method(_events(), EARLY, profile="normative", method_state=W1_STATE, date=DATE)
 
 
 def _mk(name, line, over, under):
@@ -61,7 +66,7 @@ OLD_SLIPS = ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVE
 
 
 def test_version_params_and_kinds():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-15.1"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-15.2"
     assert DS.KINDS == tuple(METHOD_PARAMS["slips"]["kinds"]) and DS.KINDS[4] == "CORNERS_OVER" and len(DS.KINDS) == 7
     assert not set(OLD_SLIPS) & set(DS.KINDS) and "CORNERS" not in DS.ELEVEN_KINDS
     assert CSP["total_lines"] == [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5]
@@ -217,7 +222,7 @@ def test_slip_on_1009(run):
 
 
 def test_deterministic(run):
-    again = D.run_method(_events(), EARLY, profile="normative", method_state=None, date=DATE)
+    again = D.run_method(_events(), EARLY, profile="normative", method_state=W1_STATE, date=DATE)
     assert again["slips"][KIND] == run["slips"][KIND]
 
 

@@ -230,10 +230,11 @@ def test_banker_eligible_unit(P):
         "BANKER_ODDS", "BANKER_P", "BANKER_EDGE"]
 
 
-def test_normative_picks_have_no_banker_window(norm_derived, P):
+def test_normative_picks_have_no_banker_window(norm_w1_derived, P):
     """Plan section 1B B2 / 7.4: the hidden 1.25-1.65 banker window on single picks is deleted live, so the
     seven-profile board holds picks priced above 1.65 (banker_eligible survives for the reference profile only)."""
-    odds = [r["pick"]["odds"] for r in norm_derived["fixtures"] if r.get("pick")]
+    # P_w1 lens: the real-params 10-09 board is empty under the §23.10 D3 EV pick gate.
+    odds = [r["pick"]["odds"] for r in norm_w1_derived["fixtures"] if r.get("pick")]
     assert odds and max(odds) > P["reference_profile"]["bankers"]["odds_max"]
 
 
