@@ -21,6 +21,12 @@ MARKETS = (("Corners - Over/Under", "T", "cor_t_o", "total_lines"),
            ("Away Team Total Corners", "A", "cor_a_o", "team_lines"))
 DESCRIPTION = "Corners Only: corners-rich fixtures, the corner Over (total / home / away) with the most green groups"
 
+# §23.11 D3 (2026-10-16.1) mirrors of engine constants: the league-average
+# total-corner prior (``oracle_indep_model.CORNER_MU``) and the empirical-Bayes
+# shrink K (``directive.SMALL_SAMPLE_K``) that a thin season table is shrunk with.
+CORNER_MU = 9.5
+SMALL_SAMPLE_K = 4
+
 
 def g_fmt(L) -> str:
     return "%g" % L
@@ -43,7 +49,15 @@ def candidate_rows(P) -> list:
 
 
 def corner_groups(ev, P) -> dict:
-    """§20.2: {group: {lh, la, lt, w, n_home, n_away}} for the applicable groups only."""
+    """§20.2: {group: {lh, la, lt, w, n_home, n_away}} for the applicable groups only.
+
+    §23.11 D3 (2026-10-16.1): a thin season table (``min(played)`` below
+    ``min_samples`` but at/above ``season_shrink_min_played``) is shrunk toward
+    the per-team league mean ``CORNER_MU / 2`` with ``mt.shrink`` and
+    down-weighted by ``n / min_samples`` (``shrunk=True``); at/above
+    ``min_samples`` it keeps the raw averages at full weight; below
+    ``season_shrink_min_played`` it still does not vote.
+    """
     C = P["corners"]
     S = C["slip"]
     lo, hi = C["lambda_clamp"]
@@ -63,9 +77,18 @@ def corner_groups(ev, P) -> dict:
                           "n_home": nh, "n_away": na}
     ch, ca = num(mt._g(st, "possessionValue", "home", "corners_avg")), num(mt._g(st, "possessionValue", "away", "corners_avg"))
     ph, pa = num(mt._g(st, "standings", "home", "played")), num(mt._g(st, "standings", "away", "played"))
-    if ch is not None and ca is not None and ph is not None and pa is not None and ph >= ms and pa >= ms:
-        lh, la = clamp(ch), clamp(ca)
-        out["SeasonTable"] = {"lh": lh, "la": la, "lt": lh + la, "w": S["season_weight"], "n_home": ph, "n_away": pa}
+    if ch is not None and ca is not None and ph is not None and pa is not None:
+        n = min(ph, pa)
+        if n >= ms:
+            lh, la, w, shr = clamp(ch), clamp(ca), S["season_weight"], False
+        elif n >= S["season_shrink_min_played"]:
+            mu = CORNER_MU / 2                                  # per-team league mean
+            lh, la = clamp(mt.shrink(ch, ph, mu, SMALL_SAMPLE_K)), clamp(mt.shrink(ca, pa, mu, SMALL_SAMPLE_K))
+            w, shr = S["season_weight"] * n / ms, True
+        else:
+            lh = None
+        if lh is not None:
+            out["SeasonTable"] = {"lh": lh, "la": la, "lt": lh + la, "w": w, "n_home": ph, "n_away": pa, "shrunk": shr}
     return out
 
 

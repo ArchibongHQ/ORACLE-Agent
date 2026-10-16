@@ -56,9 +56,24 @@ def test_groups_and_lambdas(P):
     assert list(g) == ["Recent5", "SeasonTable"]
     assert g["Recent5"]["lh"] == (6.0 + 6.0) / 2 and g["Recent5"]["la"] == (5.0 + 5.0) / 2
     assert g["Recent5"]["w"] == P["families"]["recent_weight"] and g["SeasonTable"]["w"] == 1.0
+    assert g["SeasonTable"]["shrunk"] is False  # played=(10,10) >= min_samples
     assert g["SeasonTable"]["lt"] == 11.5
     clamped = s20.corner_groups(_ev(cavg=(20.0, 0.2)), P)["SeasonTable"]
     assert (clamped["lh"], clamped["la"]) == (12, 1.5)  # corners.lambda_clamp
+
+
+def test_thin_season_table_is_shrunk_not_dropped(P):
+    # §23.11 D3 (2026-10-16.1): a 2-4 game season table votes, shrunk toward CORNER_MU/2.
+    S = P["corners"]["slip"]
+    st = s20.corner_groups(_ev(played=(4, 9)), P)["SeasonTable"]
+    assert st["shrunk"] is True and st["w"] == pytest.approx(S["season_weight"] * 4 / 5)
+    assert st["lh"] == pytest.approx(mt.shrink(6.0, 4, s20.CORNER_MU / 2, s20.SMALL_SAMPLE_K))
+    # the shrink maths: (2*7 + 4*4.75)/6 == 5.5
+    g = s20.corner_groups(_ev(cavg=(7.0, 6.0), played=(2, 3)), P)["SeasonTable"]
+    assert g["lh"] == pytest.approx(5.5) and g["shrunk"] is True and g["w"] == pytest.approx(S["season_weight"] * 2 / 5)
+    # at/above min_samples unchanged: raw averages, full weight, shrunk False
+    full = s20.corner_groups(_ev(played=(5, 9)), P)["SeasonTable"]
+    assert full["shrunk"] is False and full["w"] == S["season_weight"] and full["lh"] == pytest.approx(6.0)
 
 
 def test_eligibility_reasons(P):
@@ -67,7 +82,11 @@ def test_eligibility_reasons(P):
     # short sample -> the group does not vote (not applicable), never opposing
     c = _score(P, _ev(n=(4, 5)))
     assert not c["eligible"] and c["reason"] == "corner data incomplete" and list(c["groups"]) == ["SeasonTable"]
+    # §23.11 D3: the season table now votes from 2 games, so a 3-game table is incomplete, not empty;
+    # a 1-game table still leaves no group at all ("no corner data").
     c = _score(P, _ev(n=(4, 5), played=(3, 10)))
+    assert c["reason"] == "corner data incomplete" and list(c["groups"]) == ["SeasonTable"]
+    c = _score(P, _ev(n=(4, 5), played=(1, 10)))
     assert c["reason"] == "no corner data" and c["expected_total"] is None and c["candidates"] == []
     c = _score(P, _ev(rc=(4, 4), rca=(4, 4), cavg=(4.5, 4.5)))
     assert not c["eligible"] and c["reason"] == "not corners rich"

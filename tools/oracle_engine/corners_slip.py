@@ -25,6 +25,8 @@ import math
 from . import market_scorer as MS
 from . import slate_calibration as SC
 from .directive import METHOD_PARAMS
+from .directive_model import shrink as dm_shrink
+from .oracle_indep_model import CORNER_MU
 from .source_families import num
 
 _P = METHOD_PARAMS
@@ -167,7 +169,16 @@ def _nearest_total(qs: list[dict], line: float | None) -> dict | None:
 
 
 def corner_groups(ev: dict) -> dict:
-    """§20.2 ``{group: {lh, la, lt, w, n_home, n_away}}`` for the applicable corner groups."""
+    """§20.2 ``{group: {lh, la, lt, w, n_home, n_away}}`` for the applicable corner groups.
+
+    §23.11 D3 (2026-10-16.1): a thin season table is shrunk toward the league
+    corners average, not dropped. With ``n = min(played_home, played_away)``:
+    ``n >= min_samples`` keeps the raw season averages at full weight
+    (``shrunk=False``); ``n >= season_shrink_min_played`` shrinks each team's
+    average toward the per-team league mean ``CORNER_MU / 2`` (empirical-Bayes
+    ``dm_shrink``, ``K = SMALL_SAMPLE_K``) and down-weights the group by
+    ``n / min_samples`` (``shrunk=True``); below that the group still does not
+    vote."""
     st = ev.get("stats") or {}
     out = {}
     rc, rca = st.get("recentCorners") or {}, st.get("recentCornersAgainst") or {}
@@ -180,9 +191,18 @@ def corner_groups(ev: dict) -> dict:
     pv, sd = st.get("possessionValue") or {}, st.get("standings") or {}
     ch, ca = num((pv.get("home") or {}).get("corners_avg")), num((pv.get("away") or {}).get("corners_avg"))
     ph, pa = num((sd.get("home") or {}).get("played")), num((sd.get("away") or {}).get("played"))
-    if None not in (ch, ca, ph, pa) and min(ph, pa) >= _CS["min_samples"]:
-        lh, la = _clamp(ch), _clamp(ca)
-        out["SeasonTable"] = dict(lh=lh, la=la, lt=lh + la, w=_CS["season_weight"], n_home=ph, n_away=pa)
+    if None not in (ch, ca, ph, pa):
+        n = min(ph, pa)
+        if n >= _CS["min_samples"]:
+            lh, la, w, shr = _clamp(ch), _clamp(ca), _CS["season_weight"], False
+        elif n >= _CS["season_shrink_min_played"]:
+            mu = CORNER_MU / 2                                    # per-team league mean
+            lh, la = _clamp(dm_shrink(ch, ph, mu)), _clamp(dm_shrink(ca, pa, mu))
+            w, shr = _CS["season_weight"] * n / _CS["min_samples"], True
+        else:
+            lh = None
+        if lh is not None:
+            out["SeasonTable"] = dict(lh=lh, la=la, lt=lh + la, w=w, n_home=ph, n_away=pa, shrunk=shr)
     return out
 
 

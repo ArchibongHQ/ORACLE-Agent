@@ -108,10 +108,25 @@ def test_no_data_and_short_samples_do_not_vote():
     assert blk["reason"] == "no corner data" and blk["candidates"] == [] and blk["expected_total"] is None
     short = CS.score_corners(_ev(n=(5, 4)), "shin", None, None)                    # Recent5 sample < 5
     assert set(short["groups"]) == {"SeasonTable"} and short["reason"] == "corner data incomplete"
-    short2 = CS.score_corners(_ev(played=(4, 9)), "shin", None, None)              # season sample < 5
-    assert set(short2["groups"]) == {"Recent5"} and not short2["eligible"]
+    one = CS.score_corners(_ev(played=(1, 9)), "shin", None, None)                 # season sample < shrink floor
+    assert set(one["groups"]) == {"Recent5"} and not one["eligible"] and one["reason"] == "corner data incomplete"
     for c in short["candidates"]:
         assert set(c["per_group"]) == {"SeasonTable"}                              # absent group never votes
+
+
+def test_thin_season_table_is_shrunk_not_dropped():
+    # §23.11 D3 (2026-10-16.1): a 2-4 game season table now votes, shrunk toward CORNER_MU/2.
+    thin = CS.score_corners(_ev(played=(4, 9)), "shin", None, None)
+    assert set(thin["groups"]) == {"Recent5", "SeasonTable"} and thin["eligible"] and thin["reason"] is None
+    st = thin["groups"]["SeasonTable"]
+    assert st["shrunk"] is True and st["w"] == pytest.approx(CSP["season_weight"] * 4 / 5)
+    assert st["lh"] == pytest.approx((4 * 6.0 + 4 * 4.75) / 8)                     # dm_shrink(ch, ph, CORNER_MU/2)
+    # the shrink maths: (2*7 + 4*4.75)/6 == 5.5
+    g = CS.corner_groups(_ev(cavg=(7.0, 6.0), played=(2, 3)))["SeasonTable"]
+    assert g["lh"] == pytest.approx(5.5) and g["shrunk"] is True and g["w"] == pytest.approx(CSP["season_weight"] * 2 / 5)
+    # at/above min_samples the group is unchanged: raw averages, full weight, shrunk False
+    full = CS.corner_groups(_ev(played=(5, 9)))["SeasonTable"]
+    assert full["shrunk"] is False and full["w"] == CSP["season_weight"] and full["lh"] == pytest.approx(6.0)
 
 
 def test_no_corner_market():
