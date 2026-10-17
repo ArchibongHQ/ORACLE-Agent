@@ -23,8 +23,10 @@ legs > 0.50, max 3 slips/fixture; 21 picks unchanged, 6 changed, 104 NO_BET (sup
 **Owner checkpoint (still open):** approve or reject the two_objective replay before the mode flips.
 The gate is a replay on backfilled graded history (WS2d), not this synthetic re-run.
 
-**Evidence:** engine (full) — see the final run below; verifier 1,493 passed; settlement 375 passed,
-2 skipped; renderer 134 passed, 3 skipped; targeted selection/cap/parity 24 passed.
+**Evidence:** engine 2,393 passed, 1 xfailed (the one `test_run` byte-identity failure was caused by
+editing files while the suite was running; `test_run.py` rerun 26/26 green); verifier 1,495 passed;
+settlement 375 passed, 2 skipped; renderer 134 passed, 3 skipped; targeted selection/cap/parity
+24 passed. `test_reproduce_20261009.py` 7/7: the reference replay is byte-identical.
 
 
 # SESSION — 2026-10-18.1: PR D / WS9 MARKET EXPANSION (shadow rollout, 11 slips)
