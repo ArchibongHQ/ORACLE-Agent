@@ -111,7 +111,7 @@ def _leg_ids(legs):
 # 0. contract + version
 # ═════════════════════════════════════════════════════════════════════════════
 def test_version_and_live_switch():
-    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-17.1"
+    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-18.1"
     assert P["seven"] is True
     assert P["reference_profile"]["seven"] is False
     assert D._profile_cfg("normative")["seven"] is True
@@ -1092,7 +1092,7 @@ def test_run_has_exactly_seven_slip_keys_and_the_seven_flag(run):
     assert list(run["slips"]) == SEVEN and not (set(run["slips"]) & OLD_KEYS)
     assert list(run["slips_meta"]) == SEVEN
     assert run["seven"] is True and run["method"]["seven"] is True
-    assert run["METHOD_VERSION"] == "2026-10-17.1"
+    assert run["METHOD_VERSION"] == "2026-10-18.1"
     assert run["allowed_markets"]["ids"] == ALLOWED_IDS
 
 

@@ -28,7 +28,9 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-17.1",
+    "METHOD_VERSION": "2026-10-18.1",
+    # §23.13 (2026-10-18.1, PR D WS9-F/WS9-C): the promotion bar and the
+    # specials NB pricer thresholds.
     # §23.12 (2026-10-17.1, PR C WS7): SeasonVenue / ShotsProxy families, the
     # direct league baseline, the season SOP evidence rows and the votes-only
     # Context signal thresholds.
@@ -63,9 +65,11 @@ APPROVED = {
     # reference_profile.slips (twelve = the pre-2026-10-15 CORNERS switch).
     "seven": True,
     "reference_profile.seven": False,
-    "slips.kinds": ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO"],
+    "slips.kinds": ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
+                    "HALVES", "DEFENCE", "RESULTS", "SPECIALS"],
     "slips.max_legs": {"ELITE_BANKERS": 15, "TOP39": 39, "BTTS_GG": 39, "GOALS_ONLY": 39, "CORNERS_OVER": 39,
-                       "MORNING_KO": 39, "EVENING_KO": 39},
+                       "MORNING_KO": 39, "EVENING_KO": 39, "HALVES": 15, "DEFENCE": 15, "RESULTS": 12,
+                       "SPECIALS": 15},
     "slips.goals.exclude_cup": True,
     "allowed_markets.ids": ["ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05",
                             "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes"],
@@ -138,6 +142,14 @@ APPROVED = {
     "reference_profile.ah_ladder.max": 2.5,
     "reference_profile.corners_line": 7.5,
     "disagreement.engine_mismatch_share": 0.25,
+    # §23.13 (2026-10-18.1, PR D WS9-F/WS9-C): the promotion bar and the
+    # specials NB pricer thresholds.
+    "markets_promotion.min_n": 150,
+    "markets_promotion.require_logloss_beats_market": True,
+    "markets_promotion.min_roi": 0.0,
+    "specials.cards_referee_weight": 0.35,
+    "specials.cards_referee_min_matches": 8,
+    "specials.min_matches": 5,
 }
 
 

@@ -1,7 +1,70 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-17.1",
+  "METHOD_VERSION": "2026-10-18.1",
   "seven": true,
+  "markets": {
+    "_doc": "§23.13 (2026-10-18.1, PR D WS9-F): every priced market's rollout status. shadow = priced, screened, logged and settled from day one with stake 0, never enters real slips, shown in the Shadow picks section; live = the 17 pre-WS9 markets plus any market promoted by PR once it meets markets_promotion (n >= min_n, model log-loss below the market's, ROI >= min_roi). Promotion is a PR flipping status, never automatic.",
+    "ou_o15": {"status": "live"},
+    "ou_o2": {"status": "live"},
+    "ou_o25": {"status": "live"},
+    "ou_o3": {"status": "live"},
+    "ou_u35": {"status": "live"},
+    "ou_u45": {"status": "live"},
+    "tth_o05": {"status": "live"},
+    "tta_o05": {"status": "live"},
+    "tth_o15": {"status": "live"},
+    "tta_o15": {"status": "live"},
+    "orh25": {"status": "live"},
+    "ora25": {"status": "live"},
+    "bhu15_no": {"status": "live"},
+    "btts_yes": {"status": "live"},
+    "cor_t_o": {"status": "live"},
+    "cor_h_o": {"status": "live"},
+    "cor_a_o": {"status": "live"},
+    "ou_o05": {"status": "shadow"},
+    "ou_o35": {"status": "shadow"},
+    "fh_o05": {"status": "shadow"},
+    "tth_o25": {"status": "shadow"},
+    "tta_o25": {"status": "shadow"},
+    "x12_h": {"status": "shadow"},
+    "x12_a": {"status": "shadow"},
+    "dnb_h": {"status": "shadow"},
+    "dnb_a": {"status": "shadow"},
+    "dc_1x": {"status": "shadow"},
+    "dc_x2": {"status": "shadow"},
+    "dc_12": {"status": "shadow"},
+    "weh_h": {"status": "shadow"},
+    "weh_a": {"status": "shadow"},
+    "cs_h": {"status": "shadow"},
+    "cs_a": {"status": "shadow"},
+    "wtn_h": {"status": "shadow"},
+    "wtn_a": {"status": "shadow"},
+    "btts_no": {"status": "shadow"},
+    "cor_t_u": {"status": "shadow"},
+    "cor_h_u": {"status": "shadow"},
+    "cor_a_u": {"status": "shadow"},
+    "cards_ou": {"status": "shadow"},
+    "offsides_ou": {"status": "shadow"},
+    "fouls_ou": {"status": "shadow"},
+    "shots_ou": {"status": "shadow"},
+    "sot_ou": {"status": "shadow"},
+    "x12_d": {"status": "excluded", "excluded_reason": "Draw stays banned (owner decision 2026-10-16)."},
+    "odd_even": {"status": "excluded", "excluded_reason": "Odd/Even: no predictive signal."},
+    "correct_score": {"status": "excluded", "excluded_reason": "Correct Score: long-odds outcomes; 10-15 Longshots evidence was 14W-24L."}
+  },
+  "markets_promotion": {
+    "_doc": "§23.13 (2026-10-18.1, PR D WS9-F): the promotion bar. A shadow market qualifies when settled n >= min_n AND the model's log-loss is below the market's de-vigged fair AND ROI >= min_roi. Promotion is a PR flipping markets.<id>.status to live, never automatic.",
+    "min_n": 150,
+    "require_logloss_beats_market": true,
+    "min_roi": 0.0
+  },
+  "specials": {
+    "_doc": "§23.13 (2026-10-18.1, PR D WS9-C): negative-binomial count pricers for corners Unders, cards, offsides, fouls, shots and shots on target. phi_default = overdispersion per stat until fitted in method_state; cards_referee_weight blends the referee rate when the referee has >= cards_referee_min_matches matches; min_matches gates the specialsRecent SOP screen (WS9-D).",
+    "phi_default": {"cards": 1.3, "fouls": 1.15, "offsides": 1.25, "shots": 1.1, "sot": 1.1},
+    "cards_referee_weight": 0.35,
+    "cards_referee_min_matches": 8,
+    "min_matches": 5
+  },
   "allowed_markets": {
     "_doc": "§23 (2026-10-15.1): the ONLY markets the live profile scores, picks, books and reports. Engine and verifier both read it.",
     "ids": [
@@ -41,7 +104,7 @@
     "pick_odds_floor_exclusive": { "ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25 }
   },
   "slips": {
-    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap.",
+    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market.",
     "kinds": [
       "ELITE_BANKERS",
       "TOP39",
@@ -49,7 +112,11 @@
       "GOALS_ONLY",
       "CORNERS_OVER",
       "MORNING_KO",
-      "EVENING_KO"
+      "EVENING_KO",
+      "HALVES",
+      "DEFENCE",
+      "RESULTS",
+      "SPECIALS"
     ],
     "labels": {
       "ELITE_BANKERS": "Elite / Bankers",
@@ -58,7 +125,11 @@
       "GOALS_ONLY": "Goals",
       "CORNERS_OVER": "Corners",
       "MORNING_KO": "Morning kickoffs",
-      "EVENING_KO": "Evening kickoffs"
+      "EVENING_KO": "Evening kickoffs",
+      "HALVES": "Halves",
+      "DEFENCE": "Defence",
+      "RESULTS": "Results",
+      "SPECIALS": "Specials"
     },
     "max_legs": {
       "ELITE_BANKERS": 15,
@@ -67,7 +138,11 @@
       "GOALS_ONLY": 39,
       "CORNERS_OVER": 39,
       "MORNING_KO": 39,
-      "EVENING_KO": 39
+      "EVENING_KO": 39,
+      "HALVES": 15,
+      "DEFENCE": 15,
+      "RESULTS": 12,
+      "SPECIALS": 15
     },
     "book_all_by_default": true,
     "elite": {
