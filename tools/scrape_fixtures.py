@@ -3181,6 +3181,127 @@ def _lastx_doc_for(
 
 
 
+def _parse_match_details_counts(doc: dict) -> Optional[dict]:
+    """Per-match counts from one ``match_details`` doc (halves + totals).
+
+    Reads ``{stat: {home, away, <half keys>}}`` defensively across spellings;
+    any missing piece is omitted (never zero-filled). Returns ``{corners,
+    corners_1h, cards, cards_1h, yellow, red, offsides, fouls, shots, sot}``
+    with ``(home, away)`` tuples, or None when nothing parsed.
+    """
+    if not isinstance(doc, dict):
+        return None
+    src = doc.get("details", doc)
+
+    def _pair(block, *names) -> Optional[tuple]:
+        for nm in names:
+            b = block.get(nm) if isinstance(block, dict) else None
+            if isinstance(b, dict):
+                h, a = _num_or_none(b.get("home")), _num_or_none(b.get("away"))
+                if h is not None and a is not None:
+                    return (h, a)
+        return None
+
+    def _find(*names) -> Optional[dict]:
+        for nm in names:
+            b = src.get(nm) if isinstance(src, dict) else None
+            if isinstance(b, dict):
+                return b
+        return None
+
+    out: dict = {}
+    corners = _find("corners", "corner")
+    if corners is not None:
+        tot = _pair(corners, "total", "ft", "fulltime", "full_time", "")
+        h1 = _pair(corners, "p1", "first_half", "firsthalf", "ht", "1h")
+        if tot is not None:
+            out["corners"] = tot
+        if h1 is not None:
+            out["corners_1h"] = h1
+    cards = _find("cards", "bookings")
+    if cards is not None:
+        for key, nms in (("cards", ("total", "ft", "")), ("cards_1h", ("p1", "first_half", "ht", "1h")),
+                         ("yellow", ("yellow", "yellowcards", "yellow_cards")),
+                         ("red", ("red", "redcards", "red_cards"))):
+            v = _pair(cards, *nms)
+            if v is not None:
+                out[key] = v
+    for stat, key in (("offsides", "offsides"), ("offside", "offsides"), ("fouls", "fouls"),
+                      ("foul", "fouls"), ("shots", "shots"), ("shots_total", "shots"),
+                      ("sot", "sot"), ("shots_on_target", "sot"), ("shotsontarget", "sot")):
+        blk = _find(stat)
+        if blk is None or key in out:
+            continue
+        tot = _pair(blk, "total", "ft", "")
+        if tot is not None:
+            out[key] = tot
+    return out or None
+
+
+def _build_specials_recent(lastx_data: dict, fetch=None) -> Optional[dict]:
+    """§23.13 WS9-A: ``{n, for, against}`` per-match specials averages.
+
+    Match ids of the team's last 10 played matches come from the
+    already-fetched ``stats_team_lastxextended`` doc; ``match_details/{id}``
+    is fetched per match (disk-cached forever). ``for`` averages the queried
+    team's own counts, ``against`` the opponents'. ``fetch`` is injectable so
+    tests run offline. None when no match yielded counts.
+    """
+    if not isinstance(lastx_data, dict):
+        return None
+    team = lastx_data.get("team") or {}
+    team_ids = {v for v in (team.get("_id"), team.get("uid")) if v is not None}
+    matches = lastx_data.get("matches")
+    if not isinstance(matches, list) or not team_ids:
+        return None
+    do_fetch = fetch or _fetch_match_details
+    sums_for: dict[str, float] = {}
+    sums_ag: dict[str, float] = {}
+    n = 0
+    for m in matches:
+        if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
+            continue
+        mid = m.get("_id", m.get("id"))
+        if not str(mid or "").isdigit():
+            continue
+        teams = m.get("teams") or {}
+        home, away = teams.get("home") or {}, teams.get("away") or {}
+        if home.get("_id") in team_ids or home.get("uid") in team_ids:
+            hi = 0
+        elif away.get("_id") in team_ids or away.get("uid") in team_ids:
+            hi = 1
+        else:
+            continue
+        try:
+            counts = _parse_match_details_counts(do_fetch(str(mid)) or {})
+        except Exception:  # noqa: BLE001 - one bad match never kills the average
+            counts = None
+        if not counts:
+            continue
+        got_any = False
+        for key in ("corners", "cards", "yellow", "red", "offsides", "fouls",
+                    "shots", "sot", "corners_1h", "cards_1h"):
+            tot = counts.get(key)
+            if not isinstance(tot, (list, tuple)) or len(tot) != 2:
+                continue
+            try:
+                mine, theirs = float(tot[hi]), float(tot[1 - hi])
+            except (TypeError, ValueError):
+                continue
+            sums_for[key] = sums_for.get(key, 0.0) + mine
+            sums_ag[key] = sums_ag.get(key, 0.0) + theirs
+            got_any = True
+        if got_any:
+            n += 1
+        if n >= 10:
+            break
+    if n == 0:
+        return None
+    return {"n": n,
+            "for": {k: round(v / n, 2) for k, v in sums_for.items()},
+            "against": {k: round(v / n, 2) for k, v in sums_ag.items()}}
+
+
 def _parse_recent_form_corners(
     lastx_data: dict, side: str, n: int = 5, conceded: bool = False
 ) -> Optional[float]:
@@ -4022,6 +4143,61 @@ def _probe_first_gismo(candidates: list[str]) -> Optional[dict]:
     return None
 
 
+# §23.13 (WS9-A, D11) match_details cache: finished matches never change, so
+# each id is fetched once and cached forever on disk.
+_MATCH_DETAILS_DIR = ROOT / ".tmp" / "cache" / "match_details"
+
+
+def _match_details_path(match_id: str) -> "Path":
+    return _MATCH_DETAILS_DIR / f"{match_id}.json"
+
+
+def _read_match_details_cache(match_id: str) -> Optional[dict]:
+    try:
+        raw = _match_details_path(match_id).read_text(encoding="utf-8")
+        doc = json.loads(raw)
+        return doc if isinstance(doc, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_match_details_cache(match_id: str, doc: dict) -> None:
+    try:
+        _MATCH_DETAILS_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = _MATCH_DETAILS_DIR / f"{match_id}.json.tmp"
+        tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, _MATCH_DETAILS_DIR / f"{match_id}.json")
+    except OSError:
+        pass  # cache is an optimisation, never fatal
+
+
+def _fetch_match_details(match_id: str) -> Optional[dict]:
+    """§23.13 WS9-A: one finished match's half-split counts from gismo.
+
+    ``match_details/{id}`` returns per match, split by half: cards, offsides,
+    fouls, corners, shots on/off target, saves, possession. Cached forever in
+    ``.tmp/cache/match_details/<id>.json`` (finished matches never change).
+    Only numeric match ids are fetched (path-traversal guard, same as the
+    fixture detail). Returns the ``data`` dict, or None on any failure.
+    """
+    if not str(match_id).isdigit():
+        return None
+    cached = _read_match_details_cache(str(match_id))
+    if cached is not None:
+        return cached
+    doc = _gismo_doc(f"match_details/{match_id}")
+    import time as _time
+    _time.sleep(_SB_PACE)
+    if not isinstance(doc, dict):
+        return None
+    _write_match_details_cache(str(match_id), doc)
+    return doc
+
+
+def _num_or_none(v) -> Optional[float]:
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
 def _parse_goal_minutes(gm_data: dict) -> Optional[dict]:
     """Best-effort goal-minute chart (scored goals binned by minute).
 
@@ -4799,6 +4975,26 @@ def _fetch_fixture_detail(
     if a_rg is not None:
         recent_goals["away"] = a_rg
 
+    # 11b1. [2026-10-18 WS9-A D11] Specials history: per-match specials
+    # averages from match_details of each team's last 10 matches (disk-cached
+    # forever; first run warms ~2,600 calls paced over two days, then ~1 new
+    # call per team per day). Gated by env ORACLE_FETCH_SPECIALS (default on);
+    # any failure degrades to no specialsRecent (never fatal).
+    specials_recent: dict[str, dict] = {}
+    if os.environ.get("ORACLE_FETCH_SPECIALS", "on").strip().lower() == "on":
+        try:
+            h_sr = _build_specials_recent(home_lastx or {})
+        except Exception:  # noqa: BLE001 - additive, never fatal
+            h_sr = None
+        try:
+            a_sr = _build_specials_recent(away_lastx or {})
+        except Exception:  # noqa: BLE001
+            a_sr = None
+        if h_sr:
+            specials_recent["home"] = h_sr
+        if a_sr:
+            specials_recent["away"] = a_sr
+
     # 11b2. [2026-08-30 W2] Per-match last-5 details (venue, gf, ga, HT scores,
     # date) — reuses the SAME lastxextended docs (no extra fetch). Feeds the
     # doc-exact DRI (clean-sheet rate last-5 home/away) and the recency-weighted
@@ -5060,6 +5256,7 @@ def _fetch_fixture_detail(
         "recentCornersAgainst": bool(recent_corners_against),
         "recentGoals": bool(recent_goals),
         "recentMatchDetails": bool(recent_matches),
+        "specialsRecent": bool(specials_recent),
         "scoringConceding": bool(scoring_conceding),
         "topGoals": bool(top_goals),
         "goalMinutes": bool(goal_minutes),
@@ -5107,6 +5304,8 @@ def _fetch_fixture_detail(
         stats["recentMatchDetails"] = recent_matches
     if recent_matches_long:
         stats["recentMatchDetails_long"] = recent_matches_long
+    if specials_recent:
+        stats["specialsRecent"] = specials_recent
     if scoring_conceding:
         stats["scoringConceding"] = scoring_conceding
     if disciplinary:
