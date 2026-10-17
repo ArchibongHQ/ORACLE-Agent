@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-18.1",
+  "METHOD_VERSION": "2026-10-19.1",
   "seven": true,
   "markets": {
     "_doc": "§23.13 (2026-10-18.1, PR D WS9-F): every priced market's rollout status. shadow = priced, screened, logged and settled from day one with stake 0, never enters real slips, shown in the Shadow picks section; live = the 17 pre-WS9 markets plus any market promoted by PR once it meets markets_promotion (n >= min_n, model log-loss below the market's, ROI >= min_roi). Promotion is a PR flipping status, never automatic. slip_eligible = the slips a leg may join once live (shadow legs never join any).",
@@ -133,8 +133,48 @@
     "total_under_ids": ["ou_u35", "ou_u45"],
     "pick_odds_floor_exclusive": { "ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25 }
   },
+  "selection": {
+    "_doc": "§23.14 (2026-10-19.1, PR E WS10): how a market is chosen. mode = shadow keeps rank_R driving picks while the two-objective choice is logged next to it; mode = two_objective uses weighted support (quality x n/(n+n_k)), a market-anchored p_sel, expected log-growth G x r_m for singles/board, and p_sel for accumulator legs. reliability_* reads method_state.market_reliability (written by promotion_report.py); a market without n >= reliability_min_n is 1.0.",
+    "mode": "shadow",
+    "n_k": 4,
+    "default_n": 10,
+    "anchor_alpha": 0.5,
+    "min_support": 0.6,
+    "kelly_fraction": 0.25,
+    "kelly_cap": 0.05,
+    "reliability_min_n": 150,
+    "reliability_clip": [0.5, 1.0],
+    "quality": {
+      "SeasonTable": 1.0,
+      "Season": 1.0,
+      "SeasonVenue": 1.0,
+      "Recent5": 0.8,
+      "Recent10": 0.8,
+      "xG": 1.0,
+      "xG(real)": 1.0,
+      "ShotsProxy": 0.6,
+      "H2H": 0.5,
+      "Table": 0.5,
+      "specialsRecent": 0.8,
+      "Context": 0.0
+    }
+  },
   "slips": {
-    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market.",
+    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market. §23.14 (2026-10-19.1, PR E WS10): a fixture may be booked in at most max_slips_per_fixture slips; slips fill in fill_priority order and take their next-ranked fixture when the cap is reached (never padded).",
+    "max_slips_per_fixture": 3,
+    "fill_priority": [
+      "ELITE_BANKERS",
+      "TOP39",
+      "GOALS_ONLY",
+      "BTTS_GG",
+      "CORNERS_OVER",
+      "HALVES",
+      "DEFENCE",
+      "RESULTS",
+      "SPECIALS",
+      "MORNING_KO",
+      "EVENING_KO"
+    ],
     "kinds": [
       "ELITE_BANKERS",
       "TOP39",

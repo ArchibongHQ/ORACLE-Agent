@@ -66,7 +66,7 @@ OLD_SLIPS = ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVE
 
 
 def test_version_params_and_kinds():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-18.1"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.1"
     assert DS.KINDS == tuple(METHOD_PARAMS["slips"]["kinds"]) and DS.KINDS[4] == "CORNERS_OVER" and len(DS.KINDS) == 11
     assert not set(OLD_SLIPS) & set(DS.KINDS) and "CORNERS" not in DS.ELEVEN_KINDS
     assert CSP["total_lines"] == [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5]

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 
+from . import selection_score as SSel
 from .data import parse_iso
 
 ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
@@ -95,13 +96,18 @@ def _tier_rank(c) -> int:
     return 2 if c.get("strong") else (1 if c.get("supported") else 0)
 
 
-def rank_key(r, c) -> tuple:
+def rank_key(r, c, P=None) -> tuple:
     """§7.3 R (ascending sort key): most flags, then edge.
 
     (−tier, −|green|, −share, −g, −p_vote, −priority, −DQ, eventId, canonical_index).
     g = edge_vote = p_vote − fair. canonical_index = position in the fixture's
     candidate list (goal rows in universe order, then corner rows in §20.4 order).
+
+    §23.14 (WS10): with ``P`` and ``selection.mode == "two_objective"`` the leg
+    key is ``p_sel × r_m`` (``selection_score.slip_key``), with the same tail.
     """
+    if P is not None and SSel.two_objective(P):
+        return SSel.slip_key(P, r, c)
     vg, va = c.get("vg", 0), max(c.get("va", 0), 1)
     dq = r.get("dq") if isinstance(r.get("dq"), dict) else None
     dqv = (dq or {}).get("score", 0.0)
@@ -235,7 +241,7 @@ def elite_exclusion(r, c, P):
     except (TypeError, ValueError):
         min_app = 2
     g = c.get("edge_vote", c.get("edge"))
-    pv = c.get("p_vote", c.get("p"))
+    pv = SSel.p_sel(P, c) if SSel.two_objective(P) else c.get("p_vote", c.get("p"))
     if not (c.get("vg", 0) == c.get("va", 0) and (c.get("va", 0) or 0) >= min_app
             and (c.get("vo", 1) or 0) == 0):
         return "ELITE_FLAGS"
@@ -318,11 +324,12 @@ def qualifies(kind, r, c, P, hm=None) -> bool:
     raise ValueError(kind)
 
 
-def leg_record(r, c):
+def leg_record(r, c, P):
     an = c.get("analyst") if isinstance(c.get("analyst"), dict) else None
     leg = {"eventId": r["eventId"], "type_key": c["type_key"], "market_id": c["market_id"],
            "cat": c["cat"], "side": c["side"], "cap_type": c.get("cap_type"),
-           "odds": c["odds"], "fair": c["fair"], "p": c["p"], "p_vote": c["p_vote"],
+           "odds": c["odds"], "fair": c["fair"], "p": c["p"], "p_sel": SSel.p_sel(P, c),
+           "p_vote": c["p_vote"],
            "g": c.get("edge_vote", c.get("edge")), "ev": c.get("ev"),
            "tier": "STRONG" if c.get("strong") else ("SUPPORTED" if c.get("supported") else None),
            "green_groups": list(c.get("green_groups") or []),
@@ -337,6 +344,24 @@ def leg_record(r, c):
     return leg
 
 
+def _two_objective_legs(cands, r, P, kind, want):
+    pmin = None
+    if kind == "ELITE_BANKERS":
+        try:
+            pmin = float(((P.get("slips") or {}).get("elite") or {}).get("p_vote_min", 0.70))
+        except (TypeError, ValueError):
+            pmin = 0.70
+    out = []
+    left = list(cands)
+    for _ in range(want):
+        c = SSel.slip_leg(P, left, r, p_min=pmin)
+        if c is None:
+            break
+        out.append(c)
+        left = [x for x in left if x is not c]
+    return out
+
+
 def build_seven(analysed, P) -> tuple:
     """§7.5 -> (slips {kind: [leg]}, slips_meta {kind: {...}}).
 
@@ -344,49 +369,76 @@ def build_seven(analysed, P) -> tuple:
     slips.max_legs[kind]; no per-type cap; no backfill. §23.13 WS9-G:
     SPECIALS takes up to 2 legs per fixture; DEFENCE drops a conflicting
     Over/Under leg from the same fixture (best rank wins).
+
+    §23.14 WS10: slips fill in ``slips.fill_priority`` order under one fixture
+    exposure cap (``slips.max_slips_per_fixture``); in ``two_objective`` mode
+    the leg is the highest ``p_sel`` with EV >= 0.
     """
     hms = {r["eventId"]: kickoff_hm(r.get("ev") or {}) for r in analysed}
-    slips, meta = {}, {}
-    for kind in kinds(P):
+    # §23.14 WS10: shadow mode keeps the old board exactly; the cap activates
+    # with the score at `selection.mode = "two_objective"`.
+    cap = SSel.max_slips_per_fixture(P) if SSel.two_objective(P) else 10 ** 9
+    usage: dict = {}
+    order = [k for k in SSel.fill_priority(P) if k in kinds(P)]
+    order += [k for k in kinds(P) if k not in order]
+    built: dict = {}
+    for kind in order:
         best = []
         for r in analysed:
+            eid = r["eventId"]
+            if usage.get(eid, 0) >= cap:
+                continue
             cs = [c for c in (r.get("cands") or []) if is_eligible(c, r, P)
-                  and qualifies(kind, r, c, P, hms[r["eventId"]])]
+                  and qualifies(kind, r, c, P, hms[eid])]
             if not cs:
                 continue
-            if kind == "SPECIALS":
-                cs.sort(key=lambda c_: rank_key(r, c_))
-                for c in cs[:2]:
-                    best.append((rank_key(r, c), r, c))
+            if SSel.two_objective(P):
+                for c in _two_objective_legs(cs, r, P, kind, 2 if kind == "SPECIALS" else 1):
+                    best.append((rank_key(r, c, P), r, c))
                 continue
-            c = min(cs, key=lambda c_: rank_key(r, c_))
-            best.append((rank_key(r, c), r, c))
+            if kind == "SPECIALS":
+                cs.sort(key=lambda c_: rank_key(r, c_, P))
+                for c in cs[:2]:
+                    best.append((rank_key(r, c, P), r, c))
+                continue
+            c = min(cs, key=lambda c_: rank_key(r, c_, P))
+            best.append((rank_key(r, c, P), r, c))
         best.sort(key=lambda t: t[0])
         if kind == "DEFENCE":
             seen = {}
             out_b = []
             for t, r, c in best:
                 eid = r.get("eventId")
-                mid = c.get("market_id") or ""
-                is_over = mid.startswith(("ou_o", "tth_o", "tta_o"))
                 if eid not in seen:
-                    seen[eid] = (is_over, t, r, c)
+                    seen[eid] = (t, r, c)
                     out_b.append((t, r, c))
             best = out_b
-        out = [leg_record(r, c) for _, r, c in best[:max_legs(P, kind)]]
-        slips[kind] = out
-        meta[kind] = slip_meta(kind, out, P)
+        selected = best[:max_legs(P, kind)]
+        seen_eids: set = set()
+        for _t, r, _c in selected:
+            eid = r.get("eventId")
+            if eid not in seen_eids:
+                seen_eids.add(eid)
+                usage[eid] = usage.get(eid, 0) + 1
+        out = [leg_record(r, c, P) for _, r, c in selected]
+        built[kind] = (out, slip_meta(kind, out, P))
+    slips = {k: built.get(k, ([], slip_meta(k, [], P)))[0] for k in kinds(P)}
+    meta = {k: built.get(k, ([], slip_meta(k, [], P)))[1] for k in kinds(P)}
     return slips, meta
 
 
 def slip_meta(kind, legs, P):
-    """Per-slip report values: max_legs, label, joints (None when empty)."""
+    """Per-slip report values: max_legs, label, joints (None when empty).
+
+    §23.14 WS10: in two_objective mode ``p_joint`` is the product of ``p_sel``.
+    """
     fj = pj = to = None
     if legs:
+        use_sel = SSel.two_objective(P)
         fj = pj = to = 1.0
         for leg in legs:
             fj *= leg["fair"]
-            pj *= leg["p"]
+            pj *= leg.get("p_sel", leg["p"]) if use_sel else leg["p"]
             to *= leg["odds"]
     return {"max_legs": max_legs(P, kind), "label": labels(P).get(kind, kind),
             "legs": len(legs), "fair_joint": fj, "p_joint": pj, "total_odds": to,

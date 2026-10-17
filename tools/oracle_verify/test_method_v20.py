@@ -42,7 +42,7 @@ def _score(P, ev, recal=lambda x: x):
 # --- version / profiles ------------------------------------------------------------------------
 
 def test_version_and_profiles(P, ref_derived):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-18.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.1"
     assert resolve_profile(P, "normative")["corners_slip"] and not resolve_profile(P, "reference")["corners_slip"]
     assert P["slips"]["kinds"][4] == "CORNERS_OVER" and "CORNERS" not in P["slips"]["kinds"]
     assert "CORNERS" not in ref_derived["slips"]  # §20: reference profile keeps CORNERS off (10-09 reproduction)

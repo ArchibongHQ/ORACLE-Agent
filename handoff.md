@@ -1,3 +1,32 @@
+# SESSION — 2026-10-19.1: PR E / WS10 SELECTION SCORE + EXPOSURE CAP
+
+**Branch `feature/selection-score-exposure-cap` (worktree `wt-e`), stacked on PR D (#197).**
+METHOD_VERSION `2026-10-19.1`. `selection.mode` ships `"shadow"`: `rank_R` still decides the live
+board, and every analysed record carries `selection_shadow` plus `census.selection.{same,differ,none}`.
+Flipping the mode to `"two_objective"` (contract PR after the owner approves the backtest) switches
+picks, slips and the exposure cap on together.
+
+**Shipped:** `selection_score.py` — weighted support (`quality × n/(n+n_k)`, `n` = weakest applicable
+member family), market-anchored `p_sel = fair + 0.5(p_vote − fair)` (or `c` once approved),
+push-aware quarter-Kelly growth `G × r_m`, accumulator legs by `p_sel × r_m` with `EV ≥ 0`,
+deterministic `rank_R` tie-breaks; `r_m` reads `method_state.market_reliability` once `n ≥ 150`.
+`directive_select._choose_seven` uses `G × r_m` in two_objective mode; `directive_slips` builds the
+11 slips in `slips.fill_priority` order under `slips.max_slips_per_fixture = 3`; `directive_audit`
+recomputes the cap; the renderer shows `p_joint` + joint odds on every slip's Book-now line.
+The verifier twin (`tools/oracle_verify/selection_score.py`) mirrors every formula and rebuilds the
+same slips; `leg_record` carries `p_sel` so `p_joint` is the calibrated joint chance.
+
+**Replay (10-15 method output, selection re-run only):** shadow 154 legs, median leg p 0.6784,
+92.2% of legs > 0.50, one fixture in 5 slips. two_objective 78 legs, median leg p 0.7259, 100% of
+legs > 0.50, max 3 slips/fixture; 21 picks unchanged, 6 changed, 104 NO_BET (support/G gate).
+
+**Owner checkpoint (still open):** approve or reject the two_objective replay before the mode flips.
+The gate is a replay on backfilled graded history (WS2d), not this synthetic re-run.
+
+**Evidence:** engine (full) — see the final run below; verifier 1,493 passed; settlement 375 passed,
+2 skipped; renderer 134 passed, 3 skipped; targeted selection/cap/parity 24 passed.
+
+
 # SESSION — 2026-10-18.1: PR D / WS9 MARKET EXPANSION (shadow rollout, 11 slips)
 
 **Branch `feature/market-expansion-takeover` (worktree `wt-d`).** METHOD_VERSION

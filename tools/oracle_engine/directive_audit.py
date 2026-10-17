@@ -784,7 +784,20 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
     elif "slips_meta" in result:                         # §17.3 joint chances follow the trimmed slips
         from .directive_select import slips_meta        # noqa: PLC0415 - avoid an import cycle at load
         result["slips_meta"] = slips_meta(result["slips"], result["records"])
-    result["audit"] = dict(checked=checked, passed=checked - len(failed), failed=failed, slipTrims=trims)
+    # §23.14 (WS10): recompute the fixture exposure cap from the delivered slips;
+    # report a violation, never silently rewrite the booked codes.
+    cap_audit = None
+    from . import selection_score as SS                 # noqa: PLC0415 - avoid an import cycle at load
+    if eleven and SS.two_objective():
+        cap = SS.max_slips_per_fixture()
+        counts: dict = {}
+        for legs in result["slips"].values():
+            for leg in legs:
+                counts[leg.get("eventId")] = counts.get(leg.get("eventId"), 0) + 1
+        over = [dict(eventId=eid, slips=n) for eid, n in counts.items() if n > cap]
+        cap_audit = dict(cap=cap, max=max(counts.values() or [0]), violations=over)
+    result["audit"] = dict(checked=checked, passed=checked - len(failed), failed=failed,
+                           slipTrims=trims, fixtureCap=cap_audit)
     return result["audit"]
 
 
