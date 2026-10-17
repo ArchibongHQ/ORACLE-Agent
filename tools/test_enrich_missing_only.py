@@ -56,7 +56,7 @@ def test_subset_enrich_keeps_all_events_merges_and_updates_coverage(sidecar, mon
     write(events, coverage={"apiTotalNum": 8, "enriched": 3, "enrichedPct": 37.5, "eventsForDate": 8})
     seen: list[str] = []
 
-    def fake_detail(eid, ko, home, away):
+    def fake_detail(eid, ko, home, away, **kw):
         seen.append(eid)
         return {"odds": {"1x2": {"home": 1.5}}, "stats": {"form": {}}, "statscoverage": None}
 
@@ -86,7 +86,7 @@ def test_checkpoint_never_writes_a_shorter_list(sidecar, monkeypatch):
     monkeypatch.setattr(sf, "write_sportybet_sidecar", spy)
     monkeypatch.setattr(
         sf, "_fetch_fixture_detail",
-        lambda *a: {"odds": {"1x2": {}}, "stats": {"form": {}}, "statscoverage": None},
+        lambda *a, **kw: {"odds": {"1x2": {}}, "stats": {"form": {}}, "statscoverage": None},
     )
     sf.enrich_missing_only()
     assert len(lengths) >= 3, lengths  # 2 checkpoints + final
@@ -97,7 +97,7 @@ def test_failed_fetch_leaves_event_unenriched_but_present(sidecar, monkeypatch):
     path, write = sidecar
     events = [_ev(0, True), _ev(1, False)]
     write(events, coverage={})
-    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("x")))
     res = sf.enrich_missing_only()
     doc = _read(path)
     assert len(doc["events"]) == 2
@@ -107,7 +107,7 @@ def test_failed_fetch_leaves_event_unenriched_but_present(sidecar, monkeypatch):
 def test_nothing_missing_is_a_noop_and_wrong_date_is_skipped(sidecar, monkeypatch):
     path, write = sidecar
     write([_ev(0, True)], coverage={})
-    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a: pytest.fail("must not fetch"))
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **kw: pytest.fail("must not fetch"))
     assert sf.enrich_missing_only()["attempted"] == 0
     assert sf.enrich_missing_only(date="2026-10-02")["attempted"] == 0
 
@@ -122,7 +122,7 @@ def test_on_checkpoint_default_behaviour_unchanged(monkeypatch):
     monkeypatch.setattr(sf.dns_bootstrap, "ensure", lambda hosts: None)
     monkeypatch.setattr(sf, "apply_xg_proxy", lambda row: None)
     monkeypatch.setattr(sf, "_utc_today", lambda: TODAY)
-    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a: {"odds": None, "stats": None, "statscoverage": None})
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **kw: {"odds": None, "stats": None, "statscoverage": None})
     writes: list[int] = []
     monkeypatch.setattr(sf, "write_sportybet_sidecar", lambda d, evs, coverage=None: writes.append(len(evs)))
     sf.enrich_sportybet_events([_ev(i, False) for i in range(50)], date=TODAY)
@@ -139,7 +139,7 @@ def test_concurrent_full_scrape_is_never_overwritten(sidecar, monkeypatch, capsy
     path.write_text(json.dumps(doc), encoding="utf-8")
     fresh = {"date": TODAY, "scraped_at": "2026-10-03T02:00:00Z", "events": [_ev(99, True)]}
 
-    def fake_detail(eid, ko, home, away):
+    def fake_detail(eid, ko, home, away, **kw):
         path.write_text(json.dumps(fresh), encoding="utf-8")  # another process replaced it
         return {"odds": {"1x2": {}}, "stats": {"form": {}}, "statscoverage": None}
 

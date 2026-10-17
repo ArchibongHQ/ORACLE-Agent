@@ -142,7 +142,7 @@ def test_budget_cancels_queued_fixtures(monkeypatch):
     started: list[str] = []
     lock = threading.Lock()
 
-    def fake_detail(eid, *a):
+    def fake_detail(eid, *a, **kw):
         with lock:
             started.append(eid)
         time.sleep(0.2)
@@ -184,7 +184,7 @@ def test_unbounded_budget_runs_to_completion(monkeypatch):
     monkeypatch.setattr(sf, "write_sportybet_sidecar", lambda *a, **k: None)
     monkeypatch.setattr(sf, "apply_xg_proxy", lambda row: None)
 
-    def fake_detail(eid, *a):
+    def fake_detail(eid, *a, **kw):
         time.sleep(0.05)
         return {"odds": {"x": 1}, "stats": {}, "statscoverage": None}
 
