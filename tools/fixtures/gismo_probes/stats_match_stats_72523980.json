@@ -1,0 +1,85 @@
+{
+  "match": {
+    "_doc": "match",
+    "_doctype": "generic",
+    "_id": 72523980,
+    "_sid": 1,
+    "_rcid": 7,
+    "_tid": 950,
+    "_utid": 183,
+    "round": 10,
+    "week": 42,
+    "teams": {
+      "home": {
+        "_doc": "team",
+        "_id": 16693190,
+        "_sid": 1,
+        "uid": 1667,
+        "virtual": false,
+        "name": "Caen",
+        "mediumname": "SM Caen",
+        "abbr": "SMC",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "away": {
+        "_doc": "team",
+        "_id": 30136109,
+        "_sid": 1,
+        "uid": 1714,
+        "virtual": false,
+        "name": "La Roche",
+        "mediumname": "La Roche Vendee Football",
+        "abbr": "LAR",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      }
+    },
+    "tobeannounced": false,
+    "postponed": false,
+    "stadiumid": 833,
+    "walkover": false,
+    "retired": false,
+    "comment": "0:1 (43.) M.Samb, 1:1 (84.) M.Daffot Zagui, 2:1 (89.) K.Portut",
+    "inlivescore": true,
+    "disqualified": false,
+    "neutralground": false,
+    "canceled": false,
+    "bestof": null,
+    "periods": {
+      "ft": {
+        "home": 2,
+        "away": 1
+      },
+      "p1": {
+        "home": 0,
+        "away": 1
+      }
+    },
+    "result": {
+      "home": 2,
+      "away": 1,
+      "period": "nt",
+      "winner": "home"
+    },
+    "status": null,
+    "time": {
+      "_doc": "time",
+      "time": "18:45",
+      "date": "15/10/26",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1792089900
+    },
+    "numberofperiods": 2,
+    "_seasonid": 143522,
+    "roundname": {
+      "_doc": "tableround",
+      "_id": 10,
+      "name": 10
+    }
+  },
+  "translations": {}
+}

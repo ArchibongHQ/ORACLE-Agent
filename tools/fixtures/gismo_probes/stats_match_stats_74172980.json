@@ -1,0 +1,408 @@
+{
+  "match": {
+    "_doc": "match",
+    "_doctype": "generic",
+    "_id": 74172980,
+    "_sid": 1,
+    "_rcid": 393,
+    "_tid": 151681,
+    "_utid": 679,
+    "round": 2,
+    "week": 42,
+    "teams": {
+      "home": {
+        "_doc": "team",
+        "_id": 6897,
+        "_sid": 1,
+        "uid": 3006,
+        "virtual": false,
+        "name": "SL Benfica",
+        "mediumname": "SL Benfica",
+        "abbr": "BEN",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true,
+        "players": {
+          "191986": {
+            "_doc": "player",
+            "_id": 191986,
+            "name": "Lenglet, Clement",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "17/06/95",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 803347200
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 73,
+              "a2": "fr",
+              "name": "France",
+              "a3": "FRA",
+              "ioc": "FRA",
+              "continentid": 1,
+              "continent": "Europe",
+              "population": 66000000
+            },
+            "position": {
+              "_id": "4",
+              "_type": "D",
+              "name": "Defender",
+              "shortname": "DEF",
+              "abbr": "D"
+            },
+            "primarypositiontype": null,
+            "haslogo": false,
+            "stats": {
+              "minutes": {
+                "value": {
+                  "total": "90"
+                }
+              },
+              "starting": {
+                "value": {
+                  "total": "1"
+                }
+              }
+            }
+          },
+          "228364": {
+            "_doc": "player",
+            "_id": 228364,
+            "name": "Aursnes, Fredrik",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "10/12/95",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 818553600
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 160,
+              "a2": "no",
+              "name": "Norway",
+              "a3": "NOR",
+              "ioc": "NOR",
+              "continentid": 1,
+              "continent": "Europe",
+              "population": 5290288
+            },
+            "position": {
+              "_id": "6",
+              "_type": "M",
+              "name": "Midfielder",
+              "shortname": "MID",
+              "abbr": "M"
+            },
+            "primarypositiontype": null,
+            "haslogo": false,
+            "stats": {
+              "minutes": {
+                "value": {
+                  "total": "90"
+                }
+              },
+              "starting": {
+                "value": {
+                  "total": "1"
+                }
+              }
+            }
+          },
+          "364612": {
+            "_doc": "player",
+            "_id": 364612,
+            "name": "Palhinha, Joao",
+            "fullname": "Lobo Alves Palhinha, Joao Maria",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "09/07/95",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 805248000
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 172,
+              "a2": "pt",
+              "name": "Portugal",
+              "a3": "PRT",
+              "ioc": "POR",
+              "continentid": 1,
+              "continent": "Europe",
+              "population": 10600000
+            },
+            "position": {
+              "_id": "6",
+              "_type": "M",
+              "name": "Midfielder",
+              "shortname": "MID",
+              "abbr": "M"
+            },
+            "primarypositiontype": null,
+            "haslogo": false,
+            "stats": {
+              "minutes": {
+                "value": {
+                  "total": "90"
+                }
+              },
+              "starting": {
+                "value": {
+                  "total": "1"
+                }
+              }
+            }
+          }
+        }
+      },
+      "away": {
+        "_doc": "team",
+        "_id": 6714,
+        "_sid": 1,
+        "uid": 2352,
+        "virtual": false,
+        "name": "Celtic",
+        "mediumname": "Celtic Glasgow",
+        "abbr": "CEL",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true,
+        "players": {
+          "10577": {
+            "_doc": "player",
+            "_id": 10577,
+            "name": "Oxlade-Chamberlain, Alex",
+            "fullname": "Oxlade-Chamberlain, Alexander Mark",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "15/08/93",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 745372800
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 240,
+              "a2": "en",
+              "name": "England",
+              "a3": "ENG",
+              "ioc": "ENG",
+              "continentid": 1,
+              "continent": "Europe",
+              "population": 51500000
+            },
+            "position": {
+              "_id": "6",
+              "_type": "M",
+              "name": "Midfielder",
+              "shortname": "MID",
+              "abbr": "M"
+            },
+            "primarypositiontype": null,
+            "haslogo": true,
+            "stats": {
+              "minutes": {
+                "value": {
+                  "total": "33"
+                }
+              },
+              "starting": {
+                "value": {
+                  "total": "0"
+                }
+              }
+            }
+          },
+          "97046": {
+            "_doc": "player",
+            "_id": 97046,
+            "name": "McGregor, Callum",
+            "fullname": "McGregor, Callum William",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "14/06/93",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 740016000
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 242,
+              "a2": "s",
+              "name": "Scotland",
+              "a3": "SCO",
+              "ioc": "SCO",
+              "continentid": 1,
+              "continent": "Europe",
+              "population": 5400000
+            },
+            "position": {
+              "_id": "6",
+              "_type": "M",
+              "name": "Midfielder",
+              "shortname": "MID",
+              "abbr": "M"
+            },
+            "primarypositiontype": null,
+            "haslogo": false,
+            "stats": {
+              "minutes": {
+                "value": {
+                  "total": "90"
+                }
+              },
+              "starting": {
+                "value": {
+                  "total": "1"
+                }
+              }
+            }
+          },
+          "366592": {
+            "_doc": "player",
+            "_id": 366592,
+            "name": "Tierney, Kieran",
+            "birthdate": {
+              "_doc": "time",
+              "time": "00:00",
+              "date": "05/06/97",
+              "tz": "UTC",
+              "tzoffset": 0,
+              "uts": 865468800
+            },
+            "nationality": {
+              "_doc": "countrycode",
+              "_id": 242,
+              "a2": "s",
+              "name": "Scotland",
+              "a3": "SCO",
+              "ioc": "SCO",
+              "continentid": 1,
+              "continent": "Europe",
+              "population": 5400000
+            },
+            "position": {
+              "_id": "4",
+              "_type": "D",
+              "name": "Defender",
+              "shortname": "DEF",
+              "abbr": "D"
+            },
+            "primarypositiontype": null,
+            "haslogo": false,
+            "stats": {
+              "minutes": {
+                "value": {
+                  "total": "90"
+                }
+              },
+              "shots_on_goal": {
+                "value": {
+                  "total": "1"
+                }
+              },
+              "starting": {
+                "value": {
+                  "total": "1"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "tobeannounced": false,
+    "postponed": false,
+    "stadiumid": 902,
+    "walkover": false,
+    "retired": false,
+    "comment": "1:0 (5.) J.Duran (pen), 2:0 (23.) A.Bah, 3:0 (36.) J.Duran, 3:1 (63.) C.Duran, 4:1 (89.) V.Pavlidis",
+    "inlivescore": true,
+    "disqualified": false,
+    "neutralground": false,
+    "canceled": false,
+    "bestof": null,
+    "periods": {
+      "ft": {
+        "home": 4,
+        "away": 1
+      },
+      "p1": {
+        "home": 3,
+        "away": 0
+      }
+    },
+    "result": {
+      "home": 4,
+      "away": 1,
+      "period": "nt",
+      "winner": "home"
+    },
+    "status": null,
+    "time": {
+      "_doc": "time",
+      "time": "19:00",
+      "date": "15/10/26",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1792090800
+    },
+    "numberofperiods": 2,
+    "_seasonid": 142776,
+    "roundname": {
+      "_doc": "tableround",
+      "_id": 2,
+      "name": 2
+    }
+  },
+  "translations": {
+    "minutes": {
+      "name": "Minutes",
+      "abbr": "Min"
+    },
+    "shots_on_goal": {
+      "name": "Shots on Goal",
+      "abbr": "SOG"
+    },
+    "goals": {
+      "name": "Goals",
+      "abbr": "G"
+    },
+    "yellow_cards": {
+      "name": "Yellow cards",
+      "abbr": "YC"
+    },
+    "goaltending_total_goals_against": {
+      "name": "Goals Against",
+      "abbr": "GA"
+    },
+    "goaltending_total_saves_percentage": {
+      "name": "Save Percentage",
+      "abbr": "SV%"
+    },
+    "saves": {
+      "name": "Saves",
+      "abbr": "SA"
+    },
+    "shots_off_goal": {
+      "name": "Shots off goal",
+      "abbr": "SOG"
+    },
+    "penalty_goals": {
+      "name": "Penalty Goals",
+      "abbr": "PEN G"
+    },
+    "assists": {
+      "name": "Assists",
+      "abbr": "AST"
+    }
+  }
+}
