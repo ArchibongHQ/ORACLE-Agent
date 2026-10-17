@@ -259,6 +259,93 @@ def corner_market_type(cand: dict) -> Optional[str]:
     return stem + txt.replace(".", "_")
 
 
+#: §23.13 (WS9-E) count-market families: (market-id stem, grader type stem).
+#: Longest stems first so ``cards_1h_team_h`` never falls into ``cards_team_h``.
+_COUNT_STEMS: tuple[tuple[str, str], ...] = (
+    ("cards_1x2", "cards_1x2"), ("shots_1x2", "shots_1x2"), ("sot_1x2", "sot_1x2"),
+    ("offsides_1x2", "offsides_1x2"), ("fouls_1x2", "fouls_1x2"),
+    ("cor_1h_t_o", "fh_corners_over"), ("cor_1h_t_u", "fh_corners_under"),
+    ("cor_1h_h_o", "fh_corners_home_over"), ("cor_1h_h_u", "fh_corners_home_under"),
+    ("cor_1h_a_o", "fh_corners_away_over"), ("cor_1h_a_u", "fh_corners_away_under"),
+    ("cor_1h_hcp", "fh_corner_handicap_home"),
+    ("cor_1h_1x2", "fh_corners_1x2"),
+    ("cor_t_u", "corners_under"), ("cor_h_u", "corners_home_under"),
+    ("cor_a_u", "corners_away_under"),
+    ("cor_hcp", "corner_handicap_home"), ("cor_1x2", "corners_1x2"),
+    ("cards_1h_team_h", "fh_cards_home"), ("cards_1h_team_a", "fh_cards_away"),
+    ("cards_1h_ou", "fh_cards"),
+    ("cards_team_h", "cards_home"), ("cards_team_a", "cards_away"),
+    ("cards_ou", "cards"),
+    ("points_ou", "booking_points"),
+    ("offsides_team_h", "offsides_home"), ("offsides_team_a", "offsides_away"),
+    ("offsides_ou", "offsides"),
+    ("fouls_team_h", "fouls_home"), ("fouls_team_a", "fouls_away"), ("fouls_ou", "fouls"),
+    ("shots_team_h", "shots_home"), ("shots_team_a", "shots_away"), ("shots_ou", "shots"),
+    ("sot_team_h", "sot_home"), ("sot_team_a", "sot_away"), ("sot_ou", "sot"),
+)
+
+
+def _count_line(cand: dict, mid: str, stem: str) -> Optional[float]:
+    """The line of a count leg: the candidate's own ``line``, else the id suffix."""
+    ln = _num(cand.get("line"))
+    if ln is not None:
+        return ln
+    tail = mid[len(stem):]
+    digits = "".join(ch for ch in tail if ch.isdigit())
+    if not digits:
+        return None
+    if len(digits) >= 2 and digits.endswith("5"):
+        ln = int(digits) / 10
+    else:
+        ln = float(digits)
+    return -ln if tail.lstrip("_").startswith("m") else ln
+
+
+def _count_direction(cand: dict, mid: str, stem: str) -> Optional[str]:
+    """Over/Under of a count leg, from the selection text then the id suffix."""
+    side = str(cand.get("side") or "").strip().lower()
+    if side.startswith("over"):
+        return "over"
+    if side.startswith("under"):
+        return "under"
+    tail = mid[len(stem):].lstrip("_")
+    if tail.startswith("o"):
+        return "over"
+    if tail.startswith("u"):
+        return "under"
+    return None
+
+
+def count_market_type(cand: dict) -> Optional[str]:
+    """The grader's market type for a WS9-C count candidate.
+
+    ``cards_ou_o35`` -> ``cards_over_3_5``, ``cards_1h_team_h_o15`` ->
+    ``fh_cards_home_over_1_5``, ``cor_t_u85`` -> ``corners_under_8_5``,
+    ``cor_hcp_m05`` -> ``corner_handicap_home`` (+ the signed line),
+    ``cor_1x2_a`` -> ``corners_1x2_away``. None for any other market.
+    """
+    mid = str(cand.get("market_id") or "")
+    for stem, mt in _COUNT_STEMS:
+        if not mid.startswith(stem):
+            continue
+        if mt.endswith(("1x2", "handicap_home")):
+            if mt.endswith("1x2"):
+                side = str(cand.get("side") or "").lower()
+                return mt + ("_home" if side.startswith("home") else "_away")
+            return mt
+        ln = _count_line(cand, mid, stem)
+        if ln is None:
+            return None
+        txt = f"{ln:.1f}".replace(".", "_")
+        if mt.startswith(("corners", "fh_corners")):
+            return f"{mt}_{txt}"
+        direction = _count_direction(cand, mid, stem)
+        if direction is None:
+            return None
+        return f"{mt}_{direction}_{txt}"
+    return None
+
+
 def corner_subject(cand: Optional[dict]) -> Optional[str]:
     """`T` (match total), `H` (home team) or `A` (away team) for a corner candidate, read off its market id
     (`cor_t_o95` / `cor_h_o35` / `cor_a_o45`); None for any other market."""
@@ -318,6 +405,10 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
     gtype, err = grading_type(cand.get("contract_market_type"), cand.get("side"), ah)
     if not cand.get("contract_market_type") and corner_market_type(cand):
         gtype, err = corner_market_type(cand), None
+    elif not cand.get("contract_market_type") and count_market_type(cand):
+        # §23.13 WS9-E: the shadow count markets (corner extras, cards, offsides,
+        # fouls, shots, SOT, booking points) grade on their own count rules.
+        gtype, err = count_market_type(cand), None
     pivot = cand.get("pivot") if isinstance(cand.get("pivot"), dict) else None
     green = list(cand.get("green") or [])
     cal = _cal(record, method)
@@ -366,7 +457,8 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
         "fair": _num(cand.get("fair")),
         "ev": _num(cand.get("ev")),
         "corr": len(green),
-        "line": _num(ah.get("handicap")) if ah else None,
+        "line": (_num(cand.get("line")) if cand.get("cls") == "N"
+                 else (_num(ah.get("handicap")) if ah else None)),
         "pivoted_from": (str(pivot.get("from_type_key")) if pivot and pivot.get("from_type_key") else None),
         "row_extra": extra,
     }

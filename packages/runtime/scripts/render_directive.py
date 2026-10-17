@@ -82,9 +82,12 @@ SLIP_LABELS_ELEVEN = {
 }
 #: Slips that may hold a leg below the usual odds floor (§18.1: `slips.low_odds_floor`).
 LOW_FLOOR_SLIPS = ("OVER15", "GOALS_FAV")
-#: [§23, METHOD_VERSION 2026-10-15.1] The seven slips, in the owner's order. A method file is read as a
-#: seven-slip file when it says `seven` or holds any of these keys. The thirteen older keys above stay
-#: only so that older method files draw as they did.
+#: [§23, METHOD_VERSION 2026-10-15.1 + §23.13, METHOD_VERSION 2026-10-18.1 PR D WS9-G] The seven
+#: slips, in the owner's order, followed by the four themed slips of the market expansion. This
+#: tuple is now only the FALLBACK order: `slip_kinds` reads the engine's own `slips` keys first and
+#: `contract/method_params.json` `slips.kinds` second, so a board that ships one slip more draws it
+#: without a renderer change. The thirteen older keys above stay only so that older method files
+#: draw as they did.
 SLIP_ORDER_SEVEN = (
     "ELITE_BANKERS",
     "TOP39",
@@ -93,7 +96,17 @@ SLIP_ORDER_SEVEN = (
     "CORNERS_OVER",
     "MORNING_KO",
     "EVENING_KO",
+    "HALVES",
+    "DEFENCE",
+    "RESULTS",
+    "SPECIALS",
 )
+#: The §23.5 seven slips alone: the keys that mark a method file as a seven-slip file.
+SLIP_KEYS_SEVEN = SLIP_ORDER_SEVEN[:7]
+#: [§23.13, WS9-G] The four themed slips. Each draws only the markets whose contract
+#: `markets.<id>.slip_eligible` names it, and each waits on a market promotion while those markets
+#: are still `shadow`.
+THEMED_SLIPS = SLIP_ORDER_SEVEN[7:]
 SLIP_LABELS_SEVEN = {
     "ELITE_BANKERS": "Elite / Bankers",
     "TOP39": "Top best 39",
@@ -102,7 +115,13 @@ SLIP_LABELS_SEVEN = {
     "CORNERS_OVER": "Corners",
     "MORNING_KO": "Morning kickoffs",
     "EVENING_KO": "Evening kickoffs",
+    "HALVES": "Halves",
+    "DEFENCE": "Defence",
+    "RESULTS": "Results",
+    "SPECIALS": "Specials",
 }
+#: [§23.13, WS9-F] The promotion bar, used only when the contract lacks a key (it pins all three).
+DEFAULT_MARKETS_PROMOTION = {"min_n": 150, "require_logloss_beats_market": True, "min_roi": 0.0}
 #: The market ids a seven-slip file may show (mirror of `contract/method_params.json`
 #: `allowed_markets`; the file wins when it is readable).
 ALLOWED_IDS_SEVEN = (
@@ -113,7 +132,8 @@ CORNER_PREFIXES_SEVEN = ("cor_t_o", "cor_h_o", "cor_a_o")
 
 
 def is_seven_method(method) -> bool:
-    """True when the method file is a seven-slip file (`seven` stamp, or any of the seven keys)."""
+    """True when the method file is a seven-slip file (`seven` stamp, or any of the seven keys,
+    or any of the four §23.13 themed keys that only that family carries)."""
     if not isinstance(method, dict):
         return False
     if method.get("seven") is True or (method.get("method") or {}).get("seven") is True:
@@ -124,11 +144,29 @@ def is_seven_method(method) -> bool:
     )
 
 
-def slip_kinds(method) -> tuple:
-    """The slip keys of a method file: the seven when it is a seven-slip file, the eleven when it
+def _seven_kinds(method, P: dict | None) -> tuple:
+    """The slip keys of a seven-family file, in the order the ENGINE wrote them.
+
+    The engine's `slips` dict is the authority (§23.13 WS9-G added four slips without a spec bump of
+    this renderer). It is used when it names the whole §23.5 core; otherwise the contract's
+    `slips.kinds`; otherwise the fallback tuple."""
+    src = method.get("slips") if isinstance(method, dict) else None
+    keys = tuple(str(k) for k in src) if isinstance(src, dict) else ()
+    core = tuple(k for k in keys if k in SLIP_ORDER_SEVEN)
+    if len(core) >= len(SLIP_KEYS_SEVEN):
+        return core
+    contract = _pget(P or {}, "slips.kinds", None)
+    if isinstance(contract, (list, tuple)) and contract:
+        return tuple(str(k) for k in contract)
+    return SLIP_ORDER_SEVEN
+
+
+def slip_kinds(method, P: dict | None = None) -> tuple:
+    """The slip keys of a method file: the engine's own when it is a seven-family file (falling back
+    to the contract's `slips.kinds`, then the seven plus the four themed slips), the eleven when it
     holds any of their keys, else the five."""
     if is_seven_method(method):
-        return SLIP_ORDER_SEVEN
+        return _seven_kinds(method, P)
     if isinstance(method, dict):
         for src in (method.get("slips"), method.get("slips_meta")):
             if isinstance(src, dict) and any(k in src for k in SLIP_ORDER_ELEVEN):
@@ -136,8 +174,19 @@ def slip_kinds(method) -> tuple:
     return SLIP_ORDER
 
 
-def slip_labels_of(kinds) -> dict:
-    return {k: (SLIP_LABELS_SEVEN.get(k) or SLIP_LABELS_ELEVEN.get(k) or SLIP_LABELS.get(k) or k) for k in kinds}
+def slip_labels_of(kinds, P: dict | None = None) -> dict:
+    """The display name of every slip. The contract's `slips.labels` wins when it names the key."""
+    contract = _pget(P or {}, "slips.labels", {}) or {}
+    return {
+        k: (
+            contract.get(k)
+            or SLIP_LABELS_SEVEN.get(k)
+            or SLIP_LABELS_ELEVEN.get(k)
+            or SLIP_LABELS.get(k)
+            or k
+        )
+        for k in kinds
+    }
 
 
 def allowed_markets_of(P: dict) -> tuple:
@@ -236,6 +285,10 @@ def slip_notes_seven(P: dict, analyst: dict | None = None) -> dict:
         "CORNERS_OVER": "These are Over corner markets for both teams, the home team or the away team.",
         "MORNING_KO": f"These are matches that start from {m_lo} to {m_hi} Coordinated Universal Time (UTC), in any allowed market.",
         "EVENING_KO": f"These are matches that start from {e_lo} Coordinated Universal Time (UTC), in any allowed market.",
+        "HALVES": "These are the markets of the 2 halves: the goals of the first half and of the second half, and the 2 halves of 1 team.",
+        "DEFENCE": "These are the markets on defence: a clean sheet, a low total, or a no on both teams to score.",
+        "RESULTS": "These are the markets on the result of the match.",
+        "SPECIALS": "These are the other markets: the corners, the cards, the shots and the shots on target of each match.",
     }
 
 
@@ -661,6 +714,11 @@ def slip_key_seven(text) -> str | None:
         ("corner", "CORNERS_OVER"),
         ("morning", "MORNING_KO"),
         ("evening", "EVENING_KO"),
+        ("halves", "HALVES"),
+        ("defence", "DEFENCE"),
+        ("defense", "DEFENCE"),
+        ("results", "RESULTS"),
+        ("specials", "SPECIALS"),
         ("top", "TOP39"),
         ("goal", "GOALS_ONLY"),
     ):
@@ -823,6 +881,229 @@ def slip_value(legs: list, leg_candidate, total, meta=None) -> dict:
     return out
 
 
+# ─────────────────── §23.13 market rollout (PR D WS9-F/G) ─────────────────
+#
+# The contract names every priced market and its rollout status. A `shadow` market is priced,
+# screened, logged and settled from day one with a stake of 0: it is never a board pick and never a
+# slip leg. It becomes `live` only when a PR flips the status after `promotion_report.py` shows the
+# bar is met. The four themed slips (HALVES / DEFENCE / RESULTS / SPECIALS) draw only the markets
+# whose `slip_eligible` names them, so while those markets are shadow the slip has nothing to book
+# and the report shows its promotion bar instead: `awaiting promotion: n/150 settled`.
+
+
+def markets_block(P: dict) -> dict:
+    """`{market_id: {status, slip_eligible, excluded_reason}}` from the contract's `markets`,
+    skipping the block's own `_doc` keys. A market absent from the block reports no status."""
+    src = _pget(P, "markets", {}) or {}
+    out: dict = {}
+    if not isinstance(src, dict):
+        return out
+    for mid, v in src.items():
+        if str(mid).startswith("_") or not isinstance(v, dict):
+            continue
+        out[str(mid)] = {
+            "status": v.get("status"),
+            "slip_eligible": [str(s) for s in (v.get("slip_eligible") or []) if s],
+            "excluded_reason": v.get("excluded_reason"),
+        }
+    return out
+
+
+def promotion_cfg(P: dict) -> dict:
+    """`{min_n, require_logloss_beats_market, min_roi}` from `markets_promotion`, falling back to
+    `DEFAULT_MARKETS_PROMOTION` for a missing or junk key (the contract pins all three)."""
+    src = _pget(P, "markets_promotion", {}) or {}
+    src = src if isinstance(src, dict) else {}
+    min_n = src.get("min_n", DEFAULT_MARKETS_PROMOTION["min_n"])
+    if isinstance(min_n, bool) or not isinstance(min_n, int):
+        min_n = DEFAULT_MARKETS_PROMOTION["min_n"]
+    roi = src.get("min_roi", DEFAULT_MARKETS_PROMOTION["min_roi"])
+    return {
+        "min_n": min_n,
+        "require_logloss_beats_market": bool(
+            src.get("require_logloss_beats_market", DEFAULT_MARKETS_PROMOTION["require_logloss_beats_market"])
+        ),
+        "min_roi": roi if _is_num(roi) else DEFAULT_MARKETS_PROMOTION["min_roi"],
+    }
+
+
+def slip_member_markets(m: dict, slip: str) -> list:
+    """The market ids whose contract `slip_eligible` names `slip`, in contract order."""
+    return [mid for mid, blk in (m.get("markets") or {}).items()
+            if isinstance(blk, dict) and slip in (blk.get("slip_eligible") or [])]
+
+
+def slip_is_shadow(m: dict, slip: str) -> bool:
+    """True when a slip must wait on a promotion: it is one of the four themed slips and at least 1
+    of its member markets is still `shadow`."""
+    if slip not in THEMED_SLIPS:
+        return False
+    members = slip_member_markets(m, slip)
+    return bool(members) and any(
+        (m.get("markets") or {}).get(mid, {}).get("status") == "shadow" for mid in members
+    )
+
+
+#: A learning row is SETTLED when it carries an outcome of any kind (§23.13). The words are the
+#: grader vocabulary of `tools/settlement/grading.py`; the letters are the ledger spelling.
+_SETTLED_OUTCOMES = frozenset(
+    {"win", "loss", "push", "half_win", "half-win", "half_loss", "half-loss", "w", "l", "p", "v", "u"}
+)
+
+
+def outcome_is_settled(outcome) -> bool:
+    """True when a learning row carries a settled outcome (a win, a loss, a push or a half result)."""
+    if outcome is None or isinstance(outcome, bool):
+        return False
+    if isinstance(outcome, (int, float)):
+        return outcome in (0, 1)
+    return str(outcome).strip().lower() in _SETTLED_OUTCOMES
+
+
+def learning_market_key(row: dict):
+    """The market a learning row belongs to: `market_id` when the row carries one, else `type_key`
+    (the engine's own market id, the same spelling `markets` uses). None when the row has neither."""
+    for k in ("market_id", "type_key"):
+        v = row.get(k)
+        if v:
+            return str(v)
+    return None
+
+
+def settled_counts(rows) -> dict:
+    """`{market key: settled rows}` from the learning store's rows. A row with no market key is
+    dropped: it is never credited to a neighbour."""
+    out: dict = {}
+    for row in rows or []:
+        if not isinstance(row, dict) or not outcome_is_settled(row.get("outcome")):
+            continue
+        key = learning_market_key(row)
+        if key:
+            out[key] = out.get(key, 0) + 1
+    return out
+
+
+def settled_counts_of(m: dict) -> dict:
+    """The settled count for each market, computed once from the learning rows the run loaded."""
+    cached = m.get("_settled_counts")
+    if isinstance(cached, dict):
+        return cached
+    counts = settled_counts(m.get("outcomes") or [])
+    m["_settled_counts"] = counts
+    return counts
+
+
+def slip_promotion(m: dict, slip: str):
+    """`{n, min_n, markets}` for a themed slip that is waiting on a promotion, else None.
+
+    `n` is the slip's own evidence: the settled learning rows of every market whose `slip_eligible`
+    names the slip. The store is the one the repo already writes; a missing store degrades to 0."""
+    if not slip_is_shadow(m, slip):
+        return None
+    members = slip_member_markets(m, slip)
+    counts = settled_counts_of(m)
+    markets = m.get("markets") if isinstance(m.get("markets"), dict) else {}
+    n = sum(cnt for key, cnt in counts.items() if _market_family(markets, key) in members)
+    cfg = m.get("promotion") or promotion_cfg(m.get("P") or {})
+    return {
+        "n": n,
+        "min_n": cfg["min_n"],
+        "markets": members,
+    }
+
+
+def awaiting_promotion_text(prom: dict) -> str:
+    """The row text of a slip that waits on a promotion: `awaiting promotion: n/150 settled`."""
+    return f"awaiting promotion: {prom['n']}/{prom['min_n']} settled"
+
+
+def shadow_candidates(m: dict) -> list:
+    """Every candidate of the engine's shadow envelope, as a list of dicts (never None)."""
+    sh = m.get("shadow") if isinstance(m.get("shadow"), dict) else {}
+    return [c for c in (sh.get("candidates") or []) if isinstance(c, dict)]
+
+
+def has_shadow(m: dict) -> bool:
+    """True when the page draws a Shadow picks section: any candidate, any per-market count or a
+    run total. An absent or empty `shadow` block draws nothing at all."""
+    if shadow_candidates(m):
+        return True
+    sh = m.get("shadow") if isinstance(m.get("shadow"), dict) else {}
+    if isinstance(sh.get("by_market"), dict) and sh["by_market"]:
+        return True
+    if isinstance(sh.get("total"), int) and not isinstance(sh.get("total"), bool):
+        return True
+    cen = m.get("census") if isinstance(m.get("census"), dict) else {}
+    for k in ("shadow", "shadow_total", "shadow_markets"):
+        v = cen.get(k)
+        if (isinstance(v, dict) and v) or (isinstance(v, int) and not isinstance(v, bool)):
+            return True
+    return False
+
+
+def _market_family(blk: dict, market_id: str) -> str:
+    """Contract family of a concrete id: exact key, else the longest prefix."""
+    if market_id in blk:
+        return market_id
+    best = None
+    for key, cfg in blk.items():
+        if str(key).startswith("_") or not isinstance(cfg, dict):
+            continue
+        if market_id.startswith(key) and (best is None or len(key) > len(best)):
+            best = key
+    return best or market_id
+
+
+def shadow_market_rows(m: dict) -> list:
+    """`[{market, status, slips, n, candidates}]`, the shadow market ids first by count, then by id.
+    The count is the engine's own `by_market` when it wrote one, else the candidates seen.
+    Candidates are grouped by their CONTRACT FAMILY (`cards_ou_o35` -> `cards`) so a line id
+    never becomes a row with no status/slips."""
+    sh = m.get("shadow") if isinstance(m.get("shadow"), dict) else {}
+    by_market = sh.get("by_market") if isinstance(sh.get("by_market"), dict) else {}
+    cen = m.get("census") if isinstance(m.get("census"), dict) else {}
+    cen_by = cen.get("shadow") if isinstance(cen.get("shadow"), dict) else {}
+    markets = m.get("markets") if isinstance(m.get("markets"), dict) else {}
+    groups: dict = {}
+    for c in shadow_candidates(m):
+        mid = str(c.get("market_id") or "")
+        if mid:
+            groups.setdefault(_market_family(markets, mid), []).append(c)
+    ids = list(dict.fromkeys([*by_market, *cen_by, *groups]))
+    rows = []
+    for mid in ids:
+        blk = markets.get(mid) or {}
+        n = by_market.get(mid, cen_by.get(mid, len(groups.get(mid, []))))
+        rows.append(
+            {
+                "market": mid,
+                "status": blk.get("status"),
+                "slips": list(blk.get("slip_eligible") or []),
+                "n": n if isinstance(n, int) and not isinstance(n, bool) else len(groups.get(mid, [])),
+                "candidates": groups.get(mid, []),
+            }
+        )
+    rows.sort(key=lambda r: (-r["n"], r["market"]))
+    return rows
+
+
+def shadow_totals(m: dict) -> dict:
+    """The run totals of the shadow track: the census counts when the engine wrote them, else the
+    counts of the block itself."""
+    sh = m.get("shadow") if isinstance(m.get("shadow"), dict) else {}
+    by_market = sh.get("by_market") if isinstance(sh.get("by_market"), dict) else {}
+    cen = m.get("census") if isinstance(m.get("census"), dict) else {}
+    rows = shadow_market_rows(m)
+
+    def pick(v, default):
+        return v if isinstance(v, int) and not isinstance(v, bool) else default
+
+    return {
+        "total": pick(cen.get("shadow_total"), pick(sh.get("total"), sum(r["n"] for r in rows))),
+        "markets": pick(cen.get("shadow_markets"), len(by_market) or len(rows)),
+    }
+
+
 def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) -> dict:
     """Derive everything the page shows. Pure: no I/O, no HTML."""
     records = [r for r in (method.get("records") or []) if isinstance(r, dict)]
@@ -834,10 +1115,13 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     nobets = [r for r in records if r.get("status") != "PICK"]
 
     slips_raw = method.get("slips") or {}
-    kinds = slip_kinds(method)
-    seven = kinds == SLIP_ORDER_SEVEN
+    kinds = slip_kinds(method, P)
+    # [§23.13 PR D WS9-G] `seven` is the seven-slip FAMILY (the §23.5 keys plus the four themed
+    # slips the engine added), not one exact tuple: a pre-WS9 file with 7 keys and a WS9 file with
+    # 11 both draw as the seven-slip report.
+    seven = is_seven_method(method)
     eleven = kinds == SLIP_ORDER_ELEVEN or seven
-    labels = slip_labels_of(kinds)
+    labels = slip_labels_of(kinds, P)
     notes = slip_notes_seven(P, method.get("analyst")) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
     slips = {k: [l for l in (slips_raw.get(k) or []) if isinstance(l, dict)] for k in kinds}
     codes = collect_codes(slate, booking, seven)
@@ -931,6 +1215,9 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "method": method,
         "verify": verify if isinstance(verify, dict) else None,
         "P": P,
+        "markets": markets_block(P),
+        "promotion": promotion_cfg(P),
+        "shadow": method.get("shadow") if isinstance(method.get("shadow"), dict) else None,
         "records": records,
         "by_event": by_event,
         "picks": picks,
@@ -1105,6 +1392,11 @@ def _seven_rule_items(m: dict, add) -> None:
                 t = _ko_minutes(leg.get("kickoff_utc") or rec.get("kickoff_utc"))
                 if t is None or (k == "MORNING_KO" and not lo <= t < hi) or (k == "EVENING_KO" and t < ev_lo):
                     why = "kickoff window"
+            elif k in THEMED_SLIPS:
+                # [§23.13 WS9-G] a themed slip draws only the markets the contract names for it
+                blk = (m.get("markets") or {}).get(mid)
+                if blk is not None and blk["slip_eligible"] and k not in blk["slip_eligible"]:
+                    why = "not a market of this slip"
             if why:
                 bad.append(f"{labels[k]}: {leg.get('type_key')} ({why})")
     add(
@@ -2102,8 +2394,13 @@ def render_codes_eleven(m: dict) -> str:
     the booked legs when a code exists. A slip with no qualifying legs has no code and says so."""
     rows = []
     for s in m["slip_rows"]:
+        prom = slip_promotion(m, s["key"]) if not s["legs"] and not s["code"] else None
         if s["code"]:
             code = f'<span class="code">{esc(s["code"])}</span>'
+        elif prom is not None:
+            # §23.13 (WS9-G): a themed slip with no promoted member says how far
+            # its evidence is, never "no qualifying legs today".
+            code = f'<span class="mut cell">not yet: {esc(prom["n"])} of {esc(prom["min_n"])}</span>'
         elif s["legs"]:
             code = '<span class="mut cell">no code yet</span>'
         else:
@@ -3783,12 +4080,46 @@ def _mark_cells(doc: str) -> str:
     return _TD.sub(fix, doc)
 
 
+def render_shadow(m: dict) -> str:
+    """§23.13 (WS9-F) the Shadow picks section: priced, stake-0 markets.
+
+    Draws nothing when the engine wrote no shadow envelope. The table is by
+    CONTRACT FAMILY (``cards``, ``cor_t_o``), the same key the promotion report
+    groups on, so the reader sees one row per market, not one per line."""
+    if not has_shadow(m):
+        return ""
+    rows = shadow_market_rows(m)
+    tot = shadow_totals(m)
+    labels = slip_labels_of(tuple(THEMED_SLIPS), m.get("P") or {})
+    body = []
+    for r in rows:
+        slips = ", ".join(str(labels.get(k, k)) for k in r["slips"]) or "—"
+        body.append(
+            f'<tr><td><span class="cell">{esc(r["market"])}</span></td>'
+            f'<td>{esc(slips)}</td><td class="n">{esc(r["n"])}</td></tr>'
+        )
+    npick, nmkt = tot["total"], tot["markets"]
+    totals = (f"There {'is' if npick == 1 else 'are'} {npick} "
+              f"{'selection' if npick == 1 else 'selections'} in {nmkt} "
+              f"{'market' if nmkt == 1 else 'markets'}.")
+    return (
+        '<section class="panel" id="shadow"><h2>Shadow picks</h2>'
+        "<p>These are the shadow markets: each with a stake of 0, and not in a slip.</p>"
+        f"<p>{esc(totals)}</p>"
+        '<div class="tblwrap"><table class="stack" id="shadow-table"><thead><tr>'
+        '<th>Market</th><th>Slip</th><th class="n">Number</th></tr></thead><tbody>'
+        + "".join(body)
+        + "</tbody></table></div></section>"
+    )
+
+
 def render_page(m: dict) -> str:
     body = (
         render_header(m)
         + render_codes(m)
         + render_stakes(m)
         + render_summary(m)
+        + render_shadow(m)
         + render_odds_profile(m)
         + render_cards(m)
         + render_calibration(m)

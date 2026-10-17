@@ -430,9 +430,18 @@ describe("mapMarket — total corners [2026-09-07 P1.5]", () => {
     });
   });
 
-  it("refuses corner unders (owner rule ②) instead of re-routing them", () => {
-    expect(mapMarket("Total Corners Under 9.5", null)).toBeNull();
-    expect(mapMarket("Total Corners", "Under 9.5")).toBeNull();
+  it("maps corner unders to the corners market (owner rule ② lifted by WS9), never goals", () => {
+    // [2026-10-18.1 — WS9] cor_t_u ships; the Under goes to the corners market,
+    // never re-routed to the goals Over/Under.
+    const m = mapMarket("Total Corners Under 9.5", null);
+    expect(m).toEqual({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Under 9.5",
+      line: 9.5,
+      family: "corners",
+    });
+    expect(mapMarket("Total Corners", "Under 9.5")).toEqual(m);
+    expect(m?.sportyMarket).not.toBe("Over/Under");
   });
 
   it("returns null when there is no numeric line", () => {
@@ -500,14 +509,38 @@ describe("mapMarket — Corners Only slip: total and team corners (Over only) [2
     }
   });
 
-  it("every corner Under returns null (corner unders never ship)", () => {
-    expect(mapMarket("Total Corners", "Under 7.5")).toBeNull();
-    expect(mapMarket("Total Corners Under 6.5", null)).toBeNull();
-    expect(mapMarket("Corners - Over/Under", "Under 9.5")).toBeNull();
-    expect(mapMarket("Home Team Total Corners", "Under 3.5")).toBeNull();
-    expect(mapMarket("Away Team Total Corners", "Under 4.5")).toBeNull();
-    expect(mapMarket("Home Team Total Corners Under 3.5", null)).toBeNull();
-    expect(mapMarket("Away Team Corners Under 4.5", null)).toBeNull();
+  it("[2026-10-18.1 — WS9] corner Unders map to their corner markets", () => {
+    expect(mapMarket("Total Corners", "Under 7.5")).toMatchObject({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Under 7.5",
+      line: 7.5,
+      family: "corners",
+    });
+    expect(mapMarket("Corners - Over/Under", "Under 9.5")).toMatchObject({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Under 9.5",
+    });
+    expect(mapMarket("Home Team Total Corners", "Under 3.5")).toMatchObject({
+      sportyMarket: "Home Team Total Corners",
+      sportySelection: "Under 3.5",
+    });
+    expect(mapMarket("Away Team Total Corners", "Under 4.5")).toMatchObject({
+      sportyMarket: "Away Team Total Corners",
+      sportySelection: "Under 4.5",
+    });
+    // A unified label with the line baked in is split and maps too.
+    expect(mapMarket("Total Corners Under 6.5", null)).toMatchObject({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Under 6.5",
+    });
+    expect(mapMarket("Home Team Total Corners Under 3.5", null)).toMatchObject({
+      sportyMarket: "Home Team Total Corners",
+      sportySelection: "Under 3.5",
+    });
+    expect(mapMarket("Away Team Corners Under 4.5", null)).toMatchObject({
+      sportyMarket: "Away Team Total Corners",
+      sportySelection: "Under 4.5",
+    });
   });
 
   it("half-corner, handicap, odd/even, range, 1X2 and exact-corner labels return null", () => {
@@ -849,8 +882,14 @@ describe("[2026-10-09] slate-shaped labels (label in cat, outcome in side)", () 
       family: "corners",
     });
   });
-  it("a corner Under is refused, never routed to the goals market", () => {
-    expect(mapMarket("Corners - Over/Under 8.5", "Under 8.5")).toBeNull();
+  it("a corner Under maps to the corners market, never to the goals market", () => {
+    // [2026-10-18.1 — WS9] corner Unders are priced as shadow markets now.
+    expect(mapMarket("Corners - Over/Under 8.5", "Under 8.5")).toMatchObject({
+      sportyMarket: "Corners Over/Under",
+      sportySelection: "Under 8.5",
+      line: 8.5,
+      family: "corners",
+    });
   });
   it("corner half / handicap markets do not take the match-corners branch", () => {
     expect(mapMarket("1st Half Corners - Over/Under", "Over 4.5")?.sportyMarket ?? "").not.toBe(

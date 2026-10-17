@@ -329,8 +329,8 @@ const SPECS: Spec[] = [
 
 /* ═══════════════════════ kinds, names, ceilings, flags ═════════════════════════ */
 
-describe("§23.5 the seven kinds", () => {
-  it("SLIP_KINDS is the seven in owner order, first in ALL_SLIP_KINDS, with the exact labels", () => {
+describe("§23.5/§23.13 the eleven kinds", () => {
+  it("SLIP_KINDS is the seven plus the four themed slips in owner order, first in ALL_SLIP_KINDS", () => {
     expect([...SLIP_KINDS]).toEqual([
       "ELITE_BANKERS",
       "TOP39",
@@ -339,9 +339,16 @@ describe("§23.5 the seven kinds", () => {
       "CORNERS_OVER",
       "MORNING_KO",
       "EVENING_KO",
+      "HALVES",
+      "DEFENCE",
+      "RESULTS",
+      "SPECIALS",
     ]);
     expect([...ALL_SLIP_KINDS].slice(0, 7)).toEqual([...SLIP_KINDS_SEVEN]);
-    expect(ALL_SLIP_KINDS).toHaveLength(7 + SLIP_KINDS_ELEVEN.length + SLIP_KINDS_LEGACY.length);
+    expect([...ALL_SLIP_KINDS].slice(7, 11)).toEqual(["HALVES", "DEFENCE", "RESULTS", "SPECIALS"]);
+    expect(ALL_SLIP_KINDS).toHaveLength(
+      SLIP_KINDS.length + SLIP_KINDS_ELEVEN.length + SLIP_KINDS_LEGACY.length
+    );
     expect(SLIP_NAMES).toMatchObject({
       ELITE_BANKERS: "Elite / Bankers",
       TOP39: "Top best 39",
@@ -372,11 +379,11 @@ describe("§23.5 the seven kinds", () => {
     expect(slipCeiling("BANKERS", { max_legs: 9 })).toBe(6);
   });
 
-  it("slipKindsOf returns the seven for a new file (keys, meta or method.seven) and eleven for an old file", () => {
-    expect(slipKindsOf({ slips: { TOP39: [] } })).toEqual(SLIP_KINDS_SEVEN);
-    expect(slipKindsOf({ slips: {}, slips_meta: { CORNERS_OVER: {} } })).toEqual(SLIP_KINDS_SEVEN);
-    expect(slipKindsOf({ slips: {}, method: { seven: true } })).toEqual(SLIP_KINDS_SEVEN);
-    expect(slipKindsOf(sevenMethod(SPECS))).toEqual(SLIP_KINDS_SEVEN);
+  it("slipKindsOf returns the current eleven for a new file (keys, meta or method.seven) and the retired eleven for an old file", () => {
+    expect(slipKindsOf({ slips: { TOP39: [] } })).toEqual(SLIP_KINDS);
+    expect(slipKindsOf({ slips: {}, slips_meta: { CORNERS_OVER: {} } })).toEqual(SLIP_KINDS);
+    expect(slipKindsOf({ slips: {}, method: { seven: true } })).toEqual(SLIP_KINDS);
+    expect(slipKindsOf(sevenMethod(SPECS))).toEqual(SLIP_KINDS);
     expect(slipKindsOf({ slips: { ELITE: [], DC12: [] } })).toEqual(SLIP_KINDS_ELEVEN);
     expect(slipKindsOf({ slips: { BANKERS: [], FULL: [] } })).toEqual(SLIP_KINDS_LEGACY);
     expect(Object.keys(methodSlipsOf(sevenMethod(SPECS)))).toEqual([...SLIP_KINDS_SEVEN]);
@@ -766,7 +773,7 @@ describe("§23 loadBookingSafetyParams on the real seven contract", () => {
       readFileSync(join(ROOT, "contract", "method_params.json"), "utf8")
     ) as Json;
     expect(c.seven).toBe(true);
-    expect(c.slips.kinds).toEqual([...SLIP_KINDS_SEVEN]);
+    expect(c.slips.kinds).toEqual([...SLIP_KINDS]);
     expect(c.slips7).toBeUndefined();
     expect(c.booking.odds_min).toBeUndefined();
     expect(c.booking.reprice_min_ratio).toBeUndefined();

@@ -804,8 +804,8 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
     elif mid in ("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12") or mid.startswith("ah_"):
         # §23.13 WS9-D RESULTS: the corners game-state favourite check.
         _apply(_rule_results_game_state(ev, fairs), GAME_STATE)
-    elif (mid.startswith(("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cards_",
-                          "offsides_", "fouls_", "shots_", "sot_", "booking"))):
+    elif (mid.startswith(("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+                          "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_", "booking"))):
         # §23.13 WS9-D specials: the specialsRecent.n gate (na on short data).
         v = _rule_specials(ev)
         if v == "na":

@@ -612,7 +612,7 @@ def unsettled_reason(
     base = mt[3:] if mt.startswith(("sh_", "fh_")) else mt
     if mt.startswith(("sh_", "fh_")) and result.second_half is None and result.first_half is None:
         return "half-time score absent — a half-scoped market cannot be graded from the FT score"
-    if base.startswith("corners_"):
+    if base.startswith("corners_") and "_1x2" not in base:
         if mt.startswith("fh_") and result.corners_1h is None:
             return "first-half corner count absent — match_details never supplied corners_1h"
         if result.corners is None:
@@ -634,7 +634,10 @@ def unsettled_reason(
     # §23.13 WS9-E: the new specials / halves / defence rules below.
     if base.startswith(("cards", "offsides", "fouls")):
         attr = "cards" if base.startswith("cards") else ("offsides" if base.startswith("offsides") else "fouls")
-        if getattr(result, attr) is None:
+        if mt.startswith("fh_") and base.startswith("cards"):
+            if result.cards_1h is None:
+                return "first-half card count absent — match_details never supplied cards_1h"
+        elif getattr(result, attr) is None:
             return f"{attr} count absent — no match_details for this fixture"
         ln = line if line is not None else _count_line(base)
         if ln is None:
@@ -652,6 +655,8 @@ def unsettled_reason(
             return f"count line {ln} is not a whole/half/quarter line — feed bug, refusing to guess"
         return None
     if base.startswith("corner_handicap") or base.startswith("corners_handicap"):
+        if mt.startswith("fh_") and result.corners_1h is None:
+            return "first-half corner count absent — match_details never supplied corners_1h"
         if result.corners is None:
             return "corner count absent — no match_details for this fixture"
         return None
@@ -854,7 +859,10 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
     # §23.13 WS9-E: cards / offsides / fouls count markets (total + team O/U).
     for _stat, _attr in (("cards", "cards"), ("offsides", "offsides"), ("fouls", "fouls")):
         if base.startswith(_stat):
-            src = getattr(result, _attr)
+            # §23.13 WS9-E: 1H cards grade on cards_1h (the same bug the corner
+            # fix removes: stripping fh_ must not read the FULL-TIME count).
+            src = (result.cards_1h if half == "fh_" and _stat == "cards"
+                   else getattr(result, _attr))
             if src is None:
                 return None
             side = "over" if "over" in base else ("under" if "under" in base else None)
@@ -893,13 +901,15 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
             count = pts[0] + pts[1]
         return grade_asian_total(count, ln, side)
     if base.startswith("corner_handicap") or base.startswith("corners_handicap"):
-        # Corner handicap: (home corners + line) vs away corners.
-        if result.corners is None:
+        # Corner handicap: (home corners + line) vs away corners. A fh_ type
+        # grades on the FIRST-HALF count, never the FT count (§23.13 WS9-E).
+        counts = result.corners_1h if half == "fh_" else result.corners
+        if counts is None:
             return None
         ln = line if line is not None else _count_line(base)
         if ln is None:
             return None
-        margin = (result.corners[0] + ln) - result.corners[1]
+        margin = (counts[0] + ln) - counts[1]
         if margin > 0:
             return "win" if "home" in base else "loss"
         if margin < 0:

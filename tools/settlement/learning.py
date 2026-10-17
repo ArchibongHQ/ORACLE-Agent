@@ -150,6 +150,8 @@ def _cand_row(rec: dict, cand: dict, date: str, method: dict, picks: dict[str, s
         "kickoff_utc": rec.get("kickoff_utc"),
         "method_version": method.get("METHOD_VERSION") or rec.get("method_version"),
         "cls": cand.get("cls"),
+        "market_id": cand.get("market_id"),
+        "track": cand.get("track"),
         "type_key": tk,
         "market_type": spec["market_type"],
         "is_pick": picks.get(str(rec.get("eventId"))) == tk,

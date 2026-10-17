@@ -37,6 +37,7 @@ from typing import Any, Iterable
 
 from . import market_scorer as MS
 from . import corners_slip as CS
+from . import count_slip as _COUNTS
 from . import directive_slips as DS
 from . import slate_calibration as SC
 from . import source_families as SF
@@ -418,6 +419,10 @@ def is_eligible(c: dict, rec: dict | None) -> bool:
     """
     rec = rec or {}
     mid = c.get("market_id")
+    if c.get("track") == "shadow":
+        return False
+    if not MS.market_is_live(mid):
+        return False
     corner = _is_corner_id(mid)
     if not corner and not _is_allowed_id(mid):
         return False
@@ -483,13 +488,17 @@ def rank_R(rec: dict, c: dict, idx: int = 0) -> tuple:
             -prio, -dq_score, str(rec.get("eventId") or ""), int(idx))
 
 
-def _corner_as_candidate(rec: dict, cc: dict, eligible: bool = True) -> dict:
+def _corner_as_candidate(rec: dict, cc: dict, eligible: bool = True, cls: str = "C") -> dict:
     """§23 (2026-10-15.1, §7.2) map a corner candidate (corners_slip shape) to
     the full general candidate shape. Corner votes are already computed in
     score_corners: the merged record must NOT pass through votes() /
     apply_recalibration again. ``selectable`` carries the §20.7 (a, c, d, e)
     verdict (fixture corners-eligible + qualifies); the game-state flag rides
     along for is_eligible item 6.
+
+    §23.13 (WS9-C): the same mapper carries the count-market shadow
+    candidates, which pass ``cls="N"`` and their own ``track`` (always
+    ``"shadow"``) through untouched.
     """
     g = cc.get("g", (cc.get("p_vote") or 0) - (cc.get("fair") or 0))
     p_val = cc.get("p", cc.get("p_vote"))
@@ -508,7 +517,7 @@ def _corner_as_candidate(rec: dict, cc: dict, eligible: bool = True) -> dict:
                 odds=cc.get("odds"), fair=cc.get("fair"), fair_prop=cc.get("fair_prop"),
                 fair_method="two_way", p=p_val, p_raw=cc.get("p_raw"),
                 p_vote=cc.get("p_vote"), edge=edge_val, edge_vote=g, gate_on="p_vote",
-                push=0, ev=cc.get("ev", (p_val or 0) * (cc.get("odds") or 0) - 1),
+                push=cc.get("push", 0), ev=cc.get("ev", (p_val or 0) * (cc.get("odds") or 0) - 1),
                 offset=0, per_raw=raw, per_q3=vot, per=vot,
                 per_family=per_full, groups=dict(cc.get("groups") or {}),
                 green_groups=list(cc.get("green_groups") or []),
@@ -518,7 +527,7 @@ def _corner_as_candidate(rec: dict, cc: dict, eligible: bool = True) -> dict:
                 opposing=list(cc.get("opposing_groups") or []),
                 group_share=cc.get("group_share", 0),
                 share=cc.get("group_share", 0),
-                book_as=cc.get("book_as"), cls="C", recal_class="C",
+                book_as=cc.get("book_as"), cls=cc.get("cls") or cls, recal_class=cc.get("cls") or cls,
                 restricted=False, selectable=bool(eligible and cc.get("qualifies")),
                 game_state_ok=cc.get("game_state_ok", True),
                 line=cc.get("line"), subject=cc.get("subject"),
@@ -526,6 +535,7 @@ def _corner_as_candidate(rec: dict, cc: dict, eligible: bool = True) -> dict:
                 market_name=cc.get("market_name"), specifier=cc.get("specifier"),
                 selection_desc=cc.get("selection_desc"),
                 c=cc.get("c"), ev_gate=cc.get("ev_gate"), ev_gate_applies=cc.get("ev_gate_applies"),
+                track=cc.get("track"),
                 **{k: cc[k] for k in ("floor_ok", "sop_ok", "sop_reasons", "sop_detail", "direction_ok",
                                       "analyst", "sop_error") if k in cc})
 
@@ -1193,6 +1203,8 @@ def _cand_record(c: dict) -> dict:
                share=c["share"],
                selectable=c["selectable"], restricted=c["restricted"], ah_blocked=bool(c.get("ah_blocked")),
                contract_market_type=contract_market_type(c),
+               track=c.get("track"),
+               **({"line": c.get("line"), "subject": c.get("subject")} if c.get("cls") == "N" else {}),
                ah=(dict(ladder_key=c["src_key"], side=c["ah_side"], handicap=c["ah_line"],
                         label=f"Asian Handicap {c['side']}") if c["cat"] == "Asian Handicap" else None))
     if "groups" in c:
@@ -1236,8 +1248,10 @@ def _cand_record(c: dict) -> dict:
         out["analyst"] = c["analyst"]
     if c.get("sop_error"):                        # §23 (E7): SOP screen raised (pass-through)
         out["sop_error"] = True
-    if c.get("cls") == "C" and "subject" in c:    # §23 (seven, E11): corner line/subject/per_group
+    if c.get("cls") in ("C", "N") and "subject" in c:   # §23 (seven, E11): corner line/subject/per_group
         out.update(line=c.get("line"), subject=c.get("subject"), per_group=c.get("per_group"))
+    if c.get("cls") == "N" and "line" in c:             # §23.13 (WS9-C): count-market line
+        out["line"] = c.get("line")
     return out
 
 
@@ -1665,6 +1679,30 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                     m["gate_on"], m["edge_val"], m["edge"] = "p_vote", m["edge"], m["edge_vote"]
                 rec["_cands"].append(m)
 
+    if seven:
+        # §23.13 (WS9-C): the count-market shadow pool — corner extras
+        # (Unders, handicap, corners 1X2, 1H corners) and the match specials.
+        # Every one carries track="shadow" and stake 0; the contract's
+        # longest-prefix market status keeps them out of is_eligible and out
+        # of every real slip (WS9-F).
+        for rec, ev, fams in pre:
+            blk = _COUNTS.score_counts(ev, cfg["devig"], (recal or {}).get("C"),
+                                       shrink["C"]["w_used"] if shrink else None,
+                                       benter=benter, method_state=state)
+            rec["counts"] = blk
+            for cc in blk.get("candidates") or []:
+                m = _corner_as_candidate(rec, cc, True, cls="N")
+                m["c"] = benter_c(m["p"], m["fair"], benter["alpha"], benter["beta"]) if benter is not None else None
+                m["ev_gate"] = None
+                if cfg["ev_gate"]:
+                    _cc = m["c"] if m["c"] is not None else m["p"]
+                    m["ev_gate"] = _cc * (1 - m["push"]) * m["book_as"]["odds"] + m["push"] - 1
+                    _ev_pick(m, ev_src)
+                m["ev_gate_applies"] = cfg["ev_gate_picks"]
+                m["gate_on"], m["edge_val"], m["edge"] = "p_vote", m["edge"], m["edge_vote"]
+                _seven_defaults(m)
+                rec["_cands"].append(m)
+
     def _settle(rec, ev, fams, census):
         ch = choose(rec["_cands"], cfg, rec["labels"], rec)
         if "_why_not" in rec:    # analysed record: init families={} must be filled (once)
@@ -1813,6 +1851,36 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                            rank=dict(key=list(k_f(rec, c, cfg)), position=pos.get(id(rec))),
                            slips=memberships.get(rec["eventId"], []),
                            booking=dict(live_odds=None, bound_market=None, bound_selection=None, dropped_from=[]))
+    # §23.13 (WS9-C/F): the shadow pool — every priced-but-unpromoted market
+    # candidate of the run, flat and ranked, for the Shadow picks section and
+    # the promotion ledger. Never a pick, never a slip leg, stake 0.
+    shadow: list[dict] = []
+    if seven:
+        for rec in records:
+            for c in rec.get("candidates") or []:
+                if c.get("track") != "shadow":
+                    continue
+                shadow.append(dict(
+                    eventId=rec["eventId"], home=rec["home"], away=rec["away"], league=rec.get("league"),
+                    kickoff_utc=rec.get("kickoff_utc"), market_id=c["market_id"], cat=c["cat"],
+                    side=c["side"], type_key=c["type_key"], cls=c.get("cls"), line=c.get("line"),
+                    odds=c["odds"], fair=c["fair"], p=c["p"], p_vote=c.get("p_vote"),
+                    g=c.get("edge_vote", c.get("edge")), green=list(c["green"]),
+                    opposing=list(c["opposing"]), applicable=list(c["applicable"]),
+                    groups=dict(c.get("groups") or {}), green_groups=list(c.get("green_groups") or []),
+                    opposing_groups=list(c.get("opposing_groups") or []), track="shadow"))
+        shadow.sort(key=lambda r: (r["kickoff_utc"] or "", r["eventId"], r["market_id"], r["side"]))
+        _by_market: dict[str, int] = {}
+        for r in shadow:
+            key = MS.market_family(r["market_id"]) or r["market_id"]
+            _by_market[key] = _by_market.get(key, 0) + 1
+        census["shadow"] = dict(sorted(_by_market.items()))
+        census["shadow_total"] = len(shadow)
+        census["shadow_markets"] = len(_by_market)
+        shadow_block = dict(candidates=shadow, by_market=dict(sorted(_by_market.items())),
+                            total=len(shadow), markets=len(_by_market))
+    else:
+        shadow_block = dict(candidates=[], by_market={}, total=0, markets=0)
     offsets_out = {k: dict(offset=v["offset"] if recal is None else None, n=v["n"], selectable=v["selectable"])
                    for k, v in offsets.items()}
     out = dict(METHOD_VERSION=METHOD_VERSION, NOW=now.isoformat().replace("+00:00", "Z"), profile=profile,
@@ -1832,6 +1900,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                                   "corner_prefixes": list(_AM.get("corner_prefixes", ()))}
         out["analyst"] = analyst_out
         out["board"] = board
+        out["shadow"] = shadow_block
         out["slips_meta"] = DS.slips_meta(slips)
         out["method"].update(seven=True, eleven_slips=False, dc12=False)
     if shrink is not None:                       # §17 stamps (normative only; reference envelope unchanged)

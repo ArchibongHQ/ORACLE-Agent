@@ -34,6 +34,16 @@ def test_fh_corners_missing_1h_is_unsettleable():
         unsettled_reason("fh_corners_over_4_5", r, 4.5) is not None
 
 
+def test_fh_corner_handicap_grades_on_corners_1h():
+    # 1H margin 4-2 = 2; FT margin 7-3 = 4. Line -2.5 must lose on 1H and
+    # would win on FT — the old code read FT corners for a fh_ type.
+    r = _r(corners_1h=(4, 2))
+    assert grade_leg("fh_corner_handicap_home", r, line=-2.5).outcome == "loss"
+    assert grade_leg("fh_corner_handicap_home", r, line=-1.5).outcome == "win"
+    assert grade_leg("corner_handicap_home", r, line=-2.5).outcome == "win"
+    assert grade_leg("fh_corner_handicap_home", _r(corners_1h=None), line=-1.5) is None
+
+
 def test_corner_unders_and_whole_line_push():
     assert grade_leg("corners_under_10_5", _r(), line=10.5).outcome == "win"
     assert grade_leg("corners_under_9_5", _r(), line=9.5).outcome == "loss"
@@ -89,8 +99,55 @@ def test_shots_sot_and_count_1x2_and_handicap():
     assert grade_leg("corner_handicap_home", _r(), line=-4.0).outcome == "push"
 
 
-def test_fh_cards_and_missing_counts():
-    assert grade_leg("fh_cards_over_1_5", _r(), line=1.5) is None or True  # fh_ cards: FT rule
+def test_fh_cards_grade_on_cards_1h_and_missing_counts():
+    # 1H cards 1+1 = 2; FT cards 3+2 = 5. Over 2.5 must lose on the 1H count.
+    assert grade_leg("fh_cards_over_2_5", _r(), line=2.5).outcome == "loss"
+    assert grade_leg("fh_cards_over_1_5", _r(), line=1.5).outcome == "win"
+    assert grade_leg("fh_cards_over_2_5", _r(cards_1h=None), line=2.5) is None
+    assert "cards_1h" in str(unsettled_reason("fh_cards_over_2_5", _r(cards_1h=None), 2.5))
     r = _r(cards=None, yellow=None, red=None)
     assert grade_leg("cards_over_4_5", r, line=4.5) is None
     assert "cards" in unsettled_reason("cards_over_4_5", r, 4.5)
+
+
+def test_count_market_type_maps_engine_ids_to_grader_rules():
+    from tools.settlement import directive as D
+
+    def mt(mid, line, side="Over 1.5"):
+        return D.count_market_type({"market_id": mid, "line": line, "side": side, "cls": "N"})
+
+    assert mt("cards_ou_o35", 3.5, "Over 3.5") == "cards_over_3_5"
+    assert mt("cards_ou_u35", 3.5, "Under 3.5") == "cards_under_3_5"
+    assert mt("cards_team_h_o15", 1.5) == "cards_home_over_1_5"
+    assert mt("cards_1h_team_a_u05", 0.5, "Under 0.5") == "fh_cards_away_under_0_5"
+    assert mt("offsides_ou_o35", 3.5, "Over 3.5") == "offsides_over_3_5"
+    assert mt("fouls_team_h_u215", 21.5, "Under 21.5") == "fouls_home_under_21_5"
+    assert mt("shots_ou_o225", 22.5, "Over 22.5") == "shots_over_22_5"
+    assert mt("sot_ou_u85", 8.5, "Under 8.5") == "sot_under_8_5"
+    assert mt("points_ou_o455", 45.5, "Over 45.5") == "booking_points_over_45_5"
+    assert mt("cor_t_u85", 8.5, "Under 8.5") == "corners_under_8_5"
+    assert mt("cor_1h_a_o25", 2.5) == "fh_corners_away_over_2_5"
+    assert mt("cor_hcp_m05", -0.5, "Home -0.5") == "corner_handicap_home"
+    assert mt("cor_1h_1x2_h", 0.0, "Home") == "fh_corners_1x2_home"
+    assert mt("cor_1x2_a", 0.0, "Away") == "corners_1x2_away"
+    assert mt("shots_1x2_h", 0.0, "Home") == "shots_1x2_home"
+    assert mt("sot_1x2_a", 0.0, "Away") == "sot_1x2_away"
+    assert mt("offsides_1x2_h", 0.0, "Home") == "offsides_1x2_home"
+    assert D.count_market_type({"market_id": "ou_o25", "line": 2.5}) is None
+
+
+def test_leg_spec_derives_count_types_and_the_signed_handicap_line():
+    from tools.settlement import directive as D
+
+    rec = {"eventId": "e1", "home": "H", "away": "A", "league": "L",
+           "kickoff_utc": "2026-10-18T18:00:00Z", "labels": {}, "dq": {}}
+    leg = D.leg_spec(rec, {"market_id": "cor_hcp_m05", "cls": "N", "line": -0.5,
+                           "side": "Home -0.5", "type_key": "Corner Handicap Home -0.5",
+                           "odds": 1.9}, None, {})
+    assert leg["market_type"] == "corner_handicap_home" and leg["line"] == -0.5
+    assert leg["grade_error"] is None
+    leg = D.leg_spec(rec, {"market_id": "cards_1h_ou_o15", "cls": "N", "line": 1.5,
+                           "side": "Over 1.5", "type_key": "1st Half Bookings Over 1.5",
+                           "odds": 1.9}, None, {})
+    assert leg["market_type"] == "fh_cards_over_1_5" and leg["line"] == 1.5
+    assert leg["grade_error"] is None

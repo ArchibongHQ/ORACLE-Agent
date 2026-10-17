@@ -80,6 +80,8 @@ def test_value_vs_vote_probability_on_every_candidate(interim_run):
     n = 0
     for r in interim_run["records"]:
         for c in r["candidates"]:
+            if c.get("track") == "shadow":
+                continue
             n += 1
             ab = rc[c["recal_class"]]
             assert c["p_vote"] == pytest.approx(SC.recal(c["p_raw"], (ab["a"], ab["b"])), abs=1e-15)
@@ -139,7 +141,8 @@ def test_class_a_for_every_ah_rung(interim_run):
     assert D.shrink_class({"cat": "Asian Handicap", "recal_class": "R"}, ah_class=False) == "R"
     assert D.shrink_class({"cat": "Over/Under", "recal_class": "G"}) == "G"
     assert D.shrink_class({"cat": "2nd Half - 1X2", "recal_class": "H"}) == "H"
-    cands = [c for r in interim_run["records"] for c in r["candidates"]]
+    cands = [c for r in interim_run["records"] for c in r["candidates"]
+             if c.get("track") != "shadow"]          # §23.13: shadow rows carry class N, no fit
     assert cands and not [c for c in cands if c["cat"] == "Asian Handicap"]
     assert all(c["shrink_class"] == c["recal_class"] and c["w"] == SH["w_cap_default"] for c in cands)
 

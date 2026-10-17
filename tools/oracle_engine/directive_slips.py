@@ -59,29 +59,52 @@ DESCRIPTIONS = {
 #: the members below gate WHO could join once their market flips live.
 _HALVES_IDS = frozenset(("weh_h", "weh_a", "bhu15_no", "fh_o05"))
 _HALVES_PREFIXES = ("ou_1h", "tth_1h", "tta_1h", "ou_2h", "tth_2h", "tta_2h",
-                    "bh_o", "wtn_both", "wbh_", "hsh_", "btts_1h", "btts_2h")
+                    "bh_o", "bh_u", "wtn_both", "wbh_", "hsh_", "btts_1h", "btts_2h")
 _DEFENCE_IDS = frozenset(("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"))
 _DEFENCE_PREFIXES = ("ou_u", "tth_u", "tta_u")
 _RESULTS_IDS = frozenset(("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12"))
-_SPECIALS_PREFIXES = ("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2",
-                      "cards_", "offsides_", "fouls_", "shots_", "sot_")
+_SPECIALS_PREFIXES = ("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+                      "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_")
+
+
+def _status_from(blk, market_id: str | None) -> str | None:
+    """Contract status for one market id, exact key first then the longest
+    matching family prefix (``cards_ou_o25`` -> ``cards``, ``cor_t_o95`` ->
+    ``cor_t_o``). ``None`` when no key matches."""
+    if not market_id or not isinstance(blk, dict):
+        return None
+    exact = blk.get(market_id)
+    if isinstance(exact, dict):
+        st = exact.get("status")
+        if st in ("live", "shadow", "excluded"):
+            return st
+    best_len, best = -1, None
+    for key, cfg in blk.items():
+        if key.startswith("_") or not isinstance(cfg, dict):
+            continue
+        st = cfg.get("status")
+        if st not in ("live", "shadow", "excluded"):
+            continue
+        if market_id.startswith(key) and len(key) > best_len:
+            best_len, best = len(key), st
+    return best
 
 
 def _market_status(market_id: str | None) -> str:
     """§23.13 rollout status of one market id (\"live\" default for pre-WS9 ids)."""
     try:
-        blk = (_P.get("markets") or {}).get(market_id or "") if market_id else None
+        blk = _P.get("markets") or {}
     except (AttributeError, TypeError):
-        blk = None
-    if isinstance(blk, dict):
-        st = blk.get("status")
-        if st in ("live", "shadow", "excluded"):
-            return st
+        blk = {}
+    st = _status_from(blk, market_id)
+    if st is not None:
+        return st
     if market_id in set((_AM.get("ids") or ())):
         return "live"
     if market_id and any(market_id.startswith(p) for p in (_AM.get("corner_prefixes") or ())):
         return "live"
-    return "live"
+    # Fail closed: an id the contract does not know can never enter a real slip.
+    return "shadow"
 
 
 def market_is_live(market_id: str | None) -> bool:

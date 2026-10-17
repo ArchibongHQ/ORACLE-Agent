@@ -9,6 +9,10 @@ import math
 
 import pytest
 
+from tools.oracle_engine import count_slip as C
+from tools.oracle_engine import directive_select as SEL
+from tools.oracle_engine import directive_slips as DS
+from tools.oracle_engine import market_scorer as MS
 from tools.oracle_engine import specials as SP
 from tools.oracle_verify import specials as VS
 
@@ -61,6 +65,147 @@ def test_count_lambda_shrink_and_mirror():
     # missing input -> the league mean (posterior IS the prior)
     assert SP.count_lambda(None, 1.5, 1.325, 10) == pytest.approx(1.325)
     assert VS.count_lambda(2.0, None, 1.325, 10) == pytest.approx(1.325)
+
+
+
+# ── the shadow count pool (WS9-C/D) ─────────────────────────────────────────
+def _mk(name, line, over=1.9, under=1.9):
+    ls = f"{line:g}"
+    return dict(name=name, specifier=f"total={ls}",
+                outcomes=[dict(desc=f"Over {ls}", odds=str(over)),
+                          dict(desc=f"Under {ls}", odds=str(under))])
+
+
+def _vals(**kw):
+    base = dict(corners=5.0, cards=2.0, yellow=2.0, red=0.0, offsides=2.0,
+                fouls=11.0, shots=13.0, sot=4.0, corners_1h=2.5, cards_1h=1.0)
+    base.update(kw)
+    return base
+
+
+def _season(**kw):
+    base = dict(corners_avg=6.0, yellow_cards_avg=2.0, red_cards_avg=0.1,
+                offsides_avg=2.0, shots_on_target_avg=4.0,
+                shots_off_target_avg=5.0, shots_blocked_avg=2.0, matches=10)
+    base.update(kw)
+    return base
+
+
+def _ev(markets, *, n=10, home_season=None, away_season=None):
+    """A fixture with corner groups + WS9-A recent history + a count book."""
+    return dict(
+        eventId="sr:match:ws9c", home="H", away="A", league="Test League",
+        kickoff_utc="2026-10-18T18:00:00Z",
+        stats=dict(
+            recentCorners=dict(home=6.0, away=5.0),
+            recentCornersAgainst=dict(home=5.0, away=6.0),
+            recentGoals=dict(home=dict(n=5), away=dict(n=5)),
+            standings=dict(home=dict(played=10), away=dict(played=10)),
+            possessionValue=dict(home=home_season or _season(),
+                                 away=away_season or _season(yellow_cards_avg=3.0)),
+            league=dict(corners_avg=10.0, cards_avg=4.0),
+            specialsRecent=dict(
+                home=dict(n=n, **{"for": _vals(), "against": _vals()}),
+                away=dict(n=n, **{"for": _vals(), "against": _vals()})),
+        ),
+        odds=dict(allMarkets=list(markets)))
+
+
+
+def test_phi_fitted_override_needs_fifty_matches():
+    assert SP.phi_for("cards", {"specials_phi": {"cards": {"phi": 1.9, "n": 49}}}) == \
+        pytest.approx(1.3)
+    assert SP.phi_for("cards", {"specials_phi": {"cards": {"phi": 1.9, "n": 50}}}) == 1.9
+
+
+def test_league_mean_is_per_team():
+    ev = _ev(MARKETS)
+    assert C._league_mean(ev, "cards") == pytest.approx(2.0)       # 4.0 per match / 2
+    assert C._league_mean(ev, "cards_1h") == pytest.approx(1.0)    # 4.0 per match / 4
+    assert C._league_mean(ev, "corners") == pytest.approx(5.0)     # 10.0 per match / 2
+    assert C._league_mean(ev, "corners_1h") == pytest.approx(2.5)  # / 4
+    assert C._league_mean(ev, "fouls") == pytest.approx(11.0)      # recent-only fallback
+
+
+def test_stat_groups_use_the_opponents_against_rate():
+    ev = _ev(MARKETS,
+             home_season=_season(yellow_cards_avg=2.0, red_cards_avg=0.1),
+             away_season=_season(yellow_cards_avg=3.0, red_cards_avg=0.0))
+    g = C._stat_groups(ev, "cards")["Season"]
+    mu = 2.0                                             # league.cards_avg / 2
+    assert g["home"] == pytest.approx(SP.count_lambda(2.1, 3.0, mu, 10))
+    assert g["away"] == pytest.approx(SP.count_lambda(3.0, 2.1, mu, 10))
+    assert g["total"] == pytest.approx(g["home"] + g["away"])
+
+
+def test_corner_extras_are_unders_only_and_shadow():
+    blk = C.score_counts(_ev(MARKETS), "shin", None, None)
+    ids = set(_by_id(blk))
+    assert {"cor_t_u85", "cor_h_u45", "cor_1h_t_o45", "cor_1h_t_u45",
+            "cor_1h_h_o25", "cor_1h_h_u25"} <= ids
+    assert not any(i.startswith(("cor_t_o", "cor_h_o", "cor_a_o")) for i in ids)
+    for c in blk["candidates"]:
+        assert c["track"] == "shadow" and c["cls"] == "N"
+        assert c["book_as"]["odds"] == c["odds"]
+        assert SEL.is_eligible(c, {}) is False            # never a real pick
+        m = SEL._corner_as_candidate({"eventId": "e1"}, c, True, cls="N")
+        assert m["track"] == "shadow" and m["cls"] == "N"
+        assert SEL.is_eligible(m, {"eventId": "e1"}) is False
+
+
+def test_specials_need_n5_both_sides():
+    ids4 = set(_by_id(C.score_counts(_ev(MARKETS, n=4), "shin", None, None)))
+    assert not any(i.startswith(("cards", "offsides", "fouls", "shots", "sot", "points"))
+                   for i in ids4)
+    ids5 = set(_by_id(C.score_counts(_ev(MARKETS, n=5), "shin", None, None)))
+    assert {"cards_ou_o35", "cards_ou_u35", "cards_team_h_o15", "offsides_ou_o35",
+            "fouls_ou_o215", "shots_ou_o225", "sot_ou_o85"} <= ids5
+
+
+def test_first_half_handicap_and_1x2_generate():
+    m = list(MARKETS) + [
+        dict(name="1st Half - Corner Handicap", specifier="hcp=-0.5",
+             outcomes=[dict(desc=MS.hcp_label("home", -0.5), odds="1.9"),
+                       dict(desc=MS.hcp_label("away", 0.5), odds="1.9")]),
+        dict(name="1st Half - Corner 1X2", specifier="",
+             outcomes=[dict(desc="Home", odds="2.1"), dict(desc="Draw", odds="3.4"),
+                       dict(desc="Away", odds="2.6")]),
+    ]
+    ids = set(_by_id(C.score_counts(_ev(m), "shin", None, None)))
+    assert {"cor_1h_hcp_m05", "cor_1h_1x2_h", "cor_1h_1x2_a"} <= ids
+
+
+def test_market_status_longest_prefix_and_shadow_rollout():
+    assert MS.market_is_live("cor_t_o95") and MS.market_track("cor_t_o95") == "live"
+    assert MS.market_is_live("ou_o25") and MS.market_track("ou_o25") == "live"
+    for mid in ("cor_t_u95", "cor_hcp_m05", "cor_1x2_h", "cor_1h_t_o35", "cards_ou_o25",
+                "cards_team_h_o25", "cards_1h_ou_o15", "points_ou_o25", "fouls_ou_o215",
+                "shots_ou_o225", "sot_ou_o85", "offsides_ou_o35", "x12_h", "ou_o05"):
+        assert MS.market_is_live(mid) is False, mid
+        assert MS.market_track(mid) == "shadow", mid
+        assert DS.market_is_live(mid) is False, mid
+    assert DS.market_is_live("cor_t_o95") is True and DS.market_is_live("ou_o25") is True
+
+
+def test_shadow_candidate_cannot_join_the_specials_slip():
+    blk = C.score_counts(_ev(MARKETS), "shin", None, None)
+    c = next(c for c in blk["candidates"] if c["market_id"].startswith("cards_"))
+    ev = _ev(MARKETS)
+    rec = {"eventId": ev["eventId"], "ev": ev, "stats": ev["stats"]}
+    assert DS.qualifies("SPECIALS", rec, c) is False
+
+
+MARKETS = [
+    _mk("Corners - Over/Under", 8.5), _mk("Home Team Total Corners", 4.5),
+    _mk("1st Half Corners - Over/Under", 4.5), _mk("1st Half - Home Team Total Corners", 2.5),
+    _mk("Bookings - Over/Under", 3.5), _mk("Home Team Total Bookings", 1.5),
+    _mk("Fouls Over/Under", 21.5), _mk("Shots Over/Under", 22.5),
+    _mk("Shots on Target Over/Under", 8.5), _mk("Offsides Over/Under", 3.5),
+]
+
+
+def _by_id(blk):
+    return {c["market_id"]: c for c in blk["candidates"]}
 
 
 def test_cards_lambda_referee_blend_and_gate():

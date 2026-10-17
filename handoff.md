@@ -1,3 +1,47 @@
+# SESSION — 2026-10-18.1: PR D / WS9 MARKET EXPANSION (shadow rollout, 11 slips)
+
+**Branch `feature/market-expansion-takeover` (worktree `wt-d`).** METHOD_VERSION
+`2026-10-18.1`. Every WS9 market is priced, screened, settled and logged from day one as a
+`track="shadow"` candidate (stake 0, never a pick or slip leg); promotion is a manual PR that
+flips `markets.<id>.status` after `promotion_report.py` clears `markets_promotion`
+(n>=150 / log-loss beats the de-vigged fair / ROI>=0). The contract now carries `markets`
+(status + `slip_eligible`, family prefixes for line ids), `markets_promotion` and `specials`
+(`phi_default`, referee blend, `min_matches=5`).
+
+**Shipped:** WS9-A `match_details` ingestion + forever cache → `stats.specialsRecent` (ledgered;
+scanner + ledger tests); WS9-B/F shadow catalogue (17 live / 36 shadow families on the 10-09
+replay / 3 excluded, AH rungs on the seven path) with prefix-aware status matching and a
+fail-closed unknown id; WS9-C `count_slip.py` (NB count pricers: FT/1H corner Unders, handicap,
+corners/most-count 1X2, cards FT/1H, offsides, fouls, shots, SOT, booking points; `n>=5` gate)
+and `context.specials` forwarded to the analyst; WS9-D SOP screens incl. `cor_1h`/`points`;
+WS9-E settlement on `match_details` counts, count-market `leg_spec` mapping, signed corner
+handicap line, `fh_cards_*` graded on `cards_1h` (FT bug fixed); WS9-F `shadow` envelope +
+census (`shadow_total`, `shadow_markets`) + `promotion_report.py` (read-only, family-prefix
+grouping, `market_id`/`track` on learning rows); WS9-G four themed slips (HALVES/DEFENCE/
+RESULTS/SPECIALS, caps 15/15/12/15) in contract, engine/verifier slips, runtime booking,
+captions, booking map (corner Unders now bind to the corners market, never goals) and the
+Shadow picks renderer section (the page draws the contract-family table; a themed slip with no promoted member shows `not yet: n of 150`).
+
+**Evidence (final local runs):** `tools/oracle_engine` 2363 passed, 1 xfailed (the only
+failure was `test_manifest`'s analyst hash; manifest updated and `test_manifest` 3/3 green);
+`tools/settlement` + `tools/oracle_verify` 1847 passed, 2 skipped; renderer 134 passed, 3 skipped; booking 176/176; worker
+225/225; runtime 1563 passed, 2 skipped (1 file skipped); typecheck booking/runtime/worker
+green; `biome check` on every changed TS file clean. Known local-only engine-TS failures
+(pre-existing on HEAD, not WS9): `decision.test.ts` x2 (`vi.mock` lacks `callClaudeCode`) and
+`episode1ReportPanels` x2 (`ORACLE_PRICE_INTEGRITY=on` in this shell vs the shadow default the
+test pins).
+
+**Data limit:** the frozen 2026-10-09 sidecar predates `stats.specialsRecent` / `stats.league`
+and has an empty referee, so on that replay only the corner extras price (7543 shadow
+candidates / 36 families); cards/offsides/fouls/shots/SOT correctly produce no candidate.
+The 10-17 capture carries the real book names those branches bind to. Referee blend stays
+off until the live feed supplies a rate.
+
+**Open:** promotion remains manual (report only); the themed slips render
+"awaiting promotion: n/150 settled" until their markets are promoted; settled rows are
+needed before any promotion report can qualify a family.
+
+
 # SESSION — 2026-10-15/16: ALLOWED MARKETS + SEVEN SLIPS + 10-15 PROBE FIXES (METHOD_VERSION 2026-10-15.2, PR #192)
 
 **Shipped (PR #192, branch `feature/seven-slips-wave-b`, built in worktree `../wt-seven`).** 17 allowed markets only; 13 old slips deleted for 7 (ELITE_BANKERS ≤15, TOP39, BTTS_GG, GOALS_ONLY, CORNERS_OVER, MORNING_KO, EVENING_KO); no odds gates or booking drift drops (pick floor >1.25 on O1.5/team O0.5 only); SOP screens, direction rule, NB corners; Opus 5.5 veto-only review ON (`ORACLE_ANALYST=off` disables). Contract: retired price-gate keys deleted, `slips7`→`slips`, old slip settings frozen at `reference_profile.slips`; `method_params.REQUIRED_PATHS` updated (fail-loud loader from c124fe8).

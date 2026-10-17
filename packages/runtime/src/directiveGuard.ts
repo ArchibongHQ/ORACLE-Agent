@@ -16,7 +16,7 @@
 
 export const DIRECTIVE_GUARD_VERSION = "seven-slips";
 
-/** [§23.5] The seven booking slips, in owner delivery order. */
+/** [§23.5 + §23.13] The eleven booking slips, in owner delivery order. */
 export const SEVEN_SLIP_KINDS: readonly string[] = [
   "ELITE_BANKERS",
   "TOP39",
@@ -25,6 +25,10 @@ export const SEVEN_SLIP_KINDS: readonly string[] = [
   "CORNERS_OVER",
   "MORNING_KO",
   "EVENING_KO",
+  "HALVES",
+  "DEFENCE",
+  "RESULTS",
+  "SPECIALS",
 ];
 
 /** [§23.1] The allowed goal/BTTS market ids. */
@@ -84,7 +88,7 @@ export function checkDirectiveContract(params: unknown): string[] {
     kinds.length !== SEVEN_SLIP_KINDS.length ||
     !SEVEN_SLIP_KINDS.every((k) => kinds.includes(k))
   ) {
-    out.push(`slips.kinds is not the seven §23.5 kinds (${SEVEN_SLIP_KINDS.join(", ")})`);
+    out.push(`slips.kinds is not the eleven §23.13 kinds (${SEVEN_SLIP_KINDS.join(", ")})`);
   }
   // 3. The allowed market universe, exactly.
   const ids = p.allowed_markets?.ids;

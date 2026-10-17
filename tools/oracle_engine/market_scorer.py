@@ -763,6 +763,147 @@ _NORM_ROWS: list[tuple] = [
 ]
 
 
+# ── §23.13 WS9-C shadow event functions (must precede _WS9_SHADOW_ROWS) ──────
+def _half_over(L):
+    def fn(g, F, S):
+        return F[masks(F)[1] > L].sum(), 0.0
+    return fn
+
+
+def _half_under(L):
+    def fn(g, F, S):
+        return F[masks(F)[1] < L].sum(), 0.0
+    return fn
+
+
+def _half_team_over(side, L):
+    ax = 1 if side == "home" else 0
+    return lambda g, F, S: (F.sum(axis=ax)[masks(F)[0] > L].sum(), 0.0)
+
+
+def _team_both_halves(side):
+    ax = 1 if side == "home" else 0
+
+    def fn(g, F, S):
+        pf = F.sum(axis=ax)[masks(F)[0] > 0.5].sum()
+        ps = S.sum(axis=ax)[masks(S)[0] > 0.5].sum()
+        return pf * ps, 0.0
+    return fn
+
+
+def _wbh(side):
+    def fn(g, F, S):
+        return p_side(F, side) * p_side(S, side), 0.0
+    return fn
+
+
+def _hsh_1h(g, F, S):
+    p1 = F[masks(F)[1] > 0].sum()
+    p2 = S[masks(S)[1] > 0].sum()
+    return p1 * (1 - p2), 0.0
+
+
+def _hsh_2h(g, F, S):
+    p1 = F[masks(F)[1] > 0].sum()
+    p2 = S[masks(S)[1] > 0].sum()
+    return p2 * (1 - p1), 0.0
+
+
+def _hsh_eq(g, F, S):
+    p1 = F[masks(F)[1] > 0].sum()
+    p2 = S[masks(S)[1] > 0].sum()
+    return p1 * p2 + (1 - p1) * (1 - p2), 0.0
+
+
+def _cs(side):
+    """Clean sheet for ``side``: the opponent scores 0 (read off the FT grid)."""
+    opp = 1 if side == "home" else 0
+    return lambda g, F, S: (g.sum(axis=opp)[masks(g)[0] < 0.5].sum(), 0.0)
+
+
+def _wtn(side):
+    """Win to nil for ``side``: win AND the opponent scores 0 (FT grid)."""
+    if side == "home":
+        return lambda g, F, S: (g[1:, 0].sum(), 0.0)
+    return lambda g, F, S: (g[0, 1:].sum(), 0.0)
+
+
+#: §23.13 (WS9-B/WS9-C) shadow rows: goal-grid ports of the IM pricers onto
+#: the same Dixon-Coles grid / fh_share as the allowed markets. Canonical
+#: order below is the within-fixture tie-break.
+_WS9_SHADOW_ROWS: list[tuple] = [
+    ("tth_o25", "Home O/U", "Over 2.5", "G",
+     ("Home O/U", "total=2.5", "Over 2.5", "Under 2.5"), _team_over("home", 2.5), None),
+    ("tta_o25", "Away O/U", "Over 2.5", "G",
+     ("Away O/U", "total=2.5", "Over 2.5", "Under 2.5"), _team_over("away", 2.5), None),
+    ("ou_1h_o15", "1st Half - Over/Under", "Over 1.5", "G",
+     ("1st Half - Over/Under", "total=1.5", "Over 1.5", "Under 1.5"), _half_over(1.5), None),
+    ("ou_1h_u15", "1st Half - Over/Under", "Under 1.5", "G",
+     ("1st Half - Over/Under", "total=1.5", "Under 1.5", "Over 1.5"), _half_under(1.5), None),
+    ("ou_2h_o15", "2nd Half - Over/Under", "Over 1.5", "G",
+     ("2nd Half - Over/Under", "total=1.5", "Over 1.5", "Under 1.5"),
+     lambda g, F, S: (S[masks(S)[1] > 1.5].sum(), 0.0), None),
+    ("ou_2h_u15", "2nd Half - Over/Under", "Under 1.5", "G",
+     ("2nd Half - Over/Under", "total=1.5", "Under 1.5", "Over 1.5"),
+     lambda g, F, S: (S[masks(S)[1] < 1.5].sum(), 0.0), None),
+    ("tth_1h_o05", "1st Half - Home O/U", "Over 0.5", "G",
+     ("1st Half - Home O/U", "total=0.5", "Over 0.5", "Under 0.5"), _half_team_over("home", 0.5), None),
+    ("tta_1h_o05", "1st Half - Away O/U", "Over 0.5", "G",
+     ("1st Half - Away O/U", "total=0.5", "Over 0.5", "Under 0.5"), _half_team_over("away", 0.5), None),
+    #: Feed vocabulary (verified against the SportyBet catalogue): the book is
+    #: named "Both Halves Over 1.5" and only the 1.5 line is offered, so
+    #: ``bh_o05`` never finds a book and never produces a candidate.
+    ("bh_o05", "Both Halves Over 0.5", "Yes", "G",
+     ("Both Halves Over 0.5", "total=0.5", "Yes", "No"),
+     lambda g, F, S: (F[masks(F)[1] > 0.5].sum() * S[masks(S)[1] > 0.5].sum(), 0.0), None),
+    ("bh_o15", "Both Halves Over 1.5", "Yes", "G",
+     ("Both Halves Over 1.5", "total=1.5", "Yes", "No"),
+     lambda g, F, S: (F[masks(F)[1] > 1.5].sum() * S[masks(S)[1] > 1.5].sum(), 0.0), None),
+    ("bh_u15", "Both Halves Under 1.5", "Yes", "G",
+     ("Both Halves Under 1.5", "total=1.5", "Yes", "No"),
+     lambda g, F, S: ((1 - F[masks(F)[1] > 1.5].sum() * S[masks(S)[1] > 1.5].sum()), 0.0), None),
+    ("wtn_both_h", "Home To Score Both Halves", "Yes", "G",
+     ("Home To Score In Both Halves", "", "Yes", "No"), _team_both_halves("home"), None),
+    ("wtn_both_a", "Away To Score Both Halves", "Yes", "G",
+     ("Away To Score In Both Halves", "", "Yes", "No"), _team_both_halves("away"), None),
+    ("wbh_h", "Home To Win Both Halves", "Yes", "R",
+     ("Home To Win Both Halves", "", "Yes", "No"), _wbh("home"), None),
+    ("wbh_a", "Away To Win Both Halves", "Yes", "R",
+     ("Away To Win Both Halves", "", "Yes", "No"), _wbh("away"), None),
+    #: Highest Scoring Half is a 3-way book ("1st half" / "2nd half" / "Equal");
+    #: ``partner="3WAY"`` de-vigs the whole book, as the 1X2 rows do.
+    ("hsh_1h", "Highest Scoring Half - 1st", "1st half", "R",
+     ("Highest Scoring Half", "", "1st half", "3WAY"), _hsh_1h, None),
+    ("hsh_2h", "Highest Scoring Half - 2nd", "2nd half", "R",
+     ("Highest Scoring Half", "", "2nd half", "3WAY"), _hsh_2h, None),
+    ("hsh_eq", "Highest Scoring Half - Equal", "Equal", "R",
+     ("Highest Scoring Half", "", "Equal", "3WAY"), _hsh_eq, None),
+    ("btts_1h", "1st Half - GG/NG", "Yes", "G",
+     ("1st Half - GG/NG", "", "Yes", "No"),
+     lambda g, F, S: (F[1:, 1:].sum(), 0.0), None),
+    ("btts_2h", "2nd Half - GG/NG", "Yes", "G",
+     ("2nd Half - GG/NG", "", "Yes", "No"),
+     lambda g, F, S: (S[1:, 1:].sum(), 0.0), None),
+    ("cs_h", "Clean Sheet - Home", "Yes", "G",
+     ("Home Team Clean Sheet", "", "Yes", "No"), _cs("home"), None),
+    ("cs_a", "Clean Sheet - Away", "Yes", "G",
+     ("Away Team Clean Sheet", "", "Yes", "No"), _cs("away"), None),
+    ("wtn_h", "Win To Nil - Home", "Yes", "G",
+     ("Home Team to Win to Nil", "", "Yes", "No"), _wtn("home"), None),
+    ("wtn_a", "Win To Nil - Away", "Yes", "G",
+     ("Away Team to Win to Nil", "", "Yes", "No"), _wtn("away"), None),
+    ("btts_no", "GG/NG", "No", "G", ("GG/NG", "", "No", "Yes"), _no_of(_BTTS_YES), None),
+    ("ou_u15", "Over/Under", "Under 1.5", "G",
+     ("Over/Under", "total=1.5", "Under 1.5", "Over 1.5"), _under(1.5), None),
+    ("ou_u25", "Over/Under", "Under 2.5", "G",
+     ("Over/Under", "total=2.5", "Under 2.5", "Over 2.5"), _under(2.5), None),
+    #: §23.13 WS9-B: the Away leg of 1X2 was the one RESULTS row still missing
+    #: (the contract declares `x12_a`; without a row the key was unreachable).
+    ("x12_a", "1X2", "Away", "R", ("1X2", "", "Away", "3WAY"),
+     lambda g, F, S: (p_side(g, "away"), 0), None),
+]
+
+
 # ── universe per profile ─────────────────────────────────────────────────────
 def _seven_live(reference: bool) -> bool:
     """§23 live branch: the normative profile with the ``seven`` switch on.
@@ -782,6 +923,95 @@ def _allowed_ids() -> frozenset:
         return frozenset(ids)
     except (AttributeError, TypeError):
         return frozenset()
+
+
+def _status_from(blk, market_id: str | None) -> str | None:
+    """Contract status for one market id, exact key first then the longest
+    matching family prefix (``cards_ou_o25`` -> ``cards``, ``cor_t_o95`` ->
+    ``cor_t_o``). ``None`` when no key matches."""
+    if not market_id or not isinstance(blk, dict):
+        return None
+    exact = blk.get(market_id)
+    if isinstance(exact, dict) and exact.get("status") in ("live", "shadow", "excluded"):
+        return exact["status"]
+    best_len, best = -1, None
+    for key, cfg in blk.items():
+        if key.startswith("_") or not isinstance(cfg, dict):
+            continue
+        st = cfg.get("status")
+        if st not in ("live", "shadow", "excluded"):
+            continue
+        if market_id.startswith(key) and len(key) > best_len:
+            best_len, best = len(key), st
+    return best
+
+
+def _family_from(blk, market_id: str | None) -> str | None:
+    """Contract key of one market id: exact key first, then the longest family
+    prefix (``cards_ou_o25`` -> ``cards``, ``cor_t_o95`` -> ``cor_t_o``)."""
+    if not market_id or not isinstance(blk, dict):
+        return None
+    if isinstance(blk.get(market_id), dict):
+        return market_id
+    best = None
+    for key, cfg in blk.items():
+        if key.startswith("_") or not isinstance(cfg, dict):
+            continue
+        if market_id.startswith(key) and (best is None or len(key) > len(best)):
+            best = key
+    return best
+
+
+def market_family(market_id: str | None) -> str | None:
+    """§23.13 (WS9-F): the contract market key a concrete id belongs to."""
+    try:
+        blk = METHOD_PARAMS.get("markets") or {}
+    except (AttributeError, TypeError):
+        blk = {}
+    return _family_from(blk, market_id)
+
+
+def _market_status(market_id: str | None) -> str:
+    """§23.13 (WS9-F) rollout status of one market id (pre-WS9 ids default live)."""
+    try:
+        blk = METHOD_PARAMS.get("markets") or {}
+    except (AttributeError, TypeError):
+        blk = {}
+    st = _status_from(blk, market_id)
+    if st is not None:
+        return st
+    if market_id in _allowed_ids():
+        return "live"
+    try:
+        if market_id and any(market_id.startswith(p)
+                             for p in (METHOD_PARAMS.get("allowed_markets") or {}).get("corner_prefixes") or ()):
+            return "live"
+    except (AttributeError, TypeError):
+        pass
+    # Fail closed: an id the contract does not know can never enter a real slip.
+    return "shadow"
+
+
+def market_is_live(market_id: str | None) -> bool:
+    """§23.13 (WS9-F): True when a market may enter real slips (status live)."""
+    return _market_status(market_id) == "live"
+
+
+def market_track(market_id: str | None) -> str:
+    """§23.13 (WS9-F): 'shadow' for shadow-status markets, else 'live'."""
+    return "shadow" if _market_status(market_id) == "shadow" else "live"
+
+
+def _shadow_ids() -> frozenset:
+    """§23.13 (WS9-F) market ids whose contract status is shadow."""
+    try:
+        blk = METHOD_PARAMS.get("markets") or {}
+    except (AttributeError, TypeError):
+        return frozenset()
+    if not isinstance(blk, dict):
+        return frozenset()
+    return frozenset(mid for mid, cfg in blk.items()
+                     if isinstance(cfg, dict) and cfg.get("status") == "shadow")
 
 
 def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict]:
@@ -810,9 +1040,12 @@ def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict
     if _seven_live(reference):
         rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1 draws out (no-op: draws not allowed)
         rows += [row(t) for t in _EXTRA_ROWS] + [row(t) for t in _NORM_ROWS]
+        rows += [row(t) for t in _WS9_SHADOW_ROWS]
         allowed = _allowed_ids()
-        if allowed:
-            rows = [r for r in rows if r["id"] in allowed]
+        shadow = _shadow_ids()
+        if allowed or shadow:
+            keep = set(allowed) | set(shadow)
+            rows = [r for r in rows if r["id"] in keep]
         return rows
     rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1: Draws out, normatively
     rows += [row(t) for t in _EXTRA_ROWS] + [row(CORNERS_ROW)] + [row(t) for t in _NORM_ROWS]
@@ -1026,6 +1259,7 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
                         restricted=r["restricted"], type_key=f"{r['cat']} {r['side']}",
                         cap_type=("Asian Handicap" if r["cat"] == "Asian Handicap"
                                   else f"{r['src'][0]}|{r['src'][1]}"),
+                        track=market_track(r["id"]),
                         **price, p_raw=p_raw, push=push,
                         per_raw={k: v[0] for k, v in per.items()},
                         app=[k for k in per if k not in display_only]))

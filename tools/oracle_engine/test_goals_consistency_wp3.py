@@ -290,4 +290,5 @@ def test_score_fixture_normative_annotates_and_keeps_refused():
     assert MS.CONSISTENCY == "CONSISTENCY" and "CONSISTENCY" in tth["sop_reasons"]
     assert "sop_detail" in tth
     assert all("consistency_ok" not in c and "goal_slip_exclusion" not in c for c in by_id.values())
-    assert "dnb_h" not in by_id          # result markets are outside the live universe (plan §2)
+    assert by_id["dnb_h"]["track"] == "shadow"      # §23.13: result markets are shadow, never live
+    assert MS.market_is_live("dnb_h") is False

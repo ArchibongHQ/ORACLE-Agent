@@ -1,4 +1,4 @@
-"""Offline tests for tools/fetch_results.py (WS2a). The two network wrappers are monkeypatched.
+"""Offline tests for tools/fetch_results.py (WS2a/WS9-E). Every network wrapper is monkeypatched.
 
 Run: py -3 -m pytest tools/test_fetch_results.py -q
 """
@@ -40,6 +40,100 @@ def _patch(monkeypatch, docs: dict[int, dict]):
     monkeypatch.setattr(fr, "_match_info_ids",
                         lambda n: {"home": {"uid": 10, "id": 1}, "away": {"uid": 20, "id": 2}})
     monkeypatch.setattr(fr, "_lastx", lambda uid, tid: docs.get(uid))
+    # Hermetic by default. The WS9-E `match_details` fetch is a THIRD network
+    # call; it must never fire inside a test unless the test asks for it (see
+    # `_match_details`, which overrides this).
+    monkeypatch.setattr(fr, "_match_details_counts", lambda n: None)
+
+
+def _md_doc(corners=(7, 3), corners_1h=(5, 1), cards=(3, 2), cards_1h=(1, 1),
+            yellow=(2, 1), red=(1, 1)):
+    """A canned gismo `match_details` document (the shape `test_scrape_specials.py` pins)."""
+    return {
+        "corners": {"total": {"home": corners[0], "away": corners[1]},
+                    "p1": {"home": corners_1h[0], "away": corners_1h[1]}},
+        "cards": {"total": {"home": cards[0], "away": cards[1]},
+                  "p1": {"home": cards_1h[0], "away": cards_1h[1]},
+                  "yellow": {"home": yellow[0], "away": yellow[1]},
+                  "red": {"home": red[0], "away": red[1]}},
+        "offsides": {"total": {"home": 1, "away": 0}},
+        "fouls": {"total": {"home": 12, "away": 15}},
+        "shots": {"total": {"home": 14, "away": 11}},
+        "sot": {"total": {"home": 6, "away": 6}},
+    }
+
+
+def _match_details(monkeypatch, doc=None, raises=False):
+    """Answer `_match_details_counts` from the scraper's OWN parser, offline.
+
+    `_parse_match_details_counts` and `_fetch_match_details` stay the single
+    definition of the feed (a new copy here would defeat the point), so the
+    canned document goes through the real parser; only the network hop is
+    replaced.
+    """
+    if raises:
+        def boom(n):
+            raise OSError("match_details down")
+        monkeypatch.setattr(fr, "_match_details_counts", boom)
+        return
+    sf = fr._sf()
+    monkeypatch.setattr(
+        fr, "_match_details_counts",
+        lambda n: sf._parse_match_details_counts(doc if doc is not None else _md_doc()),
+    )
+
+
+def test_match_details_counts_round_trip_into_the_recorded_shape(monkeypatch):
+    _patch(monkeypatch, {10: {"matches": [_m(111, 3, 1, 2, 0, (7, 2))]}})
+    _match_details(monkeypatch)
+    blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+    assert c == {"fixtures": 1, "resolved": 1, "unplayed": 0, "errors": 0}
+    r = blob["results"][0]
+    # Cards: yellow + red combined, plus the halves and the colour splits.
+    assert r["cards"] == {"home": 3, "away": 2, "home_1h": 1, "away_1h": 1,
+                          "yellow": {"home": 2, "away": 1}, "red": {"home": 1, "away": 1}}
+    assert r["offsides"] == {"home": 1, "away": 0}
+    assert r["fouls"] == {"home": 12, "away": 15}
+    assert r["shots"] == {"home": 14, "away": 11}
+    assert r["sot"] == {"home": 6, "away": 6}
+    assert r["corners_1h"] == {"home": 5, "away": 1}
+    # FT corners keep coming from the lastx document, not match_details.
+    assert r["corners"] == {"home": 7, "away": 2}
+
+
+def test_match_details_round_trips_into_the_fixture_result(monkeypatch):
+    _patch(monkeypatch, {10: {"matches": [_m(111, 3, 1, 2, 0, (7, 2))]}})
+    _match_details(monkeypatch)
+    blob, _ = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+    r = sd.read_recorded_results(json.loads(json.dumps(blob)))[0]
+    assert r.cards == (3, 2) and r.cards_1h == (1, 1)
+    assert r.yellow == (2, 1) and r.red == (1, 1)
+    assert r.offsides == (1, 0) and r.fouls == (12, 15)
+    assert r.shots == (14, 11) and r.sot == (6, 6)
+    assert r.corners_1h == (5, 1)
+
+
+def test_a_failing_match_details_fetch_leaves_the_fields_absent(monkeypatch, capsys):
+    _patch(monkeypatch, {10: {"matches": [_m(111, 3, 1, 2, 0, (7, 2))]}})
+    _match_details(monkeypatch, raises=True)
+    blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+    # The score is still written, the fixture is not an error, and nothing raised.
+    assert c == {"fixtures": 1, "resolved": 1, "unplayed": 0, "errors": 0}
+    r = blob["results"][0]
+    assert r["home_goals"] == 3 and r["corners"] == {"home": 7, "away": 2}
+    for key in ("cards", "offsides", "fouls", "shots", "sot", "corners_1h"):
+        assert key not in r
+    assert "match_details 111 failed" in capsys.readouterr().err
+
+
+def test_counts_to_recorded_never_zero_fills():
+    assert fr._counts_to_recorded(None) == {}
+    assert fr._counts_to_recorded({}) == {}
+    # FT corners are the lastx document's job; match_details never writes them here.
+    assert fr._counts_to_recorded({"corners": (7, 3)}) == {}
+    # A lone colour split is recorded as a split, not invented into a card count.
+    assert fr._counts_to_recorded({"yellow": (2, 1)}) == {
+        "cards": {"yellow": {"home": 2, "away": 1}}}
 
 
 def test_a_match_found_by_id_gives_ft_ht_corners(monkeypatch):

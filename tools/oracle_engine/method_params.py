@@ -134,9 +134,11 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "sop.season_rates_min_matches": int,
     # §23.13 (2026-10-18.1, PR D WS9-F/WS9-C): the shadow→live catalogue, the
     # promotion bar, and the specials NB pricer thresholds.
+    "markets": dict,
     "markets_promotion.min_n": int,
     "markets_promotion.require_logloss_beats_market": bool,
     "markets_promotion.min_roi": (int, float),
+    "specials.phi_default": dict,
     "specials.cards_referee_weight": (int, float),
     "specials.cards_referee_min_matches": int,
     "specials.min_matches": int,

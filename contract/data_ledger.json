@@ -905,6 +905,12 @@
     "where": "tools/oracle_engine/source_families.py::row_date"
   },
   {
+    "key": "stats.specialsRecent",
+    "source_query": "match_details/{match} (each team's last 10 finished matches, cached forever)",
+    "consumer": ["screen:specials", "analyst"],
+    "where": "tools/oracle_engine/count_slip.py::_sr"
+  },
+  {
     "key": "stats.scoringConceding",
     "source_query": "stats_season_teamscoringconceding/{seasonid}/{uid}/10",
     "consumer": "screen:season_rates",

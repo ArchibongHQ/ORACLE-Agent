@@ -23,10 +23,18 @@ HOW A RESULT IS FOUND (matched by id ONLY, never by team name)
   4. The home team's document is tried first; if it lacks the match the away team's is tried.
   5. Full time comes from `periods.ft` (90 minutes, what the markets settle on), falling back to
      `result`; half time from `periods.p1`.
+  6. §23.13 (WS9-E): the fixture's OWN counts are read from the separate gismo
+     `match_details/<N>` document — cards (FT + 1H, plus the yellow/red splits), offsides,
+     fouls, shots, shots on target and first-half corners — through the parser and the
+     forever-cache `tools/scrape_fixtures.py` already owns (`_fetch_match_details` /
+     `_parse_match_details_counts`). Reusing them keeps ONE definition of that feed. The
+     fetch is non-fatal: if it fails the counts are simply ABSENT (never zero-filled) and
+     the resolved score is still written.
 
 OUTCOME COUNTS: `fixtures` (board records), `resolved` (a played result was emitted), `unplayed`
 (kickoff still in the future, match absent from both docs, or entry has no result: not played /
-postponed), `errors` (match_info or both team documents could not be fetched).
+postponed), `errors` (match_info or both team documents could not be fetched). A `match_details`
+failure is NOT an error: the fixture resolved, so it is `resolved` with those counts absent.
 
 EXIT CODES: 0 on a normal run, even with resolved=0 or gismo unreachable (an empty result set is
 written, but an existing non-empty file is never clobbered by an all-error run). Non-zero (2) only
@@ -136,6 +144,85 @@ def _result_from_match(m: dict) -> Optional[dict]:
     }
 
 
+#: §23.13 (WS9-E) recorded count stats, each written as a `{home, away}` pair.
+#: `cards` is handled separately: it carries the halves and the colour splits.
+_COUNT_STATS = ("offsides", "fouls", "shots", "sot", "corners_1h")
+
+
+def _tup(v: Any) -> Optional[tuple[int, int]]:
+    """`(home, away)` ints from a `(home, away)` sequence, else None."""
+    if isinstance(v, (list, tuple)) and len(v) == 2:
+        h, a = _int(v[0]), _int(v[1])
+        if h is not None and a is not None:
+            return (h, a)
+    return None
+
+
+def _counts_to_recorded(counts: Optional[dict]) -> dict:
+    """Recorded specials fields from `_parse_match_details_counts` output.
+
+    §23.13 WS9-E. `cards` is `{home, away, home_1h, away_1h, yellow, red}` — the
+    card COUNTS are yellow + red combined (a straight red is a card too), and the
+    colour splits are kept so booking points (`10·yellow + 25·red`, computed at
+    GRADING time, `tools/settlement/grading.py`) have their raw inputs. Every
+    other stat is a plain `{home, away}` pair. A stat the feed did not supply is
+    OMITTED, never zero-filled: settlement then reads it as None and reports the
+    market unsettleable rather than grading on a made-up 0.
+    """
+    if not isinstance(counts, dict) or not counts:
+        return {}
+    out: dict = {}
+    yellow, red = _tup(counts.get("yellow")), _tup(counts.get("red"))
+    cards = _tup(counts.get("cards"))
+    if yellow is not None and red is not None:
+        cards = (yellow[0] + red[0], yellow[1] + red[1])
+    if cards is not None or yellow is not None or red is not None:
+        block: dict = {}
+        if cards is not None:
+            block["home"], block["away"] = cards
+        first_half = _tup(counts.get("cards_1h"))
+        if first_half is not None:
+            block["home_1h"], block["away_1h"] = first_half
+        if yellow is not None:
+            block["yellow"] = {"home": yellow[0], "away": yellow[1]}
+        if red is not None:
+            block["red"] = {"home": red[0], "away": red[1]}
+        out["cards"] = block
+    for stat in _COUNT_STATS:
+        pair = _tup(counts.get(stat))
+        if pair is not None:
+            out[stat] = {"home": pair[0], "away": pair[1]}
+    return out
+
+
+def _match_details_counts(n: str) -> Optional[dict]:
+    """Parsed per-match counts from gismo `match_details/<n>`, or None.
+
+    Reuses the scraper's forever-cached fetch (`_fetch_match_details`) and its
+    parser (`_parse_match_details_counts`); neither is duplicated here. The
+    document is keyed by the MATCH id, so nothing but `<n>` is needed (unlike the
+    lastx documents, which are keyed by team).
+    """
+    sf = _sf()
+    return sf._parse_match_details_counts(sf._fetch_match_details(n) or {})
+
+
+def _specials_fields(n: str) -> dict:
+    """Recorded specials fields for match `<n>`, or `{}` on ANY failure.
+
+    Non-fatal by construction, in this file's error style: the score is already
+    resolved and MUST still be written when `match_details` is unreachable or its
+    document is malformed. Such a failure is reported on stderr and is NOT
+    counted as an `errors` fixture — the result itself was not an error — and it
+    never raises.
+    """
+    try:
+        return _counts_to_recorded(_match_details_counts(n))
+    except Exception as e:  # noqa: BLE001 (a counts failure must never lose a score)
+        print(f"[fetch_results] match_details {n} failed: {e}", file=sys.stderr)
+        return {}
+
+
 def _kickoff_in_future(iso: Any, now: datetime) -> bool:
     try:
         dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
@@ -212,6 +299,9 @@ def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tu
         results.append({
             "event_id": eid, "home": rec.get("home"), "away": rec.get("away"), **res,
             "source": SOURCE, "matched_by": "match _id",
+            # §23.13 WS9-E: cards/offsides/fouls/shots/SOT/1H corners. Absent
+            # (never zero-filled) when the match_details fetch failed.
+            **_specials_fields(n),
         })
         counts["resolved"] += 1
     blob = {

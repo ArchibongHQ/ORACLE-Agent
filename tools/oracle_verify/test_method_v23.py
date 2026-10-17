@@ -609,9 +609,10 @@ def test_is_eligible_rules(P):
     assert not slips7.is_eligible(dict(corner, corners_eligible=False), r, P)
 
 
-def test_build_seven_kinds_exactly_seven_and_none_of_the_old(P):
+def test_build_eleven_kinds_exactly_eleven_and_none_of_the_old(P):
     slips, meta = slips7.build_seven([fixture("sr:1", [cand("ou_o25")])], P)
-    assert list(slips) == list(meta) == P["slips"]["kinds"] and len(slips) == 7
+    assert list(slips) == list(meta) == P["slips"]["kinds"] and len(slips) == 11
+    assert set(P["slips"]["kinds"][-4:]) == {"HALVES", "DEFENCE", "RESULTS", "SPECIALS"}
     assert not set(slips) & set(OLD_KINDS)
     assert {k: m["max_legs"] for k, m in meta.items()} == P["slips"]["max_legs"]
     assert {k: m["label"] for k, m in meta.items()} == P["slips"]["labels"]
@@ -1040,11 +1041,12 @@ def test_corner_choice_key_has_no_odds(P):
     assert s20.choose([dict(a, order=0), dict(b, order=1)], True)["g"] == 0.09
 
 
-# --- the seven slips re-derived on the frozen sidecar -----------------------------------------------------
+# --- the eleven slips re-derived on the frozen sidecar ----------------------------------------------------
 
-def test_derive_seven_slips_shape(norm_derived, P):
+def test_derive_eleven_slips_shape(norm_derived, P):
     d = norm_derived
-    assert list(d["slips"]) == list(P["slips"]["kinds"]) and len(d["slips"]) == 7
+    assert list(d["slips"]) == list(P["slips"]["kinds"]) and len(d["slips"]) == 11
+    assert set(d["slips"]) >= {"HALVES", "DEFENCE", "RESULTS", "SPECIALS"}
     assert not set(d["slips"]) & set(OLD_KINDS)
     fx = {r["eventId"]: r for r in d["fixtures"]}
     elite = d["slips"]["ELITE_BANKERS"]
