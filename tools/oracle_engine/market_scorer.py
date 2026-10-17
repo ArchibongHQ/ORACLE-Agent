@@ -797,28 +797,36 @@ def _wbh(side):
     return fn
 
 
-def _hsh_1h(g, F, S):
-    p1 = F[masks(F)[1] > 0].sum()
-    p2 = S[masks(S)[1] > 0].sum()
-    return p1 * (1 - p2), 0.0
+def _half_totals(F) -> "np.ndarray":
+    """Marginal goal-count distribution of one half grid (index = goals)."""
+    tot = masks(F)[1]
+    n = int(tot.max()) + 1
+    return np.array([F[tot == k].sum() for k in range(n)])
 
 
-def _hsh_2h(g, F, S):
-    p1 = F[masks(F)[1] > 0].sum()
-    p2 = S[masks(S)[1] > 0].sum()
-    return p2 * (1 - p1), 0.0
+def _hsh_prob(which: str):
+    """Highest-scoring-half probability over the two independent half grids.
 
-
-def _hsh_eq(g, F, S):
-    p1 = F[masks(F)[1] > 0].sum()
-    p2 = S[masks(S)[1] > 0].sum()
-    return p1 * p2 + (1 - p1) * (1 - p2), 0.0
+    The earlier "has goals" shortcut priced P(1H scores) x P(2H doesn't), which
+    is not the same event as "1H has more goals than 2H". Compare the totals.
+    """
+    def fn(g, F, S):
+        p1, p2 = _half_totals(F), _half_totals(S)
+        if which == "1h":
+            return sum(p1[a] * p2[b] for a in range(len(p1)) for b in range(a)), 0.0
+        if which == "2h":
+            return sum(p1[a] * p2[b] for b in range(len(p2)) for a in range(b)), 0.0
+        return sum(p1[k] * p2[k] for k in range(min(len(p1), len(p2)))), 0.0
+    return fn
 
 
 def _cs(side):
-    """Clean sheet for ``side``: the opponent scores 0 (read off the FT grid)."""
-    opp = 1 if side == "home" else 0
-    return lambda g, F, S: (g.sum(axis=opp)[masks(g)[0] < 0.5].sum(), 0.0)
+    """Clean sheet for ``side``: the OPPONENT scores 0 (FT grid).
+
+    ``cs_h`` = P(away goals = 0) = column 0; ``cs_a`` = P(home goals = 0) = row 0.
+    """
+    return (lambda g, F, S: (g[:, 0].sum(), 0.0)) if side == "home" \
+        else (lambda g, F, S: (g[0, :].sum(), 0.0))
 
 
 def _wtn(side):
@@ -861,7 +869,8 @@ _WS9_SHADOW_ROWS: list[tuple] = [
      lambda g, F, S: (F[masks(F)[1] > 1.5].sum() * S[masks(S)[1] > 1.5].sum(), 0.0), None),
     ("bh_u15", "Both Halves Under 1.5", "Yes", "G",
      ("Both Halves Under 1.5", "total=1.5", "Yes", "No"),
-     lambda g, F, S: ((1 - F[masks(F)[1] > 1.5].sum() * S[masks(S)[1] > 1.5].sum()), 0.0), None),
+     # Both halves under: each half independently fails to reach 2 goals.
+     lambda g, F, S: ((1 - F[masks(F)[1] > 1.5].sum()) * (1 - S[masks(S)[1] > 1.5].sum()), 0.0), None),
     ("wtn_both_h", "Home To Score Both Halves", "Yes", "G",
      ("Home To Score In Both Halves", "", "Yes", "No"), _team_both_halves("home"), None),
     ("wtn_both_a", "Away To Score Both Halves", "Yes", "G",
@@ -873,11 +882,11 @@ _WS9_SHADOW_ROWS: list[tuple] = [
     #: Highest Scoring Half is a 3-way book ("1st half" / "2nd half" / "Equal");
     #: ``partner="3WAY"`` de-vigs the whole book, as the 1X2 rows do.
     ("hsh_1h", "Highest Scoring Half - 1st", "1st half", "R",
-     ("Highest Scoring Half", "", "1st half", "3WAY"), _hsh_1h, None),
+     ("Highest Scoring Half", "", "1st half", "3WAY"), _hsh_prob("1h"), None),
     ("hsh_2h", "Highest Scoring Half - 2nd", "2nd half", "R",
-     ("Highest Scoring Half", "", "2nd half", "3WAY"), _hsh_2h, None),
+     ("Highest Scoring Half", "", "2nd half", "3WAY"), _hsh_prob("2h"), None),
     ("hsh_eq", "Highest Scoring Half - Equal", "Equal", "R",
-     ("Highest Scoring Half", "", "Equal", "3WAY"), _hsh_eq, None),
+     ("Highest Scoring Half", "", "Equal", "3WAY"), _hsh_prob("eq"), None),
     ("btts_1h", "1st Half - GG/NG", "Yes", "G",
      ("1st Half - GG/NG", "", "Yes", "No"),
      lambda g, F, S: (F[1:, 1:].sum(), 0.0), None),

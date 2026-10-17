@@ -112,7 +112,29 @@ def _ev(markets, *, n=10, home_season=None, away_season=None):
 
 
 
-def test_phi_fitted_override_needs_fifty_matches():
+def test_whole_line_under_excludes_the_push_mass():
+    """A whole-line Under must not count the exact hit as a win.
+
+    ``price_count_market`` (specials) and the count-slip path must agree; the
+    first draft's ``1 - over`` counted the push as an Under win.
+    """
+    lam, phi = 3.3, 1.3
+    over, push = C._nb_ou(lam, 3.0, "over", phi)
+    under, push_u = C._nb_ou(lam, 3.0, "under", phi)
+    assert push_u == push
+    assert over + under + push == pytest.approx(1.0, abs=1e-12)
+    p_over, p_push = SP.price_count_market("total", 3.0, "over", lam, 0.0, phi)
+    p_under, _ = SP.price_count_market("total", 3.0, "under", lam, 0.0, phi)
+    assert (over, under, push) == pytest.approx((p_over, p_under, p_push))
+
+
+def test_count_candidate_ev_is_push_aware():
+    """``ev`` = p_win (o-1) - p_loss, with the push refunded (P.pivot)."""
+    c = C._assemble("cards_ou_o35", "Bookings - Over/Under", "total=3.5", "Over 3.5",
+                    1.9, 0.5, 0.5, {"Season": dict(p_raw=0.6, p_vote=0.6, vote="green")},
+                    0.2, 3.0, "over", (0.0, 1.0), None, {}, None)
+    assert c["ev"] == pytest.approx(c["p"] * (1.9 - 1) - (1 - c["p"] - 0.2))
+
     assert SP.phi_for("cards", {"specials_phi": {"cards": {"phi": 1.9, "n": 49}}}) == \
         pytest.approx(1.3)
     assert SP.phi_for("cards", {"specials_phi": {"cards": {"phi": 1.9, "n": 50}}}) == 1.9

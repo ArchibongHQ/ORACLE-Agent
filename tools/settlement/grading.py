@@ -369,7 +369,9 @@ def grade_highest_half(h: int, a: int, want: str, line=None) -> Optional[Outcome
                 return "push"
             return "win" if s1 > s2 else "loss"
         if t1 == t2:
-            return "push"
+            # Highest Scoring Half is a 3-way book with its own Equal outcome
+            # (`hsh_eq`), so a tied split LOSES the 1H leg; it is not a push.
+            return "loss"
         return "win" if t1 > t2 else "loss"
     if w in ("2h", "second", "second_half", "home_2h", "away_2h"):
         if "home" in w or "away" in w:
@@ -380,7 +382,7 @@ def grade_highest_half(h: int, a: int, want: str, line=None) -> Optional[Outcome
                 return "push"
             return "win" if s2 > s1 else "loss"
         if t1 == t2:
-            return "push"
+            return "loss"
         return "win" if t2 > t1 else "loss"
     if w in ("equal", "draw", "tie"):
         return "win" if t1 == t2 else "loss"

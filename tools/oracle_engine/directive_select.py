@@ -105,6 +105,21 @@ CONTRACT_TYPE = {
     "cor75": "corners_over_7_5", "ou_o05": "over05",
     "fh_o05": "fh_over05", "ou_u35": "under35", "ou_u45": "under45",
     "btts_yes": "btts_yes",
+    # §23.13 (WS9-E): the shadow goal-grid ids need a grader vocabulary or the
+    # nightly learning loop reads them as "no contract type" and never settles
+    # them (n stays 0, so the WS9-F promotion bar can never be met).
+    "x12_a": "match_result",
+    "cs_h": "clean_sheet_home", "cs_a": "clean_sheet_away",
+    "wtn_h": "win_to_nil_home", "wtn_a": "win_to_nil_away",
+    "wbh_h": "wbh_home", "wbh_a": "wbh_away",
+    "wtn_both_h": "team_scores_both_halves_home",
+    "wtn_both_a": "team_scores_both_halves_away",
+    "hsh_1h": "hsh_1h", "hsh_2h": "hsh_2h", "hsh_eq": "hsh_equal",
+    "btts_1h": "fh_btts_yes", "btts_2h": "sh_btts_yes",
+    "ou_1h_o15": "fh_over15", "ou_1h_u15": "fh_under15",
+    "ou_2h_o15": "sh_over15", "ou_2h_u15": "sh_under15",
+    "tth_1h_o05": "fh_team_home_over05", "tta_1h_o05": "fh_team_away_over05",
+    "bh_o15": "bh_over15_yes", "bh_u15": "bh_under15_yes",
 }
 
 

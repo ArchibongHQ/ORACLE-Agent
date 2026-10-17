@@ -139,7 +139,45 @@ def test_an_old_recorded_file_settles_exactly_as_before():
     assert sd.settle_leg(_leg("home"), res, NO_QUOTE).outcome == "win"
 
 
-def test_orientation_swap_flips_the_special_counts():
+def test_learning_rows_grade_shadow_specials_and_goal_grid():
+    """The nightly learning loop must settle shadow rows, not just slip legs.
+
+    `build_rows` used to build a `MatchResult` without the match_details counts,
+    and the engine did not stamp a grader type on the goal-grid shadow ids, so
+    every WS9 row was ungraded (n = 0 forever, promotion impossible).
+    """
+    from tools.settlement import learning
+
+    base = dict(odds=2.0, fair=0.5, fair_prop=0.5, p_raw=0.6, p=0.6, push=0.0,
+                ev=0.2, per_family={"Season": {"p_raw": 0.6, "p_debiased": 0.6,
+                                              "vote": "green"}},
+                applicable=["Season"], green=["Season"], opposing=[], selectable=True,
+                restricted=False, side="Yes", cls="G", track="shadow")
+    cands = [
+        dict(base, market_id="cs_h", type_key="Clean Sheet - Home Yes",
+             market_name="Home Team Clean Sheet", specifier="", selection_desc="Yes",
+             book_as={"market_name": "Home Team Clean Sheet", "specifier": "",
+                      "selection_desc": "Yes", "odds": 2.0},
+             contract_market_type="clean_sheet_home"),
+        dict(base, market_id="cards_ou_o35", type_key="Bookings - Over/Under Over 3.5",
+             market_name="Bookings - Over/Under", specifier="total=3.5",
+             selection_desc="Over 3.5", line=3.5, side="Over 3.5", cls="N",
+             book_as={"market_name": "Bookings - Over/Under", "specifier": "total=3.5",
+                      "selection_desc": "Over 3.5", "odds": 2.0},
+             contract_market_type=None),
+    ]
+    method = {"METHOD_VERSION": "2026-10-18.1", "records": [{
+        "eventId": "sr:match:111", "home": "H", "away": "A", "league": "L",
+        "kickoff_utc": "2026-10-15T18:00:00Z", "status": "NO_BET",
+        "candidates": cands, "pick": None, "labels": {}, "dq": {"score": 0.9},
+    }]}
+    rows, summary = learning.build_rows(method, "2026-10-15", recorded=RECORDED)
+    got = {r["market_id"]: r for r in rows}
+    assert got["cs_h"]["market_type"] == "clean_sheet_home"
+    assert got["cs_h"]["outcome"] == 0              # away scored 1 in the 2-1 result
+    assert got["cards_ou_o35"]["market_type"] == "cards_over_3_5"
+    assert got["cards_ou_o35"]["outcome"] == 1      # 3+2 = 5 cards
+
     res = sd.read_recorded_results(RECORDED)[0]
     flipped = sd._orient_to_leg(res, _leg("home", home="A", away="H"))
     assert flipped.cards == (2, 3) and flipped.cards_1h == (1, 1)

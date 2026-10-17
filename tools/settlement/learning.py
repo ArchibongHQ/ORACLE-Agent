@@ -220,7 +220,15 @@ def build_rows(
         mr = grading.MatchResult(
             home_goals=res.home_goals, away_goals=res.away_goals,
             home_goals_ht=res.home_goals_ht, away_goals_ht=res.away_goals_ht,
-            corners=res.corners, shots_on_target=res.shots_on_target, source=res.source,
+            corners=res.corners, shots_on_target=res.shots_on_target,
+            # §23.13 (WS9-E): carry the match_details counts through, or every
+            # specials/half-count shadow row is ungraded ("cards count absent")
+            # and the promotion ledger never accrues n.
+            corners_1h=getattr(res, "corners_1h", None), cards=getattr(res, "cards", None),
+            cards_1h=getattr(res, "cards_1h", None), yellow=getattr(res, "yellow", None),
+            red=getattr(res, "red", None), offsides=getattr(res, "offsides", None),
+            fouls=getattr(res, "fouls", None), shots=getattr(res, "shots", None),
+            sot=getattr(res, "sot", None), source=res.source,
         )
         for cand in cands:
             row = _cand_row(rec, cand, date, method, picks)

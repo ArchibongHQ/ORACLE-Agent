@@ -348,7 +348,7 @@ def _assemble(mid: str, name: str, spec: str, sel: str, odds: float, fair: float
              market_name=name, specifier=spec, selection_desc=sel,
              book_as=dict(market_name=name, specifier=spec, selection_desc=sel, odds=odds),
              odds=odds, fair=fair, fair_prop=fair_prop, p_raw=p_raw, p_vote=p_vote, p=p_val,
-             g=p_vote - fair, ev=p_val * odds - 1, per_group=per, groups=groups,
+             g=p_vote - fair, ev=_push_aware_ev(p_val, push, odds), per_group=per, groups=groups,
              green_groups=green, opposing_groups=[g for g in per if groups[g] == "opposing"],
              group_share=len(green) / len(per), push=push, cls="N", recal_class="N", track=TRACK,
              floor_ok=True, sop_ok=True, sop_reasons=[], sop_detail={"note": "shadow-count"},
@@ -383,12 +383,21 @@ def _benter_c(p: float, fair: float, benter: dict | None):
     return benter_c(p, fair, benter["alpha"], benter["beta"])
 
 
+def _push_aware_ev(p_win: float, p_push: float, odds: float) -> float:
+    """EV per unit stake: win pays odds-1, push refunds, loss costs 1 (P.pivot)."""
+    return p_win * (odds - 1.0) - (1.0 - p_win - p_push)
+
+
 def _nb_ou(lam: float, line: float, side: str, phi: float) -> tuple[float, float]:
     """``(p, push)`` for one count line and one side (whole lines push)."""
     whole = abs(line - round(line)) < 1e-9
     push = SP.nb_pmf(int(round(line)), lam, phi) if whole else 0.0
     over = SP.nb_over(lam, line, phi)
-    return (over if side == "over" else max(0.0, 1 - over)), push
+    # Over excludes the exact-hit mass; Under is the complement of both Over
+    # and the push. Subtracting only ``over`` would count a whole-line push as
+    # an Under win (the same rule as ``specials.price_count_market``).
+    under = max(0.0, 1 - over - push)
+    return (over if side == "over" else under), push
 
 
 def _diff_dist(lh: float, la: float, phi: float) -> tuple[list[float], int]:

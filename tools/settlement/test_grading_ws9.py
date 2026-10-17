@@ -110,6 +110,15 @@ def test_fh_cards_grade_on_cards_1h_and_missing_counts():
     assert "cards" in unsettled_reason("cards_over_4_5", r, 4.5)
 
 
+def test_hsh_tie_loses_the_1h_and_2h_legs_and_wins_equal():
+    # 1H 1-0 (1 goal), 2H 1-0 (1 goal): a tied split. The book has an Equal
+    # outcome, so the 1H/2H legs lose; they never push.
+    split = ((1, 0), (1, 0))
+    assert grade_leg("hsh_1h", _r(home_goals=2, away_goals=0), line=split).outcome == "loss"
+    assert grade_leg("hsh_2h", _r(home_goals=2, away_goals=0), line=split).outcome == "loss"
+    assert grade_leg("hsh_equal", _r(home_goals=2, away_goals=0), line=split).outcome == "win"
+
+
 def test_count_market_type_maps_engine_ids_to_grader_rules():
     from tools.settlement import directive as D
 
