@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { gzipSync } from "node:zlib";
 
 /** [2026-10-03 P0 — engine-merge seam] Which engine decides the board.
  *
@@ -187,6 +195,40 @@ export function sidecarSha256(path: string, root: string): string | undefined {
       .digest("hex");
   } catch {
     return undefined;
+  }
+}
+
+/** [2026-10-17 L1a] Keep a gzipped copy of the exact sidecar bytes the engine reads, plus its
+ *  sha256, as `.tmp/fixtures/archive/sportybet_<date>.json.gz` / `.sha256`. The daily scrape
+ *  overwrites `sportybet_today.json`, which made 10-13..10-15 unreplayable. Copies older than
+ *  `keepDays` are pruned. Never throws: a failed archive is returned as `{ ok: false }` so the
+ *  caller can log it, and never blocks the run. */
+export function archiveSidecar(
+  path: string,
+  root: string,
+  date: string,
+  keepDays = 45
+): { ok: true; gz: string; sha256: string } | { ok: false; reason: string } {
+  try {
+    const bytes = readFileSync(isAbsolute(path) ? path : join(root, path));
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const dir = join(root, ".tmp", "fixtures", "archive");
+    mkdirSync(dir, { recursive: true });
+    const gz = join(dir, `sportybet_${date}.json.gz`);
+    writeFileSync(gz, gzipSync(bytes));
+    writeFileSync(
+      join(dir, `sportybet_${date}.sha256`),
+      `${sha256}
+`
+    );
+    const cutoff = Date.parse(`${date}T00:00:00Z`) - keepDays * 86_400_000;
+    for (const f of readdirSync(dir)) {
+      const m = /^sportybet_(\d{4}-\d{2}-\d{2})\.(json\.gz|sha256)$/.exec(f);
+      if (m && Date.parse(`${m[1]}T00:00:00Z`) < cutoff) unlinkSync(join(dir, f));
+    }
+    return { ok: true, gz, sha256 };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
 }
 

@@ -45,6 +45,7 @@ import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./co
 import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import { applyDualKey, type DualKeyBoardRow, dualKeyLogLine } from "./dualKey.js";
 import {
+  archiveSidecar,
   buildEngineInputs,
   engineBannedEventIds,
   engineOutDir,
@@ -1813,6 +1814,14 @@ export async function runTop39Pipeline(
       CONTRACT_VERSION
     )
   );
+  // [2026-10-17 L1a] Live runs only (a replay already names its frozen sidecar): keep the exact
+  // bytes the engine reads so this day's board can be replayed later.
+  if (opts.sidecarPath == null) {
+    const arch = archiveSidecar(engineSidecarPath, root, date);
+    if (!arch.ok)
+      process.stderr.write(`[pipeline] sidecar archive FAILED — ${arch.reason}
+`);
+  }
   process.stdout.write(
     `[pipeline] engine-mode: ${engineMode.mode} (${engineMode.source})` +
       `${inputsPath ? ` · inputs ${inputsPath}` : " · inputs write failed (python cannot run)"}\n`

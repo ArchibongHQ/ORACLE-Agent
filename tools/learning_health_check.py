@@ -514,6 +514,32 @@ def check_sidecar(root: Path, day: str, now: datetime) -> dict:
     return check(name, "OK", detail)
 
 
+def check_sidecar_archive(root: Path, day: str) -> Optional[dict]:
+    """[2026-10-17 L1a] Is board ``day`` replayable? ``.tmp/fixtures/archive/sportybet_<day>.json.gz``
+    must exist and hash to the ``sidecarSha256`` the engine recorded in ``inputs_<day>.json``.
+    ``None`` (no check) until the archive folder exists, i.e. before the archiver is deployed.
+    WARN only: a missing archive costs a future replay, never a board."""
+    name = "sidecar_archive"
+    arch = root / ".tmp" / "fixtures" / "archive"
+    if not arch.is_dir():
+        return None
+    gz = arch / f"sportybet_{day}.json.gz"
+    if not gz.exists():
+        return check(name, "WARN", f"No archived sidecar for {day}; that board cannot be replayed exactly.",
+                     "Check the worker log for '[pipeline] sidecar archive FAILED'.")
+    side = arch / f"sportybet_{day}.sha256"
+    want = _read_json(root / ".tmp" / "oracle_engine" / f"inputs_{day}.json")
+    want = want.get("sidecarSha256") if isinstance(want, dict) else None
+    try:
+        got = side.read_text(encoding="utf-8").strip()
+    except OSError:
+        return check(name, "WARN", f"{gz.name} has no .sha256 beside it.", "Re-run the pipeline for that date.")
+    if want and want != got:
+        return check(name, "WARN", f"Archived sidecar hash {got[:12]} differs from the engine's recorded {str(want)[:12]}.",
+                     "The sidecar changed between the engine read and the archive; do not trust a replay of this day.")
+    return check(name, "OK", f"Archived sidecar for {day} present" + (" and matches the engine's hash." if want else "."))
+
+
 # ── assembly ─────────────────────────────────────────────────────────────────
 
 def run_checks(root: Path, day: str, now: datetime) -> dict:
@@ -528,6 +554,9 @@ def run_checks(root: Path, day: str, now: datetime) -> dict:
               check_panel(rows)]
     checks += check_worker_log(root, day, now, fixtures)
     checks.append(check_sidecar(root, day, now))
+    arch = check_sidecar_archive(root, day)
+    if arch is not None:
+        checks.append(arch)
     worst = max(SEV[c["status"]] for c in checks)
     status = {0: "OK", 1: "WARN", 2: "FAIL"}[worst]
     return {

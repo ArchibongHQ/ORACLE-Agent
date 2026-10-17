@@ -383,3 +383,19 @@ def test_script_never_writes_into_the_root_when_asked_not_to(tmp_path):
     lh.main(["--root", str(root), "--date", DAY, "--now", NOW.isoformat(), "--no-write"])
     after = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
     assert before == after
+
+
+def test_sidecar_archive_check(tmp_path):
+    """[2026-10-17 L1a] no archive folder -> no check; folder present -> OK / WARN cases."""
+    root = tmp_path / "r"
+    assert lh.check_sidecar_archive(root, DAY) is None
+    arch = root / ".tmp" / "fixtures" / "archive"
+    arch.mkdir(parents=True)
+    assert lh.check_sidecar_archive(root, DAY)["status"] == "WARN"          # folder but no file for DAY
+    (arch / f"sportybet_{DAY}.json.gz").write_bytes(b"x")
+    (arch / f"sportybet_{DAY}.sha256").write_text("abc")
+    assert lh.check_sidecar_archive(root, DAY)["status"] == "OK"            # no recorded hash to compare
+    _w(root / ".tmp" / "oracle_engine" / f"inputs_{DAY}.json", json.dumps({"sidecarSha256": "abc"}))
+    assert lh.check_sidecar_archive(root, DAY)["status"] == "OK"
+    _w(root / ".tmp" / "oracle_engine" / f"inputs_{DAY}.json", json.dumps({"sidecarSha256": "zzz"}))
+    assert lh.check_sidecar_archive(root, DAY)["status"] == "WARN"
