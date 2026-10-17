@@ -1,0 +1,20 @@
+{
+  "home": "Real Betis",
+  "away": "Barcelona",
+  "league": "La Liga",
+  "kickoff": "2026-10-17T16:00Z",
+  "injuries": [
+    "Roony Bardghji (Barcelona) — out, knee injury",
+    "Frenkie de Jong (Barcelona) — minor knee doubt, expected back in squad"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/barcelona/injury-news/injuries-and-suspensions/raphinha-de-jong-updates-barcelona-injury-suspension-list-vs-real-betis_606866.html"
+  ],
+  "confidence": 0.3,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-17T06:47:11.933167+00:00"
+}

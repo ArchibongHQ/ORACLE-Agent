@@ -1,0 +1,15 @@
+{
+  "home": "Venezia",
+  "away": "Napoli",
+  "league": "Serie A",
+  "kickoff": "2026-10-17T13:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-17T06:47:11.933167+00:00"
+}

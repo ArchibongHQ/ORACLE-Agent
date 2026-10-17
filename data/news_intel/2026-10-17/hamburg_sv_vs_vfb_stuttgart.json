@@ -1,0 +1,15 @@
+{
+  "home": "Hamburg SV",
+  "away": "VfB Stuttgart",
+  "league": "Bundesliga",
+  "kickoff": "2026-10-17T13:30Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-17T06:47:11.933167+00:00"
+}

@@ -1,0 +1,15 @@
+{
+  "home": "Brentford",
+  "away": "Liverpool",
+  "league": "Premier League",
+  "kickoff": "2026-10-17T14:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-17T06:47:11.933167+00:00"
+}
