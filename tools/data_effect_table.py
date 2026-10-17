@@ -12,7 +12,7 @@ fixture's ``stats`` come from the new scraper than from the old one?
 
 The engine (analyst off, normative profile) is then run on both with the same pinned clock, and the
 sampled fixtures are compared: families applicable per fixture, INSUFFICIENT_DATA count, and how
-often each Context signal fires.
+many Context signals agree (the family stores the count, not the names).
 
 HONEST LIMIT: when the sidecar is older than the games (the usual case when this is run after the fact),
 gismo's "last matches" documents already contain the fixture's own result, so Recent form/H2H in AFTER
@@ -56,20 +56,18 @@ def _applicable(rec: dict) -> list[str]:
     return out
 
 
-def _context_signals(rec: dict) -> list[str]:
-    ctx = (rec.get("families") or {}).get("Context") or {}
-    sig = ctx.get("signals") if isinstance(ctx, dict) else None
-    if isinstance(sig, dict):
-        return [k for k, v in sig.items() if v]
-    if isinstance(sig, list):
-        return [s.get("name") if isinstance(s, dict) else str(s) for s in sig]
-    return []
+def _context_n(rec: dict) -> int:
+    """How many Context signals agreed (the family records the count, not the names)."""
+    ctx = (rec.get("families") or {}).get("Context")
+    if isinstance(ctx, dict) and ctx.get("applicable") and isinstance(ctx.get("n"), int):
+        return ctx["n"]
+    return 0
 
 
 def summarise(method: dict, ids: set[str]) -> dict:
     recs = [r for r in method.get("records") or [] if r.get("eventId") in ids]
     fam_counts = [len(_applicable(r)) for r in recs]
-    sig = Counter(s for r in recs for s in _context_signals(r) if s)
+    ctx_n = Counter(_context_n(r) for r in recs if _context_n(r))
     status = Counter(r.get("status") for r in recs)
     fam_present = Counter(f for r in recs for f in _applicable(r))
     return {
@@ -78,7 +76,7 @@ def summarise(method: dict, ids: set[str]) -> dict:
         "family_applicable_counts": dict(sorted(fam_present.items())),
         "status": dict(status),
         "insufficient_data": status.get("INSUFFICIENT_DATA", 0),
-        "context_signals_fired": dict(sorted(sig.items())),
+        "context_signals_agreeing": {str(k): v for k, v in sorted(ctx_n.items())},
         "picks": sum(1 for r in recs if r.get("pick")),
     }
 
@@ -98,6 +96,8 @@ def main(argv=None) -> int:
     ap.add_argument("--sidecar", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--n", type=int, default=60)
+    ap.add_argument("--reuse-after", action="store_true",
+                    help="reuse <out-dir>/sidecar_after.json from an earlier run (skip the slow re-fetch)")
     ap.add_argument("--now", default=None, help="pinned clock (default: scraped_at + 5 min)")
     a = ap.parse_args(argv)
 
@@ -114,28 +114,32 @@ def main(argv=None) -> int:
         return 2
     print(f"[data-effect] {len(sample)} sampled fixtures, clock {now_iso}", flush=True)
 
-    import scrape_fixtures as sf
-
-    after = copy.deepcopy(doc)
-    by_id = {e["eventId"]: e for e in after["events"] if e.get("eventId")}
-    fetched = 0
-    for i, eid in enumerate(sample, 1):
-        ev = by_id[eid]
-        try:
-            d = sf._fetch_fixture_detail(eid, ev.get("kickoff_utc"), ev.get("home", ""), ev.get("away", ""))
-        except Exception as exc:  # noqa: BLE001 — one bad fixture must not stop the table
-            print(f"[data-effect] {eid}: {exc}", flush=True)
-            continue
-        if d.get("stats"):
-            ev["stats"] = d["stats"]
-            if d.get("statscoverage"):
-                ev["statscoverage"] = d["statscoverage"]
-            fetched += 1
-        if i % 10 == 0:
-            print(f"[data-effect] fetched {i}/{len(sample)}", flush=True)
     a.out_dir.mkdir(parents=True, exist_ok=True)
     after_path = a.out_dir / "sidecar_after.json"
-    after_path.write_text(json.dumps(after), encoding="utf-8")
+    fetched = None
+    if a.reuse_after and after_path.exists():
+        print("[data-effect] reusing existing sidecar_after.json", flush=True)
+    else:
+        import scrape_fixtures as sf
+
+        after = copy.deepcopy(doc)
+        by_id = {e["eventId"]: e for e in after["events"] if e.get("eventId")}
+        fetched = 0
+        for i, eid in enumerate(sample, 1):
+            ev = by_id[eid]
+            try:
+                d = sf._fetch_fixture_detail(eid, ev.get("kickoff_utc"), ev.get("home", ""), ev.get("away", ""))
+            except Exception as exc:  # noqa: BLE001 — one bad fixture must not stop the table
+                print(f"[data-effect] {eid}: {exc}", flush=True)
+                continue
+            if d.get("stats"):
+                ev["stats"] = d["stats"]
+                if d.get("statscoverage"):
+                    ev["statscoverage"] = d["statscoverage"]
+                fetched += 1
+            if i % 10 == 0:
+                print(f"[data-effect] fetched {i}/{len(sample)}", flush=True)
+        after_path.write_text(json.dumps(after), encoding="utf-8")
 
     ids = set(sample)
     before_m = run_engine(date, a.sidecar, now_iso, a.out_dir / "before")
