@@ -4489,6 +4489,197 @@ def _elevation_m(coords: Optional[tuple[float, float]]) -> Optional[float]:
     return metres
 
 
+# L2: match-day forecast at the REAL stadium (gismo `googlecoords`), from
+# Open-Meteo's keyless forecast API. It feeds ONLY `_parse_conditions(forecast=)`
+# -> `stats.conditions.{wind_kmh,precip_mm,temp_c,weather_code}`, i.e. the
+# votes-only Context / bad-weather Under signal. It is deliberately NOT the
+# legacy ORACLE_FETCH_WEATHER table (TEAM_CITY keyed, default off, and when on it
+# also feeds the TypeScript lambda penalty via fetched.weather): that path and
+# `_load_weather_table` are untouched, and the legacy table wins when it has a block.
+# Live-verified 2026-10-17: hourly=temperature_2m,wind_speed_10m,precipitation,
+# weather_code with start_hour/end_hour (ISO, no seconds) and timezone=UTC returns
+# km/h, mm and WMO codes; an out-of-range hour is HTTP 400 {"error":true,"reason":...}.
+# Flag: ORACLE_FETCH_FORECAST (default on; off/0/false/no skips every call).
+# Cache: .tmp/cache/forecast.json keyed (lat 2dp, lon 2dp, kickoff hour) with a
+# 6 h freshness TTL (a forecast ages, unlike an elevation); same breaker/lock rules
+# as `_elevation_m`: the HTTP call is made OUTSIDE `_FORECAST_LOCK`.
+_FORECAST_PATH = ROOT / ".tmp" / "cache" / "forecast.json"
+_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+_FORECAST_HOURLY = "temperature_2m,wind_speed_10m,precipitation,weather_code"
+_FORECAST_CACHE: Optional[dict] = None
+_FORECAST_LOCK = __import__("threading").Lock()
+_FORECAST_MAX_CONSEC_FAILS = 3
+_FORECAST_FAILED: set = set()
+_FORECAST_STATE = {"consec_fails": 0}
+_FORECAST_TIMEOUT = 6
+_FORECAST_PACE = 0.1  # seconds after each real network call
+_FORECAST_TTL_SEC = 6 * 3600
+_FORECAST_HORIZON_DAYS = 15  # Open-Meteo forecasts reach 16 days; stay inside
+
+
+def _forecast_enabled() -> bool:
+    return os.environ.get("ORACLE_FETCH_FORECAST", "on").strip().lower() not in ("off", "0", "false", "no")
+
+
+def _forecast_kickoff_hour(kickoff_utc) -> Optional[datetime]:
+    """Kickoff floored to the UTC hour, or None when unparseable."""
+    if not isinstance(kickoff_utc, str) or not kickoff_utc.strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(kickoff_utc.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    dt = dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+    return dt.replace(minute=0, second=0, microsecond=0)
+
+
+def _forecast_url(coords: tuple[float, float], hour: datetime) -> str:
+    """Exact query: kickoff hour through kickoff+2 h, UTC (no DST shift)."""
+    fmt = "%Y-%m-%dT%H:%M"
+    return (
+        f"{_FORECAST_URL}?latitude={coords[0]:.4f}&longitude={coords[1]:.4f}"
+        f"&hourly={_FORECAST_HOURLY}"
+        f"&start_hour={hour.strftime(fmt)}&end_hour={(hour + timedelta(hours=2)).strftime(fmt)}"
+        f"&timezone=UTC"
+    )
+
+
+def _parse_forecast(payload, hour: datetime) -> Optional[dict]:
+    """Collapse an Open-Meteo hourly payload to the kickoff window.
+
+    windKph = max wind (km/h) over kickoff..+2 h, precipMm = sum (mm),
+    tempC = value AT the kickoff hour, weatherCode = highest WMO code in the
+    window. None when the kickoff hour is absent or neither wind nor precip is
+    available. Never fabricates a missing value (the key is omitted)."""
+    if not isinstance(payload, dict):
+        return None
+    hourly = payload.get("hourly")
+    if not isinstance(hourly, dict) or not isinstance(hourly.get("time"), list):
+        return None
+    times = hourly["time"]
+    fmt = "%Y-%m-%dT%H:%M"
+    kick = hour.strftime(fmt)
+    if kick not in times:
+        return None
+    window = {(hour + timedelta(hours=i)).strftime(fmt) for i in range(3)}
+
+    def _col(name: str) -> list:
+        col = hourly.get(name)
+        return col if isinstance(col, list) else []
+
+    def _vals(name: str) -> list:
+        col = _col(name)
+        return [
+            col[i] for i, t in enumerate(times)
+            if t in window and i < len(col)
+            and isinstance(col[i], (int, float)) and not isinstance(col[i], bool)
+        ]
+
+    winds, precips, codes = _vals("wind_speed_10m"), _vals("precipitation"), _vals("weather_code")
+    if not winds and not precips:
+        return None
+    out: dict = {"source": "open-meteo", "forHour": kick}
+    if winds:
+        out["windKph"] = round(float(max(winds)), 1)
+    if precips:
+        out["precipMm"] = round(float(sum(precips)), 2)
+    temps = _col("temperature_2m")
+    ki = times.index(kick)
+    if ki < len(temps) and isinstance(temps[ki], (int, float)) and not isinstance(temps[ki], bool):
+        out["tempC"] = round(float(temps[ki]), 1)
+    if codes:
+        out["weatherCode"] = int(max(codes))
+    return out
+
+
+def _load_forecast_cache() -> dict:
+    global _FORECAST_CACHE
+    if _FORECAST_CACHE is None:
+        try:
+            data = json.loads(_FORECAST_PATH.read_text(encoding="utf-8"))
+            _FORECAST_CACHE = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            _FORECAST_CACHE = {}
+    return _FORECAST_CACHE
+
+
+def _save_forecast_cache(cache: dict) -> None:
+    # Drop entries older than a day: the TTL is 6 h, so they can never be a hit.
+    cutoff = time.time() - 86400
+    for k in [k for k, v in cache.items()
+              if not isinstance(v, dict) or not isinstance(v.get("at"), (int, float)) or v["at"] < cutoff]:
+        del cache[k]
+    try:
+        _FORECAST_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _FORECAST_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, _FORECAST_PATH)
+    except OSError:
+        pass  # cache is an optimisation, never fatal
+
+
+def _forecast_for_venue(coords: Optional[tuple[float, float]], kickoff_utc) -> Optional[dict]:
+    """Kickoff-window forecast at a stadium's (lat, lon), or None on ANY failure.
+
+    Returns {"windKph", "precipMm", "tempC", "weatherCode", "source": "open-meteo",
+    "forHour": "<UTC ISO hour>"}. None when the flag is off, coordinates or
+    kickoff are absent/unparseable, the kickoff is beyond the forecast horizon,
+    the API fails, or the kickoff hour is missing. One failure memo per cache key
+    per run; after `_FORECAST_MAX_CONSEC_FAILS` consecutive transport failures
+    the API is treated as down for the run. An HTTP 400 (out-of-range hour) is
+    a per-key answer, not an outage, so it never counts toward the breaker."""
+    if coords is None or not _forecast_enabled():
+        return None
+    hour = _forecast_kickoff_hour(kickoff_utc)
+    if hour is None:
+        return None
+    if hour > datetime.now(timezone.utc) + timedelta(days=_FORECAST_HORIZON_DAYS):
+        return None
+    key = f"{coords[0]:.2f},{coords[1]:.2f},{hour.strftime('%Y-%m-%dT%H')}"
+    with _FORECAST_LOCK:
+        hit = _load_forecast_cache().get(key)
+        if (isinstance(hit, dict) and isinstance(hit.get("at"), (int, float))
+                and time.time() - hit["at"] < _FORECAST_TTL_SEC and isinstance(hit.get("value"), dict)):
+            return dict(hit["value"])
+        if key in _FORECAST_FAILED or _FORECAST_STATE["consec_fails"] >= _FORECAST_MAX_CONSEC_FAILS:
+            return None
+    result: Optional[dict] = None
+    transport_ok = False
+    try:
+        req = urllib.request.Request(_forecast_url(coords, hour), headers={"User-Agent": "oracle-agent/1.0"})
+        with urllib.request.urlopen(req, timeout=_FORECAST_TIMEOUT) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        transport_ok = True
+        result = _parse_forecast(payload, hour)
+    except urllib.error.HTTPError as exc:
+        transport_ok = exc.code == 400  # per-key rejection (e.g. out of range), not an outage
+    except Exception:  # noqa: BLE001 — never fatal to acquisition
+        result = None
+    if _FORECAST_PACE:
+        time.sleep(_FORECAST_PACE)
+    with _FORECAST_LOCK:
+        if transport_ok:
+            _FORECAST_STATE["consec_fails"] = 0
+        else:
+            _FORECAST_STATE["consec_fails"] += 1
+        if result is None:
+            _FORECAST_FAILED.add(key)
+            return None
+        cache = _load_forecast_cache()
+        cache[key] = {"at": time.time(), "value": result}
+        _save_forecast_cache(cache)
+    return dict(result)
+
+
+# WMO weather_code -> the label vocabulary `source_families.conditions_under_vote`
+# (and its verifier twin) already match on ("heavy rain" / "snow" / "storm").
+_WMO_LABELS = {
+    65: "heavy rain", 67: "heavy rain", 82: "heavy rain",
+    71: "snow", 73: "snow", 75: "snow", 77: "snow", 85: "snow", 86: "snow",
+    95: "storm", 96: "storm", 99: "storm",
+}
+
+
 def _parse_conditions(
     mi_data: dict,
     away_coords: Optional[tuple[float, float]] = None,
@@ -4560,6 +4751,11 @@ def _parse_conditions(
             out["weather_code"] = "snow"
         elif has_precip and float(precip) > _ADVERSE_PRECIP_MM:
             out["weather_code"] = "heavy rain"
+        if "weather_code" not in out:
+            # L2: the venue forecast carries the worst WMO code in the kickoff window.
+            wmo = forecast.get("weatherCode")
+            if isinstance(wmo, (int, float)) and not isinstance(wmo, bool) and int(wmo) in _WMO_LABELS:
+                out["weather_code"] = _WMO_LABELS[int(wmo)]
     return out or None
 
 
@@ -5032,7 +5228,8 @@ def _fetch_fixture_detail(
     # temperature, wind from match_info, plus travel distance from the venue to
     # the away team's own home stadium (both googlecoords from gismo stadium
     # objects) and the two stadium elevations (Open-Meteo, cached per venue).
-    # The optional match-day forecast (gated ORACLE_FETCH_WEATHER) adds wind_kmh
+    # The optional match-day forecast (legacy ORACLE_FETCH_WEATHER table, else L2's
+    # Open-Meteo venue forecast under ORACLE_FETCH_FORECAST) adds wind_kmh
     # and the derived weather_code for the totals screens' bad-weather vote.
     away_coords = _coords_from_googlecoords(
         ((away_ti_doc or {}).get("stadium") or {}).get("googlecoords")
@@ -5040,6 +5237,11 @@ def _fetch_fixture_detail(
     venue_coords = _coords_from_googlecoords(
         ((mi_data or {}).get("stadium") or {}).get("googlecoords")
     )
+    # L2: when the legacy table gave nothing, ask Open-Meteo at the real stadium
+    # (ORACLE_FETCH_FORECAST, default on). Feeds only stats.conditions, never the
+    # TS-side fetched.weather lambda penalty.
+    if forecast is None:
+        forecast = _safe(_forecast_for_venue, venue_coords, kickoff_utc)
     conditions = _safe(
         _parse_conditions,
         mi_data,
