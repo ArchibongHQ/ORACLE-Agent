@@ -44,13 +44,22 @@ def test_season_venue_below_min_played(P):
 
 def test_season_venue_does_not_double_count_home_advantage(P):
     sv = _fam(_venue_ev(), P, 1.35)[0]["SeasonVenue"]
-    assert sv["lh"] == pytest.approx(1.492198, abs=1e-6) and sv["la"] == pytest.approx(1.195241, abs=1e-6)
+    assert sv["lh"] == pytest.approx(1.528840, abs=1e-6) and sv["la"] == pytest.approx(1.164704, abs=1e-6)
     assert sv["w"] == pytest.approx(0.45) and sv["n"] == 20
 
 
 def test_season_venue_large_sample_recovers_the_truth(P):
     sv = _fam(_venue_ev(10000, 15000, 12000, 10000, 12000, 15000), P, 1.35)[0]["SeasonVenue"]
     assert sv["lh"] == pytest.approx(1.5432, abs=2e-3) and sv["la"] == pytest.approx(1.1470, abs=2e-3)
+
+
+@pytest.mark.parametrize("n", [3, 8])
+def test_season_venue_keeps_home_advantage_on_small_samples(P, n):
+    # League-average sides with the home edge (1.458 / 1.2555 per game at mu
+    # 1.35): each rate equals its mu*hfa prior, so lh = 1.458 > la = 1.2555.
+    ev = _venue_ev(n, 1.458 * n, 1.2555 * n, n, 1.2555 * n, 1.458 * n)
+    sv = _fam(ev, P, 1.35)[0]["SeasonVenue"]
+    assert sv["lh"] == pytest.approx(1.458, abs=1e-9) and sv["la"] == pytest.approx(1.2555, abs=1e-9)
 
 
 # ── E1 Table venue PPG ───────────────────────────────────────────────────────
@@ -121,7 +130,7 @@ def _shots_ev(gca_h=0.6, gca_a=2.4):
 
 def test_shots_proxy_opponent_defence_and_hfa(P):
     sp = _fam(_shots_ev(), P, 1.35)[0]["ShotsProxy"]
-    assert sp["lh"] == pytest.approx(2.031429, abs=1e-6) and sp["la"] == pytest.approx(0.74, abs=1e-9)
+    assert sp["lh"] == pytest.approx(2.062286, abs=1e-6) and sp["la"] == pytest.approx(0.713, abs=1e-9)
     assert sp["w"] == P["families"]["shots_proxy_weight"] and sp["n"] == 10
 
 

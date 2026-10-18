@@ -12,9 +12,13 @@ actually matters:
 2. **``p_sel``** — a market-anchored probability, ``fair + alpha × (p_vote −
    fair)`` until the owner approves the Benter calibration, then ``c``.
 3. **Growth ``G``** — expected log-growth of a quarter-Kelly stake at the
-   booked odds: ``p·ln(1+f(o−1)) + (1−p−push)·ln(1−f)``.
-4. **Reliability ``r_m``** — the market's settled Brier skill, 1.0 until the
-   promotion ledger has ``n ≥ selection.reliability_min_n``.
+   booked odds. ``p`` is P(win | no refund) (market_scorer divides by 1−push),
+   so ``p_win = p(1−push)``, ``p_loss = (1−p)(1−push)``, a push returns the
+   stake: ``G = p_win·ln(1+f(o−1)) + p_loss·ln(1−f)``, ``EV = p_win(o−1) −
+   p_loss`` (== directive_select's ``p(1−push)o + push − 1``).
+4. **Reliability ``r_m``** — the market's settled Brier skill once
+   ``method_state.market_reliability`` exists. Nothing writes that block yet,
+   so every live call (no ``state`` passed) uses ``r_m = 1.0``.
 
 Singles and the board take the maximum ``G × r_m``; accumulator legs take the
 highest ``p_sel × r_m`` among legs with ``EV(p_sel) ≥ 0``.
@@ -28,16 +32,21 @@ import math
 from typing import Any
 
 from .directive import METHOD_PARAMS
+from .staking import push_aware_kelly
 
 _SEL: dict = METHOD_PARAMS.get("selection") or {}
 _SLIPS: dict = METHOD_PARAMS.get("slips") or {}
 _STATE: dict = {}
+_BENTER: dict = {}
 
 
-def configure(state: dict | None) -> None:
-    """Bind the run's ``method_state`` (the auto-flip reads its backtest block)."""
-    global _STATE
+def configure(state: dict | None, benter: dict | None = None) -> None:
+    """Bind the run's ``method_state`` (the auto-flip reads its backtest block)
+    and the slate's Benter fit (``directive_select.benter_params``; the
+    calibration gate needs ``source == "outcomes"``)."""
+    global _STATE, _BENTER
     _STATE = state if isinstance(state, dict) else {}
+    _BENTER = benter if isinstance(benter, dict) else {}
 
 
 def _f(v: Any, default: float = 0.0) -> float:
@@ -156,11 +165,16 @@ def p_sel(cand: dict, approved: bool | None = None) -> float:
     return min(0.999, max(0.001, p))
 
 def kelly(p: float, push: float = 0.0, odds: float | None = None) -> float:
-    """Full push-aware Kelly fraction (0 when there is no edge)."""
+    """Full push-aware Kelly fraction (0 when there is no edge).
+
+    ``p`` is P(win | no push); the same call as directive_select's stake:
+    ``push_aware_kelly(p(1−push), push, odds)``.
+    """
     o = _f(odds)
     if o <= 1.0:
         return 0.0
-    return max(0.0, (p * o - 1.0 + max(0.0, push)) / (o - 1.0))
+    q = min(1.0, max(0.0, _f(push)))
+    return push_aware_kelly(p * (1.0 - q), q, o)
 
 
 def stake_fraction(p: float, push: float = 0.0, odds: float | None = None) -> float:
@@ -181,14 +195,19 @@ def growth(p: float, push: float = 0.0, odds: float | None = None,
         return 0.0
     if f >= 1.0:
         return float("-inf")
-    p_loss = max(0.0, 1.0 - p - max(0.0, push))
-    return p * math.log(1.0 + f * (o - 1.0)) + p_loss * math.log(1.0 - f)
+    q = min(1.0, max(0.0, _f(push)))
+    p_win, p_loss = p * (1.0 - q), (1.0 - p) * (1.0 - q)   # push: stake back, log term 0
+    return p_win * math.log(1.0 + f * (o - 1.0)) + p_loss * math.log(1.0 - f)
 
 
 def ev(p: float, push: float = 0.0, odds: float | None = None) -> float:
-    """EV per unit stake: win pays odds-1, push refunds, loss costs 1."""
+    """EV per unit stake: win pays odds-1, push refunds, loss costs 1.
+
+    ``p`` is P(win | no push): ``p_win(o−1) − p_loss`` with ``p_win = p(1−push)``.
+    """
     o = _f(odds)
-    return p * (o - 1.0) - max(0.0, 1.0 - p - max(0.0, push))
+    q = min(1.0, max(0.0, _f(push)))
+    return p * (1.0 - q) * (o - 1.0) - (1.0 - p) * (1.0 - q)
 
 
 def reliability(market_id: str | None, state: dict | None = None) -> float:

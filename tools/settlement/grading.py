@@ -119,12 +119,15 @@ class MatchResult:
     corners_1h: Optional[tuple[int, int]] = None
     cards: Optional[tuple[int, int]] = None           # yellow + red, FT
     cards_1h: Optional[tuple[int, int]] = None        # yellow + red, 1H
+    # yellow = cautions EXCLUDING a second yellow (Sportradar type 40); red =
+    # dismissals = straight red (50) + yellow/red (45). A two-yellow sending-off
+    # is therefore 1 yellow + 1 red (2 cards, 35 booking points).
     yellow: Optional[tuple[int, int]] = None
     red: Optional[tuple[int, int]] = None
     offsides: Optional[tuple[int, int]] = None
     fouls: Optional[tuple[int, int]] = None
     shots: Optional[tuple[int, int]] = None           # all shots (on + off + blocked)
-    sot: Optional[tuple[int, int]] = None             # shots on target (alias-tolerant)
+    sot: Optional[tuple[int, int]] = None             # shots on target, match_details (read via _sot_counts)
     source: str = "unknown"
 
     @property
@@ -139,6 +142,17 @@ class MatchResult:
         if self.home_goals_ht is None or self.away_goals_ht is None:
             return None
         return (self.home_goals_ht, self.away_goals_ht)
+
+
+def _sot_counts(result: MatchResult) -> Optional[tuple[int, int]]:
+    """The ONE shots-on-target pair every SOT rule reads.
+
+    `sot` (match_details type 125, written by `fetch_results._counts_to_recorded`)
+    and `shots_on_target` (the match result's `shotsontarget`) are the same stat
+    from two sources; `sot` wins when both exist. Total shots (`shots`) is a
+    different stat and is never substituted for either.
+    """
+    return result.sot if result.sot is not None else result.shots_on_target
 
 
 @dataclass(frozen=True)
@@ -342,6 +356,18 @@ def _split_halves(h: int, a: int, line) -> Optional[tuple[tuple[int, int], tuple
     return (h1, a1), (h2, a2)
 
 
+#: Market stems whose rule needs the (1H, 2H) score split.
+_HALF_SPLIT_PREFIXES = ("wbh_", "hsh_", "team_scores_both_halves_")
+
+
+def _result_split(result: "MatchResult") -> Optional[tuple[tuple[int, int], tuple[int, int]]]:
+    """``((h1, a1), (h2, a2))`` from the MatchResult HT/FT scores, else None."""
+    fh, sh = result.first_half, result.second_half
+    if fh is None or sh is None:
+        return None
+    return fh, sh
+
+
 def grade_win_both_halves(h: int, a: int, side: Literal["home", "away"], line=None) -> Optional[Outcome]:
     """WBH: the side OUTSCORES the opponent in BOTH halves (level either half loses)."""
     halves = _split_halves(h, a, line)
@@ -366,7 +392,7 @@ def grade_highest_half(h: int, a: int, want: str, line=None) -> Optional[Outcome
             s1 = h1 if side == "home" else a1
             s2 = (h - h1) if side == "home" else (a - a1)
             if s1 == s2:
-                return "push"
+                return "loss"  # equal split loses, as match HSH (own Equal outcome)
             return "win" if s1 > s2 else "loss"
         if t1 == t2:
             # Highest Scoring Half is a 3-way book with its own Equal outcome
@@ -379,7 +405,7 @@ def grade_highest_half(h: int, a: int, want: str, line=None) -> Optional[Outcome
             s1 = h1 if side == "home" else a1
             s2 = (h - h1) if side == "home" else (a - a1)
             if s1 == s2:
-                return "push"
+                return "loss"  # equal split loses, as match HSH (own Equal outcome)
             return "win" if s2 > s1 else "loss"
         if t1 == t2:
             return "loss"
@@ -614,6 +640,18 @@ def unsettled_reason(
     base = mt[3:] if mt.startswith(("sh_", "fh_")) else mt
     if mt.startswith(("sh_", "fh_")) and result.second_half is None and result.first_half is None:
         return "half-time score absent — a half-scoped market cannot be graded from the FT score"
+    # [2026-10-18 audit] *_1x2 stems first: the cards/offsides/fouls branch below
+    # demands a count line, which a most-count 1X2 never has.
+    for _p in ("sot_1x2", "shots_1x2", "corners_1x2", "offsides_1x2", "cards_1x2", "fouls_1x2"):
+        if base.startswith(_p):
+            stat = _p.split("_1x2")[0]
+            src = {"sot": _sot_counts(result), "shots": result.shots,
+                   "corners": result.corners_1h if mt.startswith("fh_") else result.corners,
+                   "offsides": result.offsides,
+                   "cards": result.cards, "fouls": result.fouls}[stat]
+            if src is None:
+                return f"{stat} count absent — no match_details for this fixture"
+            return None
     if base.startswith("corners_") and "_1x2" not in base:
         if mt.startswith("fh_") and result.corners_1h is None:
             return "first-half corner count absent — match_details never supplied corners_1h"
@@ -622,8 +660,14 @@ def unsettled_reason(
                     "corner RESULT, and gismo match_get's corner field is unverified")
         return None
     if "sot" in base or base.startswith("shots_"):
-        if result.shots_on_target is None:
-            return "shots-on-target count absent — no result source in this repo carries it"
+        # [2026-10-18 audit] total-shots markets need `shots`; SOT markets need
+        # the SOT pair (`_sot_counts`). The old check demanded shots_on_target for
+        # both, so a match_details-only result could never settle either.
+        if base.startswith("shots_") and "sot" not in base:
+            if result.shots is None:
+                return "total-shots count absent — no match_details for this fixture"
+        elif _sot_counts(result) is None:
+            return "shots-on-target count absent — no match_details / match result carries it"
         return None
     if base.startswith("ah_"):
         parsed = parse_ah_line(base)
@@ -648,8 +692,10 @@ def unsettled_reason(
             return f"count line {ln} is not a whole/half/quarter line — feed bug, refusing to guess"
         return None
     if base.startswith("bookings") or base.startswith("booking_points"):
-        if result.cards is None and (result.yellow is None or result.red is None):
-            return "card counts absent — no match_details for this fixture"
+        if result.yellow is None or result.red is None:
+            # Booking points weight yellows and reds differently, so a colour-blind
+            # card total cannot be converted to points without guessing.
+            return "yellow/red card split absent — booking points cannot be graded from a card total"
         ln = line if line is not None else _count_line(base)
         if ln is None:
             return f"no parseable count line in market type {market_type!r}"
@@ -662,21 +708,14 @@ def unsettled_reason(
         if result.corners is None:
             return "corner count absent — no match_details for this fixture"
         return None
-    if base.startswith(("wbh_", "team_scores_both_halves_")):
-        return None  # the half split rides as `line`; _split_halves validates it
-    if base.startswith("hsh_"):
+    if base.startswith(_HALF_SPLIT_PREFIXES):
+        # The split comes from the result's HT score (else an explicit split `line`).
+        if _result_split(result) is None and _split_halves(result.home_goals, result.away_goals, line) is None:
+            return ("half-time score absent — a both-halves / highest-scoring-half market "
+                    "needs the 1H and 2H goals and cannot be graded from the FT score")
         return None
     if base.startswith(("cs_", "clean_sheet_", "wtn_", "win_to_nil_", "wtts_", "which_team_to_score")):
         return None  # FT goals only, always present
-    for _p in ("sot_1x2", "shots_1x2", "corners_1x2", "offsides_1x2", "cards_1x2", "fouls_1x2"):
-        if base.startswith(_p):
-            stat = _p.split("_1x2")[0]
-            src = {"sot": result.sot or result.shots_on_target, "shots": result.shots,
-                   "corners": result.corners, "offsides": result.offsides,
-                   "cards": result.cards, "fouls": result.fouls}[stat]
-            if src is None:
-                return f"{stat} count absent — no match_details for this fixture"
-            return None
     if base.startswith(("over", "under", "team_")):
         ln = line
         if ln is None:
@@ -756,7 +795,7 @@ def _grade(mt: str, result: MatchResult, line: Optional[float]) -> Optional[Outc
     for _p in ("sot_1x2", "shots_1x2", "corners_1x2", "offsides_1x2", "cards_1x2", "fouls_1x2"):
         if mt.startswith(_p) or mt.startswith("fh_" + _p) or mt.startswith("sh_" + _p):
             stat = _p.split("_1x2")[0]
-            src = {"sot": result.sot or result.shots_on_target, "shots": result.shots,
+            src = {"sot": _sot_counts(result), "shots": result.shots,
                    "corners": result.corners if not mt.startswith("fh_") else result.corners_1h,
                    "offsides": result.offsides, "cards": result.cards, "fouls": result.fouls}[stat]
             if src is None:
@@ -799,6 +838,12 @@ def _grade(mt: str, result: MatchResult, line: Optional[float]) -> Optional[Outc
             (sum(half) > ln) if direction == "over" else (sum(half) < ln) for half in (fh, sh)
         )
         return "win" if holds == (bh.group(3) == "yes") else "loss"
+    if mt.startswith(_HALF_SPLIT_PREFIXES):
+        # [2026-10-18 audit] production passes the candidate's numeric line (None
+        # for these), never a half split: derive the split from the MatchResult HT
+        # score first; an explicit ((h1, a1), (h2, a2)) `line` is the fallback.
+        split = _result_split(result) or line
+        return _grade_full(result.home_goals, result.away_goals, mt, split)
     if mt.startswith("sh_"):
         sh = result.second_half
         return None if sh is None else _grade_full(sh[0], sh[1], mt[3:], line)
@@ -838,11 +883,10 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
             count = counts[0] + counts[1]
         return grade_asian_total(count, ln, side)
     if "sot" in base or base.startswith("shots_"):
-        if result.shots_on_target is None and result.sot is None and result.shots is None:
-            return None
-        # SOT markets read sot (else shots_on_target); total-shots markets read shots.
+        # SOT markets read `_sot_counts` (sot, else shots_on_target); total-shots
+        # markets read `shots` only (never the SOT pair).
         is_total_shots = base.startswith("shots_") and "sot" not in base
-        src = result.shots if is_total_shots else (result.sot or result.shots_on_target)
+        src = result.shots if is_total_shots else _sot_counts(result)
         if src is None:
             return None
         side = "over" if "over" in base else ("under" if "under" in base else None)
@@ -881,14 +925,25 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
                 count = src[0] + src[1]
             return grade_asian_total(count, ln, side)
     if base.startswith("bookings") or base.startswith("booking_points"):
-        # Booking points = 10 x yellow + 25 x red per side (SportyBet rule text).
+        # Booking points = 10 x yellow + 25 x red per side (decision 2026-10-18,
+        # §23.13 WS9-E). Yellow 10 / red 25 and "one player cannot cause more than
+        # 35 booking points" (a second yellow scores 10 + 25, the 2nd yellow itself
+        # is not counted): SportyBet's own Football Markets help article (indexed
+        # text; https://sportybetng.zendesk.com/hc/en-us/articles/360006289097 is
+        # login-gated, so not read verbatim), goal.com
+        # (https://www.goal.com/en-gb/betting/what-are-booking-points-and-how-do-they-work/bltb800276edd4ee1e4)
+        # and Planet Sport (https://planetsport.com/soccer/betting-guides/booking-points-in-football-betting-what-are-they-and-how-do-they-work).
+        # The inputs make that true: `yellow` = Sportradar type 40, which EXCLUDES
+        # the second yellow (checked 2026-10-18 against match_timeline for
+        # 66887092 / 68823386 / 68823400), and `red` = type 50 (straight red) +
+        # type 45 (yellow/red), so a sent-off-on-two-yellows player is 10 + 25 = 35.
+        # Promotion stays on hold (`markets.points.promotion_hold`) until the rule
+        # text is read verbatim. Without the colour split the leg is unsettleable
+        # (never every card counted as 10).
         y, r = result.yellow, result.red
         if y is None or r is None:
-            if result.cards is None:
-                return None
-            pts = (result.cards[0] * 10, result.cards[1] * 10)
-        else:
-            pts = (y[0] * 10 + r[0] * 25, y[1] * 10 + r[1] * 25)
+            return None
+        pts = (y[0] * 10 + r[0] * 25, y[1] * 10 + r[1] * 25)
         side = "over" if "over" in base else ("under" if "under" in base else None)
         if side is None:
             return None

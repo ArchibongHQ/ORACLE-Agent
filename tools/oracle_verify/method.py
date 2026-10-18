@@ -907,7 +907,7 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
                 rates[L] = shrink(rates[L], n_s, prior, F["season_shrink_k"])
     aux["rates"] = rates
 
-    # SeasonVenue (§23.12 E1): own-venue GF/GA shrunk to mu; venue rates already
+    # SeasonVenue (§23.12 E1): own-venue GF/GA shrunk to mu*hfa; venue rates already
     # contain home advantage, so normalise by the venue-adjusted means mu*hfa
     # (lh = Ah*Da/(mu*hfa_h), la = Aa*Dh/(mu*hfa_a)) instead of applying hfa again.
     bh = _g(sh_, "venue", "home") or {}
@@ -916,12 +916,14 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
     if (wiring and nph is not None and npa is not None
             and nph >= F["venue_min_played"] and npa >= F["venue_min_played"]
             and None not in (num(bh.get("gf")), num(bh.get("ga")), num(ba.get("gf")), num(ba.get("ga")))):
-        k = F["season_shrink_k"]
-        Ah = shrink(num(bh["gf"]) / nph, nph, mu, k)
-        Dh = shrink(num(bh["ga"]) / nph, nph, mu, k)
-        Aa = shrink(num(ba["gf"]) / npa, npa, mu, k)
-        Da = shrink(num(ba["ga"]) / npa, npa, mu, k)
-        hfa = F["season_hfa"]
+        k, hfa = F["season_shrink_k"], F["season_hfa"]
+        # Shrink each venue rate to its venue-adjusted mean: home-team goals
+        # (Ah, Da) to mu*hfa_h, away-team goals (Aa, Dh) to mu*hfa_a. Shrinking
+        # to mu reversed home advantage on small samples (audit 2026-10-18).
+        Ah = shrink(num(bh["gf"]) / nph, nph, mu * hfa[0], k)
+        Dh = shrink(num(bh["ga"]) / nph, nph, mu * hfa[1], k)
+        Aa = shrink(num(ba["gf"]) / npa, npa, mu * hfa[1], k)
+        Da = shrink(num(ba["ga"]) / npa, npa, mu * hfa[0], k)
         lh, la = max(floor, Ah * Da / (mu * hfa[0])), max(floor, Aa * Dh / (mu * hfa[1]))
         vcap = F["season_weight_cap_games"] / 2
         fams["SeasonVenue"] = {"lh": lh, "la": la,
@@ -1028,7 +1030,7 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
             fams["Table"] = {"lh": max(tf, (T + sup) / 2), "la": max(tf, (T - sup) / 2),
                              "w": F["table_weight"], "n": fams["Season"]["n"]}
 
-    # ShotsProxy (§23.12 E6): lh = shrink(SoT_h*conv*(GCA_a/mu)*hfa_h, n_h, mu, k),
+    # ShotsProxy (§23.12 E6): lh = shrink(SoT_h*conv*(GCA_a/mu)*hfa_h, n_h, mu*hfa_h, k),
     # la mirrored; conv = stats.league.conversion (league goals / league SoT);
     # GCA = the opponent's goals_conceded_avg. Never xG; not applicable with xG(real).
     lconv = num(_g(ev, "stats", "league", "conversion"))
@@ -1047,8 +1049,9 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
             k, hfa = F["season_shrink_k"], F["season_hfa"]
             rh_ = rows["home"][0] * lconv * (rows["away"][1] / mu) * hfa[0]
             ra_ = rows["away"][0] * lconv * (rows["home"][1] / mu) * hfa[1]
-            fams["ShotsProxy"] = {"lh": max(floor, shrink(rh_, rows["home"][2], mu, k)),
-                                  "la": max(floor, shrink(ra_, rows["away"][2], mu, k)),
+            # shrink target mu*hfa (not mu) keeps a thin sample's home edge (audit 2026-10-18)
+            fams["ShotsProxy"] = {"lh": max(floor, shrink(rh_, rows["home"][2], mu * hfa[0], k)),
+                                  "la": max(floor, shrink(ra_, rows["away"][2], mu * hfa[1], k)),
                                   "w": F["shots_proxy_weight"], "n": min(rows["home"][2], rows["away"][2])}
 
     # §23.12 (WS8): the data-quality reason for each absent family, from the

@@ -353,7 +353,7 @@ def test_quiet_prints_one_summary_line_and_store_aliases(tmp_path, capsys):
     assert settle_daily.main(argv) == 0
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.strip()]
     assert len(lines) == 1
-    assert lines[0].startswith("[settle] 2026-10-09 graded=3 candidates=") and lines[0].endswith("no_result=1")
+    assert lines[0].startswith("[settle] 2026-10-09 graded=3 candidates=") and lines[0].endswith("no_result=1 usable=3")
     assert len(learning.load_outcomes(out)) == 3
     st = tmp_path / "stage" / "method_state.json"
     assert fit.main(["--learning-store", str(out), "--state-out", str(st)]) == 0

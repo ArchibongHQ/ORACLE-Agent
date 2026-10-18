@@ -1471,7 +1471,7 @@ def _run_learning(args: Any, method: dict, date: str, srcs: dict) -> int:
     if args.quiet:
         # [WS2b] One line per run, so a silently empty result source is visible to the worker.
         print(f"[settle] {date} graded={summ['rows']} candidates={summ['candidates']} "
-              f"no_result={summ['fixtures_no_result']}")
+              f"no_result={summ['fixtures_no_result']} usable={summ['graded']}")
     else:
         print(f"[settle] learning {date}: {summ['fixtures']} fixtures, {summ['candidates']} candidates, "
               f"{summ['rows']} rows ({summ['graded']} graded 1/0), no-result skipped "

@@ -8,6 +8,7 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -21,7 +22,8 @@ NOW = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
 
 def _method(*eids: str) -> dict:
     return {"records": [
-        {"eventId": e, "home": f"H{i}", "away": f"A{i}", "kickoff_utc": "2026-10-15T16:45:00Z"}
+        {"eventId": e, "home": f"H{i}", "away": f"A{i}", "kickoff_utc": "2026-10-15T16:45:00Z",
+         "candidates": [{"type_key": "x"}]}
         for i, e in enumerate(eids)
     ]}
 
@@ -227,3 +229,96 @@ def test_main_keeps_earlier_resolved_results(monkeypatch, tmp_path):
     assert fr.main(["--date", "2026-10-15", "--method", str(mp), "--out", str(out)]) == 0
     ids = {r["event_id"] for r in json.loads(out.read_text(encoding="utf-8"))["results"]}
     assert ids == {"sr:match:111", "sr:match:222"}
+
+
+# --- 2026-10-18 audit fixes -------------------------------------------------------------------
+
+def _real_ids(k: int, start: int = 74000000) -> list[str]:
+    return [f"sr:match:{start + i}" for i in range(k)]
+
+
+def test_records_without_candidates_are_skipped(monkeypatch):
+    _patch(monkeypatch, {10: {"matches": [_m(111), _m(222)]}})
+    method = _method("sr:match:111", "sr:match:222")
+    del method["records"][1]["candidates"]
+    blob, c = fr.fetch_results(method, "2026-10-15", NOW)
+    assert [r["event_id"] for r in blob["results"]] == ["sr:match:111"] and c["fixtures"] == 1
+
+
+def test_second_run_resolves_further_ids_instead_of_repeating(monkeypatch, tmp_path):
+    ids = _real_ids(6)
+    mp, out = tmp_path / "m.json", tmp_path / "r.json"
+    mp.write_text(json.dumps(_method(*ids)), encoding="utf-8")
+    all_docs = {10: {"matches": [_m(int(e.rsplit(":", 1)[-1])) for e in ids]}}
+    fetched: list[str] = []
+    _patch(monkeypatch, all_docs)
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: (
+        fetched.append(n), {"home": {"uid": 10, "id": 1}, "away": {"uid": 20, "id": 2}})[1])
+    ticks = iter(range(10_000))
+    monkeypatch.setattr(fr, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda s: None))
+    monkeypatch.setattr(fr, "DEADLINE_SEC", 3.5)       # deadline allows 3 fixtures per run
+    args = ["--date", "2026-10-15", "--method", str(mp), "--out", str(out)]
+    assert fr.main(args) == 0
+    first = json.loads(out.read_text(encoding="utf-8"))
+    assert [r["event_id"] for r in first["results"]] == ids[:3]
+    assert first["header"]["deferred"] == ids[3:]
+    n_first = len(fetched)
+    assert fr.main(args) == 0
+    second = json.loads(out.read_text(encoding="utf-8"))
+    assert {r["event_id"] for r in second["results"]} == set(ids)          # progress: 3 -> 6
+    assert fetched[n_first:] == [e.rsplit(":", 1)[-1] for e in ids[3:]]    # no id re-fetched
+    assert "deferred" not in second["header"]
+
+
+def test_deferred_ids_are_tried_first(monkeypatch):
+    ids = _real_ids(4)
+    order: list[str] = []
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: (order.append(n), None)[1])
+    prior = {"header": {"deferred": [ids[3]]}, "results": []}
+    fr.fetch_results(_method(*ids), "2026-10-15", NOW, prior=prior)
+    assert order[0] == ids[3].rsplit(":", 1)[-1]
+
+
+def test_none_from_match_info_counts_as_outage_via_gismo_doc(monkeypatch):
+    """Production reality: `_sb_get` swallows errors, so `_gismo_doc` returns None, never raises."""
+    monkeypatch.setattr(fr, "_sf", lambda: SimpleNamespace(_gismo_doc=lambda q: None, _SB_PACE=0))
+    seen: list[str] = []
+    real = fr._match_info_ids
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: (seen.append(n), real(n))[1])
+    eids = _real_ids(fr.MAX_CONSECUTIVE_ERRORS + 5)
+    blob, c = fr.fetch_results(_method(*eids), "2026-10-15", NOW)
+    assert len(seen) == fr.MAX_CONSECUTIVE_ERRORS                 # stopped at the threshold
+    assert c["errors"] == len(eids) and blob["results"] == []
+    assert blob["header"]["deferred"] == eids[fr.MAX_CONSECUTIVE_ERRORS:]
+
+
+def test_synthetic_1111_ids_stay_exempt_from_the_outage_stop(monkeypatch):
+    seen: list[str] = []
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: (seen.append(n), None)[1])
+    eids = [f"sr:match:1111{i:04d}" for i in range(fr.MAX_CONSECUTIVE_ERRORS + 3)]
+    fr.fetch_results(_method(*eids), "2026-10-15", NOW)
+    assert len(seen) == len(eids)
+
+
+def _flagged(**flags):
+    m = _m(111, 3, 0)
+    m.update(flags)
+    return m
+
+
+def test_walkover_canceled_postponed_and_abandoned_are_not_graded(monkeypatch):
+    for flags in ({"walkover": True}, {"canceled": True}, {"postponed": 1},
+                  {"status": {"name": "Abandoned"}}, {"status": "cancelled"}):
+        _patch(monkeypatch, {10: {"matches": [_flagged(**flags)]}})
+        blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+        assert blob["results"] == [] and c["unplayed"] == 1 and c["resolved"] == 0, flags
+    _patch(monkeypatch, {10: {"matches": [_flagged(walkover=False, canceled=None)]}})
+    blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+    assert c["resolved"] == 1                                     # falsy flags: a normal result
+
+
+def test_result_without_period_and_without_ft_is_not_used(monkeypatch):
+    m = {"_id": 111, "result": {"home": 3, "away": 0}, "teams": {}}
+    _patch(monkeypatch, {10: {"matches": [m]}})
+    blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
+    assert blob["results"] == [] and c["unplayed"] == 1

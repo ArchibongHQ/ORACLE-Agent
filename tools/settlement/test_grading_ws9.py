@@ -55,11 +55,16 @@ def test_wbh_hsh_team_both_halves():
     assert grade_leg("wbh_home", _r(), line=ht21) is not None
     g = grade_leg("wbh_home", _r(home_goals=2, away_goals=1), line=((1, 0), (1, 1)))
     assert g.outcome == "loss"  # drew the 2H
-    g = grade_leg("wbh_home", _r(home_goals=3, away_goals=1), line=((2, 0), (1, 1)))
+    # The split is read off the result's HT score first (2026-10-18 audit), so
+    # each case carries an HT consistent with its explicit split.
+    g = grade_leg("wbh_home", _r(home_goals=3, away_goals=1, home_goals_ht=2, away_goals_ht=0),
+                  line=((2, 0), (1, 1)))
     assert g.outcome == "loss"
-    g = grade_leg("wbh_home", _r(home_goals=3, away_goals=0), line=((2, 0), (1, 0)))
+    g = grade_leg("wbh_home", _r(home_goals=3, away_goals=0, home_goals_ht=2, away_goals_ht=0),
+                  line=((2, 0), (1, 0)))
     assert g.outcome == "win"
-    g = grade_leg("hsh_1h", _r(home_goals=3, away_goals=1), line=((2, 1), (1, 0)))
+    g = grade_leg("hsh_1h", _r(home_goals=3, away_goals=1, home_goals_ht=2, away_goals_ht=1),
+                  line=((2, 1), (1, 0)))
     assert g.outcome == "win"
     g = grade_leg("hsh_equal", _r(home_goals=2, away_goals=0), line=((1, 0), (1, 0)))
     assert g.outcome == "win"

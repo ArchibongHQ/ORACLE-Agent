@@ -1052,7 +1052,8 @@ def test_shrink_panel_is_absent_without_the_key(board):
 
 def test_card_shows_vote_and_value_probability_and_trust_weight(board17):
     text = _text(board17["html"])
-    assert "sets the green flags and the rank" in text and "sets the edge, the value test and the slips" in text
+    assert "sets the green flags and the rank" in text and "the expected value and the slips)" in text
+    assert "sets the value test, the stakes" not in text and "the value test and the slips" not in text
     assert "Trust in our numbers" in text and "0 means the market price, 1 means our own number" in text
     assert "Veto gap |vote p − fair|" in text
 

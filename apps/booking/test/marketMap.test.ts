@@ -900,3 +900,29 @@ describe("[2026-10-09] slate-shaped labels (label in cat, outcome in side)", () 
     );
   });
 });
+
+describe("mapMarket — count-market refusal guard", () => {
+  it("never routes bookings/offsides/fouls/shots labels to 1X2 or goals markets", () => {
+    for (const [cat, side] of [
+      ["Bookings 1X2", "Home"],
+      ["Offsides 1X2", "Away"],
+      ["Fouls 1X2", "Draw"],
+      ["1st Half - Total Bookings", "Over 1.5"],
+      ["Total Booking Points", "Over 25.5"],
+      ["Shots 1X2", "Home"],
+    ] as const) {
+      const m = mapMarket(cat, side);
+      expect(m?.sportyMarket ?? "").not.toBe("1X2");
+      expect(m?.sportyMarket ?? "").not.toBe("Over/Under");
+      expect(m).toBeNull();
+    }
+  });
+  it("keeps the exact count ladders and Shots on Target bound", () => {
+    expect(mapMarket("Bookings Over/Under", "Over 4.5")?.sportyMarket).toBe(
+      "Bookings - Over/Under"
+    );
+    expect(mapMarket("Shots on Target Over 7.5", null)?.sportyMarket).toBe(
+      "Shots on Target Over/Under"
+    );
+  });
+});

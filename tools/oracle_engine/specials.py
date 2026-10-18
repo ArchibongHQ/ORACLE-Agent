@@ -104,8 +104,12 @@ def count_lambda(for_side: float | None, against_opp: float | None,
 
 def cards_lambda(team_for: float | None, opp_against: float | None, league_mean: float,
                  n: float, referee_rate: float | None = None,
-                 referee_n: int = 0) -> float:
-    """Cards lambda with the referee blend (WS9-C §23.13)."""
+                 referee_n: int = 0, half: bool = False) -> float:
+    """Cards lambda with the referee blend (WS9-C §23.13).
+
+    ``referee_rate`` is the referee's FULL-MATCH cards total: /2 gives a
+    per-team rate, /4 a per-team FIRST-HALF rate (``half=True``), the same
+    50% first-half share the league mean uses (count_slip ``_league_mean``)."""
     base = count_lambda(team_for, opp_against, league_mean, n)
     try:
         w = float(_SPEC.get("cards_referee_weight", 0.35))
@@ -122,7 +126,7 @@ def cards_lambda(team_for: float | None, opp_against: float | None, league_mean:
     if referee_rate is None or rn < need:
         return base
     try:
-        rr = float(referee_rate) / 2.0  # match total -> per-team share
+        rr = float(referee_rate) / (4.0 if half else 2.0)  # match total -> per-team (1H) share
     except (TypeError, ValueError):
         return base
     return (1 - w) * base + w * rr

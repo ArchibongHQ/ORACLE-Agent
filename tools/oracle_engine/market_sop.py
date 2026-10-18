@@ -447,6 +447,40 @@ def _rule_btts(ev: dict) -> str:
     return "pass"
 
 
+def _rule_btts_no(ev: dict) -> str:
+    """``btts_no``: the mirror image of ``_rule_btts`` (audit 2026-10-18).
+
+    The docs (§23.6 / §23.13 WS9-D) define no separate BTTS-No bar, so this is
+    the exact complement of the Yes screen with every rate replaced by
+    ``1 - rate`` and the Yes bars kept: BTTS-No wins when EITHER side blanks,
+    and a side blanks on evidence that it fails to score (``1 - scored_rate``
+    >= ``scored_rate_min``) AND its opponent keeps clean sheets
+    (``1 - conceded_rate`` >= ``conceded_rate_min``). Pass when either blank
+    route clears both bars, fail otherwise; na on short data. No season pooling
+    (§23.12 E2 pools the season block into BTTS-Yes and team Over 0.5 only);
+    the verifier mirror is ``tools/oracle_verify/sop.py``."""
+    if _short(ev):
+        return "na"
+    cfg = (_sop().get("btts") or {})
+    try:
+        smin = float(cfg.get("scored_rate_min", 0.6))
+    except (TypeError, ValueError):
+        smin = 0.6
+    try:
+        cmin = float(cfg.get("conceded_rate_min", 0.6))
+    except (TypeError, ValueError):
+        cmin = 0.6
+    rh, ra = _home_away(ev)
+    if not rh or not ra:
+        return "na"
+    sh, sa, ch, ca = _scored_rate(rh), _scored_rate(ra), _concede_rate(rh), _concede_rate(ra)
+    if None in (sh, sa, ch, ca):
+        return "na"
+    home_blanks = (1 - sh) >= smin and (1 - ca) >= cmin
+    away_blanks = (1 - sa) >= smin and (1 - ch) >= cmin
+    return "pass" if (home_blanks or away_blanks) else "fail"
+
+
 # ── empirical rule ────────────────────────────────────────────────────────────
 
 def _empirical_cfg() -> dict:
@@ -794,11 +828,11 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
         else:
             _apply(_rule_match_over(ev), CONSISTENCY)
     elif mid in ("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"):
-        # §23.13 WS9-D defence: the BTTS form screen for BTTS-No, the
-        # match-over consistency for CS/WTN (a favourite that ships goals
-        # cannot keep a clean sheet).
+        # §23.13 WS9-D defence: the mirrored BTTS form screen for BTTS-No
+        # (``_rule_btts_no``), the match-over consistency for CS/WTN (a
+        # favourite that ships goals cannot keep a clean sheet).
         if mid == "btts_no":
-            _apply(_rule_btts(ev), BTTS_FORM)
+            _apply(_rule_btts_no(ev), BTTS_FORM)
         else:
             _apply(_rule_match_over(ev), CONSISTENCY)
     elif mid in ("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12") or mid.startswith("ah_"):

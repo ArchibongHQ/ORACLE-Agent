@@ -532,8 +532,14 @@ def screen(c, ev, P, now_ts=None) -> dict:
                 reasons.append(CONSISTENCY)
         emp()
     elif mid in ("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"):
-        # §23.13 WS9-D defence: BTTS-No reads the BTTS form screen, CS/WTN the
-        # match-over consistency (a side that ships goals keeps no clean sheet).
+        # §23.13 WS9-D defence: BTTS-No reads the MIRRORED BTTS form screen,
+        # CS/WTN the match-over consistency (a side that ships goals keeps no
+        # clean sheet). Mirror (audit 2026-10-18; the docs define no separate
+        # bar): every Yes rate becomes 1 - rate with the Yes bars kept; pass when
+        # EITHER side blanks = its failed-to-score rate >= scored_rate_min AND the
+        # opponent's clean-sheet rate >= conceded_rate_min. No season pooling
+        # (§23.12 E2 pools into BTTS-Yes / team Over 0.5 only); engine mirror is
+        # tools/oracle_engine/market_sop.py::_rule_btts_no.
         if mid == "btts_no":
             B = S.get("btts") or {}
             try:
@@ -546,7 +552,9 @@ def screen(c, ev, P, now_ts=None) -> dict:
                 c_min = 0.6
             sh, sa = scored_rate(rh), scored_rate(ra)
             ch, ca = conceded_rate(rh), conceded_rate(ra)
-            if not (min(sh, sa) >= s_min and min(ch, ca) >= c_min):
+            home_blanks = (1 - sh) >= s_min and (1 - ca) >= c_min
+            away_blanks = (1 - sa) >= s_min and (1 - ch) >= c_min
+            if not (home_blanks or away_blanks):
                 reasons.append(BTTS_FORM)
         else:
             if not (mt.match_scored_ok(ev, P) and mt.match_concede_ok(ev, P)):
@@ -571,8 +579,12 @@ def screen(c, ev, P, now_ts=None) -> dict:
         if v == "fail":
             reasons.append(GAME_STATE)
         emp()
-    elif (mid or "").startswith(("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cards_",
-                                 "offsides_", "fouls_", "shots_", "sot_", "booking")):
+    elif (mid or "").startswith(("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+                                 "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_",
+                                 "booking")):
+        # cor_1h / points_ match the engine (market_sop.screen) and the
+        # verifier's own SPECIALS slip prefixes (slips7._SPECIALS_PREFIXES):
+        # 1H corner extras and booking points are WS9 specials (§23.13).
         # §23.13 WS9-D specials: the specialsRecent.n gate (na on short data).
         ok, info = specials_ready(ev, P)
         detail["specials"] = info

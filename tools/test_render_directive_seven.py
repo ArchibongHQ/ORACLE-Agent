@@ -618,7 +618,9 @@ def test_h3_the_stake_panel_gives_the_skip_reasons_when_nothing_is_staked():
     skipped = [{"eventId": f"e{i}", "reason": "EV_GATE_NEGATIVE"} for i in range(3)] + [{"eventId": "e9", "reason": "NOT_STRONG"}]
     model["stakes"] = _plan([], skipped)
     t = _text(rd.render_stakes(model))
-    assert "4 skipped: the value of the pick is below the minimum at the real odds (3); the selection is supported, not strong (1)." in t
+    assert ("4 selections have no stake. 3 have a value below 0 at the calibrated price. "
+            "1 has the supported grade, not the strong grade.") in t
+    assert ";" not in t and "pick" not in t.lower()
     assert "The value is in the singles" not in t and "No selection qualifies" not in t
     assert "EV_GATE_NEGATIVE" not in t
     # nothing staked and nothing listed: the old sentence stays
@@ -736,10 +738,11 @@ def test_h9_the_booking_codes_are_the_first_thing_under_the_title(board):
         if s["legs"]:
             assert s["label"] in st
         else:
-            assert f"{s['label']}: no qualifying legs today" in st
+            assert (f"{s['label']}: no qualifying legs today" in st
+                    or f"{s['label']}: awaiting promotion:" in st)
     line = re.search(r'<div class="book-line cell" data-bookslip="ELITE_BANKERS">.*?</div>', strip, re.S).group(0)
     t = _text(line)
-    assert re.search(r"\d+ legs", t) and re.search(r"total odds \d", t) and re.search(r"kick-off \d\d:\d\d to \d\d:\d\d WAT", t)
+    assert re.search(r"\d+ legs?", t) and re.search(r"total odds \d", t) and re.search(r"kick-off \d\d:\d\d to \d\d:\d\d WAT", t)
 
 
 def test_h10_the_mobile_css_has_no_forced_width_and_the_headers_are_sticky():
@@ -901,3 +904,56 @@ def test_themed_slip_waits_while_any_member_market_is_shadow():
     m["markets"]["cards"]["status"] = "live"
     assert rd.slip_is_shadow(m, "SPECIALS") is False    # every member promoted
     assert rd.slip_is_shadow(m, "TOP39") is False       # only themed slips wait
+
+
+def test_skip_text_passes_the_language_gate_for_every_reason_and_count():
+    from ste_tag import tag_document
+    from tools.ste_lint import lint_html
+
+    for reason in rd.SKIP_PLAIN:
+        for n in (1, 3):
+            skipped = [{"eventId": f"e{i}", "reason": reason} for i in range(n)]
+            html = rd._skip_summary(_plan([], skipped))
+            rep = lint_html(tag_document(f"<html><body>{html}</body></html>"))
+            found = [(v.rule, v.message) for v in rep.errors + rep.warnings]
+            assert not found, (reason, n, found[:4])
+    # an unknown reason and the whole panel are clean too
+    model, _ = _model()
+    model["stakes"] = _plan([], [{"eventId": "e1", "reason": "NOPE"}, {"eventId": "e2", "reason": "DAILY_CAP"}])
+    panel = rd.render_stakes(model)
+    assert "2 selections have no stake." in _text(panel)
+    rep = lint_html(tag_document(f"<html><body>{panel}</body></html>"))
+    assert not [(v.rule, v.message) for v in rep.errors], [(v.rule, v.message) for v in rep.errors][:4]
+
+
+def test_ev_gate_skip_says_the_value_is_below_0_at_the_calibrated_price():
+    t = _text(rd._skip_summary(_plan([], [{"eventId": "e1", "reason": "EV_GATE_NEGATIVE"}])))
+    assert "1 selection has no stake. 1 has a value below 0 at the calibrated price." in t
+    assert "minimum" not in t and "real odds" not in t
+
+
+def test_book_now_strip_says_one_in_n_not_p_joint_and_singular_leg(board):
+    strip = rd.render_book_now(board["model"])
+    t = _text(strip)
+    assert "p_joint" not in t and re.search(r"chance all legs win: 1 in [\d,]+", t)
+    one = {"key": "TOP39", "label": "Top 39", "legs": 1, "code": "", "booked_legs": None, "booked_total": None,
+           "total_odds": 1.8, "p_model": 0.5, "one_in_model": 2.0, "note": ""}
+    m = {"slip_rows": [one], "codes": {}, "slips": {"TOP39": []}, "by_event": {}}
+    t1 = _text(rd.render_book_now(m))
+    assert "1 leg" in t1 and "1 legs" not in t1 and "chance all legs win: 1 in 2" in t1
+    m["slip_rows"] = [{**one, "legs": 3, "booked_legs": 1, "p_model": 9.26e-07}]
+    assert "chance all legs win: 1 in 1,079,914" in _text(rd.render_book_now(m))
+
+
+def test_book_now_strip_shows_awaiting_promotion_for_a_shadow_themed_slip():
+    empty = {"key": "SPECIALS", "label": "Specials", "legs": 0, "code": "", "booked_legs": None, "booked_total": None,
+             "total_odds": None, "p_model": None, "one_in_model": None, "note": ""}
+    m = {"slip_rows": [empty, {**empty, "key": "TOP39", "label": "Top 39"}], "codes": {}, "slips": {}, "by_event": {},
+         "markets": {"cards": {"status": "shadow", "slip_eligible": ["SPECIALS"]}},
+         "promotion": {"min_n": 150, "require_logloss_beats_market": True, "min_roi": 0.0},
+         "outcomes": [{"market_id": "cards_ou_o35", "outcome": 1}] * 3}
+    t = _text(rd.render_book_now(m))
+    assert "Specials: awaiting promotion: 3/150 settled" in t
+    assert "Top 39: no qualifying legs today" in t        # not a themed slip: unchanged
+    m["markets"]["cards"]["status"] = "live"               # every member promoted: back to the plain text
+    assert "Specials: no qualifying legs today" in _text(rd.render_book_now(m))

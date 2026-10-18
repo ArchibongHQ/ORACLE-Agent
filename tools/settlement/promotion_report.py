@@ -301,7 +301,7 @@ def promotion_cfg(params: Optional[dict]) -> dict[str, Any]:
 
 
 def market_status(params: Optional[dict]) -> dict[str, dict]:
-    """`{market_id: {status, slip_eligible, excluded_reason}}` from `markets`, skipping the
+    """`{market_id: {status, slip_eligible, excluded_reason, promotion_hold}}` from `markets`, skipping the
     contract's own `_doc` keys. A market absent from the block reports status None."""
     out: dict[str, dict] = {}
     src = (params or {}).get("markets")
@@ -315,6 +315,7 @@ def market_status(params: Optional[dict]) -> dict[str, dict]:
             "status": d.get("status"),
             "slip_eligible": list(d.get("slip_eligible") or []),
             "excluded_reason": d.get("excluded_reason"),
+            "promotion_hold": d.get("promotion_hold"),
         }
     return out
 
@@ -390,6 +391,11 @@ def promotion_verdict(market: str, stats: dict, state: dict, cfg: dict[str, Any]
         reasons.append("no priced rows for ROI")
     elif roi < cfg["min_roi"]:
         reasons.append(f"ROI {100 * roi:+.2f}% < min_roi {100 * cfg['min_roi']:+.2f}%")
+    hold = state.get("promotion_hold")
+    if hold and status != "live":
+        # [2026-10-18 audit] a held market never qualifies, whatever its numbers:
+        # its settlement rule is not confirmed against the bookmaker's text yet.
+        reasons.append(f"promotion hold: {hold}")
     if reasons:
         verdict = ("live but below the bar: " if status == "live" else "does not qualify: ") + "; ".join(reasons)
         return {"qualifies": False, "reasons": reasons, "verdict": verdict}
@@ -413,7 +419,8 @@ def build_report(rows: list[dict], params: Optional[dict] = None, *,
     groups = group_by_market(rows)
     blocks: list[dict] = []
     for mid in sorted(set(states) | set(groups)):
-        st = states.get(mid) or {"status": None, "slip_eligible": [], "excluded_reason": None}
+        st = states.get(mid) or {"status": None, "slip_eligible": [], "excluded_reason": None,
+                                 "promotion_hold": None}
         stats = market_stats(groups.get(mid, []))
         block = {"market": mid, **st, **stats}
         block.update(promotion_verdict(mid, stats, st, cfg))

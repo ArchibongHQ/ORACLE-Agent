@@ -43,7 +43,13 @@ function fakes(
       calls.push({ script, args });
       return over.fail?.(script)
         ? { err: new Error("boom"), stdout: "", stderr: "" }
-        : { err: null, stdout: "ok", stderr: "" };
+        : {
+            err: null,
+            stdout: script.endsWith("settle_daily.py")
+              ? "[settle] 2026-10-09 graded=300 candidates=500 no_result=3"
+              : "ok",
+            stderr: "",
+          };
     },
     ...over,
   };
@@ -141,6 +147,24 @@ describe("runLearningLoop", () => {
     const good = await run("[settle] 2026-10-09 graded=300 candidates=500 no_result=3");
     expect(good.status).toBe("ok");
     expect(parseSettleSummary("nothing here")).toBeNull();
+  });
+  it("is partial (not ok) when settle prints no parseable summary line", async () => {
+    for (const stdout of ["", "ok", "[settle] 2026-10-09 graded=x candidates=y"]) {
+      const logs: string[] = [];
+      const { deps } = fakes({ log: (l) => logs.push(l) });
+      deps.runPython = async (_py, script) => ({
+        err: null,
+        stdout: script.endsWith("settle_daily.py") ? stdout : "ok",
+        stderr: "",
+      });
+      expect(await runLearningLoop(["2026-10-09"], deps)).toBe("partial");
+      expect(logs.join("")).toContain("no parseable summary line");
+    }
+  });
+  it("parses the summary line with the trailing usable= field", () => {
+    expect(
+      parseSettleSummary("[settle] 2026-10-09 graded=40 candidates=50 no_result=3 usable=31")
+    ).toEqual({ graded: 40, candidates: 50 });
   });
   it("is partial (not ok) when the results fetch itself fails, even if settle grades rows", async () => {
     const { deps } = fakes();

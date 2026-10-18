@@ -721,6 +721,17 @@ def _trim_eleven(result: dict, by_id: dict, DS, ev_by_id: dict | None = None) ->
     return out
 
 
+def fixture_cap_audit(slips: dict, cap: int) -> dict:
+    """§23.14 (WS10): ``{cap, max, violations}`` counting DISTINCT slips per
+    fixture — SPECIALS may hold 2 legs of one fixture in one slip."""
+    counts: dict = {}
+    for legs in slips.values():
+        for eid in {leg.get("eventId") for leg in legs}:
+            counts[eid] = counts.get(eid, 0) + 1
+    over = [dict(eventId=eid, slips=n) for eid, n in counts.items() if n > cap]
+    return dict(cap=cap, max=max(counts.values() or [0]), violations=over)
+
+
 def audit_method(result: dict, events: list[dict], profile: str = "normative") -> dict:
     """Audit every pick of a ``run_method`` result IN PLACE (before ``select_board``).
 
@@ -790,13 +801,7 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
     cap_audit = None
     from . import selection_score as SS                 # noqa: PLC0415 - avoid an import cycle at load
     if eleven:
-        cap = SS.max_slips_per_fixture()
-        counts: dict = {}
-        for legs in result["slips"].values():
-            for leg in legs:
-                counts[leg.get("eventId")] = counts.get(leg.get("eventId"), 0) + 1
-        over = [dict(eventId=eid, slips=n) for eid, n in counts.items() if n > cap]
-        cap_audit = dict(cap=cap, max=max(counts.values() or [0]), violations=over)
+        cap_audit = fixture_cap_audit(result["slips"], SS.max_slips_per_fixture())
     result["audit"] = dict(checked=checked, passed=checked - len(failed), failed=failed,
                            slipTrims=trims, fixtureCap=cap_audit)
     return result["audit"]

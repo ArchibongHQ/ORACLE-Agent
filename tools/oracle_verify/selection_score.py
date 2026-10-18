@@ -143,11 +143,20 @@ def p_sel(P, cand, approved=None):
     return min(0.999, max(0.001, p))
 
 
+def _push(push):
+    return min(1.0, max(0.0, _f(push)))
+
+
 def kelly(p, push=0.0, odds=None):
+    """Push-aware Kelly; p = P(win | no push): (p_win(o-1) - p_loss)/(o-1)."""
     o = _f(odds)
     if o <= 1.0:
         return 0.0
-    return max(0.0, (p * o - 1.0 + max(0.0, push)) / (o - 1.0))
+    q = _push(push)
+    p_win, p_loss = p * (1.0 - q), (1.0 - p) * (1.0 - q)
+    if p_win <= 0.0:
+        return 0.0
+    return max(0.0, (p_win * (o - 1.0) - p_loss) / (o - 1.0))
 
 
 def growth(P, p, push=0.0, odds=None):
@@ -160,12 +169,14 @@ def growth(P, p, push=0.0, odds=None):
         return 0.0
     if f >= 1.0:
         return float("-inf")
-    p_loss = max(0.0, 1.0 - p - max(0.0, push))
-    return p * math.log(1.0 + f * (o - 1.0)) + p_loss * math.log(1.0 - f)
+    q = _push(push)
+    p_win, p_loss = p * (1.0 - q), (1.0 - p) * (1.0 - q)
+    return p_win * math.log(1.0 + f * (o - 1.0)) + p_loss * math.log(1.0 - f)
 
 
 def ev(p, push=0.0, odds=None):
-    return p * (_f(odds) - 1.0) - max(0.0, 1.0 - p - max(0.0, push))
+    q = _push(push)
+    return p * (1.0 - q) * (_f(odds) - 1.0) - (1.0 - p) * (1.0 - q)
 
 
 def _tail(r, c):
