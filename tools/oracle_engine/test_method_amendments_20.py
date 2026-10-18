@@ -230,7 +230,12 @@ def test_slip_on_1009(run):
         keys.append(min(k for k, _ in qs))
     assert keys == sorted(keys)
     q = {r["eventId"] for r in run["records"] if any(DS.qualifies(KIND, c, r) for c in r["candidates"])}
-    assert q == {x["eventId"] for x in legs}                                       # fills to whatever qualifies
+    assert {x["eventId"] for x in legs} <= q      # the cap may leave qualifying fixtures out
+    used: dict = {}
+    for slip_legs in run["slips"].values():
+        for x in slip_legs:
+            used[x["eventId"]] = used.get(x["eventId"], 0) + 1
+    assert max(used.values() or [0]) <= METHOD_PARAMS["slips"]["max_slips_per_fixture"]
     m = run["slips_meta"][KIND]
     assert m["legs"] == len(legs) and m["description"] == DS.DESCRIPTIONS[KIND]
     assert m["total_odds"] == pytest.approx(math.prod(x["odds"] for x in legs), rel=1e-12)

@@ -5486,11 +5486,13 @@ def enrich_sportybet_events(
     # kill meant the graceful stop could never fire (observed: "timed out after
     # 1500000ms", acquired:0, no lake write). Keep this < that kill.
     try:
-        ENRICH_BUDGET_SEC = max(
-            60, int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1200"))
-        )
+        _raw_budget = int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1200"))
     except ValueError:
-        ENRICH_BUDGET_SEC = 1200
+        _raw_budget = 1200
+    # [2026-10-19 PR E] `0` means UNBOUNDED, the same convention as
+    # `budget_sec=0`; the old `max(60, ...)` silently turned it into a 60-second
+    # pass (observed: 1 of 964 fixtures enriched, then the daily aborted).
+    ENRICH_BUDGET_SEC = float("inf") if _raw_budget <= 0 else max(60, _raw_budget)
     if budget_sec is not None:
         # [2026-10-12] budget_sec <= 0 = unbounded (the --enrich-missing
         # default): the pass runs to completion and only WATCHDOG_SILENCE
