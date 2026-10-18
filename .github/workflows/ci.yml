@@ -60,8 +60,10 @@ jobs:
       - name: Lint
         run: pnpm turbo run lint
 
+      # The self-hosted runner is 2 cores / 7.8 GB and the live worker is resident.
+      # Concurrent turbo tasks have OOM-killed vitest/build (exit 134); run one at a time.
       - name: Typecheck + test + build (retry-once for I/O flakes)
-        run: pnpm turbo run typecheck test build
+        run: pnpm turbo run typecheck test build --concurrency=1
         env:
           CI: "true" # enables vitest retry:1 from the hardened configs
 
