@@ -39,6 +39,7 @@ from . import market_scorer as MS
 from . import corners_slip as CS
 from . import count_slip as _COUNTS
 from . import directive_slips as DS
+from . import selection_score as SS
 from . import slate_calibration as SC
 from . import source_families as SF
 from .directive import KELLY_CAP, KELLY_MULTIPLIER, METHOD_PARAMS, METHOD_PARAMS_PATH, METHOD_VERSION
@@ -914,10 +915,59 @@ def choose(cands: list[dict], cfg: dict, labels: dict | None = None, rec: dict |
                 detail=f"closest {closest['cat']} {closest['side']}: {', '.join(why)}", closest=closest)
 
 
+def group_n_for(fams: dict | None, groups) -> dict:
+    """``{group: min member-family n}`` for one candidate (§23.14 WS10).
+
+    The sample size behind a group is the WEAKEST applicable member family: a
+    group is green only when every member is, so its evidence is only as deep as
+    the thinnest member. Groups with no family behind them (``Recent10`` corner
+    velocity, ``Season`` on the count pricers) fall back to
+    ``selection.default_n`` in ``selection_score.group_n``.
+    """
+    members = dict(GROUPS)
+    out = {}
+    for g in (groups or {}):
+        ms = members.get(g) or ()
+        ns = []
+        for m in ms:
+            f = (fams or {}).get(m)
+            if isinstance(f, dict) and f.get("n") is not None:
+                try:
+                    ns.append(float(f["n"]))
+                except (TypeError, ValueError):
+                    pass
+        if ns:
+            out[g] = min(ns)
+    return out
+
+
+def attach_group_n(fams: dict | None, cands: list[dict]) -> None:
+    """Stamp ``group_n`` on every candidate before any selection (§23.14 WS10)."""
+    for c in cands:
+        if "groups" in c:
+            c["group_n"] = group_n_for(fams, c.get("groups"))
+
+
 def _choose_seven(cands: list[dict], cfg: dict, labels: dict | None, rec: dict | None) -> dict:
-    """§23 (2026-10-15.1, §7.4) live choice: eligible pool, min by R."""
+    """§23 (2026-10-15.1, §7.4) live choice: eligible pool, min by R.
+
+    §23.14 (2026-10-19.1, WS10): when ``selection.mode == "two_objective"`` the
+    pool is the eligible candidates that pass the weighted-support gate, and the
+    pick maximises expected log-growth ``G × r_m`` (``selection_score``). A
+    candidate with ``G <= 0`` can never be chosen. ``rank_R`` stays the key in
+    ``shadow`` / ``rank_R`` modes, so the live behaviour is unchanged until the
+    owner approves the backtest.
+    """
     r = rec if rec is not None else {"labels": labels or {}, "eventId": "", "dq": None}
     pool = [c for c in cands if is_eligible(c, r)]
+    if pool and SS.two_objective():
+        top = SS.best_fixture(pool, r)
+        if top is not None:
+            tier = "STRONG" if is_strong(top) else "SUPPORTED"
+            top["selection"] = SS.describe(r, top)
+            return dict(pick=top, tier=tier, pivot=None, reason=None, detail=None, closest=None,
+                        selection=top["selection"])
+        pool = []
     if pool:
         scored = sorted(((rank_R(r, c, i), i, c) for i, c in enumerate(pool)), key=lambda x: x[0])
         _, _, top = scored[0]
@@ -1224,11 +1274,16 @@ def _cand_record(c: dict) -> dict:
                         label=f"Asian Handicap {c['side']}") if c["cat"] == "Asian Handicap" else None))
     if "groups" in c:
         out.update(groups=dict(c["groups"]), green_groups=list(c["green_groups"]),
-                   opposing_groups=list(c["opposing_groups"]), group_share=c["group_share"])
+                   opposing_groups=list(c["opposing_groups"]), group_share=c["group_share"],
+                   support=SS.weighted_support(c), p_sel=SS.p_sel(c),
+                   growth=SS.growth(SS.p_sel(c), c.get("push") or 0, c.get("odds")),
+                   r_m=SS.reliability(c.get("market_id")), group_n=dict(c.get("group_n") or {}))
     if "w" in c:                                # §17.1: p / edge above are the VALUE probability p_val
         out.update(p_vote=c["p_vote"], edge_vote=c["edge_vote"], w=c["w"], shrink_class=c["shrink_class"])
     if "dc12_screen" in c:                      # §18.5
         out["dc12_screen"] = c["dc12_screen"]
+    if "selection" in c:                        # §23.14 (WS10) pick stamp
+        out["selection"] = dict(c["selection"])
     if "gate_on" in c:                          # §19.7
         out.update(gate_on=c["gate_on"], edge_val=c.get("edge_val"))
     if "goal_pref" in c:                        # §19.2 / §19.3
@@ -1412,6 +1467,9 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         state, state_sha = load_method_state()
     else:
         state, state_sha = method_state, method_state_sha256
+    # §23.14 WS10: the auto-flip reads method_state.selection_backtest. The
+    # reference profile keeps the pre-plan behaviour and never binds it.
+    SS.configure(None if cfg["reference"] else state)
     display_only = set(cfg["display_only"])
     if not cfg["reference"] and h2h_dropped(state):
         display_only.add(SF.H2H)
@@ -1754,6 +1812,11 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                 "pivots": 0}
 
     census = _fresh_census()
+    # §23.14 (2026-10-19.1, WS10): stamp every candidate's group sample size
+    # before the first selection, then attach the shadow alternative after the
+    # real pick so the census can compare rank_R with the two-objective key.
+    for rec, _ev, fams in pre:
+        attach_group_n(fams, rec.get("_cands") or [])
     for rec, ev, fams in pre:
         _settle(rec, ev, fams, census)
     analyst_out = {"status": "off", "reviewed": 0, "verdicts": {}}
@@ -1786,6 +1849,25 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         if rec["no_bet"] and rec["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA",
                                                          "DATA_ENTITY_MISMATCH"):
             census[rec["no_bet"]["reason"]] += 1
+    if seven:
+        # §23.14 (WS10): the shadow alternative, logged next to the real pick so
+        # the backfill backtest can compare rank_R with the two-objective key
+        # without changing a single live pick (selection.mode = shadow).
+        same = differ = none = 0
+        for rec, _ev, _fams in pre:
+            pool = [c for c in rec.get("_cands") or [] if is_eligible(c, rec)]
+            alt = SS.best_fixture(pool, rec)
+            pk = rec.get("pick")
+            if alt is None:
+                none += 1
+                rec["selection_shadow"] = dict(mode=SS.mode(), choice=None)
+                continue
+            rec["selection_shadow"] = SS.describe(rec, alt)
+            if pk is not None and rec["selection_shadow"]["type_key"] == pk.get("type_key"):
+                same += 1
+            elif pk is not None:
+                differ += 1
+        census["selection"] = dict(mode=SS.mode(), same=same, differ=differ, none=none)
     if seven:
         # §23 (E7): SOP screens that raised (pass-through, counted per run).
         census["sop_errors"] = sum(1 for rec in records for c in rec.get("_cands") or []

@@ -83,7 +83,7 @@ FIVE_AWAY = rows([(1, 2)] * 5, "away")
 # --- version / contract shape --------------------------------------------------------------------
 
 def test_version_and_contract_shape(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-18.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.1"
     assert "slips7" not in P  # renamed to `slips` in the contract
     assert P["slips"]["kinds"] == ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER",
                                    "MORNING_KO", "EVENING_KO", "HALVES", "DEFENCE", "RESULTS", "SPECIALS"]
@@ -671,12 +671,14 @@ def test_elite_exclusion_thin_cup_downgrade_use_widened_patterns(P):
 
 
 def test_market_sets_cup_rules_and_one_leg_per_fixture_per_slip(P):
-    both = fixture("both", [cand("ou_o25", fair=0.62, order=0), cand("btts_yes", fair=0.60, order=1)])
-    corner = fixture("cor", [cand("cor_t_o95", order=0), cand("cor_h_o35", fair=0.58, order=1)])
-    cup = fixture("cup", [cand("ou_o25"), ], league="FA Cup", cup=True)
-    cup_btts = fixture("cup2", [cand("btts_yes")], league="FA Cup", cup=True)
+    both = fixture("both", [cand("ou_o25", fair=0.62, pv=0.66, order=0), cand("btts_yes", fair=0.60, pv=0.66, order=1)],
+                   ko="2026-10-15T09:00:00Z")
+    corner = fixture("cor", [cand("cor_t_o95", order=0), cand("cor_h_o35", fair=0.58, order=1)],
+                     ko="2026-10-15T09:00:00Z")
+    cup = fixture("cup", [cand("ou_o25"), ], league="FA Cup", cup=True, ko="2026-10-15T09:00:00Z")
+    cup_btts = fixture("cup2", [cand("btts_yes")], league="FA Cup", cup=True, ko="2026-10-15T09:00:00Z")
     slips, _ = slips7.build_seven([both, corner, cup, cup_btts], P)
-    assert ids_of(slips, "BTTS_GG") == ["both", "cup2"]                 # btts_yes only; cup NOT excluded (btts_gg false)
+    assert sorted(ids_of(slips, "BTTS_GG")) == ["both", "cup2"]           # btts_yes only; cup NOT excluded (btts_gg false)
     assert ids_of(slips, "GOALS_ONLY") == ["both"]                      # goal_ids only (no btts, no corners); cup excluded
     assert ids_of(slips, "CORNERS_OVER") == ["cor"]
     assert slips["CORNERS_OVER"][0]["market_id"] == "cor_h_o35"         # best corner by R (bigger edge) - one leg per fixture
@@ -686,7 +688,7 @@ def test_market_sets_cup_rules_and_one_leg_per_fixture_per_slip(P):
     Q["slips"]["goals"]["exclude_cup"] = False
     Q["slips"]["btts_gg"]["exclude_cup"] = True
     s2, _ = slips7.build_seven([both, corner, cup, cup_btts], Q)
-    assert ids_of(s2, "GOALS_ONLY") == ["both", "cup"] and ids_of(s2, "BTTS_GG") == ["both"]
+    assert sorted(ids_of(s2, "GOALS_ONLY")) == ["both", "cup"] and sorted(ids_of(s2, "BTTS_GG")) == ["both"]
 
 
 @pytest.mark.parametrize("ko,morning,evening", [
@@ -716,7 +718,7 @@ def test_kickoff_windows_come_from_params(P):
 def test_analyst_veto_removes_leg_and_next_candidate_takes_the_slot(P):
     vetoed = cand("ou_o25", fair=0.60, analyst={"action": "VETO", "reason": "dead rubber"}, order=0)
     next_best = cand("ou_o15", fair=0.64, order=1)
-    slips, _ = slips7.build_seven([fixture("sr:1", [vetoed, next_best])], P)
+    slips, _ = slips7.build_seven([fixture("sr:1", [vetoed, next_best], ko="2026-10-15T09:00:00Z")], P)
     for kind in ("TOP39", "GOALS_ONLY", "ELITE_BANKERS"):
         assert [x["type_key"] for x in slips[kind]] == [next_best["type_key"]]
     assert all(x["type_key"] != vetoed["type_key"] for legs in slips.values() for x in legs)

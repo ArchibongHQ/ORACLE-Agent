@@ -61,7 +61,7 @@ def status_of(P, events, profile="normative"):
 # --- version / contract -----------------------------------------------------------------------
 
 def test_version_and_new_contract_keys(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-18.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.1"
     assert P["minimums"]["season_games_min"] == 5 and P["minimums"]["season_required"] is False
     assert P["gates"]["supported_min_green"] == 2 and P["benter"]["ev_gate_picks"] is True
     assert P["data_hygiene"]["recent_max_age_days"] == 120 and P["data_hygiene"]["block_entity_mismatch"] is True

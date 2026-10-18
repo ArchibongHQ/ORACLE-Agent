@@ -1435,6 +1435,9 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     prof = resolve_profile(P, profile)
     seven = bool(prof.get("seven"))
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
+    # §23.14 WS10: the verifier's auto-flip reads the same backtest block.
+    from .selection_score import configure as _sel_configure  # noqa: PLC0415 - leaf module
+    _sel_configure(state)
     disp, h2h_drop = display_only_families(P, prof, state)
     now = parse_iso(now_iso)
     now_ts = now.timestamp()
@@ -1636,6 +1639,12 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         c["selectable"] = o["selectable"]
         c["offset"] = o["offset"]
         finish_candidate(c, P, prof, fns.get(c["rcls"]), bent, shr)
+    # §23.14 (2026-10-19.1, WS10): stamp the sample size behind every group so
+    # the verifier's selection_score twin reads the same n as the engine.
+    from .selection_score import group_n_for  # noqa: PLC0415 - leaf module
+    for r in analysed:
+        for c in r.get("cands") or []:
+            c["group_n"] = group_n_for(P, r.get("fams"), c.get("groups"))
 
     # labels, DQ, priority (§2.5, §9.5, §9.6); goal-rich labels were set before
     # scoring. The seven path's provisional slips (analyst shortlist) and

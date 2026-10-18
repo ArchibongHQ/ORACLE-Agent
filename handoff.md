@@ -1,3 +1,47 @@
+# SESSION — 2026-10-19.1: PR E / WS10 SELECTION SCORE + EXPOSURE CAP
+
+**Branch `feature/selection-score-exposure-cap` (worktree `wt-e`), stacked on PR D (#197).**
+METHOD_VERSION `2026-10-19.1`. Owner decision 2026-10-19: `selection.mode` stays `"shadow"` but
+**auto-flips** when `method_state.selection_backtest = {approved, n, logloss_gain, roi}` clears
+`selection.auto_flip_min_{n,logloss_gain,roi}`; until then `rank_R` decides the live board and every
+analysed record carries `selection_shadow` plus `census.selection.{same,differ,none}`. The 3-slip
+fixture exposure cap is **live in shadow mode** (a risk rule, not a model change).
+
+**Shipped:** `selection_score.py` — weighted support (`quality × n/(n+n_k)`, `n` = weakest applicable
+member family), market-anchored `p_sel = fair + 0.5(p_vote − fair)` (or `c` once approved),
+push-aware quarter-Kelly growth `G × r_m`, accumulator legs by `p_sel × r_m` with `EV ≥ 0`,
+deterministic `rank_R` tie-breaks; `r_m` reads `method_state.market_reliability` once `n ≥ 150`.
+`directive_select._choose_seven` uses `G × r_m` in two_objective mode; `directive_slips` builds the
+11 slips in `slips.fill_priority` order under `slips.max_slips_per_fixture = 3`; `directive_audit`
+recomputes the cap; the renderer shows `p_joint` + joint odds on every slip's Book-now line.
+The verifier twin (`tools/oracle_verify/selection_score.py`) mirrors every formula and rebuilds the
+same slips; `leg_record` carries `p_sel` so `p_joint` is the calibrated joint chance.
+
+**Replay (10-15 method output, selection re-run only, cap live in both):** shadow 125 legs, median
+leg p 0.6609, 91.2% of legs > 0.50; two_objective 78 legs, median leg p 0.7209, 100% of legs > 0.50;
+21 picks unchanged, 6 changed, 104 NO_BET (support/G gate). No fixture appears in more than 3 slips
+in either run.
+
+**Owner checkpoint (still open):** approve or reject the two_objective replay before the mode flips.
+The gate is a replay on backfilled graded history (WS2d), not this synthetic re-run.
+
+**Evidence:** engine 2,403 passed, 1 xfailed; verifier 1,495 passed; settlement 375 passed, 2 skipped;
+renderer 134 passed, 3 skipped; targeted selection/cap/parity 24 passed.
+`test_reproduce_20261009.py` 7/7: the reference replay is byte-identical.
+
+**Live scrape finding (2026-10-18):** the first full scrape returned 964 SportyBet events but enriched
+only 1/964 because `ORACLE_ENRICH_BUDGET_SEC=0` was clamped to 60 seconds; `0` now means unbounded
+(matching `budget_sec=0`), with a regression test. The real `match_details` doc stores counts under
+`values.{id}.{name,value}`; the first WS9-A parser read a synthetic `corners.total` shape and returned
+None on every real match, so `specialsRecent` could never populate. Both shapes are parsed now.
+
+**Live probe after the parser fix (MLS, sr:match:66299690, n=10):** `specialsRecent.home.for` =
+corners 4.8, cards 1.9, offsides 1.9, fouls 7.6, shots 8.1, SOT 5.0. `score_counts` emits 32 cards,
+2 offsides, 10 booking-points, 42 shots and 20 SOT shadow candidates beside the corner extras. The
+963-fixture top-up is running; the partial sidecar already has 399 enriched / 242 with specialsRecent.
+Re-run the engine smoke when it finishes.
+
+
 # SESSION — 2026-10-18.1: PR D / WS9 MARKET EXPANSION (shadow rollout, 11 slips)
 
 **Branch `feature/market-expansion-takeover` (worktree `wt-d`).** METHOD_VERSION

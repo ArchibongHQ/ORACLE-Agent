@@ -196,6 +196,29 @@ def test_unbounded_budget_runs_to_completion(monkeypatch):
     assert sum(1 for r in out if r.get("odds") is not None) == 20
 
 
+def test_env_zero_budget_is_unbounded(monkeypatch):
+    """ORACLE_ENRICH_BUDGET_SEC=0 must mean unbounded, like budget_sec=0.
+
+    The old ``max(60, int(env))`` turned 0 into a 60-second pass; the live
+    10-18 scrape enriched 1 of 964 fixtures and aborted.
+    """
+    for name in ("_load_xg_table", "_load_availability_table", "_load_referee_assignments_table",
+                 "_load_injuries_table"):
+        monkeypatch.setattr(sf, name, lambda *a, **k: {})
+    monkeypatch.setattr(sf, "_load_weather_table", lambda events: {})
+    monkeypatch.setattr(sf, "_load_referee_cards_table", lambda: ({}, {}))
+    monkeypatch.setattr(sf.dns_bootstrap, "ensure", lambda hosts: None)
+    monkeypatch.setattr(sf, "write_sportybet_sidecar", lambda *a, **k: None)
+    monkeypatch.setattr(sf, "apply_xg_proxy", lambda row: None)
+    monkeypatch.setenv("ORACLE_ENRICH_BUDGET_SEC", "0")
+    monkeypatch.setattr(sf, "_fetch_fixture_detail",
+                        lambda eid, *a, **kw: {"odds": {"x": 1}, "stats": {}, "statscoverage": None})
+    events = [{"eventId": f"e{i}", "home": f"H{i}", "away": f"A{i}",
+               "kickoff_utc": f"2026-10-18T{i:02d}"} for i in range(12)]
+    out = sf.enrich_sportybet_events(events, max_workers=2, date="2026-10-18")
+    assert sum(1 for r in out if r.get("odds") is not None) == 12
+
+
 def test_transfermarkt_budget_cancels_queued_teams(monkeypatch):
     import scrape_transfermarkt_live as tm
 

@@ -2270,9 +2270,15 @@ def render_book_now(m: dict) -> str:
         code = f'<span class="code">{esc(s["code"])}</span>' if s["code"] else '<span class="mut">no code yet</span>'
         n = s["booked_legs"] if s["booked_legs"] is not None else s["legs"]
         total = s["booked_total"] if s["booked_total"] is not None else s["total_odds"]
+        # §23.14 (WS10): p_joint and the joint odds on every slip, not just the
+        # two slips whose detail block happened to show a chance.
+        chance = ""
+        if _is_num(s.get("p_model")):
+            one_in = f" (1 in {_one_in(s['one_in_model'])})" if _is_num(s.get("one_in_model")) else ""
+            chance = f'<span>p_joint {s["p_model"]:.3g}{one_in}</span>'
         lines.append(
             f'<div class="book-line cell" data-bookslip="{esc(k)}"><b class="cell">{esc(s["label"])}</b> {code} '
-            f"<span>{esc(n)} legs</span><span>total odds {_total(total)}</span>{ko}</div>"
+            f"<span>{esc(n)} legs</span><span>total odds {_total(total)}</span>{chance}{ko}</div>"
         )
     if empty:
         lines.append(f'<div class="book-line cell mut">{" · ".join(empty)}</div>')
