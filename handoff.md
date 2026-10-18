@@ -28,6 +28,12 @@ All 69 WS9 shadow families have n=0 in this pre-WS9 history; 44 reliability bloc
 **CI runner:** both jobs raised from 45 to 60 minutes (the Windows `python-tools` run
 takes ~40 minutes); the self-hosted runner remains `OracleRunner` on `ORACLE-Windows`.
 
+**Open-items branch ported:** the three still-unfixed commits from
+`fix/post-merge-open-items` are now on this branch: `stadiumCapacity` reads the feed's
+string capacity (4 tests), `SLIP_LABELS` carries all four R2 codes including ACCA Builder
+(10 runtime tests), and the S17 severe-miscalibration calibration factor is documented and
+pinned (13 engine tests).
+
 **Still data-gated:** WS10 flip (n≥150 + ROI≥0), WS9 promotion (settled shadow rows
 n≥150), and live 10-18 validation (11 slip keys + themed “not yet” rows).
 
