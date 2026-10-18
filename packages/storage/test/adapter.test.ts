@@ -231,7 +231,7 @@ describe("GBrainAdapter", () => {
   beforeAll(async () => {
     adapter = new GBrainAdapter(); // in-memory for test isolation
     await adapter.get("__warmup__"); // trigger WASM init before tests
-  }, 30_000); // PGLite WASM first-init can take ~15s
+  }, 120_000); // PGLite WASM first-init can exceed 30s when the full turbo test graph is loading the box
 
   afterAll(async () => {
     await adapter.close();
@@ -250,7 +250,7 @@ describe("GBrainAdapter concurrency", () => {
   beforeAll(async () => {
     adapter = new GBrainAdapter(); // in-memory
     await adapter.get("__warmup__");
-  }, 30_000);
+  }, 120_000); // same loaded-CI WASM init bound as the suite above
 
   afterAll(async () => {
     await adapter.close();
