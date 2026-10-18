@@ -1054,12 +1054,17 @@ def test_time_slips_are_not_padded_and_keep_one_leg_per_fixture():
     assert {x["market_id"] for x in out["MORNING_KO"] if x["eventId"] == "m1"} == {"ou_o25"}   # best by R
 
 
-def test_a_fixture_may_sit_in_several_slips_with_different_markets():
-    r = _rec("x", [_cand("ou_o25", p_vote=0.80, fair=0.70), _cand("btts_yes", p_vote=0.66, fair=0.61)])
+def test_a_fixture_may_sit_in_up_to_three_slips_with_different_markets():
+    # Owner cap 2026-10-19: at most 3 booked slips per fixture. No ELITE (p_vote
+    # below its 0.70 bar) and a 09:00 kickoff (outside both KO windows) leaves
+    # exactly TOP39 + GOALS_ONLY + BTTS_GG available for this fixture.
+    r = _rec("x", [_cand("ou_o25", p_vote=0.66, fair=0.60), _cand("btts_yes", p_vote=0.66, fair=0.60)],
+             ko="2026-10-15T09:00:00Z")
     out = DS.build_seven([r], DATE)
     assert out["TOP39"][0]["market_id"] == "ou_o25"
     assert out["GOALS_ONLY"][0]["market_id"] == "ou_o25"
     assert out["BTTS_GG"][0]["market_id"] == "btts_yes"
+    assert sum(1 for legs in out.values() for leg in legs if leg["eventId"] == "x") == 3
 
 
 def test_slip_legs_carry_the_analyst_verdict_and_booking_price():
