@@ -40,6 +40,14 @@ jobs:
           node-version: 24 # active LTS (audit 2026); bump to 26 after Oct 2026 LTS
           cache: pnpm
 
+      # steReasonCodes.test.ts spawns `python` to compare the TS and Python
+      # formatters. The self-hosted Windows runner has no system python on
+      # PATH, so install one for the verify job (the python-tools job already
+      # does this for pytest).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
