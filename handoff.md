@@ -25,10 +25,15 @@ in either run.
 **Owner checkpoint (still open):** approve or reject the two_objective replay before the mode flips.
 The gate is a replay on backfilled graded history (WS2d), not this synthetic re-run.
 
-**Evidence:** engine 2,393 passed, 1 xfailed (the one `test_run` byte-identity failure was caused by
-editing files while the suite was running; `test_run.py` rerun 26/26 green); verifier 1,495 passed;
-settlement 375 passed, 2 skipped; renderer 134 passed, 3 skipped; targeted selection/cap/parity
-24 passed. `test_reproduce_20261009.py` 7/7: the reference replay is byte-identical.
+**Evidence:** engine 2,403 passed, 1 xfailed; verifier 1,495 passed; settlement 375 passed, 2 skipped;
+renderer 134 passed, 3 skipped; targeted selection/cap/parity 24 passed.
+`test_reproduce_20261009.py` 7/7: the reference replay is byte-identical.
+
+**Live scrape finding (2026-10-18):** the first full scrape returned 964 SportyBet events but enriched
+only 1/964 because `ORACLE_ENRICH_BUDGET_SEC=0` was clamped to 60 seconds; `0` now means unbounded
+(matching `budget_sec=0`), with a regression test. The 963-fixture top-up is running with
+`ORACLE_FETCH_SPECIALS=on`; `stats.specialsRecent` appears as each fixture's `match_details` cache
+warms. Re-run the engine smoke after it finishes.
 
 
 # SESSION — 2026-10-18.1: PR D / WS9 MARKET EXPANSION (shadow rollout, 11 slips)
