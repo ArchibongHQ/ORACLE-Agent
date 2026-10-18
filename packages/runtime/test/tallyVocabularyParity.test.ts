@@ -82,9 +82,19 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
     if (!m) throw new Error('source_families.py: no `SEASON, ... = ".."` anchor');
     const engine = [...(m[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1] as string);
     expect(engine.length).toBe(6);
-    const harness = [...PYTHON_TALLY_SOURCE_BLOCKS].filter((n) => n !== "xG");
+    const harness = [...PYTHON_TALLY_SOURCE_BLOCKS].filter(
+      (n) => n !== "xG" && n !== "SeasonVenue" && n !== "ShotsProxy"
+    );
     expect(harness.sort()).toEqual([...engine].sort());
     expect(PYTHON_TALLY_SOURCE_BLOCKS.has("xG")).toBe(true);
+  });
+
+  it("includes the auxiliary source families SeasonVenue and ShotsProxy", () => {
+    const src = readFileSync(resolve(ROOT, "tools/oracle_engine/source_families.py"), "utf8");
+    expect(src).toMatch(/^SEASON_VENUE,\s*SHOTS_PROXY\s*=\s*"SeasonVenue",\s*"ShotsProxy"/m);
+    for (const name of ["SeasonVenue", "ShotsProxy"]) {
+      expect(PYTHON_TALLY_SOURCE_BLOCKS.has(name)).toBe(true);
+    }
   });
 
   it("harness corner set == corners_slip.py GROUPS, exactly", () => {
@@ -184,6 +194,18 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
     ]);
     const ALLOWLISTED = new Map([
       [
+        "tools/oracle_engine/count_slip.py::GROUPS",
+        "count-market groups reuse the source names Season/Recent5 (covered by the source pin)",
+      ],
+      [
+        "tools/oracle_engine/count_slip.py::CORNER_GROUPS",
+        "alias of corners_slip.GROUPS (covered by the corner pin)",
+      ],
+      [
+        "tools/oracle_engine/test_market_rollout.py::COUNT_FAMILIES",
+        "test fixture, never stamped as a tally block",
+      ],
+      [
         "tools/oracle_engine/directive_select.py::GROUPS",
         "derived display mapping over method_params evidence_groups (see above)",
       ],
@@ -225,5 +247,147 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
       }
     }
     expect(unknown).toEqual([]);
+  });
+});
+
+/**
+ * [2026-10-18 SeasonVenue/ShotsProxy drift] The name-shaped sentinel above only
+ * sees anchors called `*GROUPS* / *BLOCKS* / *FAMILIES*`. PR C WS7 added the
+ * vote names with `SEASON_VENUE, SHOTS_PROXY = "SeasonVenue", "ShotsProxy"` —
+ * no keyword in either name — so nothing failed CI and the 2026-10-18 board was
+ * withheld (36 rows `unknown block SeasonVenue|ShotsProxy`, counts agreeing).
+ *
+ * This guard looks at VALUES, not names: in every module that defines or stamps
+ * tally votes, each top-level UPPER_CASE constant that is purely string
+ * literals (single, tuple-unpack, tuple/frozenset) must be either a name the
+ * harness knows or listed below with the reason it is not a vote name. A new
+ * vote name therefore fails here whatever the constant is called.
+ */
+interface StringConstant {
+  names: string[];
+  values: string[];
+}
+
+const STRING_RE = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'/g;
+
+/** Top-level `NAME[, NAME…] = <string literals only>` assignments of a python source. */
+function topLevelStringConstants(src: string): StringConstant[] {
+  const lines = src.split(/\r?\n/);
+  const stripComment = (s: string): string =>
+    s.replace(
+      /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|#.*$/g,
+      (_m, str: string | undefined) => str ?? ""
+    );
+  const depthOf = (s: string): number => {
+    const bare = s.replace(STRING_RE, "");
+    return (bare.match(/[([{]/g) ?? []).length - (bare.match(/[)\]}]/g) ?? []).length;
+  };
+  const out: StringConstant[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=(?!=)\s*(.*)$/.exec(lines[i] ?? "");
+    if (!m) continue;
+    const names = (m[1] ?? "").split(",").map((n) => n.trim());
+    if (!names.every((n) => /^_?[A-Z][A-Z_0-9]*$/.test(n))) continue;
+    let rhs = stripComment(m[2] ?? "");
+    while (depthOf(rhs) > 0 && i + 1 < lines.length) rhs += ` ${stripComment(lines[++i] ?? "")}`;
+    const values = [...rhs.matchAll(STRING_RE)].map((x) => (x[1] ?? x[2]) as string);
+    const rest = rhs.replace(STRING_RE, "");
+    const literalOnly = /^[\s,()[\]{}]*(?:(?:frozenset|tuple|set|list)[\s,()[\]{}]*)*$/.test(rest);
+    if (literalOnly && values.length > 0) out.push({ names, values });
+  }
+  return out;
+}
+
+/** Modules that define or stamp tally votes (`run.py::_enrich` reads their output). */
+const VOTE_MODULES = [
+  "source_families.py",
+  "corners_slip.py",
+  "count_slip.py",
+  "evidence.py",
+  "signal_families.py",
+];
+
+/** String constants in those modules that are NOT vote names, with the reason. */
+const NON_VOTE_CONSTANTS = new Map<string, string>([
+  ["source_families.py::_ENTITY_AFFIX", "club-name affixes for entity matching"],
+  ["source_families.py::_LEVEL_WORDS", "squad-level words for entity matching"],
+  ["corners_slip.py::KIND", "slip kind label"],
+  ["corners_slip.py::DESCRIPTION", "slip description prose"],
+  ["corners_slip.py::_MARKETS", "market catalogue labels and line keys"],
+  ["corners_slip.py::GAME_STATE", "analyst veto reason code"],
+  ["count_slip.py::TRACK", "ledger track label"],
+  ["count_slip.py::_HCP_NAMES", "market catalogue names"],
+  ["count_slip.py::_HCP1H_NAMES", "market catalogue names"],
+  ["count_slip.py::_X12_NAMES", "market catalogue names"],
+  ["count_slip.py::_X121H_NAMES", "market catalogue names"],
+  ["count_slip.py::_OU_STATS", "stat keys of the count markets"],
+  ["signal_families.py::WEATHER_MARKERS", "weather keywords for the context family"],
+  ["signal_families.py::_REF_CARD_KEYS", "referee stat keys"],
+]);
+
+/** Constants whose values are not harness vote names, per module (empty ⇒ all pass). */
+function unpinnedVoteConstants(
+  files: Record<string, string>,
+  known: ReadonlySet<string>
+): string[] {
+  const bad: string[] = [];
+  for (const [file, src] of Object.entries(files)) {
+    for (const c of topLevelStringConstants(src)) {
+      const key = `${file}::${c.names.join("+")}`;
+      if (NON_VOTE_CONSTANTS.has(key)) continue;
+      const missing = c.values.filter((v) => !known.has(v));
+      if (missing.length > 0) bad.push(`${key} → ${missing.join(", ")}`);
+    }
+  }
+  return bad;
+}
+
+describe("tally vocabulary value-level guard (any constant name)", () => {
+  it("every string constant in the vote modules is a harness vote name or an explained non-vote", () => {
+    const files: Record<string, string> = {};
+    for (const f of VOTE_MODULES) {
+      files[f] = readFileSync(resolve(ROOT, "tools/oracle_engine", f), "utf8");
+    }
+    expect(unpinnedVoteConstants(files, PYTHON_TALLY_BLOCKS)).toEqual([]);
+  });
+
+  it("would have caught the 2026-10-18 incident: tuple-unpack names with no GROUPS/BLOCKS/FAMILIES keyword", () => {
+    const incident = `SEASON, RECENT = "Season", "Recent5"\nSEASON_VENUE, SHOTS_PROXY = "SeasonVenue", "ShotsProxy"\n`;
+    const without = new Set(
+      [...PYTHON_TALLY_BLOCKS].filter((n) => n !== "SeasonVenue" && n !== "ShotsProxy")
+    );
+    expect(unpinnedVoteConstants({ "source_families.py": incident }, without)).toEqual([
+      "source_families.py::SEASON_VENUE+SHOTS_PROXY → SeasonVenue, ShotsProxy",
+    ]);
+    // and stays quiet once the harness knows them
+    expect(unpinnedVoteConstants({ "source_families.py": incident }, PYTHON_TALLY_BLOCKS)).toEqual(
+      []
+    );
+  });
+
+  it("the scanner reads multi-line tuples and ignores comments and non-literal values", () => {
+    const src = [
+      'GROUPS = (  # a "quoted" comment',
+      '    "Recent5",',
+      '    "Recent10",',
+      ")",
+      "DERIVED = tuple(x for x in OTHER)",
+      'NAME = some_call("NotAVote")',
+    ].join("\n");
+    expect(topLevelStringConstants(src)).toEqual([
+      { names: ["GROUPS"], values: ["Recent5", "Recent10"] },
+    ]);
+  });
+
+  it('no engine module hard-codes a `{"block": <name>}` vote outside the harness vocabulary', () => {
+    const bad: string[] = [];
+    for (const file of readdirSync(resolve(ROOT, "tools/oracle_engine"))) {
+      if (!file.endsWith(".py") || file.startsWith("test_")) continue;
+      const src = readFileSync(resolve(ROOT, "tools/oracle_engine", file), "utf8");
+      for (const m of src.matchAll(/["']block["']\s*:\s*["']([^"']+)["']/g)) {
+        if (!PYTHON_TALLY_BLOCKS.has(m[1] as string)) bad.push(`${file}: "${m[1]}"`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });

@@ -72,7 +72,7 @@ Recorded 2026-09-30:
 
 | ID | Rule | Where it lives |
 |---|---|---|
-| R1 | **39 is a MAXIMUM** daily picks. Never force or pad; fewer is allowed and 0 is allowed (NO-BET day). | `BOARD_MAX_PICKS` (top39Pipeline.ts), `SLATE_CEILING` (outputs.ts), `BOARD_MAX` (selectionV3) |
+| R1 | **39 is a MAXIMUM** daily picks. Never force or pad; fewer is allowed and 0 is allowed (NO-BET day). | `BOARD_MAX_PICKS` (top39Pipeline.ts:659), `SLATE_CEILING` (outputs.ts:238), `S4_BOARD_CEILING` (selectionV3.ts:702) — all three are `39` |
 | R2 | **Exactly 4 booking codes**: Full Board (≤39), Goals Only, DC Only (full-time 1X/12/X2), ACCA Builder (top 5 by EV). Singles and the two 4-leg builders are deleted. | `slipPolicy.ts` `buildBookingCodes` |
 | R3 | All four codes appear in the **Telegram caption** beside the HTML, plus the data-health line. Caption ≤ 1024 chars. | `deliveryCaption.ts`, `apps/worker/src/captionCodes.ts` |
 | R4 | Unders never ship, but an Under signal **pivots to the full AH ladder (−1.5…+1.5, only lines actually offered)** for the side favoured by BOTH the green-flag tally and the 10-component strength score (disagreement → no pivot). Each rung is priced P(win \| no push) with the exact push fraction (`EV = p_win·(odds−1) − p_loss`; quarter lines split stake half/half). | `selectionV3.ts` (S3), `tools/oracle_engine/pivot.py` (R4 AMENDED 2026-10-03) |
@@ -114,9 +114,11 @@ by `tools/test_golden_acceptance.py`.
 - F-07: xG low coverage = source coverage + browser transport.
 - F-08: "matcher failure" framing wrong.
 - F-09: STRONGLY bar is a conjunction (>85 AND >0.65).
-- F-10: stale ticket names/ceiling in older plans (ceiling is 50; board ships max 39 per owner).
-- F-15: [2026-10-02, X20] "ceiling is 50" above is now WRONG — R1 fixes the board
-  ceiling at 39 and forbids padding. `SLATE_CEILING = 50` is superseded.
+- F-10: [2026-10-03, corrected] older plans carried a 50-pick ceiling. R1 fixes
+  the board ceiling at 39 and forbids padding; `SLATE_CEILING` is now `39`.
+- F-15: [2026-10-02, X20] superseded by the F-10 correction above, which states
+  the current value instead of leaving a known-wrong number to be contradicted
+  by the line beneath it.
 - F-11: stale worktrees (6 pruned 2026-09-30; 2 retained with uncommitted work — see ledger).
 - F-12: Repo A is a separate git repository.
 - F-13: Top-5 by board position.

@@ -328,3 +328,27 @@ def test_cli_reads_the_store_filters_the_date_and_returns_the_json_report(tmp_pa
 
     assert pr.main(["--store", str(store), "--params", str(tmp_path / "missing.json")]) == 1
     assert "cannot read" in capsys.readouterr().err
+
+
+def test_reliability_blocks_are_gated_by_the_selection_floor():
+    rows = [row("ou_o25", odds=2.0, outcome=1) for _ in range(4)]
+    rep = pr.build_report(rows, params())
+    sel = {**params(), "selection": {"reliability_min_n": 3}}
+    blocks = pr.reliability_blocks(rep, sel)
+    assert blocks["ou_o25"]["n"] == 4
+    assert blocks["ou_o25"]["brier_skill"] is not None
+    below = {**params(), "selection": {"reliability_min_n": 5}}
+    assert pr.reliability_blocks(rep, below) == {}
+
+
+def test_write_reliability_preserves_existing_state_and_never_touches_status(tmp_path):
+    path = tmp_path / "method_state.json"
+    path.write_text(json.dumps({"version": "x", "selection_backtest": {"approved": False}}),
+                    encoding="utf-8")
+    blocks = {"ou_o25": {"n": 4, "brier_skill": 0.12}}
+    assert pr.write_reliability(path, blocks, params()) is True
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    assert doc["market_reliability"] == blocks
+    assert doc["selection_backtest"] == {"approved": False}
+    assert pr.write_reliability(path, {}, params()) is False
+

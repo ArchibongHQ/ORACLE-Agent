@@ -45,8 +45,12 @@ MISSING IS NOT ZERO (the rule the rest of the ledger follows)
   with no closing price are counted but not averaged, so a market whose sweep never
   captured a close reports `clv n=0` / `mean_clv=None` instead of a fabricated 0.0.
 
-This module is read-only: pure functions over rows plus one CLI. It fits nothing, writes
-nothing, and changes no weight, gate or threshold.
+This module is read-only by default: pure functions over rows plus one CLI. It fits
+nothing, writes nothing, and changes no weight, gate or threshold. The optional
+``--write-reliability`` flag is the one exception: it copies the already-computed
+Brier skill of markets past ``selection.reliability_min_n`` into
+``method_state.market_reliability`` (the block ``selection_score.reliability``
+reads); it still never flips a market status.
 """
 from __future__ import annotations
 
@@ -315,6 +319,50 @@ def market_status(params: Optional[dict]) -> dict[str, dict]:
     return out
 
 
+def reliability_blocks(rep: dict, params: Optional[dict]) -> dict[str, dict]:
+    """`{market: {n, brier_skill}}` for markets past the selection reliability floor.
+
+    The report already computes the Brier skill (model vs de-vigged fair) on the
+    same settled rows. ``selection_score.reliability`` consumes it only when the
+    market reaches ``selection.reliability_min_n`` (150), so smaller samples are
+    omitted rather than written as a noisy 1.0.
+    """
+    sel = (params or {}).get("selection") or {}
+    try:
+        min_n = int(sel.get("reliability_min_n", 150))
+    except (TypeError, ValueError):
+        min_n = 150
+    out: dict[str, dict] = {}
+    for b in rep.get("blocks") or []:
+        n, skill = b.get("n"), b.get("brier_skill")
+        if isinstance(n, int) and n >= min_n and skill is not None:
+            out[str(b["market"])] = {"n": n, "brier_skill": skill}
+    return out
+
+
+def write_reliability(path: Path | str, blocks: dict[str, dict], params: dict) -> bool:
+    """Merge ONLY ``market_reliability`` into a state file; no status is changed."""
+    if not blocks:
+        return False
+    from datetime import datetime, timezone
+
+    from tools.settlement import fit_method_state as F  # lazy: avoids an import cycle
+
+    p = Path(path)
+    state = None
+    if p.exists():
+        try:
+            state = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = None
+    if not isinstance(state, dict):
+        state = {}
+    state.setdefault("version", (params or {}).get("METHOD_VERSION"))
+    state.setdefault("fitted_at", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    state["market_reliability"] = blocks
+    return F.write_state(state, p)
+
+
 def promotion_verdict(market: str, stats: dict, state: dict, cfg: dict[str, Any]) -> dict:
     """Apply the §23.13 bar to one market's stats.
 
@@ -464,6 +512,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--date", default=None,
                     help="only this board date's rows (default: every date in the store)")
     ap.add_argument("--json", action="store_true", help="print the report as JSON instead of text")
+    ap.add_argument("--write-state", default=None,
+                    help="method_state.json to receive market_reliability")
+    ap.add_argument("--write-reliability", action="store_true",
+                    help="write market_reliability for markets past selection.reliability_min_n")
     args = ap.parse_args(argv)
 
     try:
@@ -477,6 +529,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         rows = [r for r in rows if str(r.get("date") or "")[:10] == d]
     rep = build_report(rows, params, date=args.date, store=args.store)
     print(json.dumps(rep, indent=2, ensure_ascii=False) if args.json else format_report(rep))
+    if args.write_reliability:
+        if not args.write_state:
+            print("[promotion] --write-reliability needs --write-state", file=sys.stderr)
+            return 2
+        blocks = reliability_blocks(rep, params)
+        wrote = write_reliability(args.write_state, blocks, params)
+        print(f"[promotion] reliability: {len(blocks)} market(s), "
+              f"{'wrote' if wrote else 'nothing written'} {args.write_state}")
     return 0
 
 

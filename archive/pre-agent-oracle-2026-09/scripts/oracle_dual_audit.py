@@ -26,7 +26,28 @@ def main(argv: list[str]) -> int:
     src = Path(argv[1]) if len(argv) > 1 else Path(r"C:\Users\HP PC\Downloads\oracle-top39-bets-2026-09-29.html")
     t = src.read_text(encoding="utf-8", errors="ignore")
     m = re.search(r"Top-50 Value Picks[^0-9]*(\d{4}-\d{2}-\d{2})", t)
-    date = m.group(1) if m else "unknown-date"
+    if m:
+        date = m.group(1)
+    else:
+        # [2026-10-03] The old pattern above matched NOTHING. The report's <h1>
+        # is now "ORACLE Daily Picks (9/39)" and its <title> carries the date;
+        # neither "Top-50" nor "Value Picks" appears anywhere in the document any
+        # more. So this audit was silently extracting "unknown-date" on every
+        # report since the overhaul — a parser that matches nothing is worse than
+        # one that fails loudly, because it reports a clean-looking result.
+        # Prefer the canonical <title>, keep the legacy pattern as a fallback so
+        # older reports still parse, and make a total failure VISIBLE.
+        m2 = re.search(r"<title>[^<]*?(\d{4}-\d{2}-\d{2})[^<]*</title>", t, re.I)
+        if m2:
+            date = m2.group(1)
+        else:
+            date = "unknown-date"
+            print(
+                "[dual-audit] WARNING: no report date found in <title> or the "
+                "legacy heading. Every downstream row will be stamped "
+                "'unknown-date'. Re-check the renderer's <title>.",
+                file=sys.stderr,
+            )
 
     # Strength Index rows: tp-rank N + tp-fx + tp-mkt (with Conf span) + tp-dqs + stake + odds
     pat = re.compile(

@@ -758,9 +758,10 @@ function logJob(name: string, fn: () => Promise<unknown>): void {
 // ── Punt prompt (single delivery; owner ruling in chat 2026-09-30
 // "confirmed": the 12:00/13:00 retry slots are DELETED — single delivery,
 // no retries, overriding the plan's keep-default) ──
-// Three booking-code slips per day (SLIP_LABELS — "Full Board", "Goals Only",
-// "DC12 Only"). One prompt at 10:00 WAT covering all three codes. No retries:
-// a single text message carries all three codes; unfilled slips simply roll.
+// Four booking-code slips per day (SLIP_LABELS — "Full Board", "Goals Only",
+// "DC Only", "ACCA Builder"; owner ruling R2 fixes exactly four). One prompt at
+// 10:00 WAT covering all four codes. No retries: a single text message carries
+// all four codes; unfilled slips simply roll.
 
 async function sendDailyPuntPrompt(retry: boolean): Promise<void> {
   // [2026-10-15 — no empty prompts] The board must be delivered before any

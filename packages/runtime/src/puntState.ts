@@ -1,16 +1,31 @@
 /** Shared daily punt-state file: .tmp/punt/<date>.json.
- *  Three booking-code slips per day (owner 2026-09-30) — SLIP_LABELS[0] =
- *  "Full Board", SLIP_LABELS[1] = "Goals Only", SLIP_LABELS[2] = "DC12 Only".
+ *  Four booking-code slips per day — owner ruling R2 fixes exactly four:
+ *  SLIP_LABELS[0] = "Full Board", [1] = "Goals Only", [2] = "DC Only",
+ *  [3] = "ACCA Builder".
+ *
+ *  [2026-10-03] This list had only THREE entries and no ACCA Builder, while the
+ *  slip policy built four codes and the daily caption carried all four. The
+ *  10:00 WAT prompt loops `SLIP_LABELS`, so the ACCA Builder code was DELIVERED
+ *  to the operator and then never asked for — a booking code that could not be
+ *  actioned. The third label also read "DC12 Only" where the slip kind is
+ *  `dc-only` and R2 calls it "DC Only", so the label did not match what the
+ *  report prints.
+ *
  *  The worker writes a prompted-at timestamp for each slip at 10:00 WAT in a
  *  single delivery (no retries). Matching is order-based: a code reply has no
  *  slip identifier of its own, so the bot/web/CLI call markFulfilled() and it
  *  closes out whichever slip is still pending, in slip order. Best-effort —
- *  failures never throw. */
+ *  failures never throw.
+ *
+ *  NOTE: a state file written by the three-label version has three slip entries
+ *  and fails the `length === SLIP_LABELS.length` check below, so it resets to
+ *  empty for that date rather than being misread. That is the safe direction: an
+ *  un-actioned prompt is better than a mis-attributed code. */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const SLIP_LABELS = ["Full Board", "Goals Only", "DC12 Only"] as const;
+export const SLIP_LABELS = ["Full Board", "Goals Only", "DC Only", "ACCA Builder"] as const;
 
 export interface PuntSlipState {
   promptedAt: string | null;
