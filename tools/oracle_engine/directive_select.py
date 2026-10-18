@@ -1838,8 +1838,14 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             if isinstance(got, dict):
                 analyst_out = {"status": got.get("status", "off"), "reviewed": got.get("reviewed", 0),
                                "verdicts": got.get("verdicts") or {}}
-        except Exception:
-            analyst_out = {"status": "unavailable", "reviewed": 0, "verdicts": {}}
+                # why the review was short, and how many legs it was meant to read
+                # (the report's "reviewed N of M" and "not available (reason)")
+                for extra in ("reason", "shortlisted"):
+                    if got.get(extra) is not None:
+                        analyst_out[extra] = got[extra]
+        except Exception as err:
+            analyst_out = {"status": "unavailable", "reviewed": 0, "verdicts": {},
+                           "reason": f"{type(err).__name__}: {err}"[:200]}
         apply_analyst_verdicts([r for r, _, _ in pre], analyst_out.get("verdicts"))
         if _P["sop"].get("direction_rule", True):      # §23 (E8): P.sop.direction_rule switch
             for rec, ev, fams in pre:
