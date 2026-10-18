@@ -3184,14 +3184,19 @@ def _lastx_doc_for(
 def _parse_match_details_counts(doc: dict) -> Optional[dict]:
     """Per-match counts from one ``match_details`` doc (halves + totals).
 
-    Reads ``{stat: {home, away, <half keys>}}`` defensively across spellings;
-    any missing piece is omitted (never zero-filled). Returns ``{corners,
-    corners_1h, cards, cards_1h, yellow, red, offsides, fouls, shots, sot}``
-    with ``(home, away)`` tuples, or None when nothing parsed.
+    Two shapes are accepted:
+    * the real Gismo doc: ``{"values": {"124": {"name": "Corner kicks",
+      "value": {"home": 5, "away": 6}}, ...}}`` (the format the live endpoint
+      returns; the first D draft read a synthetic ``corners.total`` shape and
+      therefore never built a single specialsRecent row);
+    * the synthetic ``{"corners": {"total": {...}, "p1": {...}}}`` shape the
+      original unit tests use.
+    Missing pieces are omitted, never zero-filled.
     """
     if not isinstance(doc, dict):
         return None
-    src = doc.get("details", doc)
+    values = doc.get("values")
+    src = values if isinstance(values, dict) else doc.get("details", doc)
 
     def _pair(block, *names) -> Optional[tuple]:
         for nm in names:
@@ -3209,7 +3214,58 @@ def _parse_match_details_counts(doc: dict) -> Optional[dict]:
                 return b
         return None
 
+    def _value(*keys, names=()) -> Optional[tuple]:
+        """Real Gismo ``{"name", "value": {home, away}}`` lookup by key or name."""
+        if not isinstance(src, dict):
+            return None
+        for k in keys:
+            e = src.get(str(k))
+            if isinstance(e, dict):
+                v = e.get("value") if isinstance(e.get("value"), dict) else e
+                h, a = _num_or_none(v.get("home")), _num_or_none(v.get("away"))
+                if h is not None and a is not None:
+                    return (h, a)
+        for e in src.values():
+            if isinstance(e, dict) and e.get("name") in names:
+                v = e.get("value") if isinstance(e.get("value"), dict) else e
+                h, a = _num_or_none(v.get("home")), _num_or_none(v.get("away"))
+                if h is not None and a is not None:
+                    return (h, a)
+        return None
+
     out: dict = {}
+    if isinstance(values, dict):
+        # Real Gismo match_details: type ids/names per side, full time only.
+        corners = _value("124", "corners", names=("Corner kicks",))
+        yellow = _value("40", names=("Yellow cards",))
+        red = _value("50", names=("Red cards",))
+        yr = _value("45", names=("Yellow/red cards",))
+        if red is not None and yr is not None:
+            red = (red[0] + yr[0], red[1] + yr[1])
+        if corners is not None:
+            out["corners"] = corners
+        if yellow is not None:
+            out["yellow"] = yellow
+        if red is not None:
+            out["red"] = red
+        if yellow is not None and red is not None:
+            out["cards"] = (yellow[0] + red[0], yellow[1] + red[1])
+        for keys, key, names in (("123", "offsides", ("Offsides",)),
+                                 ("129", "fouls", ("Fouls",)),
+                                 ("125", "sot", ("Shots on target",))):
+            v = _value(keys, names=names)
+            if v is not None:
+                out[key] = v
+        shots = _value("goalattempts", names=("Goal attempts",))
+        if shots is None:
+            parts = [out.get("sot"), _value("126", names=("Shots off target",)),
+                     _value("171", names=("Shots blocked",))]
+            if all(p is not None for p in parts):
+                shots = (sum(p[0] for p in parts), sum(p[1] for p in parts))
+        if shots is not None:
+            out["shots"] = shots
+        return out or None
+
     corners = _find("corners", "corner")
     if corners is not None:
         tot = _pair(corners, "total", "ft", "fulltime", "full_time", "")

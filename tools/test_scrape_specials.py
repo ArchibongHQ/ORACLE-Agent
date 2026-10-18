@@ -35,6 +35,33 @@ def test_parse_counts_and_1h_splits():
     assert c["sot"] == (6, 6)
 
 
+def test_parse_real_gismo_values_shape():
+    """The live `match_details` doc stores `{"values": {id: {name, value}}}`.
+
+    The first D draft read `corners.total` and returned None on every real doc,
+    so specialsRecent never populated even with a fully warmed cache.
+    """
+    real = {"_doc": "details", "_matchid": 1, "teams": {"home": "H", "away": "A"},
+            "values": {
+                "124": {"name": "Corner kicks", "value": {"home": 5, "away": 6}},
+                "40": {"name": "Yellow cards", "value": {"home": 1, "away": 2}},
+                "45": {"name": "Yellow/red cards", "value": {"home": 0, "away": 1}},
+                "50": {"name": "Red cards", "value": {"home": 0, "away": 0}},
+                "123": {"name": "Offsides", "value": {"home": 0, "away": 3}},
+                "129": {"name": "Fouls", "value": {"home": 13, "away": 10}},
+                "125": {"name": "Shots on target", "value": {"home": 4, "away": 2}},
+                "goalattempts": {"name": "Goal attempts", "value": {"home": 6, "away": 7}},
+            }}
+    c = SF._parse_match_details_counts(real)
+    assert c["corners"] == (5, 6)
+    assert c["cards"] == (1, 3)       # yellow + (red + yellow/red)
+    assert c["yellow"] == (1, 2)
+    assert c["offsides"] == (0, 3)
+    assert c["fouls"] == (13, 10)
+    assert c["sot"] == (4, 2)
+    assert c["shots"] == (6, 7)
+
+
 def test_parse_missing_never_zero_filled():
     assert SF._parse_match_details_counts({}) is None
     assert SF._parse_match_details_counts({"corners": {}}) is None
