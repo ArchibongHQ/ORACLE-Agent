@@ -6,7 +6,11 @@
  *  integer-line overs) for the owner's manual check; predictions are never
  *  synthesised and web opinion never overrides captured data.
  */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { loadPlatformByFixture } from "../src/oracleBetMarketSlate.js";
 import { deviationRiskRows, webGateStatus } from "../src/webGate.js";
 
 describe("[E8] webGateStatus — the v3 W state machine", () => {
@@ -34,6 +38,45 @@ describe("[E8] webGateStatus — the v3 W state machine", () => {
 
   it("no selected rows ⇒ BLOCKED (nothing to verify)", () => {
     expect(webGateStatus(2, 0).status).toBe("BLOCKED");
+  });
+});
+
+describe("[2026-10-18] webGate reason is truthful about WHY it is blocked", () => {
+  it("absent cache (the 10-18 live state: 904 analysed, no .tmp/platform_preds) says so, not 'sidecar empty'", () => {
+    const root = mkdtempSync(join(tmpdir(), "wg-"));
+    try {
+      const map = loadPlatformByFixture(root, "2026-10-18");
+      expect(map.size).toBe(0);
+      const g = webGateStatus(0, 39, map.size);
+      expect(g.status).toBe("BLOCKED");
+      expect(g.reason).toContain(".tmp/platform_preds/<date>.json is absent or empty");
+      expect(g.reason).not.toContain("sidecar is empty");
+      expect(g.reason).not.toMatch(/sources failed/);
+      expect(g.reason).toContain("ORACLE does not create data.");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("a populated cache that matches no selected fixture is a key mismatch, still BLOCKED", () => {
+    const root = mkdtempSync(join(tmpdir(), "wg-"));
+    try {
+      mkdirSync(join(root, ".tmp", "platform_preds"), { recursive: true });
+      writeFileSync(
+        join(root, ".tmp", "platform_preds", "2026-10-18.json"),
+        JSON.stringify({ "a_fc|b_fc": [{ platform: "Forebet", pred1x2: "H" }] })
+      );
+      const map = loadPlatformByFixture(root, "2026-10-18");
+      expect(map.size).toBe(1);
+      const g = webGateStatus(0, 39, map.size);
+      expect(g.status).toBe("BLOCKED");
+      expect(g.reason).toContain("holds 1 fixture(s) but none matches the 39 selected");
+      // and coverage still flips it: the gate is not weakened, only worded honestly
+      expect(webGateStatus(39, 39, map.size).status).toBe("VERIFIED");
+      expect(webGateStatus(3, 39, map.size).status).toBe("PARTIAL");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
