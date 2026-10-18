@@ -97,7 +97,7 @@ def test_failed_fetch_leaves_event_unenriched_but_present(sidecar, monkeypatch):
     path, write = sidecar
     events = [_ev(0, True), _ev(1, False)]
     write(events, coverage={})
-    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
     res = sf.enrich_missing_only()
     doc = _read(path)
     assert len(doc["events"]) == 2
@@ -107,7 +107,7 @@ def test_failed_fetch_leaves_event_unenriched_but_present(sidecar, monkeypatch):
 def test_nothing_missing_is_a_noop_and_wrong_date_is_skipped(sidecar, monkeypatch):
     path, write = sidecar
     write([_ev(0, True)], coverage={})
-    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **kw: pytest.fail("must not fetch"))
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **k: pytest.fail("must not fetch"))
     assert sf.enrich_missing_only()["attempted"] == 0
     assert sf.enrich_missing_only(date="2026-10-02")["attempted"] == 0
 
@@ -122,7 +122,7 @@ def test_on_checkpoint_default_behaviour_unchanged(monkeypatch):
     monkeypatch.setattr(sf.dns_bootstrap, "ensure", lambda hosts: None)
     monkeypatch.setattr(sf, "apply_xg_proxy", lambda row: None)
     monkeypatch.setattr(sf, "_utc_today", lambda: TODAY)
-    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **kw: {"odds": None, "stats": None, "statscoverage": None})
+    monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **k: {"odds": None, "stats": None, "statscoverage": None})
     writes: list[int] = []
     monkeypatch.setattr(sf, "write_sportybet_sidecar", lambda d, evs, coverage=None: writes.append(len(evs)))
     sf.enrich_sportybet_events([_ev(i, False) for i in range(50)], date=TODAY)

@@ -35,7 +35,8 @@ EARLY = datetime(2026, 10, 9, 8, 0, tzinfo=timezone.utc)       # MORNING_KO need
 DATE = "2026-10-09"
 SL7, G, CAPS = METHOD_PARAMS["slips"], METHOD_PARAMS["gates"], METHOD_PARAMS["caps"]
 REF = METHOD_PARAMS["reference_profile"]
-SEVEN_KEYS = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO")
+SEVEN_KEYS = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
+              "HALVES", "DEFENCE", "RESULTS", "SPECIALS")
 
 
 def _events():
@@ -77,7 +78,7 @@ def _cand(res, leg):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-17.1"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.1"
     assert DS.KINDS == SEVEN_KEYS == tuple(SL7["kinds"])
     assert CAPS["max_picks"] == 39 and all(v <= 39 for v in SL7["max_legs"].values())
     assert "low_odds_floor" not in SL7 and "dc12" not in METHOD_PARAMS      # retired keys stay deleted
@@ -144,15 +145,18 @@ def test_slips_are_complete_and_ranked(run, early_run):
     """Each slip holds, in rank order, the best qualifying candidate of every qualifying fixture (never
     padded, short slips are valid)."""
     for res in (run, early_run):
+        built = DS.build_seven(res["records"], DATE)
         for kind in DS.KINDS:
-            want = DS.build_slip(kind, res["records"], DATE)
+            want = built[kind]
             assert [(x["eventId"], x["type_key"]) for x in res["slips"][kind]] == \
                    [(x["eventId"], x["type_key"]) for x in want]
             keys = [DS.rank_key(kind, _cand(res, leg)[1], _cand(res, leg)[0], DATE) for leg in res["slips"][kind]]
             assert keys == sorted(keys)
-            if len(want) < SL7["max_legs"][kind]:
-                q = {r["eventId"] for r in res["records"] if any(DS.qualifies(kind, c, r) for c in r["candidates"])}
-                assert q == {x["eventId"] for x in want}
+        used: dict = {}
+        for legs in res["slips"].values():
+            for leg in legs:
+                used[leg["eventId"]] = used.get(leg["eventId"], 0) + 1
+        assert max(used.values() or [0]) <= SL7["max_slips_per_fixture"]
 
 
 def test_audit_seven_slips(run_noev):

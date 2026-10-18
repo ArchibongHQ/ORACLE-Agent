@@ -132,6 +132,34 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "families.context_missing_gap": int,
     "sop.season_rates": bool,
     "sop.season_rates_min_matches": int,
+    # §23.13 (WS9-F/WS9-C): the shadow→live catalogue, the promotion bar, and
+    # the specials NB pricer thresholds.
+    "markets": dict,
+    "markets_promotion.min_n": int,
+    "markets_promotion.require_logloss_beats_market": bool,
+    "markets_promotion.min_roi": (int, float),
+    "specials.phi_default": dict,
+    "specials.cards_referee_weight": (int, float),
+    "specials.cards_referee_min_matches": int,
+    "specials.min_matches": int,
+    # §23.14 (2026-10-19.1, PR E WS10): the two-objective selection score and
+    # the fixture exposure cap.
+    "selection.mode": str,
+    "selection.auto_flip": bool,
+    "selection.auto_flip_min_n": int,
+    "selection.auto_flip_min_logloss_gain": (int, float),
+    "selection.auto_flip_min_roi": (int, float),
+    "selection.n_k": (int, float),
+    "selection.default_n": (int, float),
+    "selection.anchor_alpha": (int, float),
+    "selection.min_support": (int, float),
+    "selection.kelly_fraction": (int, float),
+    "selection.kelly_cap": (int, float),
+    "selection.reliability_min_n": int,
+    "selection.reliability_clip": list,
+    "selection.quality": dict,
+    "slips.max_slips_per_fixture": int,
+    "slips.fill_priority": list,
 }
 
 

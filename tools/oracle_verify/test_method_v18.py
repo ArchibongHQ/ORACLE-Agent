@@ -23,7 +23,7 @@ from tools.oracle_verify.data import parse_iso, resolve_profile
 
 
 def test_version_and_profiles(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-17.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.1"
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
     # plan §7.0: seven live -> eleven/DC12 off; the reference five-slip profile is unchanged
     assert n["seven"] and not n["eleven_slips"] and not n["dc12"] and not r["eleven_slips"] and not r["dc12"]

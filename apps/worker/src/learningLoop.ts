@@ -1,6 +1,6 @@
-/** [2026-10-11 L16] Learning data loop — scheduling logic (spec §16.9-§16.10).
+/** [2026-10-11 L16] Learning data loop — scheduling logic (spec §16.9-§16.10, §23.13).
  *
- *  Two steps, both thin wrappers over the Python tools that own the work:
+ *  Three steps, all thin wrappers over the Python tools that own the work:
  *   1. closing-odds capture (`tools/settlement/closing_odds.py`) — runs INSIDE the existing
  *      5-min `closing-odds-sweep` tick (dailyAcquisition.ts `closingOddsSweepJob`), not as a
  *      parallel cron. For every fixture in today's `method_<date>.json` kicking off in the next
@@ -13,6 +13,11 @@
  *      analysed fixture's candidates to `.tmp/learning/outcomes.jsonl`, then
  *      `python -m tools.settlement.fit_method_state` refits `contract/method_state.json`.
  *      Flag: ORACLE_LEARNING_LOOP (default ON).
+ *   3. the promotion report (`tools/settlement/promotion_report.py`, §23.13 WS9-F): the same
+ *      nightly tick applies `markets_promotion` to the markets' settled n / model log-loss vs
+ *      the de-vigged fair / ROI so the shadow markets' evidence is in the log beside the fit.
+ *      Reporting only — it writes nothing and never changes the returned status. Runs when the
+ *      outcomes store exists (this module's other optional inputs are gated the same way).
  *
  *  Dependency-free on purpose (no workerContext / storage imports) so the decisions are unit
  *  testable; the real `runPython`, ROOT and PYTHON_BIN are injected by the caller. Every function
@@ -47,6 +52,10 @@ export const methodFilePath = (root: string, date: string): string =>
 
 export const resultsFilePath = (root: string, date: string): string =>
   join(root, ".tmp", "results", `results_${date}.json`);
+
+/** The learning-loop outcome store (`learning.OUTCOMES_PATH`): every graded candidate row. */
+export const outcomesFilePath = (root: string): string =>
+  join(root, ".tmp", "learning", "outcomes.jsonl");
 
 /** `[settle] <date> graded=<n> candidates=<n> no_result=<n>` (settle_daily.py --quiet). */
 export function parseSettleSummary(stdout: string): { graded: number; candidates: number } | null {
@@ -179,6 +188,22 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
     return "failed";
   }
   if (fit.stdout.trim()) log(fit.stdout.endsWith("\n") ? fit.stdout : `${fit.stdout}\n`);
+  // §23.13 (WS9-F item 7): the promotion report rides the same nightly tick. It is read-only
+  // over the outcomes store, so a failure here is LOGGED but never changes the status above —
+  // the loop's status stays about settling, and reporting cannot fail the night's learning.
+  const store = outcomesFilePath(deps.root);
+  if (exists(store)) {
+    const promo = await deps.runPython(
+      deps.python,
+      join(deps.root, "tools", "settlement", "promotion_report.py"),
+      ["--store", store],
+      { cwd: deps.root, timeoutMs: TIMEOUT_MS }
+    );
+    if (promo.stderr) process.stderr.write(promo.stderr);
+    if (promo.err) log(`[learning] promotion report FAILED — ${promo.err.message}\n`);
+    else if (promo.stdout.trim())
+      log(promo.stdout.endsWith("\n") ? promo.stdout : `${promo.stdout}\n`);
+  }
   if (failed > 0) return settled === 0 ? "failed" : "partial";
   return empty > 0 || fetchFailed > 0 ? "partial" : "ok";
 }

@@ -310,6 +310,19 @@ def soft_context(ev: dict) -> dict:
     items.append(("discipline", _side_vals(st.get("disciplinary"), (
         "total_avg", "yellow_avg", "red_avg", "yellowred_avg", "penalties_against_avg"))))
     items.append(("set_pieces", _side_vals(pv, ("offsides_avg", "freekicks_avg"))))
+    # §23.13 (WS9-C): the per-match specials history the count pricers use,
+    # forwarded to the veto review too (owner decision 8: priced AND contextual).
+    sr = st.get("specialsRecent") if isinstance(st.get("specialsRecent"), dict) else {}
+    sblk: dict = {}
+    for side in ("home", "away"):
+        sb = sr.get(side) if isinstance(sr.get(side), dict) else {}
+        f = sb.get("for") if isinstance(sb.get("for"), dict) else {}
+        vals = {k: _num(f.get(k)) for k in ("cards", "offsides", "fouls", "shots", "sot")
+                if _num(f.get(k)) is not None}
+        if vals:
+            n = _num(sb.get("n"))
+            sblk[side] = dict({"n": n} if n is not None else {}, **vals)
+    items.append(("specials", sblk))
     cond = st.get("conditions") if isinstance(st.get("conditions"), dict) else {}
     ref = cond.get("referee") if isinstance(cond.get("referee"), dict) else None
     ext_ref = ev.get("referee") if isinstance(ev.get("referee"), dict) else {}

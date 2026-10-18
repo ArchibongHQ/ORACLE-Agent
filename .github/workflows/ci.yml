@@ -12,12 +12,30 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Self-hosted Windows runner: GitHub-hosted minutes are blocked by the account
+# spending limit, so CI runs on the local runner (labels: self-hosted, windows,
+# x64). All `run` steps use Git Bash, which is added to PATH in the first step of
+# each job. Do not switch this back to ubuntu-latest until billing is restored.
+defaults:
+  run:
+    shell: bash
+
+# Windows defaults to cp1252 for Python stdio; the engine and its tests emit
+# glyphs such as U+2B50. Force UTF-8 for every Python subprocess.
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Put Git Bash on PATH
+        shell: powershell
+        run: echo "C:\Program Files\Git\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - uses: pnpm/action-setup@v4
         with:
@@ -27,6 +45,14 @@ jobs:
         with:
           node-version: 24 # active LTS (audit 2026); bump to 26 after Oct 2026 LTS
           cache: pnpm
+
+      # steReasonCodes.test.ts spawns `python` to compare the TS and Python
+      # formatters. The self-hosted Windows runner has no system python on
+      # PATH, so install one for the verify job (the python-tools job already
+      # does this for pytest).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -56,10 +82,14 @@ jobs:
   # .tmp/ is tracked. numpy/pandas/xgboost are installed here explicitly because
   # requirements.txt deliberately keeps them out (see its header).
   python-tools:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Put Git Bash on PATH
+        shell: powershell
+        run: echo "C:\Program Files\Git\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - uses: actions/setup-python@v5
         with:
@@ -74,7 +104,9 @@ jobs:
           pip install pytest numpy pandas xgboost
 
       - name: Install Chromium (PDF render test + smoke gate)
-        run: python -m playwright install chromium --with-deps
+        # --with-deps is Linux-only (apt); the Windows runner needs only the
+        # browser bundle.
+        run: python -m playwright install chromium
 
       - name: pytest tools/
         run: python -m pytest tools/ -q

@@ -13,9 +13,66 @@ from __future__ import annotations
 
 import re
 
+from . import selection_score as SSel
 from .data import parse_iso
 
-ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO")
+ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
+        "HALVES", "DEFENCE", "RESULTS", "SPECIALS")
+
+#: §23.13 (WS9-G) themed-slip membership. Shadow markets never qualify for a
+#: real slip; the members below gate WHO could join once live.
+_HALVES_IDS = frozenset(("weh_h", "weh_a", "bhu15_no", "fh_o05"))
+_HALVES_PREFIXES = ("ou_1h", "tth_1h", "tta_1h", "ou_2h", "tth_2h", "tta_2h",
+                    "bh_o", "bh_u", "wtn_both", "wbh_", "hsh_", "btts_1h", "btts_2h")
+_DEFENCE_IDS = frozenset(("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"))
+_DEFENCE_PREFIXES = ("ou_u", "tth_u", "tta_u")
+_RESULTS_IDS = frozenset(("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12"))
+_SPECIALS_PREFIXES = ("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+                      "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_")
+
+
+def _status_from(blk, market_id):
+    """Contract status for one market id, exact key first then the longest
+    matching family prefix (``cards_ou_o25`` -> ``cards``, ``cor_t_o95`` ->
+    ``cor_t_o``). ``None`` when no key matches."""
+    if not market_id or not isinstance(blk, dict):
+        return None
+    exact = blk.get(market_id)
+    if isinstance(exact, dict) and exact.get("status") in ("live", "shadow", "excluded"):
+        return exact["status"]
+    best_len, best = -1, None
+    for key, cfg in blk.items():
+        if str(key).startswith("_") or not isinstance(cfg, dict):
+            continue
+        st = cfg.get("status")
+        if st not in ("live", "shadow", "excluded"):
+            continue
+        if market_id.startswith(key) and len(key) > best_len:
+            best_len, best = len(key), st
+    return best
+
+
+def _market_status(P, market_id):
+    """§23.13 rollout status of one market id (pre-WS9 ids default live)."""
+    try:
+        blk = P.get("markets") or {}
+    except (AttributeError, TypeError):
+        blk = {}
+    st = _status_from(blk, market_id)
+    if st is not None:
+        return st
+    AM = P.get("allowed_markets") or {}
+    if (market_id or "") in (AM.get("ids") or []):
+        return "live"
+    if any((market_id or "").startswith(p) for p in (AM.get("corner_prefixes") or [])):
+        return "live"
+    # Fail closed: an id the contract does not know can never enter a real slip.
+    return "shadow"
+
+
+def market_is_live(P, market_id) -> bool:
+    """§23.13: True when a market may enter real slips (status live)."""
+    return _market_status(P, market_id) == "live"
 
 
 def kinds(P) -> tuple:
@@ -39,13 +96,18 @@ def _tier_rank(c) -> int:
     return 2 if c.get("strong") else (1 if c.get("supported") else 0)
 
 
-def rank_key(r, c) -> tuple:
+def rank_key(r, c, P=None) -> tuple:
     """§7.3 R (ascending sort key): most flags, then edge.
 
     (−tier, −|green|, −share, −g, −p_vote, −priority, −DQ, eventId, canonical_index).
     g = edge_vote = p_vote − fair. canonical_index = position in the fixture's
     candidate list (goal rows in universe order, then corner rows in §20.4 order).
+
+    §23.14 (WS10): with ``P`` and ``selection.mode == "two_objective"`` the leg
+    key is ``p_sel × r_m`` (``selection_score.slip_key``), with the same tail.
     """
+    if P is not None and SSel.two_objective(P):
+        return SSel.slip_key(P, r, c)
     vg, va = c.get("vg", 0), max(c.get("va", 0), 1)
     dq = r.get("dq") if isinstance(r.get("dq"), dict) else None
     dqv = (dq or {}).get("score", 0.0)
@@ -179,7 +241,7 @@ def elite_exclusion(r, c, P):
     except (TypeError, ValueError):
         min_app = 2
     g = c.get("edge_vote", c.get("edge"))
-    pv = c.get("p_vote", c.get("p"))
+    pv = SSel.p_sel(P, c) if SSel.two_objective(P) else c.get("p_vote", c.get("p"))
     if not (c.get("vg", 0) == c.get("va", 0) and (c.get("va", 0) or 0) >= min_app
             and (c.get("vo", 1) or 0) == 0):
         return "ELITE_FLAGS"
@@ -213,6 +275,42 @@ def qualifies(kind, r, c, P, hm=None) -> bool:
         return True
     if kind == "CORNERS_OVER":
         return _corner_ok(mid, P)
+    if kind == "HALVES":
+        if not market_is_live(P, mid):
+            return False
+        return mid in _HALVES_IDS or (mid or "").startswith(_HALVES_PREFIXES)
+    if kind == "DEFENCE":
+        if not market_is_live(P, mid):
+            return False
+        return mid in _DEFENCE_IDS or (mid or "").startswith(_DEFENCE_PREFIXES)
+    if kind == "RESULTS":
+        if not market_is_live(P, mid):
+            return False
+        return mid in _RESULTS_IDS or (mid or "").startswith("ah_")
+    if kind == "SPECIALS":
+        if not market_is_live(P, mid):
+            return False
+        if not (mid or "").startswith(_SPECIALS_PREFIXES):
+            return False
+        try:
+            need = int((P.get("specials") or {}).get("min_matches", 5))
+        except (TypeError, ValueError):
+            need = 5
+        try:
+            sr = ((r.get("ev") or {}).get("stats") or {}).get("specialsRecent") or {}
+        except (AttributeError, TypeError):
+            sr = {}
+        for side in ("home", "away"):
+            try:
+                n = (sr.get(side) or {}).get("n")
+            except (AttributeError, TypeError):
+                n = None
+            try:
+                if int(n) < need:
+                    return False
+            except (TypeError, ValueError):
+                return False
+        return True
     if kind in ("MORNING_KO", "EVENING_KO"):
         if hm is None:
             hm = kickoff_hm(r.get("ev") or {})
@@ -226,11 +324,12 @@ def qualifies(kind, r, c, P, hm=None) -> bool:
     raise ValueError(kind)
 
 
-def leg_record(r, c):
+def leg_record(r, c, P):
     an = c.get("analyst") if isinstance(c.get("analyst"), dict) else None
     leg = {"eventId": r["eventId"], "type_key": c["type_key"], "market_id": c["market_id"],
            "cat": c["cat"], "side": c["side"], "cap_type": c.get("cap_type"),
-           "odds": c["odds"], "fair": c["fair"], "p": c["p"], "p_vote": c["p_vote"],
+           "odds": c["odds"], "fair": c["fair"], "p": c["p"], "p_sel": SSel.p_sel(P, c),
+           "p_vote": c["p_vote"],
            "g": c.get("edge_vote", c.get("edge")), "ev": c.get("ev"),
            "tier": "STRONG" if c.get("strong") else ("SUPPORTED" if c.get("supported") else None),
            "green_groups": list(c.get("green_groups") or []),
@@ -245,38 +344,101 @@ def leg_record(r, c):
     return leg
 
 
+def _two_objective_legs(cands, r, P, kind, want):
+    pmin = None
+    if kind == "ELITE_BANKERS":
+        try:
+            pmin = float(((P.get("slips") or {}).get("elite") or {}).get("p_vote_min", 0.70))
+        except (TypeError, ValueError):
+            pmin = 0.70
+    out = []
+    left = list(cands)
+    for _ in range(want):
+        c = SSel.slip_leg(P, left, r, p_min=pmin)
+        if c is None:
+            break
+        out.append(c)
+        left = [x for x in left if x is not c]
+    return out
+
+
 def build_seven(analysed, P) -> tuple:
     """§7.5 -> (slips {kind: [leg]}, slips_meta {kind: {...}}).
 
     Per fixture the best qualifying candidate by R; sort by R; stop at
-    slips.max_legs[kind]; no per-type cap; no backfill.
+    slips.max_legs[kind]; no per-type cap; no backfill. §23.13 WS9-G:
+    SPECIALS takes up to 2 legs per fixture; DEFENCE drops a conflicting
+    Over/Under leg from the same fixture (best rank wins).
+
+    §23.14 WS10: slips fill in ``slips.fill_priority`` order under one fixture
+    exposure cap (``slips.max_slips_per_fixture``); in ``two_objective`` mode
+    the leg is the highest ``p_sel`` with EV >= 0.
     """
     hms = {r["eventId"]: kickoff_hm(r.get("ev") or {}) for r in analysed}
-    slips, meta = {}, {}
-    for kind in kinds(P):
+    # §23.14 (WS10): the fixture exposure cap is live in every mode (owner
+    # decision 2026-10-19). The score stays shadow-gated; the cap is a risk rule.
+    cap = SSel.max_slips_per_fixture(P)
+    usage: dict = {}
+    order = [k for k in SSel.fill_priority(P) if k in kinds(P)]
+    order += [k for k in kinds(P) if k not in order]
+    built: dict = {}
+    for kind in order:
         best = []
         for r in analysed:
+            eid = r["eventId"]
+            if usage.get(eid, 0) >= cap:
+                continue
             cs = [c for c in (r.get("cands") or []) if is_eligible(c, r, P)
-                  and qualifies(kind, r, c, P, hms[r["eventId"]])]
+                  and qualifies(kind, r, c, P, hms[eid])]
             if not cs:
                 continue
-            c = min(cs, key=lambda c_: rank_key(r, c_))
-            best.append((rank_key(r, c), r, c))
+            if SSel.two_objective(P):
+                for c in _two_objective_legs(cs, r, P, kind, 2 if kind == "SPECIALS" else 1):
+                    best.append((rank_key(r, c, P), r, c))
+                continue
+            if kind == "SPECIALS":
+                cs.sort(key=lambda c_: rank_key(r, c_, P))
+                for c in cs[:2]:
+                    best.append((rank_key(r, c, P), r, c))
+                continue
+            c = min(cs, key=lambda c_: rank_key(r, c_, P))
+            best.append((rank_key(r, c, P), r, c))
         best.sort(key=lambda t: t[0])
-        out = [leg_record(r, c) for _, r, c in best[:max_legs(P, kind)]]
-        slips[kind] = out
-        meta[kind] = slip_meta(kind, out, P)
+        if kind == "DEFENCE":
+            seen = {}
+            out_b = []
+            for t, r, c in best:
+                eid = r.get("eventId")
+                if eid not in seen:
+                    seen[eid] = (t, r, c)
+                    out_b.append((t, r, c))
+            best = out_b
+        selected = best[:max_legs(P, kind)]
+        seen_eids: set = set()
+        for _t, r, _c in selected:
+            eid = r.get("eventId")
+            if eid not in seen_eids:
+                seen_eids.add(eid)
+                usage[eid] = usage.get(eid, 0) + 1
+        out = [leg_record(r, c, P) for _, r, c in selected]
+        built[kind] = (out, slip_meta(kind, out, P))
+    slips = {k: built.get(k, ([], slip_meta(k, [], P)))[0] for k in kinds(P)}
+    meta = {k: built.get(k, ([], slip_meta(k, [], P)))[1] for k in kinds(P)}
     return slips, meta
 
 
 def slip_meta(kind, legs, P):
-    """Per-slip report values: max_legs, label, joints (None when empty)."""
+    """Per-slip report values: max_legs, label, joints (None when empty).
+
+    §23.14 WS10: in two_objective mode ``p_joint`` is the product of ``p_sel``.
+    """
     fj = pj = to = None
     if legs:
+        use_sel = SSel.two_objective(P)
         fj = pj = to = 1.0
         for leg in legs:
             fj *= leg["fair"]
-            pj *= leg["p"]
+            pj *= leg.get("p_sel", leg["p"]) if use_sel else leg["p"]
             to *= leg["odds"]
     return {"max_legs": max_legs(P, kind), "label": labels(P).get(kind, kind),
             "legs": len(legs), "fair_joint": fj, "p_joint": pj, "total_odds": to,

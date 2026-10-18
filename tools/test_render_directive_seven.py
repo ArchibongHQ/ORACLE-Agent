@@ -32,7 +32,9 @@ sys.path.insert(0, str(REPO))
 import render_directive as rd  # noqa: E402
 
 SEVEN = rd.SLIP_ORDER_SEVEN
-LABELS = ["Elite / Bankers", "Top best 39", "BTTS/GG", "Goals", "Corners", "Morning kickoffs", "Evening kickoffs"]
+LABELS = ["Elite / Bankers", "Top best 39", "BTTS/GG", "Goals", "Corners", "Morning kickoffs", "Evening kickoffs",
+          "Halves", "Defence", "Results", "Specials"]
+MAX_LEGS = {"ELITE_BANKERS": 15, "HALVES": 15, "DEFENCE": 15, "RESULTS": 12, "SPECIALS": 15}
 
 #: market id -> (cat, side, type_key, contract type, market_name, specifier, selection_desc)
 TEMPLATES = {
@@ -141,7 +143,7 @@ def make_seven(m, with_stray=True):
         legs["TOP39"].append(_leg(stray, stray["pick"]))
     m["slips"] = legs
     m["slips_meta"] = {
-        k: {"max_legs": 15 if k == "ELITE_BANKERS" else 39, "label": LABELS[i], "legs": len(v), "n_legs": len(v),
+        k: {"max_legs": MAX_LEGS.get(k, 39), "label": LABELS[i], "legs": len(v), "n_legs": len(v),
             "fair_joint": math.prod(x["fair"] for x in v) if v else None,
             "p_joint": math.prod(x["p"] for x in v) if v else None,
             "total_odds": math.prod(x["odds"] for x in v) if v else None, "description": "test",
@@ -242,7 +244,7 @@ def clean():
 # ── detection, labels, keys ──────────────────────────────────────────────────
 
 def test_the_seven_slips_are_detected_before_the_older_sets():
-    assert len(SEVEN) == 7
+    assert len(SEVEN) == 11
     assert rd.slip_kinds({"slips": {k: [] for k in SEVEN}}) == SEVEN
     assert rd.slip_kinds({"slips": {}, "slips_meta": {"CORNERS_OVER": {}}}) == SEVEN
     assert rd.slip_kinds({"seven": True, "slips": {}}) == SEVEN
@@ -507,7 +509,7 @@ def test_the_renderer_script_passes_qc_and_the_language_gate(tmp_path):
     qc = json.loads((out.parent / f"oracle-top39-qc-{DATE}.json").read_text(encoding="utf-8"))
     assert qc["qcPass"] is True, qc["assertions"]
     html = out.read_text(encoding="utf-8")
-    assert len(re.findall(r"<tr data-slip=", html)) == 7
+    assert len(re.findall(r"<tr data-slip=", html)) == len(SEVEN)
     from ste_tag import tag_document  # the shipped page has no data-ste tags: tag it as run() does
     from tools.ste_lint import lint_html
 
@@ -695,6 +697,7 @@ def test_h7_the_page_is_small_has_no_ste_tags_and_the_nobet_table_is_closed(tmp_
     rc, html, qc, out = _stage_run(tmp_path, big=8)
     assert rc == 0, qc
     # the plan's target was 300 KB, but the cards, the slip-leg tables and the `cell` classes that the
+
     # language gate reads set the floor: 35 cards are ~250 KB. The guard keeps the page from growing back
     # to the size it had with the tags (about 100 KB more).
     # Measured (this ~35 pick fixture): the page is ~11 KB per pick on top of ~60 KB fixed, i.e. it does NOT
@@ -752,8 +755,8 @@ def test_h11_the_leftovers_are_gone(board):
     assert "Goal-rich only" not in text and 'id="f-gr"' not in html
     assert ":root[data-theme=dark]" not in html and "prefers-color-scheme:dark" in html
     assert "NO_MARKET_PASSES" not in text and "INSUFFICIENT_DATA" not in text
-    assert f"ORACLE picks {DATE} · {len(board['model']['picks'])} picks · 7 slips" in text
-    assert re.search(r"<title>ORACLE picks [^<]*7 slips</title>", html)
+    assert f"ORACLE picks {DATE} · {len(board['model']['picks'])} picks · 11 slips" in text
+    assert re.search(r"<title>ORACLE picks [^<]*11 slips</title>", html)
     assert "/39)" not in re.search(r"<title>.*?</title>", html).group(0)
     assert "No market met all rules" in text           # the plain sentence replaces the code
 
@@ -821,3 +824,80 @@ def test_h8b_a_zero_fixture_day_renders_a_no_selection_board(tmp_path):
     assert rc == 0, (rc, qc)
     assert html and "no selection" in _text(html).lower()
     assert qc is not None and qc["qcPass"] is True, qc and qc.get("assertions")
+# ── §23.13 (WS9-F/G) shadow section + themed-slip promotion rows ─────────────
+def test_shadow_envelope_reads_candidates_by_family_and_totals():
+    m = {
+        "markets": {
+            "cards": {"status": "shadow", "slip_eligible": ["SPECIALS"]},
+            "cor_t_o": {"status": "live", "slip_eligible": ["CORNERS_OVER"]},
+        },
+        "shadow": {
+            "candidates": [{"market_id": "cards_ou_o35"}, {"market_id": "cards_ou_u35"}],
+            "by_market": {"cards": 2},
+            "total": 2,
+        },
+        "census": {"shadow_total": 2, "shadow_markets": 1},
+    }
+    assert rd.has_shadow(m)
+    rows = rd.shadow_market_rows(m)
+    assert rows == [{
+        "market": "cards", "status": "shadow", "slips": ["SPECIALS"], "n": 2,
+        "candidates": m["shadow"]["candidates"],
+    }]
+    assert rd.shadow_totals(m) == {"total": 2, "markets": 1}
+
+
+def test_empty_shadow_block_draws_nothing():
+    assert not rd.has_shadow({})
+    assert rd.shadow_candidates({}) == []
+    assert rd.shadow_totals({}) == {"total": 0, "markets": 0}
+    assert rd.render_shadow({}) == ""
+
+
+def test_shadow_section_draws_the_family_table():
+    m = {
+        "markets": {"cards": {"status": "shadow", "slip_eligible": ["SPECIALS"]}},
+        "shadow": {"candidates": [{"market_id": "cards_ou_o35"}, {"market_id": "cards_ou_u35"}],
+                   "by_market": {"cards": 2}, "total": 2},
+        "P": {},
+    }
+    html = rd.render_shadow(m)
+    assert 'id="shadow"' in html and "Shadow picks" in html
+    assert '<span class="cell">cards</span>' in html
+    assert "Specials" in html and "There are 2 selections in 1 market." in html
+
+
+def test_the_page_draws_the_shadow_section_when_the_engine_wrote_it():
+    def mutate(m):
+        m["shadow"] = {"candidates": [{"market_id": "cards_ou_o35"}],
+                       "by_market": {"cards": 1}, "total": 1}
+        m["census"] = dict(m.get("census") or {}, shadow_total=1, shadow_markets=1)
+
+    model, _ = _model(mutate=mutate)
+    html = rd.render_page(model)
+    assert 'id="shadow"' in html and "Shadow picks" in html
+    assert "There is 1 selection in 1 market." in rd.visible_text(html)
+    assert 'data-slip="SPECIALS"' in html and "not yet:" in rd.visible_text(html)
+
+
+def test_slip_promotion_counts_settled_family_rows():
+    m = {
+        "markets": {"cards": {"status": "shadow", "slip_eligible": ["SPECIALS"]}},
+        "promotion": {"min_n": 150, "require_logloss_beats_market": True, "min_roi": 0.0},
+        "outcomes": [{"market_id": "cards_ou_o35", "outcome": 1}] * 3,
+    }
+    prom = rd.slip_promotion(m, "SPECIALS")
+    assert prom is not None and prom["n"] == 3 and prom["min_n"] == 150
+    assert rd.awaiting_promotion_text(prom) == "awaiting promotion: 3/150 settled"
+    assert rd.slip_promotion(m, "TOP39") is None
+
+
+def test_themed_slip_waits_while_any_member_market_is_shadow():
+    m = {"markets": {
+        "cards": {"status": "shadow", "slip_eligible": ["SPECIALS"]},
+        "cor_t_o": {"status": "live", "slip_eligible": ["SPECIALS"]},
+    }}
+    assert rd.slip_is_shadow(m, "SPECIALS") is True     # one member still shadow
+    m["markets"]["cards"]["status"] = "live"
+    assert rd.slip_is_shadow(m, "SPECIALS") is False    # every member promoted
+    assert rd.slip_is_shadow(m, "TOP39") is False       # only themed slips wait

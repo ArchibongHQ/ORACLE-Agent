@@ -23,7 +23,7 @@ const CONTRACT = JSON.parse(
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe("directiveGuard — the §23 pins", () => {
-  it("pins the seven slips in owner order and the 14 allowed ids + 3 corner prefixes", () => {
+  it("pins the eleven slips in owner order and the 14 allowed ids + 3 corner prefixes", () => {
     expect([...SEVEN_SLIP_KINDS]).toEqual([
       "ELITE_BANKERS",
       "TOP39",
@@ -32,6 +32,10 @@ describe("directiveGuard — the §23 pins", () => {
       "CORNERS_OVER",
       "MORNING_KO",
       "EVENING_KO",
+      "HALVES",
+      "DEFENCE",
+      "RESULTS",
+      "SPECIALS",
     ]);
     expect(ALLOWED_MARKET_IDS).toHaveLength(14);
     expect(ALLOWED_MARKET_IDS).toContain("ou_u35");
@@ -69,7 +73,7 @@ describe("directiveGuard — the §23 pins", () => {
     patched.allowed_markets.corner_prefixes = ["cor_t_o"];
     const violations = checkDirectiveContract(patched);
     expect(violations.some((v) => v.includes("seven is not true"))).toBe(true);
-    expect(violations.some((v) => v.includes("kinds is not the seven"))).toBe(true);
+    expect(violations.some((v) => v.includes("kinds is not the eleven"))).toBe(true);
     expect(violations.some((v) => v.includes("allowed_markets.ids"))).toBe(true);
     expect(violations.some((v) => v.includes("corner_prefixes"))).toBe(true);
   });

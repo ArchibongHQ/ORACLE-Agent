@@ -1,3 +1,91 @@
+# SESSION — 2026-10-19.1: PR E / WS10 SELECTION SCORE + EXPOSURE CAP
+
+**Branch `feature/selection-score-exposure-cap` (worktree `wt-e`), stacked on PR D (#197).**
+METHOD_VERSION `2026-10-19.1`. Owner decision 2026-10-19: `selection.mode` stays `"shadow"` but
+**auto-flips** when `method_state.selection_backtest = {approved, n, logloss_gain, roi}` clears
+`selection.auto_flip_min_{n,logloss_gain,roi}`; until then `rank_R` decides the live board and every
+analysed record carries `selection_shadow` plus `census.selection.{same,differ,none}`. The 3-slip
+fixture exposure cap is **live in shadow mode** (a risk rule, not a model change).
+
+**Shipped:** `selection_score.py` — weighted support (`quality × n/(n+n_k)`, `n` = weakest applicable
+member family), market-anchored `p_sel = fair + 0.5(p_vote − fair)` (or `c` once approved),
+push-aware quarter-Kelly growth `G × r_m`, accumulator legs by `p_sel × r_m` with `EV ≥ 0`,
+deterministic `rank_R` tie-breaks; `r_m` reads `method_state.market_reliability` once `n ≥ 150`.
+`directive_select._choose_seven` uses `G × r_m` in two_objective mode; `directive_slips` builds the
+11 slips in `slips.fill_priority` order under `slips.max_slips_per_fixture = 3`; `directive_audit`
+recomputes the cap; the renderer shows `p_joint` + joint odds on every slip's Book-now line.
+The verifier twin (`tools/oracle_verify/selection_score.py`) mirrors every formula and rebuilds the
+same slips; `leg_record` carries `p_sel` so `p_joint` is the calibrated joint chance.
+
+**Replay (10-15 method output, selection re-run only, cap live in both):** shadow 125 legs, median
+leg p 0.6609, 91.2% of legs > 0.50; two_objective 78 legs, median leg p 0.7209, 100% of legs > 0.50;
+21 picks unchanged, 6 changed, 104 NO_BET (support/G gate). No fixture appears in more than 3 slips
+in either run.
+
+**Owner checkpoint (still open):** approve or reject the two_objective replay before the mode flips.
+The gate is a replay on backfilled graded history (WS2d), not this synthetic re-run.
+
+**Evidence:** engine 2,403 passed, 1 xfailed; verifier 1,495 passed; settlement 375 passed, 2 skipped;
+renderer 134 passed, 3 skipped; targeted selection/cap/parity 24 passed.
+`test_reproduce_20261009.py` 7/7: the reference replay is byte-identical.
+
+**Live scrape finding (2026-10-18):** the first full scrape returned 964 SportyBet events but enriched
+only 1/964 because `ORACLE_ENRICH_BUDGET_SEC=0` was clamped to 60 seconds; `0` now means unbounded
+(matching `budget_sec=0`), with a regression test. The real `match_details` doc stores counts under
+`values.{id}.{name,value}`; the first WS9-A parser read a synthetic `corners.total` shape and returned
+None on every real match, so `specialsRecent` could never populate. Both shapes are parsed now.
+
+**Live probe after the parser fix (MLS, sr:match:66299690, n=10):** `specialsRecent.home.for` =
+corners 4.8, cards 1.9, offsides 1.9, fouls 7.6, shots 8.1, SOT 5.0. `score_counts` emits 32 cards,
+2 offsides, 10 booking-points, 42 shots and 20 SOT shadow candidates beside the corner extras. The
+963-fixture top-up is running; the partial sidecar already has 399 enriched / 242 with specialsRecent.
+Re-run the engine smoke when it finishes.
+
+
+# SESSION — 2026-10-18.1: PR D / WS9 MARKET EXPANSION (shadow rollout, 11 slips)
+
+**Branch `feature/market-expansion-takeover` (worktree `wt-d`).** METHOD_VERSION
+`2026-10-18.1`. Every WS9 market is priced, screened, settled and logged from day one as a
+`track="shadow"` candidate (stake 0, never a pick or slip leg); promotion is a manual PR that
+flips `markets.<id>.status` after `promotion_report.py` clears `markets_promotion`
+(n>=150 / log-loss beats the de-vigged fair / ROI>=0). The contract now carries `markets`
+(status + `slip_eligible`, family prefixes for line ids), `markets_promotion` and `specials`
+(`phi_default`, referee blend, `min_matches=5`).
+
+**Shipped:** WS9-A `match_details` ingestion + forever cache → `stats.specialsRecent` (ledgered;
+scanner + ledger tests); WS9-B/F shadow catalogue (17 live / 36 shadow families on the 10-09
+replay / 3 excluded, AH rungs on the seven path) with prefix-aware status matching and a
+fail-closed unknown id; WS9-C `count_slip.py` (NB count pricers: FT/1H corner Unders, handicap,
+corners/most-count 1X2, cards FT/1H, offsides, fouls, shots, SOT, booking points; `n>=5` gate)
+and `context.specials` forwarded to the analyst; WS9-D SOP screens incl. `cor_1h`/`points`;
+WS9-E settlement on `match_details` counts, count-market `leg_spec` mapping, signed corner
+handicap line, `fh_cards_*` graded on `cards_1h` (FT bug fixed); WS9-F `shadow` envelope +
+census (`shadow_total`, `shadow_markets`) + `promotion_report.py` (read-only, family-prefix
+grouping, `market_id`/`track` on learning rows); WS9-G four themed slips (HALVES/DEFENCE/
+RESULTS/SPECIALS, caps 15/15/12/15) in contract, engine/verifier slips, runtime booking,
+captions, booking map (corner Unders now bind to the corners market, never goals) and the
+Shadow picks renderer section (the page draws the contract-family table; a themed slip with no promoted member shows `not yet: n of 150`).
+
+**Evidence (final local runs):** `tools/oracle_engine` 2363 passed, 1 xfailed (the only
+failure was `test_manifest`'s analyst hash; manifest updated and `test_manifest` 3/3 green);
+`tools/settlement` + `tools/oracle_verify` 1847 passed, 2 skipped; renderer 134 passed, 3 skipped; booking 176/176; worker
+225/225; runtime 1563 passed, 2 skipped (1 file skipped); typecheck booking/runtime/worker
+green; `biome check` on every changed TS file clean. Known local-only engine-TS failures
+(pre-existing on HEAD, not WS9): `decision.test.ts` x2 (`vi.mock` lacks `callClaudeCode`) and
+`episode1ReportPanels` x2 (`ORACLE_PRICE_INTEGRITY=on` in this shell vs the shadow default the
+test pins).
+
+**Data limit:** the frozen 2026-10-09 sidecar predates `stats.specialsRecent` / `stats.league`
+and has an empty referee, so on that replay only the corner extras price (7543 shadow
+candidates / 36 families); cards/offsides/fouls/shots/SOT correctly produce no candidate.
+The 10-17 capture carries the real book names those branches bind to. Referee blend stays
+off until the live feed supplies a rate.
+
+**Open:** promotion remains manual (report only); the themed slips render
+"awaiting promotion: n/150 settled" until their markets are promoted; settled rows are
+needed before any promotion report can qualify a family.
+
+
 # SESSION — 2026-10-15/16: ALLOWED MARKETS + SEVEN SLIPS + 10-15 PROBE FIXES (METHOD_VERSION 2026-10-15.2, PR #192)
 
 **Shipped (PR #192, branch `feature/seven-slips-wave-b`, built in worktree `../wt-seven`).** 17 allowed markets only; 13 old slips deleted for 7 (ELITE_BANKERS ≤15, TOP39, BTTS_GG, GOALS_ONLY, CORNERS_OVER, MORNING_KO, EVENING_KO); no odds gates or booking drift drops (pick floor >1.25 on O1.5/team O0.5 only); SOP screens, direction rule, NB corners; Opus 5.5 veto-only review ON (`ORACLE_ANALYST=off` disables). Contract: retired price-gate keys deleted, `slips7`→`slips`, old slip settings frozen at `reference_profile.slips`; `method_params.REQUIRED_PATHS` updated (fail-loud loader from c124fe8).

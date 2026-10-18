@@ -19,6 +19,7 @@ import math
 from datetime import datetime, timezone
 
 from . import market_scorer as MS
+from . import selection_score as SS
 from . import source_families as SF
 from .directive import METHOD_PARAMS
 
@@ -36,7 +37,8 @@ _DC: dict = {}
 _AM = _P["allowed_markets"]
 
 #: §23.5 slip keys in spec order (owner order: Elite / Bankers, Top best 39,
-#: BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs).
+#: BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs, then the §23.13
+#: WS9-G themed slips HALVES / DEFENCE / RESULTS / SPECIALS).
 KINDS = tuple(_S7["kinds"])
 ELEVEN_KINDS = KINDS
 DESCRIPTIONS = {
@@ -47,7 +49,68 @@ DESCRIPTIONS = {
     "CORNERS_OVER": "Corners: corner Over legs only (total / home / away); maximum 39, never padded",
     "MORNING_KO": "Morning kickoffs 10:00-14:00 UTC, any eligible market; maximum 39, never padded",
     "EVENING_KO": "Evening kickoffs from 14:00 UTC, any eligible market; maximum 39, never padded",
+    "HALVES": "Halves: half-time / half-scoped goal legs only (WEH, half totals, half team totals, BH Over/Under, team scores both halves, WBH, HSH, BTTS halves); one leg per fixture, maximum 15, never padded",
+    "DEFENCE": "Defence: clean sheet / win-to-nil / which-team-to-score / shippable Unders / team Unders / BTTS-No legs only, no conflicting Over leg from the same fixture; one leg per fixture, maximum 15, never padded",
+    "RESULTS": "Results: 1X2 Home/Away, DNB, DC (and DC12 via its screen), AH rungs only, plus the game-state check; one leg per fixture, maximum 12, never padded",
+    "SPECIALS": "Specials: corner extras, cards, bookings, offsides, fouls, shots, SOT legs only with specialsRecent.n >= 5 both sides; at most 2 legs per fixture, maximum 15, never padded",
 }
+
+#: §23.13 (WS9-G) themed-slip membership by market-id prefix / exact id.
+#: Shadow markets never qualify for a real slip (the §23.13 rollout rule);
+#: the members below gate WHO could join once their market flips live.
+_HALVES_IDS = frozenset(("weh_h", "weh_a", "bhu15_no", "fh_o05"))
+_HALVES_PREFIXES = ("ou_1h", "tth_1h", "tta_1h", "ou_2h", "tth_2h", "tta_2h",
+                    "bh_o", "bh_u", "wtn_both", "wbh_", "hsh_", "btts_1h", "btts_2h")
+_DEFENCE_IDS = frozenset(("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"))
+_DEFENCE_PREFIXES = ("ou_u", "tth_u", "tta_u")
+_RESULTS_IDS = frozenset(("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12"))
+_SPECIALS_PREFIXES = ("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+                      "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_")
+
+
+def _status_from(blk, market_id: str | None) -> str | None:
+    """Contract status for one market id, exact key first then the longest
+    matching family prefix (``cards_ou_o25`` -> ``cards``, ``cor_t_o95`` ->
+    ``cor_t_o``). ``None`` when no key matches."""
+    if not market_id or not isinstance(blk, dict):
+        return None
+    exact = blk.get(market_id)
+    if isinstance(exact, dict):
+        st = exact.get("status")
+        if st in ("live", "shadow", "excluded"):
+            return st
+    best_len, best = -1, None
+    for key, cfg in blk.items():
+        if key.startswith("_") or not isinstance(cfg, dict):
+            continue
+        st = cfg.get("status")
+        if st not in ("live", "shadow", "excluded"):
+            continue
+        if market_id.startswith(key) and len(key) > best_len:
+            best_len, best = len(key), st
+    return best
+
+
+def _market_status(market_id: str | None) -> str:
+    """§23.13 rollout status of one market id (\"live\" default for pre-WS9 ids)."""
+    try:
+        blk = _P.get("markets") or {}
+    except (AttributeError, TypeError):
+        blk = {}
+    st = _status_from(blk, market_id)
+    if st is not None:
+        return st
+    if market_id in set((_AM.get("ids") or ())):
+        return "live"
+    if market_id and any(market_id.startswith(p) for p in (_AM.get("corner_prefixes") or ())):
+        return "live"
+    # Fail closed: an id the contract does not know can never enter a real slip.
+    return "shadow"
+
+
+def market_is_live(market_id: str | None) -> bool:
+    """§23.13: True when a market may enter real slips (status live)."""
+    return _market_status(market_id) == "live"
 
 #: ── WP2 LONGSHOTS caps + WP8 Elite tightening (normative-only) ───────────────
 #: LONGSHOTS legs need odds in [odds_min, odds_max], vote edge >= g_min and
@@ -353,7 +416,7 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
         if not (len(gv) >= e["min_applicable"] and len(c.get("green_groups") or []) == len(gv)
                 and not c.get("opposing_groups")):
             return False
-        if (c.get("p_vote") if c.get("p_vote") is not None else 0) < e["p_vote_min"]:
+        if ((SS.p_sel(c) if SS.two_objective() else c.get("p_vote")) if c.get("p_vote") is not None else 0) < e["p_vote_min"]:
             return False
         g = c.get("edge_vote", c.get("edge"))
         if (g if g is not None else -1) < e["g_min"]:
@@ -381,6 +444,55 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
         return True
     if kind == "CORNERS_OVER":
         return any(mid.startswith(p) for p in _AM["corner_prefixes"])
+    if kind == "HALVES":
+        # §23.13 WS9-G: member half-scoped ids only, and only once live.
+        if not market_is_live(mid):
+            return False
+        if mid in _HALVES_IDS or mid.startswith(_HALVES_PREFIXES):
+            return True
+        return False
+    if kind == "DEFENCE":
+        # §23.13 WS9-G: defence members only, live only, and no conflicting
+        # Over leg from the same fixture may already sit in this slip.
+        if not market_is_live(mid):
+            return False
+        if not (mid in _DEFENCE_IDS or mid.startswith(_DEFENCE_PREFIXES)):
+            return False
+        return True
+    if kind == "RESULTS":
+        # §23.13 WS9-G: results members only, live only (game-state check
+        # lives in market_sop; the DC12 screen is restored there, WS9-D).
+        if not market_is_live(mid):
+            return False
+        if mid in _RESULTS_IDS or mid.startswith("ah_"):
+            return True
+        return False
+    if kind == "SPECIALS":
+        # §23.13 WS9-G: specials members only, live only, with
+        # specialsRecent.n >= specials.min_matches on both sides.
+        if not market_is_live(mid):
+            return False
+        if not mid.startswith(_SPECIALS_PREFIXES):
+            return False
+        try:
+            need = int((_P.get("specials") or {}).get("min_matches", 5))
+        except (TypeError, ValueError):
+            need = 5
+        try:
+            sr = ((rec or {}).get("stats") or {}).get("specialsRecent") or {}
+        except (AttributeError, TypeError):
+            sr = {}
+        for side in ("home", "away"):
+            try:
+                n = (sr.get(side) or {}).get("n")
+            except (AttributeError, TypeError):
+                n = None
+            try:
+                if int(n) < need:
+                    return False
+            except (TypeError, ValueError):
+                return False
+        return True
     if kind == "MORNING_KO":
         t = _ko_minutes(rec)
         if t is None:
@@ -398,9 +510,12 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
 def rank_key(kind: str, c: dict, rec: dict, date: str | None = None, idx: int = 0) -> tuple:
     """Ascending sort key (smaller = better) of a qualifying leg (§23.4, A3).
 
-    One key for the within-fixture choice, the board and every slip: flags,
-    then edge. Odds appear in no live key.
+    ``rank_R`` drives the live key in ``shadow`` / ``rank_R`` modes. §23.14
+    (WS10): in ``two_objective`` mode a leg is ranked by ``p_sel × r_m``
+    (``selection_score.slip_key``), with today's rank tail as the tie-break.
     """
+    if SS.two_objective():
+        return SS.slip_key(rec, c, idx)
     from .directive_select import rank_R  # noqa: PLC0415 - import cycle
     return rank_R(rec, c, idx)
 
@@ -409,6 +524,7 @@ def _leg(rec: dict, c: dict) -> dict:
     groups = c.get("groups") or {}
     return dict(eventId=rec["eventId"], type_key=c["type_key"], market_id=c["market_id"], cap_type=c["cap_type"],
                 tier={2: "STRONG", 1: "SUPPORTED"}.get(_tier_rank(c)), odds=c["odds"], fair=c["fair"], p=c["p"],
+                p_sel=SS.p_sel(c),
                 p_vote=c.get("p_vote", c["p"]), g=c.get("edge_vote", c["edge"]), kickoff_utc=rec.get("kickoff_utc"),
                 book_as=dict(c.get("book_as") or {}),
                 green_groups=list(c.get("green_groups") or []),
@@ -417,30 +533,118 @@ def _leg(rec: dict, c: dict) -> dict:
                 analyst=dict(c.get("analyst") or {}))
 
 
-def build_slip(kind: str, records: list[dict], date: str | None = None) -> list[dict]:
-    """One slip: per fixture the best qualifying candidate by ``R``, fixtures
-    in ``R`` order, at most ``slips.max_legs[kind]`` legs. No per-type cap,
-    no backfill: short or empty slips are valid outcomes.
+def _two_objective_legs(qs: list[tuple], rec: dict, kind: str, want: int) -> list[dict]:
+    """Best ``want`` legs by ``p_sel`` with EV >= 0 (ELITE honours its p_min)."""
+    pmin = None
+    if kind == "ELITE_BANKERS":
+        try:
+            pmin = float((_S7.get("elite") or {}).get("p_vote_min", 0.70))
+        except (TypeError, ValueError):
+            pmin = 0.70
+    cands = [c for _, _, c in qs]
+    out: list[dict] = []
+    for _ in range(want):
+        c = SS.slip_leg(cands, rec, p_min=pmin)
+        if c is None:
+            break
+        out.append(c)
+        cands = [x for x in cands if x is not c]
+    return out
+
+
+def build_slip(kind: str, records: list[dict], date: str | None = None,
+               usage: dict | None = None, cap: int | None = None) -> list[dict]:
+    """One slip: per fixture the best qualifying candidate by the live key, fixtures
+    in key order, at most ``slips.max_legs[kind]`` legs. No per-type cap, no
+    backfill: short or empty slips are valid outcomes.
+
+    §23.13 WS9-G: DEFENCE carries no conflicting Over leg from the same fixture
+    (an Over leg already taken blocks a later Under from the same fixture — legs
+    are ranked so the best leg per fixture wins); SPECIALS takes up to 2 legs per
+    fixture.
+
+    §23.14 WS10: in ``two_objective`` mode the leg is the highest ``p_sel`` with
+    ``EV >= 0`` (``selection_score.slip_leg``). ``usage``/``cap`` enforce the
+    fixture exposure cap: a fixture already in ``cap`` booked slips is skipped
+    and the slip takes its next-ranked fixture. A short slip is reported, never
+    padded.
     """
     from .directive_select import rank_R  # noqa: PLC0415 - import cycle
+    # §23.14 WS10: the fixture exposure cap is live in every mode (owner
+    # decision 2026-10-19). The score stays shadow-gated; the cap is a risk rule.
+    cap = SS.max_slips_per_fixture() if cap is None else int(cap)
+    usage = usage if usage is not None else {}
     best = []
     for rec in records:
+        eid = rec.get("eventId")
+        if usage.get(eid, 0) >= cap:
+            continue
         qs = []
         for i, c in enumerate(rec.get("candidates") or []):
             if qualifies(kind, c, rec):
-                qs.append((rank_R(rec, c, i), i, c))
-        if qs:
-            qs.sort(key=lambda x: x[0])
+                qs.append((rank_key(kind, c, rec, date, i), i, c))
+        if not qs:
+            continue
+        qs.sort(key=lambda x: x[0])
+        if SS.two_objective():
+            picked = _two_objective_legs(qs, rec, kind, 2 if kind == "SPECIALS" else 1)
+            for c in picked:
+                k = next((x[0] for x in qs if x[2] is c), rank_R(rec, c))
+                best.append((k, rec, c))
+        elif kind == "SPECIALS":
+            for k, _, c in qs[:2]:
+                best.append((k, rec, c))
+        else:
             k, _, c = qs[0]
             best.append((k, rec, c))
     best.sort(key=lambda x: x[0])
     max_legs = (_S7.get("max_legs") or {}).get(kind, _CAPS["max_picks"])
-    return [_leg(rec, c) for _, rec, c in best[:max_legs]]
+    if kind == "DEFENCE":
+        # No conflicting Over leg from the same fixture in the same slip:
+        # keep the best-ranked leg per fixture, drop a later leg whose market
+        # is an Over while an Under/BTTS-No from the same fixture stands.
+        seen: dict[str, dict] = {}
+        out: list[dict] = []
+        for _, rec, c in best:
+            eid = rec.get("eventId")
+            prev = seen.get(eid)
+            mid = c.get("market_id") or ""
+            is_over = mid.startswith(("ou_o", "tth_o", "tta_o"))
+            if prev is None:
+                seen[eid] = c
+                out.append((_, rec, c))
+                continue
+            pmid = (prev.get("market_id") or "")
+            prev_is_over = pmid.startswith(("ou_o", "tth_o", "tta_o"))
+            if is_over != prev_is_over:
+                continue  # conflicting Over/Under pair: keep the better rank
+            continue  # one leg per fixture otherwise
+        best = out
+    selected = best[:max_legs]
+    # The cap counts a fixture once per slip, even when SPECIALS books two legs.
+    seen_eids: set = set()
+    for _, rec, _c in selected:
+        eid = rec.get("eventId")
+        if eid not in seen_eids:
+            seen_eids.add(eid)
+            usage[eid] = usage.get(eid, 0) + 1
+    return [_leg(rec, c) for _, rec, c in selected]
 
 
 def build_seven(records: list[dict], date: str | None = None) -> dict:
-    """The seven §23.5 slips in owner order."""
-    return {k: build_slip(k, records, date) for k in KINDS}
+    """All eleven slips, filled in ``slips.fill_priority`` order (§23.14 WS10).
+
+    The exposure cap is a property of the night, not of one slip, so the slips
+    are built in priority order and share one usage counter. The returned dict
+    is always in the owner's ``KINDS`` order.
+    """
+    usage: dict = {}
+    out: dict[str, list] = {}
+    order = [k for k in SS.fill_priority() if k in KINDS]
+    order += [k for k in KINDS if k not in order]
+    for kind in order:
+        out[kind] = build_slip(kind, records, date, usage=usage)
+    return {k: out.get(k, []) for k in KINDS}
 
 
 def build_eleven(records: list[dict], date: str) -> dict:
@@ -455,7 +659,9 @@ def slips_meta(slips: dict) -> dict:
     out = {}
     for kind, legs in slips.items():
         fj = math.prod(x["fair"] for x in legs) if legs else None
-        pj = math.prod(x["p"] for x in legs) if legs else None
+        # §23.14 WS10: in two_objective mode the joint chance is on p_sel.
+        pj = (math.prod(x.get("p_sel", x["p"]) for x in legs) if legs else None) \
+            if SS.two_objective() else (math.prod(x["p"] for x in legs) if legs else None)
         ot = math.prod(x["odds"] for x in legs) if legs else None
         out[kind] = dict(max_legs=(_S7.get("max_legs") or {}).get(kind, _CAPS["max_picks"]),
                          label=(_S7.get("labels") or {}).get(kind, kind),
