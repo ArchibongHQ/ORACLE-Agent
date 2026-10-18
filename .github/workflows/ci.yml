@@ -20,6 +20,12 @@ defaults:
   run:
     shell: bash
 
+# Windows defaults to cp1252 for Python stdio; the engine and its tests emit
+# glyphs such as U+2B50. Force UTF-8 for every Python subprocess.
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
 jobs:
   verify:
     runs-on: [self-hosted, windows, x64]
