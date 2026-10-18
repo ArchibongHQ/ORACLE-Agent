@@ -628,7 +628,11 @@ export const PYTHON_TALLY_SOURCE_BLOCKS: ReadonlySet<string> = new Set([
  *  source set (same spelling, no clash inside one row: a row is either a
  *  method/source row or a corner row, never both).
  *  Parity-pinned (engine names) by `tallyVocabularyParity.test.ts`. */
-export const PYTHON_TALLY_CORNER_BLOCKS: ReadonlySet<string> = new Set(["Recent5", "SeasonTable"]);
+export const PYTHON_TALLY_CORNER_BLOCKS: ReadonlySet<string> = new Set([
+  "Recent5",
+  "Recent10",
+  "SeasonTable",
+]);
 
 /** [2026-10-16] The METHOD vocabulary = source families ∪ corner groups. The
  *  engine's `_enrich` stamps one or the other depending on the row's market

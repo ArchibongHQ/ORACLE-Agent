@@ -184,6 +184,18 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
     ]);
     const ALLOWLISTED = new Map([
       [
+        "tools/oracle_engine/count_slip.py::GROUPS",
+        "count-market groups reuse the source names Season/Recent5 (covered by the source pin)",
+      ],
+      [
+        "tools/oracle_engine/count_slip.py::CORNER_GROUPS",
+        "alias of corners_slip.GROUPS (covered by the corner pin)",
+      ],
+      [
+        "tools/oracle_engine/test_market_rollout.py::COUNT_FAMILIES",
+        "test fixture, never stamped as a tally block",
+      ],
+      [
         "tools/oracle_engine/directive_select.py::GROUPS",
         "derived display mapping over method_params evidence_groups (see above)",
       ],
