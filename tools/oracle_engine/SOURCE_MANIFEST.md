@@ -45,6 +45,11 @@ manifest being updated):
 - run:                 f28147f34cf688f2
 
 Changelog (post-merge edits reflected above):
+- 2026-10-16.1 (§23.11 D1): `directive_select` (stake follows the pick gate:
+  `_ev_pick` stamps `p_gate`, `_contract_row` and `display_stake` read it with
+  `ev_pick`; the closest candidate carries `p_gate`). `tools/staking/plan.py`
+  tests `ev_pick` and runs Kelly on `p_gate`. Verifier mirrors `p_gate` and adds
+  the `P_GATE_ARITH` check.
 - 2026-10-15.2 (owner decisions after the 10-15 probe): `run` feeds hygiene-filtered
   events to the analyst packet and self-audit.
 - 2026-10-15 (probe fix 2): `analyst` SDK fallback accepts CLAUDE_API_KEY.

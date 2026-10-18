@@ -8,8 +8,9 @@ Plain English: the 5 accumulator slips are long shots at market prices (the 39-a
 MODES
 -----
 flat (default, and the only mode until calibration is proven)
-    stake = `staking.flat_pct` (0.5%) of bankroll on every STRONG single whose `ev_gate` is
-    at least `gates.ev_min`. SUPPORTED picks get 0.
+    stake = `staking.flat_pct` (0.5%) of bankroll on every STRONG single whose pick-gate EV
+    (`ev_pick`, §23.10 D3 / §23.11 D1; `ev_gate` on older method files) is at least
+    `gates.ev_min`. SUPPORTED picks get 0.
 
 kelly (auto-enabled by `kelly_status`, never by a flag alone)
     stake = `kelly_fraction` (0.25) x f*, with f* = (c*o - 1) / (o - 1), capped at
@@ -39,6 +40,13 @@ No stake logic changes: the `ev_gate >= ev_min` (§19.8) test applies to every S
 whatever its market, including the new WP1 markets (Total Over 0.5 `ou_o05`, 1st Half Over 0.5
 `fh_o05`, Under 3.5 `ou_u35`, Under 4.5 `ou_u45`). Stake and skipped records carry the pick's
 `market_id` so the new markets are visible downstream.
+
+2026-10-16.1 (§23.11 D1)
+------------------------
+The staking test and the Kelly probability follow the pick gate: `ev_pick` (EV on
+`p_vote` while `benter.ev_gate_source` = `auto` is unfitted/unapproved, `c` once the approved
+fit is live) replaced the calibrated-on-`p_val` `ev_gate`, and Kelly runs on `p_gate` (falling
+back to `c`). Both the old values are still emitted (`ev_gate_calibrated`) for traceability.
 
 Usage:
     python -m tools.staking.plan --method .tmp/oracle_engine/method_2026-10-11.json \
@@ -265,7 +273,14 @@ def build_plan(
             skip(rec, pk, "NOT_STRONG")          # SUPPORTED (and anything else) = 0
             continue
         odds = _odds_of(pk)
+        # §23.11 (D1, 2026-10-16.1): the staking test reads the pick-gate EV
+        # (`ev_pick`, §23.10 D3), falling back to the calibrated `ev_gate` for
+        # older method files. The Kelly probability is `p_gate` (the probability
+        # the gate used) when present, else the calibrated `c`.
         evg, c = _num(pk.get("ev_gate")), _num(pk.get("c"))
+        if pk.get("ev_pick") is not None:
+            evg = _num(pk.get("ev_pick"))
+        p_k = _num(pk.get("p_gate")) if pk.get("p_gate") is not None else c
         if odds is None or odds <= 1.0:
             skip(rec, pk, "NO_ODDS")
             continue
@@ -275,9 +290,9 @@ def build_plan(
         if evg < ev_min:
             skip(rec, pk, "EV_GATE_NEGATIVE")
             continue
-        f_full = kelly_full(c, odds)
+        f_full = kelly_full(p_k, odds)
         if use_kelly:
-            if c is None:
+            if p_k is None:
                 skip(rec, pk, "NO_C")
                 continue
             base = min(k_frac * f_full, k_cap)
@@ -312,10 +327,13 @@ def build_plan(
             "type_key": pk.get("type_key"),
             "odds": odds,
             "p": _r(_num(pk.get("p")), 6),
+            "p_gate": _r(_num(pk.get("p_gate")), 6),
             "fair": _r(_num(pk.get("fair")), 6),
             "c": _r(c, 6),
             "push": _r(q, 6),
             "ev_gate": _r(evg, 6),
+            "ev_gate_source": pk.get("ev_gate_source"),
+            "ev_gate_calibrated": _r(_num(pk.get("ev_gate")), 6),
             "kelly_full": _r(f_full, 6),
             "factor": factor,
             "factor_reason": None if factor == 1.0 else "SAME_LEAGUE_EXTRA",

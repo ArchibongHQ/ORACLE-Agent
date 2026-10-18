@@ -181,7 +181,7 @@ def build_rows(
     }
 
     rows: list[dict] = []
-    n_cand = n_no_result = 0
+    n_cand = n_no_result = n_fx_no_result = 0
     for rec in records:
         eid = rec.get("eventId")
         res = results.get(str(eid)) or results.get(f"p:{sd._pair_key(rec.get('home'), rec.get('away'))}")
@@ -190,6 +190,7 @@ def build_rows(
         n_cand += len(cands)
         if res is None:
             n_no_result += len(cands)
+            n_fx_no_result += 1
             continue
         mr = grading.MatchResult(
             home_goals=res.home_goals, away_goals=res.away_goals,
@@ -244,6 +245,7 @@ def build_rows(
     summary = {
         "date": date, "fixtures": len(records), "candidates": n_cand,
         "rows": len(rows), "skipped_no_result": n_no_result,
+        "fixtures_no_result": n_fx_no_result,
         "graded": sum(1 for r in rows if r["outcome"] in (1, 0)),
         "closing": sum(1 for r in rows if r["closing_odds"] is not None),
         "clv": sum(1 for r in rows if r["clv"] is not None),

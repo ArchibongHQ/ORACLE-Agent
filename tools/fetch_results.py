@@ -1,0 +1,265 @@
+"""Fetch final results for one board date from SportyBet's no-auth gismo host.
+
+WHY THIS EXISTS (2026-10-16): `tools/settle_daily.py` deliberately does not fetch. The nightly
+learning loop used to feed it only today's sidecar, which matched 0 of 72 / 0 of 90 fixtures on
+the 10-13 / 10-14 boards, so `.tmp/learning/outcomes.jsonl` stayed 0 bytes. This tool resolves
+results by the board's own event id and writes the normalised "recorded" shape that
+`settle_daily.read_recorded_results` already reads (`--recorded-results`).
+
+    py -3 tools/fetch_results.py --date YYYY-MM-DD [--out .tmp/results/results_YYYY-MM-DD.json]
+
+HOW A RESULT IS FOUND (matched by id ONLY, never by team name)
+  1. `.tmp/oracle_engine/method_<date>.json` -> `records[]` -> `eventId` ("sr:match:<N>"), home,
+     away, kickoff_utc. The method/inputs files store NO team uid, so it is fetched.
+  2. VERIFIED LIVE 2026-10-16 (sr:match:74172952, Alkmaar v Hapoel Be'er Sheva):
+     `scrape_fixtures._gismo_doc("match_info/<N>")` -> `match.teams.{home,away}.{uid,_id}`
+     (home uid 2950 / _id 374037). That is the same read `scrape_fixtures` does before its
+     step 11. No auth host is involved.
+  3. `scrape_fixtures._lastx_doc_for(uid, _id)` -> the gismo `stats_team_lastxextended` document:
+     `matches[]` (30, most recent first) with `_id`, `result {home, away, period}`,
+     `periods {ft, p1}`, `corners {home, away}`, `teams`, `time {date, uts}`. The entry whose
+     `_id` == <N> is the fixture (it was entry 0 on the day after the match). Team docs are
+     cached by uid per run; calls are paced by `scrape_fixtures._SB_PACE`.
+  4. The home team's document is tried first; if it lacks the match the away team's is tried.
+  5. Full time comes from `periods.ft` (90 minutes, what the markets settle on), falling back to
+     `result`; half time from `periods.p1`.
+
+OUTCOME COUNTS: `fixtures` (board records), `resolved` (a played result was emitted), `unplayed`
+(kickoff still in the future, match absent from both docs, or entry has no result: not played /
+postponed), `errors` (match_info or both team documents could not be fetched).
+
+EXIT CODES: 0 on a normal run, even with resolved=0 or gismo unreachable (an empty result set is
+written, but an existing non-empty file is never clobbered by an all-error run). Non-zero (2) only
+for bad arguments or a missing method file.
+
+MANUAL FALLBACK when gismo is unreachable for days: `tools/scrape_match_results.py` (not called
+automatically).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = "gismo-lastx"
+#: Stop spending time once gismo looks down: this many consecutive FETCH FAILURES (network
+#: exceptions, not "no such match"), or this many seconds in total (below the worker's 10 min timeout).
+MAX_CONSECUTIVE_ERRORS = 8
+DEADLINE_SEC = 480
+
+
+def _sf():
+    """Import scrape_fixtures lazily (it pulls in playwright/dns_bootstrap); tests never need it."""
+    tools_dir = str(Path(__file__).resolve().parent)
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import scrape_fixtures  # noqa: PLC0415
+
+    return scrape_fixtures
+
+
+def _match_info_ids(n: str) -> Optional[dict]:
+    """`{home: {uid, id}, away: {uid, id}}` from gismo `match_info/<N>`, or None."""
+    sf = _sf()
+    doc = sf._gismo_doc(f"match_info/{n}")
+    time.sleep(sf._SB_PACE)
+    teams = ((doc or {}).get("match") or {}).get("teams") or {}
+    out: dict = {}
+    for side in ("home", "away"):
+        t = teams.get(side) or {}
+        uid, tid = t.get("uid"), t.get("_id")
+        out[side] = {
+            "uid": int(uid) if str(uid).isdigit() else None,
+            "id": int(tid) if str(tid).isdigit() else None,
+        }
+    if not any(out[s]["uid"] is not None or out[s]["id"] is not None for s in out):
+        return None
+    return out
+
+
+def _lastx(uid: Optional[int], tid: Optional[int]) -> Optional[dict]:
+    sf = _sf()
+    doc = sf._lastx_doc_for(uid, tid)
+    time.sleep(sf._SB_PACE)
+    return doc
+
+
+def _int(v: Any) -> Optional[int]:
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _pair(d: Any) -> Optional[dict]:
+    if not isinstance(d, dict):
+        return None
+    h, a = _int(d.get("home")), _int(d.get("away"))
+    return {"home": h, "away": a} if h is not None and a is not None else None
+
+
+def _find_match(doc: Optional[dict], n: str) -> Optional[dict]:
+    for m in (doc or {}).get("matches") or []:
+        if isinstance(m, dict) and str(m.get("_id") or m.get("id") or "") == n:
+            return m
+    return None
+
+
+def _result_from_match(m: dict) -> Optional[dict]:
+    """Full/half-time scores + corners (+ shots on target) from one lastx `matches[]` entry,
+    or None when the entry carries no played result."""
+    ft = _pair((m.get("periods") or {}).get("ft"))
+    if ft is None:
+        # `result` is the final score: it includes extra time / penalties (period "ot"/"ap"),
+        # which 90-minute markets must not settle on. Only a normal-time result is a fallback.
+        res = m.get("result")
+        if isinstance(res, dict) and res.get("period") in (None, "nt"):
+            ft = _pair(res)
+    if ft is None:
+        return None
+    ht = _pair((m.get("periods") or {}).get("p1"))
+    return {
+        "home_goals": ft["home"],
+        "away_goals": ft["away"],
+        "home_goals_ht": ht["home"] if ht else None,
+        "away_goals_ht": ht["away"] if ht else None,
+        "corners": _pair(m.get("corners")),
+        "shots_on_target": _pair(m.get("shotsontarget")),
+    }
+
+
+def _kickoff_in_future(iso: Any, now: datetime) -> bool:
+    try:
+        dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt > now
+
+
+def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tuple[dict, dict]:
+    """`(recorded_blob, counts)` for every record in `method`."""
+    now = now or datetime.now(timezone.utc)
+    cache: dict[Any, Optional[dict]] = {}
+
+    def team_doc(uid: Optional[int], tid: Optional[int]) -> Optional[dict]:
+        key = uid if uid is not None else ("id", tid)
+        if key not in cache:
+            try:
+                cache[key] = _lastx(uid, tid)
+            except Exception as e:  # noqa: BLE001 (any fetch failure is an error count, never a crash)
+                print(f"[fetch_results] lastx {key} failed: {e}", file=sys.stderr)
+                cache[key] = None
+        return cache[key]
+
+    results: list[dict] = []
+    counts = {"fixtures": 0, "resolved": 0, "unplayed": 0, "errors": 0}
+    consecutive_errors = 0
+    deadline = time.monotonic() + DEADLINE_SEC
+    for rec in method.get("records") or []:
+        if not isinstance(rec, dict) or not rec.get("eventId"):
+            continue
+        counts["fixtures"] += 1
+        if consecutive_errors >= MAX_CONSECUTIVE_ERRORS or time.monotonic() > deadline:
+            counts["errors"] += 1          # gismo is down/slow: stop spending the worker's timeout
+            continue
+        eid = str(rec["eventId"])
+        n = eid.rsplit(":", 1)[-1]
+        if not n.isdigit():
+            counts["errors"] += 1
+            continue
+        if _kickoff_in_future(rec.get("kickoff_utc"), now):
+            counts["unplayed"] += 1
+            continue
+        try:
+            ids = _match_info_ids(n)
+        except Exception as e:  # noqa: BLE001
+            print(f"[fetch_results] match_info {n} failed: {e}", file=sys.stderr)
+            counts["errors"] += 1
+            consecutive_errors += 1
+            continue
+        if not ids:                  # e.g. a synthetic id gismo has never heard of: not an outage
+            counts["errors"] += 1
+            continue
+        match = None
+        docs_ok = 0
+        for side in ("home", "away"):
+            doc = team_doc(ids[side]["uid"], ids[side]["id"])
+            if doc is None:
+                continue
+            docs_ok += 1
+            match = _find_match(doc, n)
+            if match is not None:
+                break
+        if docs_ok == 0:
+            counts["errors"] += 1
+            consecutive_errors += 1
+            continue
+        consecutive_errors = 0
+        res = _result_from_match(match) if match is not None else None
+        if res is None:
+            counts["unplayed"] += 1
+            continue
+        results.append({
+            "event_id": eid, "home": rec.get("home"), "away": rec.get("away"), **res,
+            "source": SOURCE, "matched_by": "match _id",
+        })
+        counts["resolved"] += 1
+    blob = {
+        "header": {
+            "source": SOURCE, "recorded": True, "synthetic": False, "date": date,
+            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        },
+        "results": results,
+    }
+    return blob, counts
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--date", required=True, help="board date YYYY-MM-DD")
+    ap.add_argument("--method", default=None,
+                    help="method file (default .tmp/oracle_engine/method_<date>.json)")
+    ap.add_argument("--out", default=None, help="default .tmp/results/results_<date>.json")
+    args = ap.parse_args(argv)
+    try:
+        datetime.strptime(args.date, "%Y-%m-%d")
+    except ValueError:
+        print(f"[fetch_results] bad --date {args.date!r}", file=sys.stderr)
+        return 2
+    mpath = Path(args.method) if args.method else ROOT / ".tmp" / "oracle_engine" / f"method_{args.date}.json"
+    if not mpath.is_file():
+        print(f"[fetch_results] method file not found: {mpath}", file=sys.stderr)
+        return 2
+    method = json.loads(mpath.read_text(encoding="utf-8"))
+    out = Path(args.out) if args.out else ROOT / ".tmp" / "results" / f"results_{args.date}.json"
+    blob, c = fetch_results(method, args.date)
+    # Never lose earlier good results: keep already-resolved fixtures this run did not resolve.
+    if out.exists():
+        try:
+            old = json.loads(out.read_text(encoding="utf-8")).get("results") or []
+        except (OSError, ValueError):
+            old = []
+        have = {r.get("event_id") for r in blob["results"]}
+        blob["results"].extend(r for r in old if isinstance(r, dict) and r.get("event_id") not in have)
+    if blob["results"] or not out.exists():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(out.suffix + ".tmp")
+        tmp.write_text(json.dumps(blob, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, out)
+    print(f"[fetch_results] {args.date} fixtures={c['fixtures']} resolved={c['resolved']} "
+          f"unplayed={c['unplayed']} errors={c['errors']} -> {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

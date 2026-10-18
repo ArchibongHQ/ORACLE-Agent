@@ -335,3 +335,24 @@ def test_unshippable_candidates_without_contract_type_are_still_graded():
     assert [by[k]["outcome"] for k in ("Over/Under Under 2.5", "Over/Under Under 3", "GG/NG No",
                                        "Home O/U Under 1.5", "Home Team Or Over - No")] == [1, 1, 1, 0, 0]
     assert by["Mystery"]["outcome"] is None and by["Mystery"]["unsettleable_reason"]
+
+
+def test_quiet_prints_one_summary_line_and_store_aliases(tmp_path, capsys):
+    """[WS2b/WS2d] --quiet = exactly one `[settle] <date> graded= candidates= no_result=` line;
+    --learning-store / --state-out are aliases of --outcomes-out / --state."""
+    mp = tmp_path / "method_2026-10-09.json"
+    mp.write_text(json.dumps(_method()), encoding="utf-8")
+    rp = tmp_path / "res.json"
+    rp.write_text(json.dumps(RESULTS), encoding="utf-8")
+    out = tmp_path / "stage" / "outcomes.jsonl"
+    argv = ["--method", str(mp), "--date", "2026-10-09", "--recorded-results", str(rp), "--learning",
+            "--learning-store", str(out), "--closing-dir", str(tmp_path / "closing"),
+            "--closing-odds", str(tmp_path / "none.json"), "--quiet"]
+    assert settle_daily.main(argv) == 0
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.strip()]
+    assert len(lines) == 1
+    assert lines[0].startswith("[settle] 2026-10-09 graded=3 candidates=") and lines[0].endswith("no_result=1")
+    assert len(learning.load_outcomes(out)) == 3
+    st = tmp_path / "stage" / "method_state.json"
+    assert fit.main(["--learning-store", str(out), "--state-out", str(st)]) == 0
+    assert not st.exists()                                   # below thresholds: nothing written

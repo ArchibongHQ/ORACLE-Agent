@@ -48,13 +48,23 @@ def _board(slate: dict) -> list[dict]:
 
 
 def _ev_gates(out: Path) -> dict:
-    """§19.8: eventId -> the pick's staking EV (``ev_gate``) from the written method file
+    """§19.8 / §23.11 (D1): eventId -> the pick's staking inputs from the written
+    method file: ``{"ev": ev_pick (falling back to ev_gate), "p": p_gate}``
     ({} when the run was not directive)."""
     mp = out / f"method_{DATE}.json"
     if not mp.is_file():
         return {}
     recs = json.loads(mp.read_text(encoding="utf-8"))["records"]
-    return {r["eventId"]: r["pick"].get("ev_gate") for r in recs if r["pick"]}
+    out_ev: dict[str, dict] = {}
+    for r in recs:
+        pk = r.get("pick")
+        if not pk:
+            continue
+        out_ev[r["eventId"]] = {
+            "ev": pk.get("ev_pick", pk.get("ev_gate")),
+            "p": pk.get("p_gate"),
+        }
+    return out_ev
 
 
 # ── (a) + (g) golden replay end-to-end ───────────────────────────────────────
@@ -146,9 +156,9 @@ def test_golden_invariants(golden_run):
             assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
         assert r["pShip"] <= r["pBlend"] + 1e-12          # shipped p <= blend
         assert r["marginSource"] in ("de-vig", "estimated", "dc-trio")
-        g = evg.get(r["eventId"])
-        if r["track"] == "supported" or (g is not None and g < EV_MIN):
-            assert r["stakePct"] == 0.0                   # §19.8: negative staking EV -> no stake
+        g = evg.get(r["eventId"]) or {}
+        if r["track"] == "supported" or (g.get("ev") is not None and g["ev"] < EV_MIN):
+            assert r["stakePct"] == 0.0                   # §19.8/§23.11 D1: negative pick EV -> no stake
         elif r.get("isPivot"):
             assert r["stakePct"] == 0.25
         elif r["track"] == "banker":
@@ -373,8 +383,10 @@ def test_banned_event_is_excluded(golden_run, tmp_path):
         from tools.oracle_engine.directive_select import display_stake
         evg = _ev_gates(tmp_path)
         for r in _board(s):
-            assert r["stakePct"] == display_stake(r["pShip"], r["pPush"], r["bookOdds"], r["track"],
-                                                  bool(r.get("isPivot")), evg.get(r["eventId"]))
+            g = evg.get(r["eventId"]) or {}
+            p_st = g.get("p") if g.get("p") is not None else r["pShip"]   # §23.11 D1: p_gate
+            assert r["stakePct"] == display_stake(p_st, r["pPush"], r["bookOdds"], r["track"],
+                                                  bool(r.get("isPivot")), g.get("ev"))
     else:
         stakes = {(r["eventId"], r["marketType"]): r["stakePct"] for r in _board(off)}
         for r in _board(s):

@@ -61,7 +61,7 @@ def status_of(P, events, profile="normative"):
 # --- version / contract -----------------------------------------------------------------------
 
 def test_version_and_new_contract_keys(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-15.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-16.1"
     assert P["minimums"]["season_games_min"] == 5 and P["minimums"]["season_required"] is False
     assert P["gates"]["supported_min_green"] == 2 and P["benter"]["ev_gate_picks"] is True
     assert P["data_hygiene"]["recent_max_age_days"] == 120 and P["data_hygiene"]["block_entity_mismatch"] is True
@@ -171,6 +171,7 @@ def test_d3_ev_gate_formula_and_code(P):
     mt.finish_candidate(c, P, _prof(P), recal=lambda x: x, bent=bent)
     assert c["c"] == pytest.approx(0.62, abs=1e-12)
     assert c["ev_pick"] == pytest.approx(0.62 * 1.50 - 1, abs=1e-12)
+    assert c["p_gate"] == pytest.approx(0.62, abs=1e-12)          # §23.11 (D1)
     assert not c["strong"] and not c["supported"] and c["why_rejected"] == ["EV"]
     c = _cand(per, odds=1.70)  # 0.62 * 1.7 - 1 = +0.054 -> passes
     mt.finish_candidate(c, P, _prof(P), recal=lambda x: x, bent=bent)
@@ -209,6 +210,11 @@ def test_d3_check_drops_negative_ev_pick(P):
         dict(p, ev_gate_source="c"), P, prof, {"alpha": 0.5, "beta": 0.5, "source": "default"}, 0.5, 0.55, 1.50))
     out = checks.ev_gate_check(p, P, prof, {"alpha": 0.5, "beta": 0.5, "source": "default"}, 0.5, 0.55, 1.50)
     assert any(x.startswith("EV_GATE(") for x in out)
+    # §23.11 (D1): p_gate must be the probability the gate source names
+    assert any(x.startswith("P_GATE_ARITH") for x in checks.ev_gate_check(
+        dict(p, p_gate=0.50), P, prof, {"alpha": 0.5, "beta": 0.5, "source": "default"}, 0.5, 0.55, 1.50))
+    assert not any(x.startswith("P_GATE_ARITH") for x in checks.ev_gate_check(
+        dict(p, p_gate=0.62), P, prof, {"alpha": 0.5, "beta": 0.5, "source": "default"}, 0.5, 0.55, 1.50))
     p2 = {"book_as": {"odds": 1.70}, "push": 0.0, "p_vote": 0.62}
     assert checks.ev_gate_check(p2, P, prof, {"alpha": 0.5, "beta": 0.5, "source": "default"}, 0.5, 0.55, 1.70) == []
     assert checks.ev_gate_check({"book_as": {"odds": 1.7}, "push": 0.0}, P, prof,
@@ -227,12 +233,27 @@ def test_d3_source_auto_contract_and_profiles(P):
 @pytest.mark.parametrize("src,bent,on_vote", [
     ("auto", {"source": "default", "n": None}, True),     # unfitted interim -> p_vote
     ("auto", None, True),
-    ("auto", {"source": "outcomes", "n": 1500}, False),  # fitted (n >= outcomes_min_n) -> c
+    ("auto", {"source": "outcomes", "n": 1500}, True),   # fitted but flip not approved (§23.11 D2) -> p_vote
     ("c", {"source": "default"}, False),
     ("p_vote", {"source": "outcomes", "n": 5000}, True),
 ])
 def test_d3_ev_gate_on_vote(src, bent, on_vote):
     assert mt.ev_gate_on_vote({"ev_gate_source": src}, bent) is on_vote
+
+
+@pytest.mark.parametrize("bent,approved,on_vote", [
+    ({"source": "outcomes", "n": 1500}, False, True),    # fitted + unapproved -> p_vote
+    ({"source": "outcomes", "n": 1500}, True, False),    # fitted + approved   -> c
+    ({"source": "default", "n": None}, True, True),      # unfitted + approved -> p_vote
+])
+def test_d2_flip_needs_owner_approval(bent, approved, on_vote):
+    prof = {"ev_gate_source": "auto", "ev_gate_flip_approved": approved}
+    assert mt.ev_gate_on_vote(prof, bent) is on_vote
+
+
+def test_d2_flip_flag_in_profiles(P):
+    assert resolve_profile(P, "normative")["ev_gate_flip_approved"] is False
+    assert resolve_profile(P, "reference")["ev_gate_flip_approved"] is False
 
 
 def test_d3_auto_unfitted_gates_on_p_vote_not_c(P):
@@ -244,6 +265,7 @@ def test_d3_auto_unfitted_gates_on_p_vote_not_c(P):
     mt.finish_candidate(c, P, _prof(P), recal=lambda x: x, bent=bent)
     assert c["ev_gate_source"] == "p_vote"
     assert c["ev_pick"] == pytest.approx(0.62 * 1.70 - 1, abs=1e-12)  # +0.054 -> passes
+    assert c["p_gate"] == pytest.approx(0.62, abs=1e-12)             # §23.11 (D1): p_vote
     assert c["ev_gate"] == pytest.approx(c["c"] * 1.70 - 1, abs=1e-12)  # display: EV on c
     assert c["ev_gate"] < 0 and c["ev_gate_source"] == "p_vote"  # the c gate would have failed it
     assert c["gate_ev"] and c["strong"]
@@ -255,9 +277,14 @@ def test_d3_auto_fitted_gates_on_c(P):
     bent = mt.benter_params(P, _prof(P), state)
     assert bent["source"] == "outcomes"
     c = _cand(per, fair=0.5, odds=1.70)
-    mt.finish_candidate(c, P, _prof(P), recal=lambda x: x, bent=bent)
+    c0 = _cand(per, fair=0.5, odds=1.70)   # §23.11 D2: fitted but unapproved still gates on p_vote
+    mt.finish_candidate(c0, P, _prof(P), recal=lambda x: x, bent=bent)
+    assert c0["ev_gate_source"] == "p_vote"
+    approved = dict(_prof(P), ev_gate_flip_approved=True)
+    mt.finish_candidate(c, P, approved, recal=lambda x: x, bent=bent)
     assert c["ev_gate_source"] == "c"
     assert c["ev_pick"] == pytest.approx(c["c"] * 1.70 - 1, abs=1e-12) and c["ev_pick"] < 0
+    assert c["p_gate"] == pytest.approx(c["c"], abs=1e-12)           # §23.11 (D1): c when fitted
     assert not c["strong"] and not c["supported"] and c["why_rejected"] == ["EV"]
     # one below the fit minimum -> still the interim p_vote gate
     state["benter"]["n"] = P["benter"]["outcomes_min_n"] - 1

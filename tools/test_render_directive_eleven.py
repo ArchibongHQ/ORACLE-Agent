@@ -296,10 +296,11 @@ def test_codes_show_legs_total_odds_and_chances_of_the_booked_legs(board):
         planned = m["slips"][kind]
         booked_ids = {x["eventId"] for x in t["legs"]}
         booked = [x for x in planned if x["eventId"] in booked_ids]
-        assert cells["Total odds"] == rd._total(t["totalOdds"])
+        # the booked total; "(planned X)" follows it when the plan's own total differs by more than 1%
+        assert cells["Total odds (booked)"].split(" (planned")[0] == rd._total(t["totalOdds"])
         # the chances are those of the BOOKED legs
         assert cells["Market chance to win"] == rd._chance(math.prod(x["fair"] for x in booked))
-        assert cells["Our chance to win"] == rd._chance(math.prod(x["p"] for x in booked))
+        assert cells["Value chance to win"] == rd._chance(math.prod(x["p"] for x in booked))
         assert f"about 1 in {rd._one_in(1 / math.prod(x['fair'] for x in booked))}" in cells["Slip"]
         if len(booked) != len(planned):
             assert len(booked) < len(planned)
@@ -372,9 +373,10 @@ def test_every_leg_list_row_matches_its_slip(board):
 
 
 def test_the_eleven_report_is_ste_clean(board):
+    from ste_tag import tag_document  # the shipped page has no data-ste tags: tag it as run() does
     from tools.ste_lint import lint_html
 
-    rep = lint_html(board["html"])
+    rep = lint_html(tag_document(board["html"]))
     found = [(v.rule, v.message, v.sentence[:80]) for v in rep.errors + rep.warnings]
     assert rep.nodes_untagged == 0 and not found, found[:8]
 
@@ -527,9 +529,10 @@ def test_pick_gates_read_the_vote_probability_when_the_engine_says_so(tmp_path):
     assert "our vote probability (sets the green flags, the edge, the probability test and the rank)" in text
     assert "edge at our value probability" in text
     assert qc["qcPass"] is True
+    from ste_tag import tag_document  # the shipped page has no data-ste tags: tag it as run() does
     from tools.ste_lint import lint_html
 
-    rep = lint_html(html)
+    rep = lint_html(tag_document(html))
     found = [(v.rule, v.message, v.sentence[:80]) for v in rep.errors + rep.warnings]
     assert rep.nodes_untagged == 0 and not found, found[:8]
 

@@ -179,6 +179,8 @@ def _profile_cfg(profile: str) -> dict:
         entity_rule=None if ref else _HYG.get("entity_mismatch_rule"),
         # §23.10 (owner 2026-10-15, D3 amended): EV pick-gate probability source.
         ev_gate_source=None if ref else str(_BENTER.get("ev_gate_source") or "c"),
+        # §23.11 D2: "auto" reads c only once the owner has approved the flip.
+        ev_gate_flip_approved=(not ref) and bool(_BENTER.get("ev_gate_flip_approved")),
         # §17 switches: p_val shrunk toward the market, class A for AH rungs,
         # the §17.3 slip caps + slips_meta (normative only; reference unchanged).
         shrink=not ref or bool(_REF["shrink_to_market"]),
@@ -874,6 +876,8 @@ def _choose_seven(cands: list[dict], cfg: dict, labels: dict | None, rec: dict |
         closest.update(p_vote=c.get("p_vote"), edge_vote=c.get("edge_vote"))
     if "ev_pick" in c:                                   # §23.10 (D3 amended)
         closest.update(ev_pick=c["ev_pick"], ev_gate_source=c["ev_gate_source"])
+        if c.get("p_gate") is not None:                  # §23.11 (D1)
+            closest["p_gate"] = c["p_gate"]
     return dict(pick=None, tier=None, pivot=None, reason=reason,
                 detail=f"closest {closest['cat']} {closest['side']}: {', '.join(why)}", closest=closest)
 
@@ -1161,8 +1165,10 @@ def _cand_record(c: dict) -> dict:
         out.update(goal_pref=c["goal_pref"], ev_gate_applies=c["ev_gate_applies"])
     elif "ev_gate_applies" in c:                # §23 (seven): EV gate display-only
         out["ev_gate_applies"] = c["ev_gate_applies"]
-    if "ev_pick" in c:                          # §23.10 (D3 amended): the value the pick gate tests
-        out.update(ev_pick=c["ev_pick"], ev_gate_source=c["ev_gate_source"])
+    if "ev_pick" in c:                          # §23.10 (D3 amended) + §23.11 (D1): the value the
+        out.update(ev_pick=c["ev_pick"], ev_gate_source=c["ev_gate_source"])   # pick gate tests, and
+        if c.get("p_gate") is not None:         # the probability it was derived from (stakes read it)
+            out["p_gate"] = c["p_gate"]
     if c.get("slip_pool_only"):                 # §18.1: priced for the slip pool only (never a single pick)
         out["slip_pool_only"] = True
     if "over35_ok" in c:                          # WP5 (b): asymmetric-gate verdict for ou_o35 (normative only)
@@ -1279,18 +1285,23 @@ def _entity_mismatch(ev: dict, rule: str | None = None) -> bool:
 def ev_gate_source_used(cfg: dict, benter: dict | None) -> str | None:
     """§23.10 (D3 amended): ``"p_vote"`` / ``"c"`` for the EV pick gate. ``auto`` = c only
     once the Benter calibration is fitted (``benter.source == "outcomes"``, i.e.
-    n >= outcomes_min_n), else p_vote. None when no EV gate (reference profile)."""
+    n >= outcomes_min_n) **and** the owner has approved the flip
+    (``benter.ev_gate_flip_approved``, §23.11 D2), else p_vote. None when no EV gate
+    (reference profile)."""
     src = cfg.get("ev_gate_source")
     if src is None or not cfg.get("ev_gate"):
         return None
     if src == "auto":
-        return "c" if (benter or {}).get("source") == "outcomes" else "p_vote"
+        fitted = (benter or {}).get("source") == "outcomes"
+        return "c" if fitted and cfg.get("ev_gate_flip_approved") else "p_vote"
     return "p_vote" if src == "p_vote" else "c"
 
 
 def _ev_pick(c: dict, source: str | None) -> None:
     """Stamp ``ev_pick`` = EV of the pick-gate probability at the booked odds,
-    ``q (1-Q) odds + Q - 1`` with q = p_vote or c (``ev_gate_source``)."""
+    ``q (1-Q) odds + Q - 1`` with q = p_vote or c (``ev_gate_source``), and
+    ``p_gate`` = q itself (§23.11 D1: the display stake's zero test and its
+    Value half-Kelly read that same q, never a different probability)."""
     if source is None:
         return
     q = c.get("p_vote") if source == "p_vote" else c.get("c")
@@ -1298,6 +1309,7 @@ def _ev_pick(c: dict, source: str | None) -> None:
         q = c.get("p")
     push = c.get("push") or 0
     c["ev_gate_source"] = source
+    c["p_gate"] = q
     c["ev_pick"] = q * (1 - push) * c["book_as"]["odds"] + push - 1
 
 
@@ -1809,8 +1821,12 @@ def _fam_view(fams: dict, why_not: dict) -> dict:
 def _contract_row(rec: dict, track: str) -> dict:
     """A ``selection._contract_row``-shaped row for ``report.rows_from_selection``."""
     pk = rec["pick"]
-    kelly = push_aware_kelly(pk["p"] * (1 - pk["push"]), pk["push"], pk["odds"])
-    stake = display_stake(pk["p"], pk["push"], pk["odds"], track, pk["pivot"] is not None, pk.get("ev_gate"))
+    # §23.11 (D1): the stake's zero test and its Value half-Kelly read the pick-gate
+    # probability / EV (``p_gate`` / ``ev_pick``, §23.10 D3), not p_val and ev_gate.
+    p_st = pk.get("p_gate", pk["p"])
+    ev_st = pk.get("ev_pick", pk.get("ev_gate"))
+    kelly = push_aware_kelly(p_st * (1 - pk["push"]), pk["push"], pk["odds"])
+    stake = display_stake(p_st, pk["push"], pk["odds"], track, pk["pivot"] is not None, ev_st)
     return {
         "fixture_id": rec["eventId"], "market_type": pk["contract_market_type"],
         # "Over/Under Over 2.5" would read as an Under row to the audit's label
@@ -1841,8 +1857,10 @@ _P_STAKE_CAP_PCT = 2.0
 
 def display_stake(p: float, push: float, odds: float, track: str, is_pivot: bool,
                   ev_gate: float | None = None) -> float:
-    # §19.8: the pick stays on the board, but no stake when its staking EV (§16.6
-    # ``ev_gate`` at the booked odds, c on p_val) is below ``gates.ev_min``.
+    # §19.8 as amended by §23.11 (D1): the pick stays on the board, but no stake when
+    # its staking EV (``ev_pick``, the EV of the probability the pick gate used —
+    # p_vote or c, §23.10 D3) is below ``gates.ev_min``. ``p`` is that same
+    # probability (``p_gate``), so the Value half-Kelly runs on the pick-gate value.
     # ``None`` (reference profile: no Benter gate) keeps the stake unchanged.
     if track == "supported" or (ev_gate is not None and ev_gate < _G["ev_min"]):
         return 0.0
