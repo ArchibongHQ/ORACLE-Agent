@@ -78,7 +78,7 @@ SHORT = _ev("short", [_row("home", 0, 3), _row("away", 0, 2)],
 
 # ── params ───────────────────────────────────────────────────────────────
 def test_params_block_exact_and_version_untouched():
-    assert P["METHOD_VERSION"] == "2026-10-17.1"
+    assert P["METHOD_VERSION"] == "2026-10-18.1"
     assert GC["scored_min"] == 3
     assert GC["concede_min"] == 3
     assert GC["window_n"] == 5
@@ -290,4 +290,5 @@ def test_score_fixture_normative_annotates_and_keeps_refused():
     assert MS.CONSISTENCY == "CONSISTENCY" and "CONSISTENCY" in tth["sop_reasons"]
     assert "sop_detail" in tth
     assert all("consistency_ok" not in c and "goal_slip_exclusion" not in c for c in by_id.values())
-    assert "dnb_h" not in by_id          # result markets are outside the live universe (plan §2)
+    assert by_id["dnb_h"]["track"] == "shadow"      # §23.13: result markets are shadow, never live
+    assert MS.market_is_live("dnb_h") is False

@@ -38,11 +38,15 @@ manifest being updated):
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst:             85c630d9d1c96752
+- analyst: 8abab7bbf0c73488
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
 - run:                 f28147f34cf688f2
+
+- 2026-10-18.1 (§23.13 WS9-C): `analyst` `soft_context` forwards
+  `stats.specialsRecent` as `context.specials` (the count pricers' per-match
+  cards/offsides/fouls/shots/SOT history reaches the veto review).
 
 Changelog (post-merge edits reflected above):
 - 2026-10-16.1 (§23.11 D1): `directive_select` (stake follows the pick gate:

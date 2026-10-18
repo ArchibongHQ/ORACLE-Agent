@@ -409,6 +409,8 @@ export const SLIP_KINDS_SEVEN = [
   "MORNING_KO",
   "EVENING_KO",
 ] as const;
+/** [§23.13] The four themed slips added by WS9-G, in owner delivery order. */
+export const SLIP_KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const;
 /** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
  *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of
  *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty.
@@ -431,26 +433,30 @@ export const SLIP_KINDS_ELEVEN = [
 ] as const;
 /** The FIVE codes of the reference/legacy profile (spec §10, D19). */
 export const SLIP_KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const;
-/** The current (normative) delivery set. */
-export const SLIP_KINDS = SLIP_KINDS_SEVEN;
+/** The current (normative) delivery set: the seven §23.5 slips + the four §23.13 themed slips. */
+export const SLIP_KINDS = [...SLIP_KINDS_SEVEN, ...SLIP_KINDS_THEMED] as const;
 export const ALL_SLIP_KINDS = [
   ...SLIP_KINDS_SEVEN,
+  ...SLIP_KINDS_THEMED,
   ...SLIP_KINDS_ELEVEN,
   ...SLIP_KINDS_LEGACY,
 ] as const;
 export type SevenSlipKind = (typeof SLIP_KINDS_SEVEN)[number];
+export type ThemedSlipKind = (typeof SLIP_KINDS_THEMED)[number];
 export type ElevenSlipKind = (typeof SLIP_KINDS_ELEVEN)[number];
 export type LegacySlipKind = (typeof SLIP_KINDS_LEGACY)[number];
-export type BookingCodeKind = SevenSlipKind | ElevenSlipKind | LegacySlipKind;
+export type BookingCodeKind = SevenSlipKind | ThemedSlipKind | ElevenSlipKind | LegacySlipKind;
 
 export const isSevenKind = (kind: string): kind is SevenSlipKind =>
   (SLIP_KINDS_SEVEN as readonly string[]).includes(kind);
+export const isThemedKind = (kind: string): kind is ThemedSlipKind =>
+  (SLIP_KINDS_THEMED as readonly string[]).includes(kind);
 export const isElevenKind = (kind: string): kind is ElevenSlipKind =>
   (SLIP_KINDS_ELEVEN as readonly string[]).includes(kind);
 
-/** Which delivery set a method file uses: the seven when any of their keys is
- *  present in `slips` or `slips_meta` (or `method.seven`), else the eleven
- *  for older files, else the legacy five. */
+/** Which delivery set a method file uses: the current eleven when any of the
+ *  seven §23.5 keys is present in `slips` or `slips_meta` (or `method.seven`),
+ *  else the retired eleven, else the legacy five. */
 export function slipKindsOf(file: {
   slips?: object | undefined;
   slips_meta?: object | undefined;
@@ -459,7 +465,7 @@ export function slipKindsOf(file: {
   const hasSeven = (o: object | undefined): boolean =>
     !!o && typeof o === "object" && SLIP_KINDS_SEVEN.some((k) => k in o);
   if (hasSeven(file.slips) || hasSeven(file.slips_meta) || file.method?.seven === true)
-    return SLIP_KINDS_SEVEN;
+    return SLIP_KINDS;
   const has = (o: object | undefined): boolean =>
     !!o && typeof o === "object" && SLIP_KINDS_ELEVEN.some((k) => k in o);
   return has(file.slips) || has(file.slips_meta) ? SLIP_KINDS_ELEVEN : SLIP_KINDS_LEGACY;
@@ -474,6 +480,10 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   CORNERS_OVER: "Corners",
   MORNING_KO: "Morning kickoffs",
   EVENING_KO: "Evening kickoffs",
+  HALVES: "Halves",
+  DEFENCE: "Defence",
+  RESULTS: "Results",
+  SPECIALS: "Specials",
   ELITE: "Elite Gate",
   GOALS_RICH: "Goals rich",
   OVER15: "Over 1.5",
@@ -525,6 +535,10 @@ export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   CORNERS_OVER: BOOKING_CODE_MAX_LEGS,
   MORNING_KO: BOOKING_CODE_MAX_LEGS,
   EVENING_KO: BOOKING_CODE_MAX_LEGS,
+  HALVES: 15, // §23.13 (WS9-G)
+  DEFENCE: 15,
+  RESULTS: 12,
+  SPECIALS: 15,
   ELITE: BOOKING_CODE_MAX_LEGS, // §18: slips.max_legs = 39 for every one of the eleven
   GOALS_RICH: BOOKING_CODE_MAX_LEGS,
   OVER15: BOOKING_CODE_MAX_LEGS,

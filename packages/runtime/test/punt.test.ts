@@ -286,5 +286,5 @@ describe("loadedSlipToJobs", () => {
     expect(job).not.toBeNull();
     expect(job?.state?.telemetry?.rawStatsBlock).toBe(detail.stats);
     expect(job?.state?.pipeline?.fetched?.sportyBetStats).toBe(detail.stats);
-  });
+  }, 60_000); // Python-engine round trip: ~16s alone, >30s under full-suite load
 });

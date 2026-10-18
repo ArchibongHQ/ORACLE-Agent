@@ -114,6 +114,17 @@ class MatchResult:
     away_goals_ht: Optional[int] = None
     corners: Optional[tuple[int, int]] = None
     shots_on_target: Optional[tuple[int, int]] = None
+    # §23.13 (WS9-E): specials counts from match_details (all optional; None =
+    # missing, never zero — "Missing ⇒ null + documented").
+    corners_1h: Optional[tuple[int, int]] = None
+    cards: Optional[tuple[int, int]] = None           # yellow + red, FT
+    cards_1h: Optional[tuple[int, int]] = None        # yellow + red, 1H
+    yellow: Optional[tuple[int, int]] = None
+    red: Optional[tuple[int, int]] = None
+    offsides: Optional[tuple[int, int]] = None
+    fouls: Optional[tuple[int, int]] = None
+    shots: Optional[tuple[int, int]] = None           # all shots (on + off + blocked)
+    sot: Optional[tuple[int, int]] = None             # shots on target (alias-tolerant)
     source: str = "unknown"
 
     @property
@@ -310,6 +321,83 @@ def grade_btts(home: int, away: int, want_yes: bool) -> Outcome:
 def grade_bound(count: int, lo: int, hi: int) -> Outcome:
     """`Goal Bounds - n within [lo, hi]` inclusive. Never a push."""
     return "win" if lo <= count <= hi else "loss"
+
+
+def _split_halves(h: int, a: int, line) -> Optional[tuple[tuple[int, int], tuple[int, int]]]:
+    """``((h1, a1), (h2, a2))`` from an ``(ht_tuple, ft_tuple)`` line, else None.
+
+    The WS9-E half rules are called from ``_grade_full(h, a, ...)`` which only
+    sees one score window, so they take the half split as ``line`` =
+    ``((h1, a1), (h2, a2))`` (what ``fetch_results`` writes from
+    ``match_details``). A missing/malformed split is None (unsettleable, never
+    guessed from the FT score alone).
+    """
+    try:
+        (h1, a1), (h2, a2) = line
+        h1, a1, h2, a2 = int(h1), int(a1), int(h2), int(a2)
+    except (TypeError, ValueError):
+        return None
+    if h1 + h2 != h or a1 + a2 != a or min(h1, a1, h2, a2) < 0:
+        return None
+    return (h1, a1), (h2, a2)
+
+
+def grade_win_both_halves(h: int, a: int, side: Literal["home", "away"], line=None) -> Optional[Outcome]:
+    """WBH: the side OUTSCORES the opponent in BOTH halves (level either half loses)."""
+    halves = _split_halves(h, a, line)
+    if halves is None:
+        return None
+    (h1, a1), (h2, a2) = halves
+    won = [(h1 > a1, h2 > a2) if side == "home" else (a1 > h1, a2 > h2)]
+    return "win" if all(won[0]) else "loss"
+
+
+def grade_highest_half(h: int, a: int, want: str, line=None) -> Optional[Outcome]:
+    """HSH: which half had more TOTAL goals (1h / 2h / equal, plus team forms)."""
+    halves = _split_halves(h, a, line)
+    if halves is None:
+        return None
+    (h1, a1), (h2, a2) = halves
+    t1, t2 = h1 + a1, h2 + a2
+    w = (want or "").lower()
+    if w in ("1h", "first", "first_half", "home_1h", "away_1h"):
+        if "home" in w or "away" in w:
+            side = "home" if "home" in w else "away"
+            s1 = h1 if side == "home" else a1
+            s2 = (h - h1) if side == "home" else (a - a1)
+            if s1 == s2:
+                return "push"
+            return "win" if s1 > s2 else "loss"
+        if t1 == t2:
+            # Highest Scoring Half is a 3-way book with its own Equal outcome
+            # (`hsh_eq`), so a tied split LOSES the 1H leg; it is not a push.
+            return "loss"
+        return "win" if t1 > t2 else "loss"
+    if w in ("2h", "second", "second_half", "home_2h", "away_2h"):
+        if "home" in w or "away" in w:
+            side = "home" if "home" in w else "away"
+            s1 = h1 if side == "home" else a1
+            s2 = (h - h1) if side == "home" else (a - a1)
+            if s1 == s2:
+                return "push"
+            return "win" if s2 > s1 else "loss"
+        if t1 == t2:
+            return "loss"
+        return "win" if t2 > t1 else "loss"
+    if w in ("equal", "draw", "tie"):
+        return "win" if t1 == t2 else "loss"
+    return None
+
+
+def grade_team_scores_both_halves(h: int, a: int, side: Literal["home", "away"], line=None) -> Optional[Outcome]:
+    """Team scores >= 1 in BOTH halves (level/scoreless either half loses)."""
+    halves = _split_halves(h, a, line)
+    if halves is None:
+        return None
+    (h1, a1), _ = halves
+    h2, a2 = h - h1, a - a1
+    s = (h1, h2) if side == "home" else (a1, a2)
+    return "win" if (s[0] >= 1 and s[1] >= 1) else "loss"
 
 
 def grade_either_half(
@@ -526,7 +614,9 @@ def unsettled_reason(
     base = mt[3:] if mt.startswith(("sh_", "fh_")) else mt
     if mt.startswith(("sh_", "fh_")) and result.second_half is None and result.first_half is None:
         return "half-time score absent — a half-scoped market cannot be graded from the FT score"
-    if base.startswith("corners_"):
+    if base.startswith("corners_") and "_1x2" not in base:
+        if mt.startswith("fh_") and result.corners_1h is None:
+            return "first-half corner count absent — match_details never supplied corners_1h"
         if result.corners is None:
             return ("corner count absent — the sidecar carries a rolling corner MEAN, never a "
                     "corner RESULT, and gismo match_get's corner field is unverified")
@@ -543,6 +633,50 @@ def unsettled_reason(
         if not is_settleable_line(ln):
             return f"AH line {ln} is not a whole/half/quarter line — feed bug, refusing to guess"
         return None
+    # §23.13 WS9-E: the new specials / halves / defence rules below.
+    if base.startswith(("cards", "offsides", "fouls")):
+        attr = "cards" if base.startswith("cards") else ("offsides" if base.startswith("offsides") else "fouls")
+        if mt.startswith("fh_") and base.startswith("cards"):
+            if result.cards_1h is None:
+                return "first-half card count absent — match_details never supplied cards_1h"
+        elif getattr(result, attr) is None:
+            return f"{attr} count absent — no match_details for this fixture"
+        ln = line if line is not None else _count_line(base)
+        if ln is None:
+            return f"no parseable count line in market type {market_type!r}"
+        if not is_settleable_line(ln):
+            return f"count line {ln} is not a whole/half/quarter line — feed bug, refusing to guess"
+        return None
+    if base.startswith("bookings") or base.startswith("booking_points"):
+        if result.cards is None and (result.yellow is None or result.red is None):
+            return "card counts absent — no match_details for this fixture"
+        ln = line if line is not None else _count_line(base)
+        if ln is None:
+            return f"no parseable count line in market type {market_type!r}"
+        if not is_settleable_line(ln):
+            return f"count line {ln} is not a whole/half/quarter line — feed bug, refusing to guess"
+        return None
+    if base.startswith("corner_handicap") or base.startswith("corners_handicap"):
+        if mt.startswith("fh_") and result.corners_1h is None:
+            return "first-half corner count absent — match_details never supplied corners_1h"
+        if result.corners is None:
+            return "corner count absent — no match_details for this fixture"
+        return None
+    if base.startswith(("wbh_", "team_scores_both_halves_")):
+        return None  # the half split rides as `line`; _split_halves validates it
+    if base.startswith("hsh_"):
+        return None
+    if base.startswith(("cs_", "clean_sheet_", "wtn_", "win_to_nil_", "wtts_", "which_team_to_score")):
+        return None  # FT goals only, always present
+    for _p in ("sot_1x2", "shots_1x2", "corners_1x2", "offsides_1x2", "cards_1x2", "fouls_1x2"):
+        if base.startswith(_p):
+            stat = _p.split("_1x2")[0]
+            src = {"sot": result.sot or result.shots_on_target, "shots": result.shots,
+                   "corners": result.corners, "offsides": result.offsides,
+                   "cards": result.cards, "fouls": result.fouls}[stat]
+            if src is None:
+                return f"{stat} count absent — no match_details for this fixture"
+            return None
     if base.startswith(("over", "under", "team_")):
         ln = line
         if ln is None:
@@ -618,6 +752,20 @@ def _grade(mt: str, result: MatchResult, line: Optional[float]) -> Optional[Outc
     counted = _grade_counts(mt, result, line)
     if counted is not None:
         return counted
+    # §23.13 WS9-E: 1X2 on counts (most corners / shots / SOT / offsides / cards / fouls).
+    for _p in ("sot_1x2", "shots_1x2", "corners_1x2", "offsides_1x2", "cards_1x2", "fouls_1x2"):
+        if mt.startswith(_p) or mt.startswith("fh_" + _p) or mt.startswith("sh_" + _p):
+            stat = _p.split("_1x2")[0]
+            src = {"sot": result.sot or result.shots_on_target, "shots": result.shots,
+                   "corners": result.corners if not mt.startswith("fh_") else result.corners_1h,
+                   "offsides": result.offsides, "cards": result.cards, "fouls": result.fouls}[stat]
+            if src is None:
+                return None
+            if src[0] > src[1]:
+                return "win" if mt.endswith("home") else "loss"
+            if src[1] > src[0]:
+                return "win" if mt.endswith("away") else "loss"
+            return "win" if mt.endswith("draw") else "loss"
     # [2026-10-02 C3] Either-half markets need BOTH windows, so they are graded
     # here rather than in `_grade_full` (which only ever sees one score). A side
     # that leads at half-time settles the bet regardless of the final whistle.
@@ -668,8 +816,13 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
     data", so this function never has to guess which one it hit.
     """
     base = mt[3:] if mt.startswith(("sh_", "fh_")) else mt
+    half = mt[:3] if mt.startswith(("sh_", "fh_")) else ""
     if base.startswith("corners"):
-        if result.corners is None:
+        # §23.13 WS9-E fix: the old code stripped fh_ and graded 1H corners on
+        # the FULL-TIME count. 1H corners grade on corners_1h only (None when
+        # match_details never supplied it); 2H/FT use the FT count.
+        counts = result.corners_1h if half == "fh_" else result.corners
+        if counts is None:
             return None
         side = "over" if "over" in base else ("under" if "under" in base else None)
         if side is None:
@@ -678,14 +831,19 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
         if ln is None or not is_settleable_line(ln):
             return None
         if "_home_" in base:
-            count = result.corners[0]
+            count = counts[0]
         elif "_away_" in base:
-            count = result.corners[1]
+            count = counts[1]
         else:
-            count = result.corners[0] + result.corners[1]
+            count = counts[0] + counts[1]
         return grade_asian_total(count, ln, side)
     if "sot" in base or base.startswith("shots_"):
-        if result.shots_on_target is None:
+        if result.shots_on_target is None and result.sot is None and result.shots is None:
+            return None
+        # SOT markets read sot (else shots_on_target); total-shots markets read shots.
+        is_total_shots = base.startswith("shots_") and "sot" not in base
+        src = result.shots if is_total_shots else (result.sot or result.shots_on_target)
+        if src is None:
             return None
         side = "over" if "over" in base else ("under" if "under" in base else None)
         if side is None:
@@ -694,12 +852,71 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
         if ln is None or not is_settleable_line(ln):
             return None
         if "_home_" in base:
-            count = result.shots_on_target[0]
+            count = src[0]
         elif "_away_" in base:
-            count = result.shots_on_target[1]
+            count = src[1]
         else:
-            count = result.shots_on_target[0] + result.shots_on_target[1]
+            count = src[0] + src[1]
         return grade_asian_total(count, ln, side)
+    # §23.13 WS9-E: cards / offsides / fouls count markets (total + team O/U).
+    for _stat, _attr in (("cards", "cards"), ("offsides", "offsides"), ("fouls", "fouls")):
+        if base.startswith(_stat):
+            # §23.13 WS9-E: 1H cards grade on cards_1h (the same bug the corner
+            # fix removes: stripping fh_ must not read the FULL-TIME count).
+            src = (result.cards_1h if half == "fh_" and _stat == "cards"
+                   else getattr(result, _attr))
+            if src is None:
+                return None
+            side = "over" if "over" in base else ("under" if "under" in base else None)
+            if side is None:
+                return None
+            ln = line if line is not None else _count_line(base)
+            if ln is None or not is_settleable_line(ln):
+                return None
+            if "_home_" in base:
+                count = src[0]
+            elif "_away_" in base:
+                count = src[1]
+            else:
+                count = src[0] + src[1]
+            return grade_asian_total(count, ln, side)
+    if base.startswith("bookings") or base.startswith("booking_points"):
+        # Booking points = 10 x yellow + 25 x red per side (SportyBet rule text).
+        y, r = result.yellow, result.red
+        if y is None or r is None:
+            if result.cards is None:
+                return None
+            pts = (result.cards[0] * 10, result.cards[1] * 10)
+        else:
+            pts = (y[0] * 10 + r[0] * 25, y[1] * 10 + r[1] * 25)
+        side = "over" if "over" in base else ("under" if "under" in base else None)
+        if side is None:
+            return None
+        ln = line if line is not None else _count_line(base)
+        if ln is None or not is_settleable_line(ln):
+            return None
+        if "_home_" in base:
+            count = pts[0]
+        elif "_away_" in base:
+            count = pts[1]
+        else:
+            count = pts[0] + pts[1]
+        return grade_asian_total(count, ln, side)
+    if base.startswith("corner_handicap") or base.startswith("corners_handicap"):
+        # Corner handicap: (home corners + line) vs away corners. A fh_ type
+        # grades on the FIRST-HALF count, never the FT count (§23.13 WS9-E).
+        counts = result.corners_1h if half == "fh_" else result.corners
+        if counts is None:
+            return None
+        ln = line if line is not None else _count_line(base)
+        if ln is None:
+            return None
+        margin = (counts[0] + ln) - counts[1]
+        if margin > 0:
+            return "win" if "home" in base else "loss"
+        if margin < 0:
+            return "loss" if "home" in base else "win"
+        return "push"
     return None
 
 
@@ -748,6 +965,46 @@ def _grade_full(h: int, a: int, mt: str, line: Optional[float]) -> Optional[Outc
         return grade_draw_no_bet(h, a, "home" if mt.endswith("home") else "away")
     if mt in ("btts_yes", "btts_no"):
         return grade_btts(h, a, mt.endswith("yes"))
+    # §23.13 WS9-E: win-both-halves / highest-scoring-half / team-scores-both.
+    if mt.startswith("wbh_"):
+        side = "home" if mt.endswith("home") else ("away" if mt.endswith("away") else None)
+        if side is None:
+            return None
+        return grade_win_both_halves(h, a, side, line)
+    if mt.startswith("hsh_"):
+        want = mt[len("hsh_"):]
+        return grade_highest_half(h, a, want, line)
+    if mt.startswith("team_scores_both_halves_"):
+        side = "home" if mt.endswith("home") else ("away" if mt.endswith("away") else None)
+        if side is None:
+            return None
+        return grade_team_scores_both_halves(h, a, side, line)
+    # §23.13 WS9-E: clean sheet / win to nil / which team to score.
+    if mt.startswith("cs_") or mt.startswith("clean_sheet_"):
+        side = "home" if mt.endswith("home") else ("away" if mt.endswith("away") else None)
+        if side is None:
+            return None
+        conceded = a if side == "home" else h
+        return "win" if conceded == 0 else "loss"
+    if mt.startswith("wtn_") or mt.startswith("win_to_nil_"):
+        side = "home" if mt.endswith("home") else ("away" if mt.endswith("away") else None)
+        if side is None:
+            return None
+        won = (h > a) if side == "home" else (a > h)
+        conceded = a if side == "home" else h
+        return "win" if (won and conceded == 0) else "loss"
+    if mt.startswith("wtts_") or mt.startswith("which_team_to_score"):
+        want = mt.split("_", 1)[1] if "_" in mt else ""
+        home_scored, away_scored = h > 0, a > 0
+        if "both" in want:
+            return "win" if (home_scored and away_scored) else "loss"
+        if "home" in want:
+            return "win" if (home_scored and not away_scored) else "loss"
+        if "away" in want:
+            return "win" if (away_scored and not home_scored) else "loss"
+        if "neither" in want or "none" in want:
+            return "win" if (not home_scored and not away_scored) else "loss"
+        return None
     if mt == "home":
         return "win" if h > a else "loss"
     if mt == "away":

@@ -15,7 +15,63 @@ import re
 
 from .data import parse_iso
 
-ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO")
+ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
+        "HALVES", "DEFENCE", "RESULTS", "SPECIALS")
+
+#: §23.13 (WS9-G) themed-slip membership. Shadow markets never qualify for a
+#: real slip; the members below gate WHO could join once live.
+_HALVES_IDS = frozenset(("weh_h", "weh_a", "bhu15_no", "fh_o05"))
+_HALVES_PREFIXES = ("ou_1h", "tth_1h", "tta_1h", "ou_2h", "tth_2h", "tta_2h",
+                    "bh_o", "bh_u", "wtn_both", "wbh_", "hsh_", "btts_1h", "btts_2h")
+_DEFENCE_IDS = frozenset(("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"))
+_DEFENCE_PREFIXES = ("ou_u", "tth_u", "tta_u")
+_RESULTS_IDS = frozenset(("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12"))
+_SPECIALS_PREFIXES = ("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+                      "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_")
+
+
+def _status_from(blk, market_id):
+    """Contract status for one market id, exact key first then the longest
+    matching family prefix (``cards_ou_o25`` -> ``cards``, ``cor_t_o95`` ->
+    ``cor_t_o``). ``None`` when no key matches."""
+    if not market_id or not isinstance(blk, dict):
+        return None
+    exact = blk.get(market_id)
+    if isinstance(exact, dict) and exact.get("status") in ("live", "shadow", "excluded"):
+        return exact["status"]
+    best_len, best = -1, None
+    for key, cfg in blk.items():
+        if str(key).startswith("_") or not isinstance(cfg, dict):
+            continue
+        st = cfg.get("status")
+        if st not in ("live", "shadow", "excluded"):
+            continue
+        if market_id.startswith(key) and len(key) > best_len:
+            best_len, best = len(key), st
+    return best
+
+
+def _market_status(P, market_id):
+    """§23.13 rollout status of one market id (pre-WS9 ids default live)."""
+    try:
+        blk = P.get("markets") or {}
+    except (AttributeError, TypeError):
+        blk = {}
+    st = _status_from(blk, market_id)
+    if st is not None:
+        return st
+    AM = P.get("allowed_markets") or {}
+    if (market_id or "") in (AM.get("ids") or []):
+        return "live"
+    if any((market_id or "").startswith(p) for p in (AM.get("corner_prefixes") or [])):
+        return "live"
+    # Fail closed: an id the contract does not know can never enter a real slip.
+    return "shadow"
+
+
+def market_is_live(P, market_id) -> bool:
+    """§23.13: True when a market may enter real slips (status live)."""
+    return _market_status(P, market_id) == "live"
 
 
 def kinds(P) -> tuple:
@@ -213,6 +269,42 @@ def qualifies(kind, r, c, P, hm=None) -> bool:
         return True
     if kind == "CORNERS_OVER":
         return _corner_ok(mid, P)
+    if kind == "HALVES":
+        if not market_is_live(P, mid):
+            return False
+        return mid in _HALVES_IDS or (mid or "").startswith(_HALVES_PREFIXES)
+    if kind == "DEFENCE":
+        if not market_is_live(P, mid):
+            return False
+        return mid in _DEFENCE_IDS or (mid or "").startswith(_DEFENCE_PREFIXES)
+    if kind == "RESULTS":
+        if not market_is_live(P, mid):
+            return False
+        return mid in _RESULTS_IDS or (mid or "").startswith("ah_")
+    if kind == "SPECIALS":
+        if not market_is_live(P, mid):
+            return False
+        if not (mid or "").startswith(_SPECIALS_PREFIXES):
+            return False
+        try:
+            need = int((P.get("specials") or {}).get("min_matches", 5))
+        except (TypeError, ValueError):
+            need = 5
+        try:
+            sr = ((r.get("ev") or {}).get("stats") or {}).get("specialsRecent") or {}
+        except (AttributeError, TypeError):
+            sr = {}
+        for side in ("home", "away"):
+            try:
+                n = (sr.get(side) or {}).get("n")
+            except (AttributeError, TypeError):
+                n = None
+            try:
+                if int(n) < need:
+                    return False
+            except (TypeError, ValueError):
+                return False
+        return True
     if kind in ("MORNING_KO", "EVENING_KO"):
         if hm is None:
             hm = kickoff_hm(r.get("ev") or {})
@@ -249,7 +341,9 @@ def build_seven(analysed, P) -> tuple:
     """§7.5 -> (slips {kind: [leg]}, slips_meta {kind: {...}}).
 
     Per fixture the best qualifying candidate by R; sort by R; stop at
-    slips.max_legs[kind]; no per-type cap; no backfill.
+    slips.max_legs[kind]; no per-type cap; no backfill. §23.13 WS9-G:
+    SPECIALS takes up to 2 legs per fixture; DEFENCE drops a conflicting
+    Over/Under leg from the same fixture (best rank wins).
     """
     hms = {r["eventId"]: kickoff_hm(r.get("ev") or {}) for r in analysed}
     slips, meta = {}, {}
@@ -260,9 +354,25 @@ def build_seven(analysed, P) -> tuple:
                   and qualifies(kind, r, c, P, hms[r["eventId"]])]
             if not cs:
                 continue
+            if kind == "SPECIALS":
+                cs.sort(key=lambda c_: rank_key(r, c_))
+                for c in cs[:2]:
+                    best.append((rank_key(r, c), r, c))
+                continue
             c = min(cs, key=lambda c_: rank_key(r, c_))
             best.append((rank_key(r, c), r, c))
         best.sort(key=lambda t: t[0])
+        if kind == "DEFENCE":
+            seen = {}
+            out_b = []
+            for t, r, c in best:
+                eid = r.get("eventId")
+                mid = c.get("market_id") or ""
+                is_over = mid.startswith(("ou_o", "tth_o", "tta_o"))
+                if eid not in seen:
+                    seen[eid] = (is_over, t, r, c)
+                    out_b.append((t, r, c))
+            best = out_b
         out = [leg_record(r, c) for _, r, c in best[:max_legs(P, kind)]]
         slips[kind] = out
         meta[kind] = slip_meta(kind, out, P)

@@ -27,6 +27,8 @@ BTTS_FORM = "BTTS_FORM"
 GAME_STATE = "GAME_STATE"
 EMPIRICAL = "EMPIRICAL"
 DIRECTION = "DIRECTION"
+# §23.13 WS9-D: the specials short-data gate (pass-through, never a fail).
+SPECIALS_SHORT = "SPECIALS_SHORT"
 ANALYST_VETO = "ANALYST_VETO"
 PICK_FLOOR = "PICK_FLOOR"
 NOT_ALLOWED_MARKET = "NOT_ALLOWED_MARKET"
@@ -323,6 +325,42 @@ def _fair_two(mk, name, spec, sel, partner, P):
         return None
 
 
+def specials_ready(ev, P):
+    """§23.13 WS9-D ``(ready, detail)``: specialsRecent.n >= min both sides."""
+    try:
+        need = int((P.get("specials") or {}).get("min_matches", 5))
+    except (TypeError, ValueError, AttributeError):
+        need = 5
+    try:
+        sr = mt._g(ev, "stats", "specialsRecent") or {}
+        hn = (sr.get("home") or {}).get("n")
+        an = (sr.get("away") or {}).get("n")
+    except Exception:
+        hn = an = None
+    try:
+        ok = int(hn) >= need and int(an) >= need
+    except (TypeError, ValueError):
+        ok = False
+    return ok, {"need": need, "home_n": hn, "away_n": an}
+
+
+def results_game_state(ev, P, fairs=None) -> str:
+    """§23.13 WS9-D: the corners game-state favourite check (pass/fail/na)."""
+    try:
+        fav_max = float((P.get("corners") or {}).get("fav_fair_max", 0.6))
+    except (TypeError, ValueError, AttributeError):
+        fav_max = 0.6
+    f = fairs or {}
+    try:
+        hf = float(f.get("home_1x2")) if f.get("home_1x2") is not None else None
+        af = float(f.get("away_1x2")) if f.get("away_1x2") is not None else None
+    except (TypeError, ValueError):
+        return "na"
+    if hf is None or af is None:
+        return "na"
+    return "fail" if max(hf, af) >= fav_max else "pass"
+
+
 def screen(c, ev, P, now_ts=None) -> dict:
     """SOP screen for one live goal candidate. `c` needs market_id and fair.
     Returns {"ok", "reasons", "detail"}."""
@@ -473,6 +511,75 @@ def screen(c, ev, P, now_ts=None) -> dict:
         emp()
     elif mid == "bhu15_no":
         emp()
+    elif mid in ("ou_o05", "ou_o35", "fh_o05", "tth_o25", "tta_o25"):
+        # §23.13 WS9-B re-enabled goal rows mirror their neighbours.
+        if mid in ("ou_o05", "fh_o05"):
+            a, b = scored_rate(rh), scored_rate(ra)
+            S_o = P.get("sop") or {}
+            O_ = S_o.get("over_low") or {}
+            try:
+                s_min = float(O_.get("strong_side_scored_rate_min", 0.8))
+            except (TypeError, ValueError):
+                s_min = 0.8
+            try:
+                o_min = float(O_.get("other_side_scored_rate_min", 0.4))
+            except (TypeError, ValueError):
+                o_min = 0.4
+            if not (max(a, b) >= s_min and min(a, b) >= o_min):
+                reasons.append(LOW_SCORING)
+        else:
+            if not (mt.match_scored_ok(ev, P) and mt.match_concede_ok(ev, P)):
+                reasons.append(CONSISTENCY)
+        emp()
+    elif mid in ("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"):
+        # §23.13 WS9-D defence: BTTS-No reads the BTTS form screen, CS/WTN the
+        # match-over consistency (a side that ships goals keeps no clean sheet).
+        if mid == "btts_no":
+            B = S.get("btts") or {}
+            try:
+                s_min = float(B.get("scored_rate_min", 0.6))
+            except (TypeError, ValueError):
+                s_min = 0.6
+            try:
+                c_min = float(B.get("conceded_rate_min", 0.6))
+            except (TypeError, ValueError):
+                c_min = 0.6
+            sh, sa = scored_rate(rh), scored_rate(ra)
+            ch, ca = conceded_rate(rh), conceded_rate(ra)
+            if not (min(sh, sa) >= s_min and min(ch, ca) >= c_min):
+                reasons.append(BTTS_FORM)
+        else:
+            if not (mt.match_scored_ok(ev, P) and mt.match_concede_ok(ev, P)):
+                reasons.append(CONSISTENCY)
+        emp()
+    elif mid in ("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12") or (mid or "").startswith("ah_"):
+        # §23.13 WS9-D RESULTS: the corners game-state favourite check. The
+        # 1X2 fairs ride on the candidate in the engine path; here they are
+        # recomputed from the 1X2 book when present (na when unpriced).
+        fairs = None
+        try:
+            mk = mt.market_index(ev)
+            x = mk.get(("1X2", "")) or {}
+            from .devig import shin_book
+            dv = P.get("devig") or {}
+            f = shin_book([x["Home"], x["Draw"], x["Away"]],
+                          dv.get("z_tol", 1e-12), dv.get("max_iter", 200))
+            fairs = {"home_1x2": f[0][0], "away_1x2": f[0][2]}
+        except Exception:
+            fairs = None
+        v = results_game_state(ev, P, fairs)
+        if v == "fail":
+            reasons.append(GAME_STATE)
+        emp()
+    elif (mid or "").startswith(("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cards_",
+                                 "offsides_", "fouls_", "shots_", "sot_", "booking")):
+        # §23.13 WS9-D specials: the specialsRecent.n gate (na on short data).
+        ok, info = specials_ready(ev, P)
+        detail["specials"] = info
+        if ok:
+            emp()
+        else:
+            detail["na"] = "specials_short"
     else:
         # Non-goal / unknown ids pass through here (corners use the game-state flag).
         detail["na"] = "not_a_goal_market"

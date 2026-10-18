@@ -153,6 +153,18 @@ class FixtureResult:
     away_goals_ht: Optional[int] = None
     corners: Optional[tuple[int, int]] = None
     shots_on_target: Optional[tuple[int, int]] = None
+    #: §23.13 (WS9-E) specials counts, read from a recorded `match_details`
+    #: block (see `tools/fetch_results.py`). None = missing, never zero; a
+    #: result without them settles exactly as before.
+    corners_1h: Optional[tuple[int, int]] = None
+    cards: Optional[tuple[int, int]] = None          # yellow + red, FT
+    cards_1h: Optional[tuple[int, int]] = None       # yellow + red, 1H
+    yellow: Optional[tuple[int, int]] = None
+    red: Optional[tuple[int, int]] = None
+    offsides: Optional[tuple[int, int]] = None
+    fouls: Optional[tuple[int, int]] = None
+    shots: Optional[tuple[int, int]] = None
+    sot: Optional[tuple[int, int]] = None
     source: str = "unknown"
     matched_by: str = ""
 
@@ -181,6 +193,25 @@ def _pair(v: Any) -> Optional[tuple[int, int]]:
     else:
         return None
     return (h, a) if h is not None and a is not None else None
+
+
+def _cards_1h(v: Any) -> Optional[tuple[int, int]]:
+    """`(home, away)` FIRST-HALF cards from a recorded `cards` block.
+
+    The block spells the half counts `home_1h` / `away_1h`, so `_pair` (which
+    reads `home` / `away`) does not fit it — and reading the FT counts as the
+    half counts is exactly the bug §23.13 WS9-E fixes in grading.
+    """
+    if not isinstance(v, dict):
+        return None
+    return _pair({"home": v.get("home_1h"), "away": v.get("away_1h")})
+
+
+def _cards_colour(v: Any, colour: str) -> Optional[tuple[int, int]]:
+    """`(home, away)` yellow (or red) split inside a recorded `cards` block."""
+    if not isinstance(v, dict):
+        return None
+    return _pair(v.get(colour))
 
 
 def kickoff_ddmmyy(iso: str) -> Optional[str]:
@@ -367,6 +398,18 @@ def read_recorded_results(blob: dict) -> list[FixtureResult]:
                 away_goals_ht=_as_int(r.get("away_goals_ht")),
                 corners=_pair(r.get("corners")),
                 shots_on_target=_pair(r.get("shots_on_target") or r.get("sot")),
+                # §23.13 (WS9-E): `match_details` counts. Every one is absent
+                # (None) in an old recorded file, which reads and settles
+                # exactly as it did before — no default, no zero-fill.
+                corners_1h=_pair(r.get("corners_1h")),
+                cards=_pair(r.get("cards")),
+                cards_1h=_cards_1h(r.get("cards")),
+                yellow=_cards_colour(r.get("cards"), "yellow"),
+                red=_cards_colour(r.get("cards"), "red"),
+                offsides=_pair(r.get("offsides")),
+                fouls=_pair(r.get("fouls")),
+                shots=_pair(r.get("shots")),
+                sot=_pair(r.get("sot")),
                 source=str(r.get("source") or "recorded"),
                 matched_by=str(r.get("matched_by") or "recorded-file"),
             )
@@ -917,6 +960,18 @@ def settle_leg(
         away_goals_ht=result.away_goals_ht,
         corners=result.corners,
         shots_on_target=result.shots_on_target,
+        # §23.13 (WS9-E): the specials counts a recorded `match_details` block
+        # supplies, so `grade_leg` can settle the new markets. All default to
+        # None when the source carried none (every pre-WS9-E file).
+        corners_1h=result.corners_1h,
+        cards=result.cards,
+        cards_1h=result.cards_1h,
+        yellow=result.yellow,
+        red=result.red,
+        offsides=result.offsides,
+        fouls=result.fouls,
+        shots=result.shots,
+        sot=result.sot,
         source=result.source,
     )
     grade = grading.grade_leg(leg.market_type, mr, odds=leg.odds, line=leg.line)
@@ -1104,6 +1159,17 @@ def _orient_to_leg(res: Optional[FixtureResult], leg: Leg) -> Optional[FixtureRe
         away_goals_ht=res.home_goals_ht,
         corners=res.corners[::-1] if res.corners else None,
         shots_on_target=res.shots_on_target[::-1] if res.shots_on_target else None,
+        # §23.13 (WS9-E): the side-scoped counts must flip with the teams, or a
+        # "Home cards Over" leg is graded on the away team's cards.
+        corners_1h=res.corners_1h[::-1] if res.corners_1h else None,
+        cards=res.cards[::-1] if res.cards else None,
+        cards_1h=res.cards_1h[::-1] if res.cards_1h else None,
+        yellow=res.yellow[::-1] if res.yellow else None,
+        red=res.red[::-1] if res.red else None,
+        offsides=res.offsides[::-1] if res.offsides else None,
+        fouls=res.fouls[::-1] if res.fouls else None,
+        shots=res.shots[::-1] if res.shots else None,
+        sot=res.sot[::-1] if res.sot else None,
         matched_by=res.matched_by + "+swapped",
     )
 

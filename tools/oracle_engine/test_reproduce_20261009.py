@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from . import directive_select as D
+from . import market_scorer as MS
 from .directive import METHOD_PARAMS, METHOD_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -203,9 +204,10 @@ def test_normative_smoke(norm_run):
     # STRONG legs before SUPPORTED on the Top39 (the R key leads with the tier)
     tiers = [leg["tier"] for leg in top39]
     assert tiers == sorted(tiers, key=lambda t: t != "STRONG")
-    # exactly the seven slips (§23.5); per-kind maximum, one leg per fixture, NO per-type cap
-    assert set(res["slips"]) == set(DS.KINDS) == set(METHOD_PARAMS["slips"]["kinds"])
-    assert len(DS.KINDS) == 7
+    # every slip key, in contract order (§23.5 seven + §23.13 four themed slips); per-kind maximum,
+    # one leg per fixture, NO per-type cap
+    assert set(res["slips"]) == set(DS.KINDS)
+    assert len(DS.KINDS) == 11
     for name, legs in res["slips"].items():
         assert len(legs) <= METHOD_PARAMS["slips"]["max_legs"][name], name
         assert len({x["eventId"] for x in legs}) == len(legs), name
@@ -232,10 +234,13 @@ def test_normative_restricted_is_scored_never_shipped(norm_run):
     # rungs are NOT in the live universe at all: nothing is scored, so nothing can ship. (They are still
     # scored-never-shipped in the reference profile, locked by the reference cases above.)
     cands = [c for r in norm_run["records"] for c in r["candidates"]]
-    assert cands and all(_allowed(c["market_id"]) for c in cands)
-    assert not any(c.get("restricted") for c in cands)
-    assert not any(c["cat"] == "Asian Handicap" for c in cands)
-    assert not any(re.match(r"^Under (1\.5|2|2\.5|3)$", c["side"]) for c in cands if c["cat"] == "Over/Under")
+    live = [c for c in cands if c.get("track") != "shadow"]
+    shadow = [c for c in cands if c.get("track") == "shadow"]
+    assert live and all(_allowed(c["market_id"]) for c in live)
+    assert shadow and all(not MS.market_is_live(c["market_id"]) for c in shadow)   # §23.13
+    assert not any(c.get("restricted") for c in live)
+    assert not any(c["cat"] == "Asian Handicap" for c in live)
+    assert not any(re.match(r"^Under (1\.5|2|2\.5|3)$", c["side"]) for c in live if c["cat"] == "Over/Under")
     shipped = [leg for legs in norm_run["slips"].values() for leg in legs] + [r["pick"] for r in norm_run["records"]
                                                                               if r["pick"]]
     assert shipped and all(_allowed(x["market_id"]) and not x.get("restricted") for x in shipped)

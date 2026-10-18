@@ -37,6 +37,8 @@ ROUTE_WEAK = "ROUTE_WEAK"
 BTTS_FORM = "BTTS_FORM"
 GAME_STATE = "GAME_STATE"
 EMPIRICAL = "EMPIRICAL"
+# §23.13 WS9-D: the specials short-data gate (not a fail, a pass-through).
+SPECIALS_SHORT = "SPECIALS_SHORT"
 
 
 def _sop() -> dict:
@@ -678,6 +680,66 @@ def _rule_empirical(ev: dict, c: dict, now: Any = None) -> tuple[str, dict]:
     return "pass", detail
 
 
+# ── §23.13 WS9-D new-family rules ──────────────────────────────────────────
+
+def _specials_min() -> int:
+    """``specials.min_matches`` (5): both sides need this many specials matches."""
+    try:
+        return int((METHOD_PARAMS.get("specials") or {}).get("min_matches", 5))
+    except (TypeError, ValueError):
+        return 5
+
+
+def _specials_n(ev: dict, side: str) -> int | None:
+    """``specialsRecent.<side>.n`` or None."""
+    try:
+        return (stats_of(ev).get("specialsRecent") or {}).get(side, {}).get("n")
+    except (AttributeError, TypeError):
+        return None
+
+
+def specials_ready(ev: dict) -> tuple[bool, dict]:
+    """``(ready, detail)``: both sides carry ``specialsRecent.n >= min``."""
+    need = _specials_min()
+    hn, an = _specials_n(ev, "home"), _specials_n(ev, "away")
+    detail = {"need": need, "home_n": hn, "away_n": an}
+    try:
+        ok = int(hn) >= need and int(an) >= need
+    except (TypeError, ValueError):
+        ok = False
+    return ok, detail
+
+
+def _rule_specials(ev: dict) -> str:
+    """Specials markets: ``specialsRecent.n >= min`` both sides, else na."""
+    ok, _ = specials_ready(ev)
+    return "pass" if ok else "na"
+
+
+def _rule_results_game_state(ev: dict, fairs: dict | None) -> str:
+    """RESULTS markets: the corners game-state favourite check (§20.8 WP6).
+
+    A leg on a strong favourite (1X2 Shin fair at/above
+    ``corners.fav_fair_max``) is refused — favourites do not cover results
+    prices. Missing 1X2 book = na (rule cannot be evaluated, passes through).
+    """
+    try:
+        fav_max = float((METHOD_PARAMS.get("corners") or {}).get("fav_fair_max", 0.6))
+    except (TypeError, ValueError):
+        fav_max = 0.6
+    f = fairs or {}
+    try:
+        hf = float(f.get("home_1x2")) if f.get("home_1x2") is not None else None
+        af = float(f.get("away_1x2")) if f.get("away_1x2") is not None else None
+    except (TypeError, ValueError):
+        return "na"
+    if hf is None or af is None:
+        return "na"
+    if max(hf, af) >= fav_max:
+        return "fail"
+    return "pass"
+
+
 # ── entry point ───────────────────────────────────────────────────────────────
 
 def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
@@ -725,6 +787,32 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
         _apply(_rule_or_over(ev, mid, fairs), ROUTE_WEAK)
     elif mid == "btts_yes":
         _apply(_rule_btts(ev), BTTS_FORM)
+    elif mid in ("ou_o05", "ou_o35", "fh_o05", "tth_o25", "tta_o25"):
+        # §23.13 WS9-B re-enabled goal rows: same screens as their neighbours.
+        if mid in ("ou_o05", "fh_o05"):
+            _apply(_rule_over_low(ev), LOW_SCORING)
+        else:
+            _apply(_rule_match_over(ev), CONSISTENCY)
+    elif mid in ("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"):
+        # §23.13 WS9-D defence: the BTTS form screen for BTTS-No, the
+        # match-over consistency for CS/WTN (a favourite that ships goals
+        # cannot keep a clean sheet).
+        if mid == "btts_no":
+            _apply(_rule_btts(ev), BTTS_FORM)
+        else:
+            _apply(_rule_match_over(ev), CONSISTENCY)
+    elif mid in ("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12") or mid.startswith("ah_"):
+        # §23.13 WS9-D RESULTS: the corners game-state favourite check.
+        _apply(_rule_results_game_state(ev, fairs), GAME_STATE)
+    elif (mid.startswith(("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+                          "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_", "booking"))):
+        # §23.13 WS9-D specials: the specialsRecent.n gate (na on short data).
+        v = _rule_specials(ev)
+        if v == "na":
+            detail["specials_short"] = True
+            verdicts[SPECIALS_SHORT] = "na"
+        else:
+            _apply(v, SPECIALS_SHORT)
 
     if mid in ("bhu15_no", "ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35",
                "ou_u45", "tth_o05", "tta_o05", "tth_o15", "tta_o15",
@@ -737,4 +825,4 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
 
 __all__ = ["screen", "empirical_counts", "LOW_SCORING", "CONSISTENCY", "SLUMP",
            "TEAM_BLANKS", "AWAY_FORM", "ROUTE_WEAK", "BTTS_FORM", "GAME_STATE",
-           "EMPIRICAL"]
+           "EMPIRICAL", "SPECIALS_SHORT", "specials_ready"]

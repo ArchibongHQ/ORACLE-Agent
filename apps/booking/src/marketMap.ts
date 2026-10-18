@@ -246,12 +246,224 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
     return null;
   }
 
+  // ── §23.13 WS9 shadow/live markets [2026-10-18.1 — PR D] ──────────────────
+  // Every market PR D (WS9) adds or re-enables, mapped to its REAL SportyBet
+  // market name + specifier. Validated against the 2026-10-17 captured feed
+  // (.tmp/fixtures/sportybet_today.json: market name → id → outcomes). This
+  // block MUST precede the generic goals / first-half / both-halves branches
+  // below: these engine cats carry "over under" (or "both halves") inside them
+  // and used to bind the WRONG market — the full-match goals total, the
+  // full-match team total, or nothing at all.
+  //
+  // `cq` is the normalised cat with runs of whitespace collapsed, so the " - "
+  // separator becomes ONE space ("1st Half - Home O/U" → "1st half home ou").
+  // `ouDir` reads the direction + line off the RAW side ("Over 0.5" →
+  // {Over, "0.5"}) — raw because normalise() strips the decimal point.
+  const cq = c.replace(/\s+/g, " ");
+  const ouDir = (raw: string | null): { dir: "Over" | "Under"; line: string } | null => {
+    const m = /^\s*(over|under)\s+(\d+(?:\.\d+)?)\s*$/i.exec(raw ?? "");
+    if (!m) return null;
+    return { dir: /under/i.test(m[1] ?? "") ? "Under" : "Over", line: m[2] ?? "" };
+  };
+  const yesSide = /^\s*yes\s*$/i.test(side ?? "");
+
+  // (1) 1st-half goals total — "1st Half - Over/Under" (fh_o05 · ou_1h_o15 ·
+  //     ou_1h_u15; id 68, specifier total=N, outcomes "Over N"/"Under N").
+  if (cq === "1st half overunder") {
+    const ou = ouDir(side);
+    if (!ou) return null;
+    return {
+      sportyMarket: "1st Half - Over/Under",
+      sportySelection: `${ou.dir} ${ou.line}`,
+      line: parseFloat(ou.line),
+      family: "half",
+    };
+  }
+
+  // (2) 1st-half team totals — "1st Half - Home O/U" (tth_1h_o05, id 69) ·
+  //     "1st Half - Away O/U" (tta_1h_o05, id 70).
+  if (cq === "1st half home ou" || cq === "1st half away ou") {
+    const ou = ouDir(side);
+    if (!ou) return null;
+    const who = cq.endsWith("home ou") ? "Home" : "Away";
+    return {
+      sportyMarket: `1st Half - ${who} O/U`,
+      sportySelection: `${ou.dir} ${ou.line}`,
+      line: parseFloat(ou.line),
+      family: "half",
+    };
+  }
+
+  // (3) full-match team totals — "Home O/U" (id 19) · "Away O/U" (id 20)
+  //     (tth_o05/15/25/35, tta_*). Previously reached only the loose catalog
+  //     fallback; bind by exact name here.
+  if (cq === "home ou" || cq === "away ou") {
+    const ou = ouDir(side);
+    if (!ou) return null;
+    const who = cq === "home ou" ? "Home" : "Away";
+    return {
+      sportyMarket: `${who} O/U`,
+      sportySelection: `${ou.dir} ${ou.line}`,
+      line: parseFloat(ou.line),
+      family: "team_total",
+    };
+  }
+
+  // (4) full-match goals total — "Over/Under" (id 18) (ou_o05/o15/o2/o25/o3/
+  //     o35, ou_u15/u25/u35/u45). The cat normalises to "overunder" (no space)
+  //     so the generic goals branch below never saw it — it only ever bound
+  //     loosely through the catalog fallback.
+  if (cq === "overunder") {
+    const ou = ouDir(side);
+    if (!ou) return null;
+    return {
+      sportyMarket: "Over/Under",
+      sportySelection: `${ou.dir} ${ou.line}`,
+      line: parseFloat(ou.line),
+      family: "goals_ou",
+    };
+  }
+
+  // (5) Both Halves Over X.5 (bh_o05 · bh_o15) — real market "Both Halves Over
+  //     X.5" (id 58, total=N, outcomes Yes/No). The line rides the CAT, so it
+  //     is read from the RAW cat (normalise strips the decimal point). Sits
+  //     before the "both halves" branch below, which is Under-only.
+  const bhOver = /^\s*both halves over (\d+(?:\.\d+)?)\s*$/i.exec(cat ?? "");
+  if (bhOver) {
+    const line = bhOver[1] ?? "";
+    if (!yesSide) return null;
+    return {
+      sportyMarket: `Both Halves Over ${line}`,
+      sportySelection: "Yes",
+      line: parseFloat(line),
+      family: "half",
+      exact: { market: "Both Halves Over X.5", outcome: "Yes" },
+    };
+  }
+
+  // (6) team scores in both halves — "Home To Score Both Halves" ·
+  //     "Away To Score Both Halves" (wtn_both_h / wtn_both_a). Real markets
+  //     "Home To Score In Both Halves" (id 56) / "Away …" (id 57).
+  if (cq === "home to score both halves" || cq === "away to score both halves") {
+    if (!yesSide) return null;
+    const who = cq.startsWith("home") ? "Home" : "Away";
+    return {
+      sportyMarket: `${who} To Score In Both Halves`,
+      sportySelection: "Yes",
+      family: "half",
+      exact: { market: `${who} To Score In Both Halves`, outcome: "Yes" },
+    };
+  }
+
+  // (7) win both halves — "Home To Win Both Halves" · "Away To Win Both Halves"
+  //     (wbh_h / wbh_a; ids 48 / 49). Before the "both halves" branch below.
+  if (cq === "home to win both halves" || cq === "away to win both halves") {
+    if (!yesSide) return null;
+    const who = cq.startsWith("home") ? "Home" : "Away";
+    return {
+      sportyMarket: `${who} To Win Both Halves`,
+      sportySelection: "Yes",
+      family: "half",
+    };
+  }
+
+  // (8) highest scoring half — 3-way (hsh_1h / hsh_2h / hsh_eq). Real market
+  //     "Highest Scoring Half" (id 52), outcomes "1st half"/"2nd half"/"Equal".
+  if (cq.startsWith("highest scoring half ")) {
+    const s3 = (side ?? "").trim().toLowerCase();
+    const label =
+      s3 === "1st half"
+        ? "1st half"
+        : s3 === "2nd half"
+          ? "2nd half"
+          : s3 === "equal"
+            ? "Equal"
+            : null;
+    if (!label) return null;
+    return {
+      sportyMarket: "Highest Scoring Half",
+      sportySelection: label,
+      family: "highest_scoring_half",
+    };
+  }
+
+  // (9) half BTTS — "1st Half - GG/NG" · "2nd Half - GG/NG" (btts_1h / btts_2h;
+  //     ids 75 / 95, outcomes Yes/No). Before the 2nd-half branch below.
+  if (cq === "1st half ggng" || cq === "2nd half ggng") {
+    if (!yesSide) return null;
+    return {
+      sportyMarket: `${cq.startsWith("1st") ? "1st" : "2nd"} Half - GG/NG`,
+      sportySelection: "Yes",
+      family: "half",
+    };
+  }
+
+  // (10) clean sheet — "Clean Sheet - Home" · "Clean Sheet - Away" (cs_h / cs_a).
+  //      Real markets "Home Team Clean Sheet" (31) / "Away …" (32).
+  if (cq === "clean sheet home" || cq === "clean sheet away") {
+    if (!yesSide) return null;
+    const who = cq.endsWith("home") ? "Home" : "Away";
+    return {
+      sportyMarket: `${who} Team Clean Sheet`,
+      sportySelection: "Yes",
+      family: "clean_sheet",
+    };
+  }
+
+  // (11) win to nil — "Win To Nil - Home" · "Win To Nil - Away" (wtn_h / wtn_a).
+  //      Real markets "Home Team Win To Nil" (33) / "Away …" (34). (The engine
+  //      feed label spells it "Team to Win to Nil"; the live book spells the
+  //      same market "Team Win To Nil".)
+  if (cq === "win to nil home" || cq === "win to nil away") {
+    if (!yesSide) return null;
+    const who = cq.endsWith("home") ? "Home" : "Away";
+    return {
+      sportyMarket: `${who} Team Win To Nil`,
+      sportySelection: "Yes",
+      family: "win_to_nil",
+    };
+  }
+
+  // (12) count ladders — the WS9 specials (cards · offsides · fouls · shots).
+  //      Their engine rows are NOT built yet (only the count pricers exist —
+  //      tools/oracle_engine/specials.py), so the (cat, side) shape is keyed off
+  //      the REAL feed names: cat = the market name, side = "<Over|Under> <line>".
+  //      Real ids: Bookings 139 · Offsides 900396 · Fouls 900342 · Shots 900394.
+  //      ("Shots on Target Over/Under", id 900393, keeps its own branch below,
+  //      which now takes the Under direction too.)
+  const countMarket =
+    cq === "bookings overunder" || cq === "cards overunder"
+      ? "Bookings - Over/Under"
+      : cq === "offsides overunder"
+        ? "Offsides Over/Under"
+        : cq === "fouls overunder"
+          ? "Fouls Over/Under"
+          : cq === "shots overunder"
+            ? "Shots Over/Under"
+            : null;
+  if (countMarket) {
+    const ou = ouDir(side);
+    if (!ou) return null;
+    const family: MarketFamily =
+      countMarket === "Bookings - Over/Under"
+        ? "cards"
+        : countMarket === "Shots Over/Under"
+          ? "shots"
+          : "specials";
+    return {
+      sportyMarket: countMarket,
+      sportySelection: `${ou.dir} ${ou.line}`,
+      line: parseFloat(ou.line),
+      family,
+    };
+  }
+
   // ── Total Corners [2026-09-07 — P1.5] ────────────────────────────────────
   // MUST precede the generic goals/total branches: normalised cat "total
   // corners" contains "total" and would otherwise misroute into the
   // match-total market — booking goals, not corners (wrong-market bind).
-  // Overs only: the engine never selects corner unders (owner rule ②), and a
-  // corner-under label here is refused, not re-routed.
+  // [2026-10-18.1 — WS9] Overs AND unders: the corner Unders (cor_t_u / cor_h_u
+  // / cor_a_u) are shadow markets now, so the direction is read off the side.
   // [2026-10-09] Also the slate's "Corners - Over/Under N" / "Corners …" label
   // (match-total corners, market 166). Corner half / handicap / 1X2 / range /
   // odd-even / team markets never take this branch (wrong-market bind guard).
@@ -261,20 +473,28 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
   // sidecars). Checked inside the ONE corner gate below: the name contains
   // "total corners" and used to fall into the match-total branch (a team-corner
   // pick booked as match corners). Only an exact "(Home|Away) Team [Total]
-  // Corners" name or an exact match-total name, with an "Over N" outcome, binds.
-  // Every other corner label (1st-half, handicap, range, odd/even, 1X2, exact,
-  // unders) returns null here - it must never fall through to a goals market
+  // Corners" name or an exact match-total name, with an "Over N"/"Under N"
+  // outcome, binds.
+  // Every other corner label (1st-half, handicap, range, odd/even, 1X2, exact)
+  // returns null here - it must never fall through to a goals market
   // (they used to: "Corner Handicap" mapped to the goals Asian handicap).
   if (/corner/i.test(cat ?? "")) {
-    const overLine = /^\s*over\s*\d+(?:\.\d+)?\s*$/i.test(side ?? "") ? lineFrom(side) : null;
-    if (!overLine) return null;
+    // [2026-10-18.1 — WS9] Corner UNDERS ship too now (cor_t_u / cor_h_u /
+    // cor_a_u), so the direction is no longer Over-only. Only the two count
+    // shapes below qualify; every other corner label (1st-half, handicap,
+    // range, odd/even, 1X2, exact, team-range) is still refused — never
+    // re-routed to a goals market (a wrong-market bind).
+    const dirM = /^\s*(over|under)\s+\d+(?:\.\d+)?\s*$/i.exec(side ?? "");
+    const line = dirM ? lineFrom(side) : null;
+    if (!dirM || !line) return null;
+    const dir = (dirM[1] ?? "").toLowerCase() === "under" ? "Under" : "Over";
     const team = /^\s*(home|away)\s+team\s+(?:total\s+)?corners\s*$/i.exec(cat ?? "");
     if (team) {
       const who = (team[1] ?? "").toLowerCase() === "home" ? "Home" : "Away";
       return {
         sportyMarket: `${who} Team Total Corners`,
-        sportySelection: `Over ${overLine}`,
-        line: parseFloat(overLine),
+        sportySelection: `${dir} ${line}`,
+        line: parseFloat(line),
         family: "corners",
       };
     }
@@ -285,25 +505,28 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
     if (!matchTotal) return null;
     return {
       sportyMarket: "Corners Over/Under",
-      sportySelection: `Over ${overLine}`,
-      line: parseFloat(overLine),
+      sportySelection: `${dir} ${line}`,
+      line: parseFloat(line),
       family: "corners",
     };
   }
 
   // ── Shots on Target [2026-09-07 — B6] ───────────────────────────────────
   // Same defensive placement as Total Corners (before the generic goals
-  // branches). Overs only: the engine never selects shots unders (owner rule
-  // ②), and a shots-under label here is refused, not re-routed.
+  // branches). [2026-10-18.1 — WS9] Overs AND unders: the Under direction
+  // (sot_ou) is a shadow market now, so direction is read off the raw side.
   if (c.includes("shots on target")) {
     const line = lineFrom(side);
-    if (/^over/i.test(s) && line)
+    const dm = /^\s*(over|under)\s+\d/i.exec(side ?? "");
+    if (dm && line) {
+      const dir = /under/i.test(dm[1] ?? "") ? "Under" : "Over";
       return {
         sportyMarket: "Shots on Target Over/Under",
-        sportySelection: `Over ${line}`,
+        sportySelection: `${dir} ${line}`,
         line: parseFloat(line),
         family: "shots",
       };
+    }
     return null;
   }
 
@@ -487,6 +710,10 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
         sportySelection: `${dir} ${shLine}`,
         line: parseFloat(shLine),
         family: "half",
+        // [2026-10-18.1 — WS9] The real feed market is "2nd Half - Total"
+        // (id 90, specifier total=N, outcomes "Over N"/"Under N"); "2nd Half -
+        // Over/Under" is the internal / rendered-detail-page header only.
+        exact: { market: "2nd Half - Total" },
       };
     }
   }

@@ -35,7 +35,8 @@ EARLY = datetime(2026, 10, 9, 8, 0, tzinfo=timezone.utc)       # MORNING_KO need
 DATE = "2026-10-09"
 SL7, G, CAPS = METHOD_PARAMS["slips"], METHOD_PARAMS["gates"], METHOD_PARAMS["caps"]
 REF = METHOD_PARAMS["reference_profile"]
-SEVEN_KEYS = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO")
+SEVEN_KEYS = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
+              "HALVES", "DEFENCE", "RESULTS", "SPECIALS")
 
 
 def _events():
@@ -77,7 +78,7 @@ def _cand(res, leg):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-17.1"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-18.1"
     assert DS.KINDS == SEVEN_KEYS == tuple(SL7["kinds"])
     assert CAPS["max_picks"] == 39 and all(v <= 39 for v in SL7["max_legs"].values())
     assert "low_odds_floor" not in SL7 and "dc12" not in METHOD_PARAMS      # retired keys stay deleted
