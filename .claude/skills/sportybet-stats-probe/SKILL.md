@@ -169,6 +169,7 @@ more infrastructure than a host that already works.
   capacity has no established predictive value beyond home-field advantage
   (Pollard HFA literature attributes the effect to crowd/travel/familiarity,
   not raw seat count), so it stays descriptive context, not a pricing signal.
+  `venue.googlecoords` also drives L2's keyless Open-Meteo kickoff-window forecast (`_forecast_for_venue`, `ORACLE_FETCH_FORECAST`) into `stats.conditions` (votes-only).
 - `packages/runtime/src/selectFixtures.ts`'s `computeH2hAggregate()` derives
   BTTS%/Over1.5%/Over2.5% from `stats_team_versusrecent`'s existing
   `matches[]` scorelines — a pure TS-side computation, not a new gismo call.

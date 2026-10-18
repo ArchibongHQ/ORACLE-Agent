@@ -40,6 +40,14 @@ EXIT CODES: 0 on a normal run, even with resolved=0 or gismo unreachable (an emp
 written, but an existing non-empty file is never clobbered by an all-error run). Non-zero (2) only
 for bad arguments or a missing method file.
 
+NO SECOND CORNER SOURCE (probed live 2026-10-17, plan L3): `stats_match_stats/<N>` is NOT a team
+statistics document. For finished matches in 5 leagues (UEL x2, Ligue 3, Egyptian 2nd Div,
+Kazakh Pervaya Liga, Honduras/Nicaragua) it returns `match.{teams.{home,away}.players{<pid>:
+{stats{minutes,starting,shots_on_goal,shots_off_goal,saves,yellow_cards,goals,assists}}}, periods,
+result}` only: no `corners` key anywhere, and no team-level stats block. Small leagues return no
+`players` at all. So it cannot fill missing corners; lastx stays the only corner source. Real
+captures: tools/fixtures/gismo_probes/stats_match_stats_{74172980,72523980,69854900}.json (probe evidence, not parser fixtures).
+
 MANUAL FALLBACK when gismo is unreachable for days: `tools/scrape_match_results.py` (not called
 automatically).
 """

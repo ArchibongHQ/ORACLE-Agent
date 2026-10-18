@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { CONTRACT_VERSION } from "@oracle/engine";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  archiveSidecar,
   buildEngineInputs,
   engineBannedEventIds,
   readLedgerN,
@@ -69,6 +71,31 @@ describe("engine inputs helpers", () => {
     expect(sidecarSha256(p, root)).toBe(createHash("sha256").update("abc").digest("hex"));
     expect(sidecarSha256("s.json", root)).toBe(createHash("sha256").update("abc").digest("hex"));
     expect(sidecarSha256(join(root, "missing.json"), root)).toBeUndefined();
+  });
+
+  it("archiveSidecar keeps a gzipped copy + sha of the bytes the engine reads, prunes old ones", () => {
+    const p = join(root, "s.json");
+    writeFileSync(p, '{"events":[1,2,3]}');
+    const dir = join(root, ".tmp", "fixtures", "archive");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "sportybet_2026-08-01.json.gz"), "old");
+    writeFileSync(join(dir, "sportybet_2026-08-01.sha256"), "old");
+    writeFileSync(join(dir, "sportybet_2026-10-10.json.gz"), "recent");
+    const r = archiveSidecar(p, root, "2026-10-17");
+    expect(r.ok).toBe(true);
+    const sha = createHash("sha256").update('{"events":[1,2,3]}').digest("hex");
+    expect(r.ok && r.sha256).toBe(sha);
+    expect(gunzipSync(readFileSync(join(dir, "sportybet_2026-10-17.json.gz"))).toString()).toBe(
+      '{"events":[1,2,3]}'
+    );
+    expect(readFileSync(join(dir, "sportybet_2026-10-17.sha256"), "utf8").trim()).toBe(sha);
+    expect(existsSync(join(dir, "sportybet_2026-08-01.json.gz"))).toBe(false); // > 45 days
+    expect(existsSync(join(dir, "sportybet_2026-08-01.sha256"))).toBe(false);
+    expect(existsSync(join(dir, "sportybet_2026-10-10.json.gz"))).toBe(true);
+    // same day again overwrites; a missing source is reported, never thrown
+    expect(archiveSidecar(p, root, "2026-10-17").ok).toBe(true);
+    const bad = archiveSidecar(join(root, "missing.json"), root, "2026-10-17");
+    expect(bad.ok).toBe(false);
   });
 
   it("engineBannedEventIds mirrors the TS adapter: own flag OR the daily list", () => {

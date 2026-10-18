@@ -86,7 +86,7 @@ def test_checkpoint_never_writes_a_shorter_list(sidecar, monkeypatch):
     monkeypatch.setattr(sf, "write_sportybet_sidecar", spy)
     monkeypatch.setattr(
         sf, "_fetch_fixture_detail",
-        lambda *a: {"odds": {"1x2": {}}, "stats": {"form": {}}, "statscoverage": None},
+        lambda *a, **kw: {"odds": {"1x2": {}}, "stats": {"form": {}}, "statscoverage": None},
     )
     sf.enrich_missing_only()
     assert len(lengths) >= 3, lengths  # 2 checkpoints + final
