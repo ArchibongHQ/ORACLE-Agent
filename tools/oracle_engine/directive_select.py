@@ -39,6 +39,7 @@ from . import market_scorer as MS
 from . import corners_slip as CS
 from . import count_slip as _COUNTS
 from . import directive_slips as DS
+from . import market_promotion as MP
 from . import selection_score as SS
 from . import slate_calibration as SC
 from . import source_families as SF
@@ -1470,6 +1471,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     # §23.14 WS10: the auto-flip reads method_state.selection_backtest. The
     # reference profile keeps the pre-plan behaviour and never binds it.
     SS.configure(None if cfg["reference"] else state)
+    MP.configure(None if cfg["reference"] else state, _P)   # §23.13 auto-promotion overlay
     display_only = set(cfg["display_only"])
     if not cfg["reference"] and h2h_dropped(state):
         display_only.add(SF.H2H)
