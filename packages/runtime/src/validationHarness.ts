@@ -615,11 +615,36 @@ export const PYTHON_TALLY_SOURCE_BLOCKS: ReadonlySet<string> = new Set([
   "Context",
 ]);
 
+/** [2026-10-16 corner vocabulary drift] The §16.3/§20.2 CORNER evidence-group
+ *  names — verbatim from `GROUPS` in `tools/oracle_engine/corners_slip.py`.
+ *  A Corners-Only-slip row is stamped by `directive_select._corner_as_candidate`
+ *  with `applicable = the corner groups` (not the method's source families), so
+ *  `run.py::_enrich` emits these names as tally blocks. The source-family set
+ *  above spells the same idea as SEPARATE `Season` + `Table` members, which is
+ *  why `SeasonTable` used to fall outside the union and failed V-1 board-scope
+ *  on every corner leg (`unknown block SeasonTable`, counts agreeing) — the
+ *  seven-slip wave put corner legs on the board for the first time on
+ *  2026-10-16 and withheld the card. `Recent5` is deliberately shared with the
+ *  source set (same spelling, no clash inside one row: a row is either a
+ *  method/source row or a corner row, never both).
+ *  Parity-pinned (engine names) by `tallyVocabularyParity.test.ts`. */
+export const PYTHON_TALLY_CORNER_BLOCKS: ReadonlySet<string> = new Set(["Recent5", "SeasonTable"]);
+
+/** [2026-10-16] The METHOD vocabulary = source families ∪ corner groups. The
+ *  engine's `_enrich` stamps one or the other depending on the row's market
+ *  family, so the two are ONE voting vocabulary for the "mixed vocabularies"
+ *  structural guard — a corner row voting `{Recent5, SeasonTable}` must not be
+ *  read as "source block + corner block mixed". */
+export const PYTHON_TALLY_METHOD_BLOCKS: ReadonlySet<string> = new Set([
+  ...PYTHON_TALLY_SOURCE_BLOCKS,
+  ...PYTHON_TALLY_CORNER_BLOCKS,
+]);
+
 /** Every block name the engine can cast a vote under (any mode). */
 export const PYTHON_TALLY_BLOCKS: ReadonlySet<string> = new Set([
   ...PYTHON_TALLY_BLOCKS_LEGACY,
   ...PYTHON_TALLY_FAMILY_BLOCKS,
-  ...PYTHON_TALLY_SOURCE_BLOCKS,
+  ...PYTHON_TALLY_METHOD_BLOCKS,
 ]);
 
 /** [2026-10-04 G] Build a V-1 sample from a Python slate row (`cPrime`/`xPrime`/
@@ -648,9 +673,12 @@ export function pythonTallySample(
 
 /** C'/X' from block votes, or the reason the votes are not a valid tally
  *  (one vote per block — a repeated block would double-count; every name must
- *  come from ONE of the engine's two vocabularies — a row mixing the legacy
- *  blocks with the F1-F10 families is a row no single `score_tally` call can
- *  produce, so it is structural corruption, not a mode quirk). */
+ *  come from ONE of the engine's three voting vocabularies — a row mixing the
+ *  legacy blocks with the F1-F10 families, or either of those with the method
+ *  families, is a row no single `score_tally` call can produce, so it is
+ *  structural corruption, not a mode quirk). Source families and corner groups
+ *  are ONE bucket (PYTHON_TALLY_METHOD_BLOCKS): a corner row votes
+ *  {Recent5, SeasonTable} and must not read as "source + corner mixed". */
 function rederivePythonTally(blocks: Array<{ block?: unknown; vote?: unknown }>): {
   c: number;
   x: number;
@@ -661,23 +689,22 @@ function rederivePythonTally(blocks: Array<{ block?: unknown; vote?: unknown }>)
   const seen = new Set<string>();
   let usedLegacy = false;
   let usedFamily = false;
-  let usedSource = false;
+  let usedMethod = false;
   let defect: string | null = null;
   for (const b of blocks) {
     const name = String(b.block);
     if (!PYTHON_TALLY_BLOCKS.has(name)) defect ??= `unknown block ${name}`;
     if (PYTHON_TALLY_BLOCKS_LEGACY.has(name)) usedLegacy = true;
     if (PYTHON_TALLY_FAMILY_BLOCKS.has(name)) usedFamily = true;
-    if (PYTHON_TALLY_SOURCE_BLOCKS.has(name)) usedSource = true;
+    if (PYTHON_TALLY_METHOD_BLOCKS.has(name)) usedMethod = true;
     if (seen.has(name)) defect ??= `block ${name} votes twice`;
     seen.add(name);
     const v = typeof b.vote === "number" ? b.vote : 0;
     if (v > 0) c++;
     else if (v < 0) x++;
   }
-  if (Number(usedLegacy) + Number(usedFamily) + Number(usedSource) > 1) {
-    defect ??=
-      "mixed tally vocabularies (legacy blocks / F1-F10 families / method source families)";
+  if (Number(usedLegacy) + Number(usedFamily) + Number(usedMethod) > 1) {
+    defect ??= "mixed tally vocabularies (legacy blocks / F1-F10 families / method families)";
   }
   return { c, x, defect };
 }
