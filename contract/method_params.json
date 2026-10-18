@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-19.1",
+  "METHOD_VERSION": "2026-10-19.2",
   "seven": true,
   "markets": {
     "_doc": "§23.13 (2026-10-18.1, PR D WS9-F): every priced market's rollout status. shadow = priced, screened, logged and settled from day one with stake 0, never enters real slips, shown in the Shadow picks section; live = the 17 pre-WS9 markets plus any market promoted by PR once it meets markets_promotion (n >= min_n, model log-loss below the market's, ROI >= min_roi). Promotion is a PR flipping status, never automatic. slip_eligible = the slips a leg may join once live (shadow legs never join any). excluded = never priced on the normative path: banned / no-edge families, or a market grading.py can settle but no engine row prices yet (its excluded_reason says which). promotion_hold = a shadow market the promotion report must not pass until the stated rule is confirmed (audit 2026-10-18).",
@@ -274,7 +274,13 @@
     "_doc_23_12": "§23.12 (2026-10-17.1, PR C WS7 E2): season_rates pools the side's own-venue D3 season block (stats.scoringConceding.<side>.<venue>.{failed_to_score_rate, clean_sheet_rate}) into the BTTS / team Over 0.5 screens AFTER the recent rows pass (it can only tighten, never rescue), weighted by its matches beyond the recent rows (max(matches - rows, 0), the /10 window already holds them), against rate bars over the 5-match window. Read only when the D3 sub-block exists (the flat pre-D3 shape is ignored) and its matches >= season_rates_min_matches. Screens run on the normative (seven) path only. The bad-weather vote is recorded in the Under screen detail and never changes a verdict.",
     "season_rates": true,
     "season_rates_min_matches": 5,
-    "direction_rule": true
+    "direction_rule": true,
+    "under_env": {
+      "_doc": "§23.15 (2026-10-19.2): LOW_ENV screen for Under 3.5 (ou_u35) / Under 4.5 (ou_u45) only. The leg FAILS when its de-vigged market fair < fair_min[id], OR the Season or Recent5 family expected total (lh + la, calibrated) > family_total_max[id], OR either family is missing (no evidence of a low-scoring game = no Under). Boundaries pass; not gated on short data; normative (seven) path only. Evidence (probe 10-11..10-18, shipped Under legs, train = days <= 16, test = 17-18): baseline test n=193 hit 0.663 ROI -7.3%, this rule test n=62 hit 0.790 ROI -3.2% (train n=13 hit 0.692 ROI -11.2%). HONEST CAVEAT: 8 days of data only; no rule makes Unders profitable; train and test disagree on the ROI direction. Re-check every threshold after >= 150 more settled Under 3.5/4.5 legs (tools/under_env_backtest.py).",
+      "enabled": true,
+      "fair_min": { "ou_u35": 0.69, "ou_u45": 0.76 },
+      "family_total_max": { "ou_u35": 2.6, "ou_u45": 3.0 }
+    }
   },
   "flags": {
     "_doc": "D1: a family is a green flag when its p >= fair + green_margin; opposing when p <= fair - oppose_margin.",
@@ -294,6 +300,8 @@
     "candidate_min_applicable": 2,
     "ev_min": 0.0,
     "pick_edge_on": "p_vote",
+    "under_gap_max": 0.1,
+    "_under_gap_max_doc_2026_10_19_2": "§23.15: Under 3.5 / 4.5 only. When g = p_vote - fair exceeds under_gap_max the leg ranks at the cap in rank_R (g -> under_gap_max, p_vote -> fair + under_gap_max): a large disagreement with the market is never rewarded. Same thresholds re-check as sop.under_env.",
     "over35_asymmetric": { "enabled": true, "min_teams": 6 }
   },
   "calibration": {

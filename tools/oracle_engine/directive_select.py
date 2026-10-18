@@ -481,6 +481,10 @@ def _tier_rank_of(c: dict) -> int:
     return 2 if is_strong(c) else (1 if is_supported(c) else 0)
 
 
+#: §23.15: the Under ids whose rank key drops the goal-rich bonus and caps g.
+_UNDER_RANK_IDS = frozenset(("ou_u35", "ou_u45"))
+
+
 def rank_R(rec: dict, c: dict, idx: int = 0) -> tuple:
     """§23 (2026-10-15.1, §7.3, A3) the single ascending rank key for the
     within-fixture choice, the board and every slip::
@@ -489,6 +493,12 @@ def rank_R(rec: dict, c: dict, idx: int = 0) -> tuple:
              -priority, -DQ, eventId, canonical_index)
 
     Odds appear in no live key.
+
+    §23.15 (2026-10-19.2), Under 3.5 / Under 4.5 only (``_UNDER_RANK_IDS``):
+    a goal-rich fixture gives the leg no extra priority, and when the vote gap
+    ``g`` exceeds ``gates.under_gap_max`` the leg ranks at the cap: ``g`` is
+    replaced by the cap and ``p_vote`` by the market-anchored ``fair + cap``,
+    so a big disagreement with the market is not rewarded.
     """
     rec = rec or {}
     gg = c.get("green_groups") or []
@@ -496,7 +506,13 @@ def rank_R(rec: dict, c: dict, idx: int = 0) -> tuple:
     g = c.get("edge_vote", c.get("edge"))
     pv = c.get("p_vote", c.get("p"))
     lab = rec.get("labels") or {}
-    prio = 2 if lab.get("goal_rich") else (1 if lab.get("senior", True) and not lab.get("thin") else 0)
+    under = c.get("market_id") in _UNDER_RANK_IDS
+    prio = 2 if (lab.get("goal_rich") and not under) else (
+        1 if lab.get("senior", True) and not lab.get("thin") else 0)
+    cap = _G.get("under_gap_max") if under else None
+    if cap is not None and g is not None and g > float(cap) and c.get("fair") is not None:
+        g = float(cap)
+        pv = float(c["fair"]) + g
     dq = rec.get("dq")
     dq_score = dq.get("score") if isinstance(dq, dict) else dq
     try:
@@ -1887,6 +1903,20 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         # §23 (E7): SOP screens that raised (pass-through, counted per run).
         census["sop_errors"] = sum(1 for rec in records for c in rec.get("_cands") or []
                                    if c.get("sop_error"))
+        # §23.15: the Under 3.5 / 4.5 low-scoring-environment screen (LOW_ENV).
+        _ue = dict(checked=0, failed=0, failed_fair=0, failed_season=0, failed_recent5=0)
+        for rec in records:
+            for c in rec.get("_cands") or []:
+                info = (c.get("sop_detail") or {}).get("LOW_ENV")
+                if not isinstance(info, dict):
+                    continue
+                why = info.get("failed_on") or []
+                _ue["checked"] += 1
+                _ue["failed"] += int(bool(why))
+                _ue["failed_fair"] += int("fair" in why)
+                _ue["failed_season"] += int("Season" in why)
+                _ue["failed_recent5"] += int("Recent5" in why)
+        census["under_env"] = _ue
         # §23.12 (WS8): fixtures per consumer that received data (counts; detail per record).
         reach: dict[str, int] = {}
         for rec, _, _ in pre:

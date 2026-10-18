@@ -153,7 +153,7 @@ def test_method_version_is_pinned():
     # The contract version every engine stamps into its output (contract/method_params.json,
     # pinned in tools/oracle_engine/test_method_params.py APPROVED). DC12 C6-C9 landed as
     # additive defaults under 2026-10-13.1 with no bump.
-    assert D.METHOD_VERSION == "2026-10-19.1"
+    assert D.METHOD_VERSION == "2026-10-19.2"
 
 
 def test_all_lists_every_public_name():

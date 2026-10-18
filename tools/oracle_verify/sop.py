@@ -32,6 +32,51 @@ SPECIALS_SHORT = "SPECIALS_SHORT"
 ANALYST_VETO = "ANALYST_VETO"
 PICK_FLOOR = "PICK_FLOOR"
 NOT_ALLOWED_MARKET = "NOT_ALLOWED_MARKET"
+# §23.15 (2026-10-19.2): Under 3.5 / 4.5 need a low-scoring environment.
+LOW_ENV = "LOW_ENV"
+UNDER_ENV_IDS = ("ou_u35", "ou_u45")
+
+
+def _fam_total(families, name):
+    """lh + la of one built family, or None when the family is absent."""
+    f = (families or {}).get(name)
+    if not isinstance(f, dict):
+        return None
+    lh, la = num(f.get("lh")), num(f.get("la"))
+    return None if lh is None or la is None else lh + la
+
+
+def under_env(c, P, families):
+    """§23.15 LOW_ENV for ou_u35 / ou_u45: ``(verdict, detail)``.
+
+    fail when the leg's de-vigged fair < sop.under_env.fair_min[id], or the
+    Season or Recent5 family total (lh + la) > sop.under_env.family_total_max[id],
+    or either family is missing; boundaries pass. na when the switch is off, the
+    id has no threshold, or no family view was supplied (families is None).
+    Independent of the short-data gate."""
+    mid = (c or {}).get("market_id")
+    U = (P.get("sop") or {}).get("under_env") or {}
+    if not isinstance(U, dict) or not U.get("enabled", False) or mid not in UNDER_ENV_IDS or families is None:
+        return "na", None
+    fmin, tmax = U.get("fair_min") or {}, U.get("family_total_max") or {}
+    if not isinstance(fmin, dict) or not isinstance(tmax, dict) or mid not in fmin or mid not in tmax:
+        return "na", None
+    try:
+        f_min, t_max = float(fmin[mid]), float(tmax[mid])
+    except (TypeError, ValueError):
+        return "na", None
+    fair = num((c or {}).get("fair"))
+    s, r = _fam_total(families, "Season"), _fam_total(families, "Recent5")
+    why = []
+    if fair is None or fair < f_min:
+        why.append("fair")
+    if s is None or s > t_max:
+        why.append("Season")
+    if r is None or r > t_max:
+        why.append("Recent5")
+    d = {"fair": fair, "fair_min": f_min, "season_total": s, "recent5_total": r,
+         "family_total_max": t_max, "failed_on": why}
+    return ("fail" if why else "pass"), d
 
 
 def _recent(ev, side, n=5):
@@ -361,13 +406,18 @@ def results_game_state(ev, P, fairs=None) -> str:
     return "fail" if max(hf, af) >= fav_max else "pass"
 
 
-def screen(c, ev, P, now_ts=None) -> dict:
+def screen(c, ev, P, now_ts=None, families=None) -> dict:
     """SOP screen for one live goal candidate. `c` needs market_id and fair.
+    `families` = the fixture's calibrated families (read by §23.15 LOW_ENV only).
     Returns {"ok", "reasons", "detail"}."""
     mid = c.get("market_id")
     fair = c.get("fair")
     reasons, detail = [], {}
+    env_v, env_d = under_env(c, P, families)
     if _short(ev, P):
+        # §23.15: LOW_ENV does not depend on the recent rows, so it still binds.
+        if env_v == "fail":
+            return {"ok": False, "reasons": [LOW_ENV], "detail": {"na": "short_data", "under_env": env_d}}
         return {"ok": True, "reasons": [], "detail": {"na": "short_data"}}
     rh, ra = _recent(ev, "home"), _recent(ev, "away")
     S = P.get("sop") or {}
@@ -405,6 +455,10 @@ def screen(c, ev, P, now_ts=None) -> dict:
             detail["conditions_under_vote"] = True
         if mt.slump_fires(ev, P):
             reasons.append(SLUMP)
+        if env_d is not None:
+            detail["under_env"] = env_d
+        if env_v == "fail":
+            reasons.append(LOW_ENV)
         emp()
     elif mid in ("tth_o05", "tta_o05"):
         T = S.get("team_over05") or {}

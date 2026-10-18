@@ -1968,6 +1968,7 @@ SEVEN_WHY_PLAIN = {
     "LOW_SCORING": "the recent matches have too few goals for this Over",
     "CONSISTENCY": "the recent matches do not show the goals that this Over needs",
     "SLUMP": "the recent matches show too many goals for this Under",
+    "LOW_ENV": "the bookmaker and the season and recent form do not show a low-scoring match for this Under",
     "TEAM_BLANKS": "the team often fails to score",
     "AWAY_FORM": "the form of the away team is weak",
     "ROUTE_WEAK": "one of the two ways to win is weak",
@@ -3855,7 +3856,7 @@ def render_pivots(m: dict) -> str:
 
 
 #: [§23] The rule-check codes (market SOP and game state): shown as "rules failed" on a closest market.
-SOP_CODES = ("LOW_SCORING", "CONSISTENCY", "SLUMP", "TEAM_BLANKS", "AWAY_FORM", "ROUTE_WEAK", "BTTS_FORM", "EMPIRICAL", "GAME_STATE")
+SOP_CODES = ("LOW_SCORING", "CONSISTENCY", "SLUMP", "LOW_ENV", "TEAM_BLANKS", "AWAY_FORM", "ROUTE_WEAK", "BTTS_FORM", "EMPIRICAL", "GAME_STATE")
 
 
 def _closest_allowed(m: dict, rec: dict, cc: dict) -> bool:

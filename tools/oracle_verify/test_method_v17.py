@@ -16,7 +16,7 @@ NORM_ENUM = {"RESTRICTED_NO_PIVOT", "DATA_DISAGREEMENT", "NO_MARKET_PASSES"}
 
 
 def test_version_bumped(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.1"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.2"
 
 
 # --- §17.1 shrink formula ----------------------------------------------------------
@@ -125,7 +125,7 @@ def test_interim_1009_no_bet_reasons(norm_derived, P):
         assert r["pick"]["edge"] >= P["gates"]["edge_min"]
 
 
-def test_rank_uses_vote_values(norm_w1_derived):
+def test_rank_uses_vote_values(norm_w1_derived, P):
     """§17.1 / §7.3: the live key R = (-tier, -|green|, -share, -g, -p_vote, ...) reads the VOTE edge and VOTE
     probability (g = edge_vote = p_vote - fair); odds and the market's chance (fair) are in no live key."""
     from tools.oracle_verify.slips7 import rank_key
@@ -133,6 +133,11 @@ def test_rank_uses_vote_values(norm_w1_derived):
     for r in norm_w1_derived["ranked"]:
         pk = r["pick"]
         k = rank_key(r, pk)
+        cap = P["gates"]["under_gap_max"]
+        if pk.get("market_id") in ("ou_u35", "ou_u45") and pk["edge_vote"] > cap:
+            # §23.15 (2026-10-19.2): an Under past the gap cap ranks at the cap.
+            assert k[3] == -cap and k[4] == pytest.approx(-(pk["fair"] + cap))
+            continue
         assert k[3] == -pk["edge_vote"] == -(pk["p_vote"] - pk["fair"]) and k[4] == -pk["p_vote"]
         assert pk["odds"] not in k[:5] and pk["fair"] not in k[:5]
 
@@ -247,9 +252,22 @@ def test_goal_markets_exempt_from_type_cap_in_derive(P):
     assert len(mt.cap_walk(dc, 39, True, cmax, True)) == cmax  # the primitive: exempt only goal types
 
 
-def test_no_type_cap_on_seven_slips(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+def test_no_type_cap_on_seven_slips(norm_w1_output, sidecar, P_w1, norm_w1_derived, monkeypatch):
     """§1B B3: the seven slips carry no per-type cap. The 10-09 TOP39 holds more than 12 legs of one market
-    type and the slate still verifies clean."""
+    type and the slate still verifies clean.
+
+    §23.15 (2026-10-19.2): the >12-of-one-type TOP39 on 10-09 was Under 3.5 legs that the
+    LOW_ENV screen, the Under gap cap and the no-goal-rich-bonus rule now refuse or demote, so
+    the premise is rebuilt with all three switched off (pre-§23.15 lens, this test only)."""
+    from tools.oracle_verify import selection_score as _ss
+    from tools.oracle_verify import slips7 as _s7
+    P_w1 = copy.deepcopy(P_w1)
+    P_w1["sop"]["under_env"]["enabled"] = False
+    P_w1["gates"]["under_gap_max"] = None
+    monkeypatch.setattr(_s7, "_DEFAULT_P", P_w1)
+    monkeypatch.setattr(_ss, "UNDER_RANK_IDS", frozenset())
+    norm_w1_derived = mt.derive(sidecar, P_w1, "normative", NOW)
+    norm_w1_output = mt.to_output(norm_w1_derived, P_w1, include_candidates=False)
     slate = copy.deepcopy(norm_w1_output)
     counts: dict = {}
     for leg in slate["slips"]["TOP39"]:

@@ -1677,7 +1677,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         from . import sop as _sop2
         for r in analysed:
             for c in r["cands"]:
-                s = _sop2.screen(c, r["ev"], P, now_ts)
+                s = _sop2.screen(c, r["ev"], P, now_ts, families=r.get("fams") or {})
                 c["sop_ok"] = s["ok"]
                 c["sop_reasons"] = s["reasons"]
                 c["sop_detail"] = s["detail"]

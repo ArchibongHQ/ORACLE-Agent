@@ -179,6 +179,20 @@ def ev(p, push=0.0, odds=None):
     return p * (1.0 - q) * (_f(odds) - 1.0) - (1.0 - p) * (1.0 - q)
 
 
+#: §23.15 (2026-10-19.2): Under 3.5 / 4.5 legs get no goal-rich priority.
+UNDER_RANK_IDS = frozenset(("ou_u35", "ou_u45"))
+
+
+def leg_priority(r, c):
+    """Fixture priority as seen by one leg: §9.6 (2 goal-rich, 1 senior, 0),
+    except that a goal-rich fixture's Under 3.5 / 4.5 leg drops to the senior
+    level (§23.15 rule 3)."""
+    pr = r.get("priority", 0)
+    if pr == 2 and (c or {}).get("market_id") in UNDER_RANK_IDS:
+        return 1 if r.get("senior", True) else 0
+    return pr
+
+
 def _tail(r, c):
     """The rank_R tail (priority, DQ, eventId, canonical index) — not rank_key,
     which in two_objective mode would call back into this module."""
@@ -188,7 +202,7 @@ def _tail(r, c):
         dqv = float(dqv)
     except (TypeError, ValueError):
         dqv = 0.0
-    return (-r.get("priority", 0), -dqv, str(r.get("eventId")), c.get("order", 0))
+    return (-leg_priority(r, c), -dqv, str(r.get("eventId")), c.get("order", 0))
 
 
 def fixture_key(P, r, c):

@@ -1301,7 +1301,7 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
                 _res = _SOP.screen(
                     {"market_id": r["id"], "fair": price.get("fair"), "p_raw": p_raw,
                      "odds": price.get("odds")},
-                    ev, fairs, now)
+                    ev, fairs, now, families=fams)
             except Exception as exc:  # noqa: BLE001 - pass-through, but counted + logged (E7)
                 SOP_ERRORS += 1
                 print(f"[market_sop] screen error on {ev.get('eventId')} {r['id']}: "

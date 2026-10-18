@@ -172,6 +172,12 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "selection.quality": dict,
     "slips.max_slips_per_fixture": int,
     "slips.fill_priority": list,
+    # §23.15 (2026-10-19.2): the Under 3.5 / 4.5 low-scoring-environment screen
+    # (LOW_ENV) and the Under rank gap cap.
+    "sop.under_env.enabled": bool,
+    "sop.under_env.fair_min": dict,
+    "sop.under_env.family_total_max": dict,
+    "gates.under_gap_max": (int, float),
 }
 
 

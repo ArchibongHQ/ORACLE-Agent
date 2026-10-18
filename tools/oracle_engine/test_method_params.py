@@ -28,7 +28,15 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-19.1",
+    "METHOD_VERSION": "2026-10-19.2",
+    # §23.15 (2026-10-19.2): Under 3.5 / 4.5 LOW_ENV screen + rank gap cap
+    # (8 days of evidence; re-check after >= 150 more settled Under legs).
+    "sop.under_env.enabled": True,
+    "sop.under_env.fair_min.ou_u35": 0.69,
+    "sop.under_env.fair_min.ou_u45": 0.76,
+    "sop.under_env.family_total_max.ou_u35": 2.6,
+    "sop.under_env.family_total_max.ou_u45": 3.0,
+    "gates.under_gap_max": 0.10,
     # §23.14 (2026-10-19.1, PR E WS10): the two-objective selection score and
     # the fixture exposure cap.
     "selection.mode": "shadow",
@@ -330,7 +338,8 @@ def test_approved_value(path: str, expected):
 
 
 def test_dict_leaves_are_all_pinned():
-    for blk in ("specials.phi_default", "selection.quality"):
+    for blk in ("specials.phi_default", "selection.quality", "sop.under_env.fair_min",
+                "sop.under_env.family_total_max"):
         assert set(_get(blk)) == {k[len(blk) + 1:] for k in APPROVED if k.startswith(blk + ".")}, blk
 
 
