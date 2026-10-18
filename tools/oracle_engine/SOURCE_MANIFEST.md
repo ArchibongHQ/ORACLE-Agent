@@ -38,12 +38,19 @@ manifest being updated):
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst: 8abab7bbf0c73488
+- analyst: 755c1a7808b1621f
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
-- run:                 f28147f34cf688f2
+- run:                 18404f7f37e59867
 
+- 2026-10-18 (analyst failure reason, METHOD_VERSION unchanged): `analyst` records
+  why a model call returned nothing (API message from the CLI envelope, timeout,
+  missing binary), echoes it once to stderr, and returns it as `reason` on
+  unavailable/partial results; `run.py` adds an engine warning when the analyst
+  is unavailable or partial. `directive_select.py` (unguarded) carries `reason`
+  and `shortlisted` into the board's `analyst` block. No scoring change: a failed
+  review still passes every leg through as KEEP.
 - 2026-10-18.1 (§23.13 WS9-C): `analyst` `soft_context` forwards
   `stats.specialsRecent` as `context.specials` (the count pricers' per-match
   cards/offsides/fouls/shots/SOT history reaches the veto review).

@@ -43,6 +43,7 @@ import {
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
+import { alertAnalystOutage } from "./analystAlert.js";
 import { withBookingCodes } from "./captionCodes.js";
 import {
   minutesToKickoff,
@@ -847,6 +848,14 @@ export async function sendDailyFixtureReport(): Promise<void> {
         }
         return;
       }
+      // [2026-10-18] The board rendered, but its Opus review may have shipped short
+      // (it was silently unavailable 10-16..10-18). Tell the owner once per day.
+      await alertAnalystOutage({
+        jsonPath: pipeline?.jsonPath,
+        date: today,
+        botToken: hasCreds ? (env.TELEGRAM_BOT_TOKEN as string) : undefined,
+        chatId: hasCreds ? (env.TELEGRAM_CHAT_ID as string) : undefined,
+      });
       // [2026-09-17 E10b — QUARANTINE rollout, owner Option B] A ROW-scope
       // failure does NOT block the board: the card must always arrive. The
       // withheld rows are already excluded from the HTML table, the Strength
