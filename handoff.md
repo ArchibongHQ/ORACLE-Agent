@@ -31,9 +31,15 @@ renderer 134 passed, 3 skipped; targeted selection/cap/parity 24 passed.
 
 **Live scrape finding (2026-10-18):** the first full scrape returned 964 SportyBet events but enriched
 only 1/964 because `ORACLE_ENRICH_BUDGET_SEC=0` was clamped to 60 seconds; `0` now means unbounded
-(matching `budget_sec=0`), with a regression test. The 963-fixture top-up is running with
-`ORACLE_FETCH_SPECIALS=on`; `stats.specialsRecent` appears as each fixture's `match_details` cache
-warms. Re-run the engine smoke after it finishes.
+(matching `budget_sec=0`), with a regression test. The real `match_details` doc stores counts under
+`values.{id}.{name,value}`; the first WS9-A parser read a synthetic `corners.total` shape and returned
+None on every real match, so `specialsRecent` could never populate. Both shapes are parsed now.
+
+**Live probe after the parser fix (MLS, sr:match:66299690, n=10):** `specialsRecent.home.for` =
+corners 4.8, cards 1.9, offsides 1.9, fouls 7.6, shots 8.1, SOT 5.0. `score_counts` emits 32 cards,
+2 offsides, 10 booking-points, 42 shots and 20 SOT shadow candidates beside the corner extras. The
+963-fixture top-up is running; the partial sidecar already has 399 enriched / 242 with specialsRecent.
+Re-run the engine smoke when it finishes.
 
 
 # SESSION — 2026-10-18.1: PR D / WS9 MARKET EXPANSION (shadow rollout, 11 slips)
