@@ -248,7 +248,9 @@ def test_thresholds_gate_each_component_and_file_schema(tmp_path):
     assert "benter" in st and st["benter"]["n"] == 3099
     assert "h2h" not in st                                         # no H2H rows at all
     assert st["n_by_class"] == {"G": 1600, "R": 1499}
-    assert set(st) == {"version", "fitted_at", "n_by_class", "recalibration", "benter"}
+    # §23.14a: the EV-gate flip evidence rides along once the Benter fit is live (n >= 1500).
+    assert set(st) == {"version", "fitted_at", "n_by_class", "recalibration", "benter", "ev_gate_flip"}
+    assert isinstance(st["ev_gate_flip"]["approved"], bool)
     assert st["version"] == PARAMS["METHOD_VERSION"]
     assert set(st["recalibration"]["G"]) == {"a", "b", "n"} and set(st["benter"]) == {"alpha", "beta", "n"}
     # too little data -> no document at all

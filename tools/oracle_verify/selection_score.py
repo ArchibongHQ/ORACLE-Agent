@@ -117,9 +117,22 @@ def support_ok(P, cand):
     return weighted_support(P, cand) >= _f(_sel(P).get("min_support"), 0.6)
 
 
+def calibration_approved(P):
+    """True only when the EV pick gate reads c (§23.14a, the same rule as ev_gate_on_vote)."""
+    from . import ev_gate_flip as EFV  # noqa: PLC0415 - leaf module
+
+    B = (P or {}).get("benter") or {}
+    is_fitted = EFV.fitted(_STATE, B.get("outcomes_min_n"))
+    if str(B.get("ev_gate_source") or "c") != "auto":       # pre-§23.14a rule
+        return is_fitted and bool(B.get("ev_gate_flip_approved"))
+    prof = {"ev_gate_flip_mode": B.get("ev_gate_flip_mode"), "ev_gate_flip_auto": B.get("ev_gate_flip_auto"),
+            "ev_gate_flip_approved": bool(B.get("ev_gate_flip_approved"))}
+    return EFV.flip_wanted(prof, is_fitted, EFV.check_block(P, _STATE)["ok"] if _STATE else False)
+
+
 def p_sel(P, cand, approved=None):
     if approved is None:
-        approved = bool(((P or {}).get("benter") or {}).get("ev_gate_flip_approved"))
+        approved = calibration_approved(P)
     c = cand.get("c")
     if approved and c is not None:
         p = _f(c)

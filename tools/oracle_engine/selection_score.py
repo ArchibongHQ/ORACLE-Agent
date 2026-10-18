@@ -125,13 +125,21 @@ def support_ok(cand: dict) -> bool:
 
 
 def calibration_approved(benter: dict | None = None) -> bool:
-    """True only when the owner flipped the gate AND a fitted calibration exists."""
+    """True only when the EV pick gate itself reads c (§23.14a ``ev_gate_flip.decide``:
+    a fitted calibration AND the flip approved by evidence or manual override).
+    ``benter`` (``directive_select.benter_params``) overrides the fit read from the
+    bound ``method_state``."""
+    from . import ev_gate_flip as EF  # noqa: PLC0415 - leaf module, keeps the import graph flat
+
     try:
-        if not bool((METHOD_PARAMS.get("benter") or {}).get("ev_gate_flip_approved")):
-            return False
-    except (AttributeError, TypeError):
+        bt = METHOD_PARAMS.get("benter") or {}
+        is_fitted = ((benter or {}).get("source") == "outcomes" if benter is not None
+                     else EF.fitted(_STATE, bt.get("outcomes_min_n")))
+        if str(bt.get("ev_gate_source") or "c") != "auto":       # pre-§23.14a rule
+            return is_fitted and bool(bt.get("ev_gate_flip_approved"))
+        return EF.decide(bt, is_fitted, _STATE)[0] == "c"
+    except (AttributeError, KeyError, TypeError, ValueError):
         return False
-    return (benter or {}).get("source") == "outcomes"
 
 
 def p_sel(cand: dict, approved: bool | None = None) -> float:

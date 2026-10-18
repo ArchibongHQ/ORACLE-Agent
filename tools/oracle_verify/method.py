@@ -18,6 +18,7 @@ from .data import (
     ladder_keys, ladder_lookup, ladder_of, load_method_state, load_params, market_index, num, odds_num, parse_iso,
     resolve_profile,
 )
+from . import ev_gate_flip as _EFV
 from .devig import fair_sum2, fair_three_way, fair_two_way, shin_book, shin_two_way  # noqa: F401
 
 #: §23.12 (2026-10-17.1, PR C WS7): SeasonVenue (own-venue GF/GA, E1) and
@@ -1234,14 +1235,17 @@ def ev_gate_on_vote(prof, bent) -> bool:
     """§23.10 D3 (2026-10-15.2): True when the EV gate reads p_vote instead of c.
     "auto": p_vote until the Benter calibration is fitted from method_state
     (benter_params source "outcomes", i.e. n >= outcomes_min_n) AND the owner has
-    approved the flip (ev_gate_flip_approved, §23.11 D2); "p_vote": always;
+    approved the flip (§23.14a: the stamped ev_gate_flip evidence, or the manual
+    override ev_gate_flip_mode on / ev_gate_flip_approved; mode off = never); "p_vote": always;
     anything else ("c"): never."""
     src = (prof or {}).get("ev_gate_source", "c")
     if src == "p_vote":
         return True
     if src == "auto":
         fitted = isinstance(bent, dict) and bent.get("source") == "outcomes"
-        return not (fitted and bool((prof or {}).get("ev_gate_flip_approved")))
+        # §23.14a: evidence (derive() stamps prof["ev_gate_flip_evidence"] from the state block)
+        # or the manual override (ev_gate_flip_mode on / legacy ev_gate_flip_approved); off = p_vote.
+        return not _EFV.flip_wanted(prof, fitted, bool((prof or {}).get("ev_gate_flip_evidence")))
     return False
 
 
@@ -1437,7 +1441,10 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
     # §23.14 WS10: the verifier's auto-flip reads the same backtest block.
     from .selection_score import configure as _sel_configure  # noqa: PLC0415 - leaf module
-    _sel_configure(state)
+    _sel_configure(state if prof.get("method_state") else None)
+    # §23.14a: read (never re-fit) the stamped auto-flip block; recompute its approval.
+    flip_check = _EFV.check_block(P, state) if prof.get("method_state") else None
+    prof = dict(prof, ev_gate_flip_evidence=bool(flip_check and flip_check.get("ok")))
     disp, h2h_drop = display_only_families(P, prof, state)
     now = parse_iso(now_iso)
     now_ts = now.timestamp()
@@ -1819,6 +1826,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         "display_only_families": sorted(disp),
         "h2h_auto_drop": h2h_drop,
         "method_state_sha256": state_sha,
+        "ev_gate_flip": flip_check,
         "census": census,
         "fixtures": fx,
         "ranked": ranked,

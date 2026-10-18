@@ -146,6 +146,18 @@ APPROVED = {
     "benter.ev_gate_source": "auto",
     # §23.11 (2026-10-16.1): the p_vote -> c flip needs owner approval.
     "benter.ev_gate_flip_approved": False,
+    # §23.14a (2026-10-18): the flip is automatic (evidence block), with an emergency override.
+    "benter.ev_gate_flip_mode": "auto",
+    "benter.ev_gate_flip_auto.enabled": True,
+    "benter.ev_gate_flip_auto.eval_fraction": 0.3,
+    "benter.ev_gate_flip_auto.min_eval_rows": 1000,
+    "benter.ev_gate_flip_auto.min_eval_picks": 30,
+    "benter.ev_gate_flip_auto.min_logloss_gain": 0.002,
+    "benter.ev_gate_flip_auto.min_pass_fraction": 0.35,
+    "benter.ev_gate_flip_auto.min_roi_delta": -0.02,
+    "benter.ev_gate_flip_auto.hysteresis.logloss_gain": 0.002,
+    "benter.ev_gate_flip_auto.hysteresis.pass_fraction": 0.1,
+    "benter.ev_gate_flip_auto.hysteresis.roi_delta": 0.03,
     "minimums.recent_records_min": 4,
     "kickoff.analysis_min_minutes": 25,
     "kickoff.booking_min_minutes": 10,

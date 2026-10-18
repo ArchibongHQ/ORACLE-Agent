@@ -100,6 +100,9 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "ev_gate_source": (str(params["benter"].get("ev_gate_source", "c")) if seven else "c"),
             # §23.11 D2: "auto" reads c only once the owner has approved the flip.
             "ev_gate_flip_approved": bool(seven and params["benter"].get("ev_gate_flip_approved")),
+            # §23.14a (2026-10-18): automatic evidence-based flip + emergency override.
+            "ev_gate_flip_mode": (str(params["benter"].get("ev_gate_flip_mode") or "auto") if seven else "off"),
+            "ev_gate_flip_auto": (params["benter"].get("ev_gate_flip_auto") if seven else None),
         }
     rp = params["reference_profile"]
     return {
@@ -148,6 +151,8 @@ def resolve_profile(params: dict, profile: str) -> dict:
         "entity_mismatch_rule": None,
         "ev_gate_source": "c",
         "ev_gate_flip_approved": False,
+        "ev_gate_flip_mode": "off",
+        "ev_gate_flip_auto": None,
     }
 
 

@@ -691,8 +691,21 @@
     "ev_gate_picks": true,
     "ev_gate_source": "auto",
     "ev_gate_flip_approved": false,
+    "ev_gate_flip_mode": "auto",
+    "ev_gate_flip_auto": {
+      "enabled": true,
+      "eval_fraction": 0.3,
+      "min_eval_rows": 1000,
+      "min_eval_picks": 30,
+      "min_logloss_gain": 0.002,
+      "min_pass_fraction": 0.35,
+      "min_roi_delta": -0.02,
+      "hysteresis": { "logloss_gain": 0.002, "pass_fraction": 0.1, "roi_delta": 0.03 }
+    },
+    "_ev_gate_flip_auto_doc": "§23.14a (2026-10-18): the p_vote -> c flip is automatic. Every nightly fit (tools/settlement/gate_flip_backtest.py via fit_method_state.py) splits the graded outcomes by kickoff (earliest 70% fit the Benter calibration, latest eval_fraction judge it) and stamps method_state.ev_gate_flip = {approved, reasons, n, n_eval, logloss, brier, logloss_gain, picks, roi, thresholds, data}. approved needs ALL of: n >= outcomes_min_n; n_eval >= min_eval_rows; >= min_eval_picks p_vote-gated eval picks; logloss(p_vote) - logloss(c) >= min_logloss_gain; picks passing EV>=0 on c / picks passing on p_vote >= min_pass_fraction (the board must not be emptied); ROI(c-gated) - ROI(p_vote-gated) >= min_roi_delta. While the previous fit was approved the bars are relaxed by hysteresis (stay-on bars 0.0 / 25% / -0.05) so the gate does not flap. Both engines re-check the stamped block at read time (approved must follow from its own numbers and thresholds AND still clear the current contract bars) and fall back to p_vote on any doubt. enabled=false returns to the manual flag.",
+    "_ev_gate_flip_mode_doc": "§23.14a emergency override, default auto. auto = the stamped ev_gate_flip evidence decides; off = always p_vote; on = c whenever the Benter fit is live (n >= outcomes_min_n), whatever the evidence.",
     "_ev_gate_source_doc": "Owner 2026-10-15 (replays showed EV on c kills every leg while the shrink is the interim 0.15): auto = the EV gate uses p_vote (p_vote(1-Q)odds + Q - 1 >= gates.ev_min: the leg beats its price incl. margin) until method_state.json carries a fitted Benter calibration with n >= outcomes_min_n **and** ev_gate_flip_approved is true; from then on it uses c.",
-    "_ev_gate_flip_approved_doc": "Owner 2026-10-16: the p_vote -> c flip is gated on a replay check the owner approves. While false, auto keeps reading p_vote even when a 1500+ row Benter fit is present in method_state.json, so the gate, the stakes (display_stake / stakes_<date>.json) and census.ev_gate_source_used all stay on p_vote.",
+    "_ev_gate_flip_approved_doc": "§23.14a (2026-10-18): legacy manual flag, kept for back-compat - true = force c when the Benter fit is live (same as ev_gate_flip_mode on); false = no manual force, the automatic evidence (ev_gate_flip_auto) decides. History - Owner 2026-10-16: the p_vote -> c flip is gated on a replay check the owner approves. While false, auto keeps reading p_vote even when a 1500+ row Benter fit is present in method_state.json, so the gate, the stakes (display_stake / stakes_<date>.json) and census.ev_gate_source_used all stay on p_vote.",
     "_ev_gate_doc_2026_10_15_2": "Owner 2026-10-15: a leg is eligible only when its EV on the Benter gate probability c is >= gates.ev_min (0.0) at its analysed book_as odds (board and every slip). Ranking unchanged."
   },
   "devig": {
