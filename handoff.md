@@ -1,3 +1,45 @@
+# SESSION — 2026-10-18.2: WS10 BACKTEST, WS2d STAGING, OPEN-PR CLEAN-UP
+
+**Merged:** #194 (corner-tally V-1 vocabulary), #196 (sidecar archive + `replay_board.py`,
+stadium forecast, WS7 data-effect, leftovers). Main is green after the stack; the final
+main CI before this session was run 39110616654.
+
+**WS10 backtest writer shipped:** `tools/settlement/selection_backtest.py` replays every
+settled fixture under rank_R (baseline) and `selection_score.best_fixture` (challenger)
+over the same eligible pool, writes `selection_backtest = {approved,n,logloss_gain,roi,...}`,
+and `fit_method_state.py` includes it in the nightly `contract/method_state.json`.
+`promotion_report.py --write-reliability` now writes the `market_reliability` block that
+`selection_score.reliability` documents (opt-in; it never flips a market).
+
+**WS2d staging restored:** 14,897 rows / 541 fixtures / 2026-10-11…15 from the PR-B
+worktree into `.tmp/learning_staging/`. Full evidence and commands:
+`docs/evidence/ws2d_backfill_2026-10-18.md`.
+
+**Replay result: NOT approved.** n=101 (<150), log-loss gain **+0.007379**,
+ROI **−2.2574%** (baseline +0.1683%), 38 of 101 picks differ, 72 fixtures declined.
+`selection.mode` remains **shadow**; the live board stays rank_R. The block is written
+only to the staging state. Needs 49 more decisive pairs with ROI ≥ 0.
+
+**Promotion:** 14,869 settled rows, 168 keys, **1 qualifies** (`Asian Handicap Away (+1)`,
+n=166, ROI +1.05%) but it is a legacy type_key with no contract market family to flip.
+All 69 WS9 shadow families have n=0 in this pre-WS9 history; 44 reliability blocks
+(n≥150) were written to the staging state.
+
+**CI runner:** both jobs raised from 45 to 60 minutes (the Windows `python-tools` run
+takes ~40 minutes); the self-hosted runner remains `OracleRunner` on `ORACLE-Windows`.
+
+**Open-items branch ported:** the three still-unfixed commits from
+`fix/post-merge-open-items` are now on this branch: `stadiumCapacity` reads the feed's
+string capacity (4 tests), `SLIP_LABELS` carries all four R2 codes including ACCA Builder
+(10 runtime tests), and the S17 severe-miscalibration calibration factor is documented and
+pinned (13 engine tests).
+
+**Still data-gated:** WS10 flip (n≥150 + ROI≥0), WS9 promotion (settled shadow rows
+n≥150), and live 10-18 validation (11 slip keys + themed “not yet” rows).
+
+---
+
+
 # SESSION — 2026-10-19.1: PR E / WS10 SELECTION SCORE + EXPOSURE CAP
 
 **Branch `feature/selection-score-exposure-cap` (worktree `wt-e`), stacked on PR D (#197).**

@@ -39,10 +39,18 @@ import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js"
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dir, "../../..");
 
-/** Output A size — the Top-39 ceiling. [2026-09-24 D-4 owner ruling] 39 is a
- *  CEILING, not a floor: min(39, qualifiers) best-first. Re-exports the
- *  engine's single SLATE_CEILING so the two can never drift again (the old
- *  39-vs-50 two-constant drift shipped truncated cards). */
+/** Absolute lake-baselines artifact path. This process's cwd is the Servy
+ *  StartupDirectory (apps/worker), so the runtime loaders' bare relative
+ *  default would silently miss the file tools/compute_league_baselines.py
+ *  writes at <repo root>/.tmp/oracle-store/ — same reason workerContext passes
+ *  an absolute path to buildConfig. */
+const LAKE_BASELINES_PATH = join(STORE_PATH, "league_baselines.json");
+
+/** Output A size — the 39 ceiling. [2026-09-24 D-4 owner ruling; superseded by R1
+ *  on 2026-10-02, which sets the ceiling at 39] 39 is a CEILING, not a floor:
+ *  min(39, qualifiers) best-first. Re-exports the engine's single
+ *  SLATE_CEILING so the two can never drift again (the old 39-vs-50
+ *  two-constant drift shipped truncated cards). */
 export const OUTPUT_A_MAX = SLATE_CEILING;
 
 /** [2026-08-21, merged-engine] The holistic layer is no longer a separate

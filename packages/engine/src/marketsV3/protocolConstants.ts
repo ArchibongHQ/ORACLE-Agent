@@ -112,6 +112,10 @@ export const VL = {
   /** [2026-09-22 N6 fix — owner call "flip everything"] COMPLEMENT-REFILL floor.
    *  The tally-supremacy bar (`tallyScore >= 1`) is the PRIMARY slate law and is
    *  unchanged. But the owner law that the card carries exactly 50 fixtures and
+   *  [2026-10-03 the ceiling is now 39 — owner ruling R1, "a MAXIMUM not a
+   *  quota". The 50 below is the ceiling as it stood on 2026-09-22 and is left
+   *  as written, because this records WHY the fix was made and rewriting a dated
+   *  rationale to match today's number would falsify it.]
    *  the tally law can conflict: on 2026-09-22 the funnel showed the bar killing
    *  otherwise-floor-passing rows (e.g. `over25 model 60% / DQS 45 / tally 0.9`)
    *  so only 5 fixtures boarded. When the primary tier cannot fill `outputSize`,

@@ -288,8 +288,13 @@ export function formatSummaryText(s: BatchSummary): string {
     lines.push(`🧢 ${s.cappedCount} selection(s) capped as implausible edge (never bet).`);
   }
   if (s.bookingCodes?.length) {
-    // [v2-P3] One text message carries at most three codes — one line each.
-    for (const bc of s.bookingCodes.slice(0, 3)) {
+    // [2026-10-03] R2 fixes exactly FOUR booking codes. This was `slice(0, 3)`,
+    // which silently dropped the fourth (ACCA Builder) from the punt message —
+    // the same failure as `SLIP_LABELS` having three entries: the code reached
+    // the operator in the caption but was never asked for. No magic number: the
+    // Telegram caption cap of 1024 characters is enforced by `deliveryCaption.ts`
+    // upstream, and truncating a booking code here would lose money quietly.
+    for (const bc of s.bookingCodes) {
       lines.push(`\n🎟 ${bc.label}: *${bc.code}* (@${bc.combinedOdds.toFixed(2)})`);
       lines.push(`Load: https://www.sportybet.com/?shareCode=${bc.code}&c=ng`);
     }
