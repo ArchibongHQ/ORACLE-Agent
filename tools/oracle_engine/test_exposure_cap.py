@@ -5,17 +5,7 @@ filled in priority order. A slip that runs short is reported, never padded.
 """
 from __future__ import annotations
 
-import pytest
-
 from tools.oracle_engine import directive_slips as DS
-from tools.oracle_engine import selection_score as SS
-
-
-@pytest.fixture(autouse=True)
-def _two_objective(monkeypatch):
-    """The cap is part of the two-objective rollout (§23.14); shadow keeps the
-    old board. Every test here exercises the switch-on behaviour."""
-    monkeypatch.setitem(SS._SEL, "mode", "two_objective")
 
 
 def _cand(mid="ou_o25", name="Over/Under", spec="total=2.5", sel="Over 2.5", odds=1.9):
@@ -56,23 +46,25 @@ def test_no_fixture_is_booked_in_more_than_three_slips():
 
 
 def test_priority_order_skips_a_capped_fixture_and_takes_the_next_one():
-    # e1 is in TOP39 + BTTS_GG + GOALS_ONLY (3) before MORNING_KO is filled, so
-    # the morning slip must take e2 and leave e1 out.
+    # Both fixtures fill TOP39 + MORNING_KO + GOALS_ONLY; the cap then starves
+    # BTTS_GG for e1 (the last slip in fill_priority), never pads it.
     records = [_rec("e1", "2026-10-19T11:00:00Z", extra=True),
                _rec("e2", "2026-10-19T11:30:00Z")]
     slips = DS.build_seven(records, "2026-10-19")
     assert {leg["eventId"] for leg in slips["TOP39"]} == {"e1", "e2"}
-    assert {leg["eventId"] for leg in slips["BTTS_GG"]} == {"e1"}
+    assert {leg["eventId"] for leg in slips["MORNING_KO"]} == {"e1", "e2"}
     assert {leg["eventId"] for leg in slips["GOALS_ONLY"]} == {"e1", "e2"}
-    assert [leg["eventId"] for leg in slips["MORNING_KO"]] == ["e2"]
+    assert [leg["eventId"] for leg in slips["BTTS_GG"]] == []
 
 
 def test_a_short_slip_is_not_padded():
     records = [_rec("e1", "2026-10-19T11:00:00Z", extra=True)]
     slips = DS.build_seven(records, "2026-10-19")
-    assert len(slips["MORNING_KO"]) == 0          # e1 is already in 3 slips
-    assert len(slips["EVENING_KO"]) == 0
     assert len(slips["TOP39"]) == 1
+    assert len(slips["MORNING_KO"]) == 1     # second of three slots
+    assert len(slips["GOALS_ONLY"]) == 1     # third slot: the fixture is capped
+    assert len(slips["BTTS_GG"]) == 0        # starved by the cap, never padded
+    assert len(slips["EVENING_KO"]) == 0
 
 
 def test_build_slip_honours_an_explicit_usage_map():

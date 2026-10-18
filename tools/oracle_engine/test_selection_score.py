@@ -100,6 +100,30 @@ def test_tie_breaks_are_deterministic():
     assert S.fixture_key(rec, a, 0) != S.fixture_key(rec, b, 1)
 
 
+def test_auto_flip_stays_shadow_without_a_backtest():
+    S.configure(None)
+    assert S.mode() == "shadow"
+    S.configure({"selection_backtest": {"approved": False, "n": 500,
+                                        "logloss_gain": 0.1, "roi": 0.2}})
+    assert S.mode() == "shadow"
+
+
+def test_auto_flip_turns_on_when_every_threshold_is_met():
+    S.configure({"selection_backtest": {"approved": True, "n": 150,
+                                        "logloss_gain": 0.0, "roi": 0.0}})
+    assert S.mode() == "two_objective" and S.two_objective()
+    S.configure({"selection_backtest": {"approved": True, "n": 149,
+                                        "logloss_gain": 0.1, "roi": 0.2}})
+    assert S.mode() == "shadow"
+    S.configure({"selection_backtest": {"approved": True, "n": 500,
+                                        "logloss_gain": -0.01, "roi": 0.2}})
+    assert S.mode() == "shadow"
+    S.configure({"selection_backtest": {"approved": True, "n": 500,
+                                        "logloss_gain": 0.1, "roi": -0.01}})
+    assert S.mode() == "shadow"
+    S.configure(None)
+
+
 def test_slip_leg_needs_ev_zero_or_better():
     rec = {"eventId": "e1", "dq": {"score": 0.9}}
     good = _cand(mid="ou_u45", p_vote=0.62, fair=0.55, odds=2.0)

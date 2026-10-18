@@ -570,10 +570,9 @@ def build_slip(kind: str, records: list[dict], date: str | None = None,
     padded.
     """
     from .directive_select import rank_R  # noqa: PLC0415 - import cycle
-    # §23.14 WS10: in shadow mode the score and the cap are OFF; the live board
-    # stays exactly as it was until the owner approves the backtest. Both switch
-    # on together when `selection.mode` becomes "two_objective".
-    cap = (SS.max_slips_per_fixture() if SS.two_objective() else 10 ** 9) if cap is None else int(cap)
+    # §23.14 WS10: the fixture exposure cap is live in every mode (owner
+    # decision 2026-10-19). The score stays shadow-gated; the cap is a risk rule.
+    cap = SS.max_slips_per_fixture() if cap is None else int(cap)
     usage = usage if usage is not None else {}
     best = []
     for rec in records:

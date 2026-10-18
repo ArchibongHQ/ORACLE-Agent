@@ -31,6 +31,13 @@ from .directive import METHOD_PARAMS
 
 _SEL: dict = METHOD_PARAMS.get("selection") or {}
 _SLIPS: dict = METHOD_PARAMS.get("slips") or {}
+_STATE: dict = {}
+
+
+def configure(state: dict | None) -> None:
+    """Bind the run's ``method_state`` (the auto-flip reads its backtest block)."""
+    global _STATE
+    _STATE = state if isinstance(state, dict) else {}
 
 
 def _f(v: Any, default: float = 0.0) -> float:
@@ -41,9 +48,31 @@ def _f(v: Any, default: float = 0.0) -> float:
 
 
 def mode() -> str:
-    """``rank_R`` | ``two_objective`` | ``shadow`` (the contract's current mode)."""
+    """``rank_R`` | ``two_objective`` | ``shadow`` (the contract's current mode).
+
+    §23.14 owner decision 2026-10-19: keep ``shadow`` but AUTO-FLIP once the
+    backtest clears its thresholds. ``method_state.selection_backtest`` =
+    ``{approved, n, logloss_gain, roi}``; ``approved`` is written only by the
+    backtest run, and all three numbers must clear the contract floors.
+    """
     m = str(_SEL.get("mode") or "shadow").strip().lower()
-    return m if m in ("rank_R", "two_objective", "shadow") else "shadow"
+    if m == "two_objective":
+        return m
+    if m != "shadow" or not _SEL.get("auto_flip"):
+        return "shadow"
+    blk = _STATE.get("selection_backtest")
+    if not isinstance(blk, dict) or not blk.get("approved"):
+        return "shadow"
+    try:
+        if _f(blk.get("n"), 0.0) < _f(_SEL.get("auto_flip_min_n"), 150.0):
+            return "shadow"
+        if _f(blk.get("logloss_gain"), 0.0) < _f(_SEL.get("auto_flip_min_logloss_gain"), 0.0):
+            return "shadow"
+        if _f(blk.get("roi"), 0.0) < _f(_SEL.get("auto_flip_min_roi"), 0.0):
+            return "shadow"
+    except (TypeError, ValueError):
+        return "shadow"
+    return "two_objective"
 
 
 def two_objective() -> bool:
@@ -274,7 +303,7 @@ def fill_priority() -> list[str]:
     return [str(k) for k in (_SLIPS.get("kinds") or [])]
 
 
-__all__ = ["mode", "two_objective", "quality", "group_n", "weighted_support", "support_ok",
+__all__ = ["configure", "mode", "two_objective", "quality", "group_n", "weighted_support", "support_ok",
            "calibration_approved", "p_sel", "kelly", "stake_fraction", "growth", "ev",
            "reliability", "fixture_key", "slip_key", "slip_leg", "best_fixture", "describe",
            "max_slips_per_fixture", "fill_priority"]

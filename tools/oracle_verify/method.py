@@ -1435,6 +1435,9 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     prof = resolve_profile(P, profile)
     seven = bool(prof.get("seven"))
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
+    # §23.14 WS10: the verifier's auto-flip reads the same backtest block.
+    from .selection_score import configure as _sel_configure  # noqa: PLC0415 - leaf module
+    _sel_configure(state)
     disp, h2h_drop = display_only_families(P, prof, state)
     now = parse_iso(now_iso)
     now_ts = now.timestamp()

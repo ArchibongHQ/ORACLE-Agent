@@ -9,6 +9,14 @@ from __future__ import annotations
 
 import math
 
+_STATE: dict = {}
+
+
+def configure(state):
+    """Bind the verifier run's method_state (auto-flip backtest block)."""
+    global _STATE
+    _STATE = state if isinstance(state, dict) else {}
+
 
 def _f(v, default=0.0):
     try:
@@ -23,7 +31,23 @@ def _sel(P):
 
 def mode(P):
     m = str(_sel(P).get("mode") or "shadow").strip().lower()
-    return m if m in ("rank_R", "two_objective", "shadow") else "shadow"
+    if m == "two_objective":
+        return m
+    if m != "shadow" or not _sel(P).get("auto_flip"):
+        return "shadow"
+    blk = _STATE.get("selection_backtest")
+    if not isinstance(blk, dict) or not blk.get("approved"):
+        return "shadow"
+    try:
+        if _f(blk.get("n")) < _f(_sel(P).get("auto_flip_min_n"), 150.0):
+            return "shadow"
+        if _f(blk.get("logloss_gain")) < _f(_sel(P).get("auto_flip_min_logloss_gain"), 0.0):
+            return "shadow"
+        if _f(blk.get("roi")) < _f(_sel(P).get("auto_flip_min_roi"), 0.0):
+            return "shadow"
+    except (TypeError, ValueError):
+        return "shadow"
+    return "two_objective"
 
 
 def two_objective(P):

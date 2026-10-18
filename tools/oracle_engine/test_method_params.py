@@ -32,6 +32,10 @@ APPROVED = {
     # §23.14 (2026-10-19.1, PR E WS10): the two-objective selection score and
     # the fixture exposure cap.
     "selection.mode": "shadow",
+    "selection.auto_flip": True,
+    "selection.auto_flip_min_n": 150,
+    "selection.auto_flip_min_logloss_gain": 0.0,
+    "selection.auto_flip_min_roi": 0.0,
     "selection.n_k": 4,
     "selection.default_n": 10,
     "selection.anchor_alpha": 0.5,
@@ -41,8 +45,8 @@ APPROVED = {
     "selection.reliability_min_n": 150,
     "selection.reliability_clip": [0.5, 1.0],
     "slips.max_slips_per_fixture": 3,
-    "slips.fill_priority": ["ELITE_BANKERS", "TOP39", "GOALS_ONLY", "BTTS_GG", "CORNERS_OVER",
-                            "HALVES", "DEFENCE", "RESULTS", "SPECIALS", "MORNING_KO", "EVENING_KO"],
+    "slips.fill_priority": ["ELITE_BANKERS", "TOP39", "HALVES", "DEFENCE", "RESULTS", "SPECIALS",
+                            "MORNING_KO", "EVENING_KO", "GOALS_ONLY", "BTTS_GG", "CORNERS_OVER"],
     # §23.13 (2026-10-18.1, PR D WS9-F/WS9-C): the promotion bar and the
     # specials NB pricer thresholds.
     # §23.12 (2026-10-17.1, PR C WS7): SeasonVenue / ShotsProxy families, the

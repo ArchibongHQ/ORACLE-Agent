@@ -785,10 +785,11 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
         from .directive_select import slips_meta        # noqa: PLC0415 - avoid an import cycle at load
         result["slips_meta"] = slips_meta(result["slips"], result["records"])
     # §23.14 (WS10): recompute the fixture exposure cap from the delivered slips;
-    # report a violation, never silently rewrite the booked codes.
+    # report a violation, never silently rewrite the booked codes. The cap is
+    # live in every mode (owner decision 2026-10-19).
     cap_audit = None
     from . import selection_score as SS                 # noqa: PLC0415 - avoid an import cycle at load
-    if eleven and SS.two_objective():
+    if eleven:
         cap = SS.max_slips_per_fixture()
         counts: dict = {}
         for legs in result["slips"].values():

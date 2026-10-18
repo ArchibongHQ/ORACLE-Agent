@@ -145,6 +145,10 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     # §23.14 (2026-10-19.1, PR E WS10): the two-objective selection score and
     # the fixture exposure cap.
     "selection.mode": str,
+    "selection.auto_flip": bool,
+    "selection.auto_flip_min_n": int,
+    "selection.auto_flip_min_logloss_gain": (int, float),
+    "selection.auto_flip_min_roi": (int, float),
     "selection.n_k": (int, float),
     "selection.default_n": (int, float),
     "selection.anchor_alpha": (int, float),

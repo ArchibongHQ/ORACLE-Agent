@@ -1467,6 +1467,9 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         state, state_sha = load_method_state()
     else:
         state, state_sha = method_state, method_state_sha256
+    # §23.14 WS10: the auto-flip reads method_state.selection_backtest. The
+    # reference profile keeps the pre-plan behaviour and never binds it.
+    SS.configure(None if cfg["reference"] else state)
     display_only = set(cfg["display_only"])
     if not cfg["reference"] and h2h_dropped(state):
         display_only.add(SF.H2H)

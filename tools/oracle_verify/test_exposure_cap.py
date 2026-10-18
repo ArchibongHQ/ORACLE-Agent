@@ -51,8 +51,9 @@ def test_verifier_cap_and_priority_match_the_engine():
                _rec("e2", "2026-10-19T11:30:00Z")]
     slips, _meta = S7.build_seven(records, P)
     assert {leg["eventId"] for leg in slips["TOP39"]} == {"e1", "e2"}
-    assert {leg["eventId"] for leg in slips["BTTS_GG"]} == {"e1"}
-    assert [leg["eventId"] for leg in slips["MORNING_KO"]] == ["e2"]
+    assert {leg["eventId"] for leg in slips["MORNING_KO"]} == {"e1", "e2"}
+    # The cap is spent on TOP39 + MORNING_KO + GOALS_ONLY, so BTTS_GG is short.
+    assert [leg["eventId"] for leg in slips["BTTS_GG"]] == []
     used: dict = {}
     for legs in slips.values():
         for leg in legs:
@@ -60,8 +61,12 @@ def test_verifier_cap_and_priority_match_the_engine():
     assert max(used.values()) <= 3
 
 
-def test_verifier_shadow_mode_keeps_the_old_board():
+def test_verifier_shadow_mode_still_enforces_the_cap():
+    """Owner decision 2026-10-19: the cap is live in shadow mode too."""
     P = _P()
     P["selection"]["mode"] = "shadow"
     slips, _meta = S7.build_seven([_rec("e1", "2026-10-19T11:00:00Z", extra=True)], P)
-    assert {leg["eventId"] for leg in slips["MORNING_KO"]} == {"e1"}
+    # e1 is in TOP39 + MORNING_KO + GOALS_ONLY, so BTTS_GG must skip it.
+    assert {leg["eventId"] for leg in slips["TOP39"]} == {"e1"}
+    assert [leg["eventId"] for leg in slips["MORNING_KO"]] == ["e1"]
+    assert [leg["eventId"] for leg in slips["BTTS_GG"]] == []

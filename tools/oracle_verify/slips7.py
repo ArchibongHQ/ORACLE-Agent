@@ -375,9 +375,9 @@ def build_seven(analysed, P) -> tuple:
     the leg is the highest ``p_sel`` with EV >= 0.
     """
     hms = {r["eventId"]: kickoff_hm(r.get("ev") or {}) for r in analysed}
-    # §23.14 WS10: shadow mode keeps the old board exactly; the cap activates
-    # with the score at `selection.mode = "two_objective"`.
-    cap = SSel.max_slips_per_fixture(P) if SSel.two_objective(P) else 10 ** 9
+    # §23.14 (WS10): the fixture exposure cap is live in every mode (owner
+    # decision 2026-10-19). The score stays shadow-gated; the cap is a risk rule.
+    cap = SSel.max_slips_per_fixture(P)
     usage: dict = {}
     order = [k for k in SSel.fill_priority(P) if k in kinds(P)]
     order += [k for k in kinds(P) if k not in order]
