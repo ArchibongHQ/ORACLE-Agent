@@ -36,7 +36,15 @@ _MIN = METHOD_PARAMS["minimums"]
 
 #: Family names exactly as spec §3 spells them (the TS V-1 vocabulary).
 SEASON, RECENT, XG, H2H, TABLE, CONTEXT = "Season", "Recent5", "xG(real)", "H2H", "Table", "Context"
-FAMILY_ORDER = (SEASON, RECENT, XG, H2H, TABLE, CONTEXT)
+#: §23.12 (2026-10-17.1, PR C WS7) two new families. ``SeasonVenue`` is the
+#: home side's OWN-venue GF/GA against the away side's own-venue GF/GA (the
+#: home/away league table D1 brings in); ``ShotsProxy`` is shots-on-target x
+#: league conversion, a lower-league stand-in for a real xG feed (never
+#: labelled xG). Both are built only on the normative profile (``wiring``);
+#: the reference profile never builds them, so the frozen 2026-10-09 reference
+#: replay is byte-identical whatever keys a sidecar carries.
+SEASON_VENUE, SHOTS_PROXY = "SeasonVenue", "ShotsProxy"
+FAMILY_ORDER = (SEASON, SEASON_VENUE, RECENT, XG, H2H, TABLE, SHOTS_PROXY, CONTEXT)
 #: Families that vote only on result (class R) markets (spec §3.10).
 RESULTS_ONLY = frozenset((TABLE, CONTEXT))
 
@@ -155,12 +163,48 @@ def league_key(ev: dict, group: str) -> Any:
     return ev.get("league") if group == "name" else ev.get("leagueId")
 
 
-def league_mu(events: list[dict], group: str) -> tuple[dict, float, dict]:
+def direct_league_mu(events: list[dict], group: str) -> dict:
+    """§23.12 (2026-10-17.1, E3) DIRECT league baselines ``{key: mu_L}``.
+
+    D4 stores a league block on every fixture (``stats.league``: goals per game
+    full time / first half / second half, over/under rates, BTTS, corner and
+    card averages) read from ``stats_season_overunder.league.totals`` and
+    ``stats_season_uniqueteamstats``. When that block is built on at least
+    ``families.league_direct_min_matches`` matches, ``goals_ft_avg / 2`` IS the
+    league's goals-per-team mean and replaces the slate estimate — a league
+    with one fixture on the slate no longer gets a ``mu`` built from two teams.
+    A key already claimed by an earlier event keeps the first value
+    (deterministic; every fixture in a league carries the same block)."""
+    try:
+        need = float(_FAM["league_direct_min_matches"])
+    except (KeyError, TypeError, ValueError):
+        return {}
+    out: dict = {}
+    for e in events:
+        blk = stats_of(e).get("league") or {}
+        if not isinstance(blk, dict):
+            continue
+        matches, goals = num(blk.get("matches")), num(blk.get("goals_ft_avg"))
+        if matches is None or goals is None or matches < need:
+            continue
+        key = league_key(e, group)
+        if key is None or key in out:
+            continue
+        out[key] = goals / 2
+    return out
+
+
+def league_mu(events: list[dict], group: str, wiring: bool = True) -> tuple[dict, float, dict]:
     """``({key: mu_L}, GMU, {key: n_L})`` over EVERY sidecar event.
 
     ``group`` is ``"leagueId"`` (normative, §13.4a) or ``"name"`` (reference
     profile). An event with no group key still contributes to GMU but to no
-    league (it then reads GMU)."""
+    league (it then reads GMU).
+
+    §23.12 (E3, normative only — ``wiring`` False on the reference profile): a
+    league whose own ``stats.league`` block clears ``league_direct_min_matches``
+    uses the DIRECT baseline and never the slate-based estimate; every other
+    league keeps the estimator below."""
     lg: dict = defaultdict(list)
     loose: list[float] = []
     min_played = _FAM["league_mu_min_played"]
@@ -173,12 +217,14 @@ def league_mu(events: list[dict], group: str) -> tuple[dict, float, dict]:
             if played >= min_played and gf is not None and ga is not None:
                 x = (t["gf"] + t["ga"]) / (2 * t["played"])
                 (lg[key] if key is not None else loose).append(x)
+    direct = direct_league_mu(events, group) if wiring else {}
     allmu = [v for vs in lg.values() for v in vs] + loose
-    if not allmu:
+    if not allmu and not direct:
         return {}, float("nan"), {}
-    gmu = float(np.mean(allmu))
+    gmu = float(np.mean(allmu)) if allmu else float(np.mean(list(direct.values())))
     k = _FAM["league_mu_shrink_k"]
     mus = {key: (np.mean(v) * len(v) + gmu * k) / (len(v) + k) for key, v in lg.items()}
+    mus.update(direct)
     return mus, gmu, {key: len(v) for key, v in lg.items()}
 
 
@@ -197,7 +243,10 @@ def _rated(ah, dh, aa, da, ev: dict, ratings: dict | None):
 
 # ── families (spec §3.3-§3.8) ────────────────────────────────────────────────
 def fam_season(ev: dict, mu, ratings: dict | None = None,
-               season_min: int | None = None) -> dict | None:
+               season_min: int | None = None, wiring: bool = True) -> dict | None:
+    """Season family (§3.3). §23.12 hooks (normative only, ``wiring``): the
+    league over/under prior on the Season rates (E3) and the own-venue PPG for
+    Table (E1, see ``_table_ppg``)."""
     st = stats_of(ev).get("standings") or {}
     h, a = st.get("home") or {}, st.get("away") or {}
     nh, na = num(h.get("played")) or 0, num(a.get("played")) or 0
@@ -218,11 +267,149 @@ def fam_season(ev: dict, mu, ratings: dict | None = None,
         vs = [(ou.get(s) or {}).get(key) for s in ("home", "away")]
         if all(num(v) is not None for v in vs):
             rates[line] = sum(vs) / 2
+    if wiring:
+        rates = league_rate_prior(ev, rates, min(nh, na))
     cap = _FAM["season_weight_cap_games"]
     w = min(nh, na, cap) / cap
+    ppg, venue_ppg = _table_ppg(h, a, nh, na, wiring)
+    return dict(lh=lh, la=la, w=w, rates=rates, n=min(nh, na), ppg=ppg, ppg_venue=venue_ppg)
+
+
+def _table_ppg(h: dict, a: dict, nh, na, wiring: bool) -> tuple[tuple, bool]:
+    """``((ppg_home, ppg_away), venue_used)`` for the Table family.
+
+    Overall ``points / played`` exactly as before, unless (§23.12 E1, normative
+    only) BOTH sides' own-venue blocks reach ``families.venue_min_played``: then
+    the home side's HOME PPG against the away side's AWAY PPG. Those venue PPGs
+    already contain home advantage, so ``fam_table`` then drops
+    ``table_home_const`` (``venue_used`` True). Table still needs the overall
+    points on both sides (unchanged applicability)."""
     ppg = (h["points"] / nh if num(h.get("points")) is not None else None,
            a["points"] / na if num(a.get("points")) is not None else None)
-    return dict(lh=lh, la=la, w=w, rates=rates, n=min(nh, na), ppg=ppg)
+    if not wiring or None in ppg:
+        return ppg, False
+    vh, va = _venue_ppg(h, "home"), _venue_ppg(a, "away")
+    if vh is None or va is None:
+        return ppg, False
+    return (vh, va), True
+
+
+def league_rate_prior(ev: dict, rates: dict, n) -> dict:
+    """§23.12 (2026-10-17.1, E3) the league over/under rates as the Season-rate prior.
+
+    ``rates`` = ``{line: mean of the two teams' season over%}``. When D4's
+    ``stats.league`` block clears ``families.league_direct_min_matches`` and
+    carries ``over["<line>"]`` (a fraction), each team rate is shrunk toward it
+    on the Season sample ``n`` with ``season_shrink_k``:
+    ``(rate * n + league * k) / (n + k)``. Absent block → ``rates`` unchanged."""
+    blk = stats_of(ev).get("league") or {}
+    if not rates or not isinstance(blk, dict):
+        return rates
+    m, over = num(blk.get("matches")), blk.get("over")
+    if m is None or m < _famf("league_direct_min_matches", 20) or not isinstance(over, dict):
+        return rates
+    k = _FAM["season_shrink_k"]
+    out = dict(rates)
+    for line, r in rates.items():
+        prior = num(over.get(f"{line:g}"))
+        if prior is not None:
+            out[line] = shrink(r, n, prior, k)
+    return out
+
+
+def _venue_ppg(row: dict, venue: str) -> float | None:
+    """§23.12 (E1) the side's OWN-venue points per game, or None.
+
+    D1 stores ``standings.<side>.venue.{home,away}`` =
+    ``{played,w,d,l,gf,ga,points,pos}``. None when the block is absent, has no
+    points, or its sample is below ``families.venue_min_played``."""
+    try:
+        blk = (row.get("venue") or {}).get(venue) or {}
+    except AttributeError:
+        return None
+    played, points = num(blk.get("played")), num(blk.get("points"))
+    if played is None or points is None or played <= 0 or played < _FAM["venue_min_played"]:
+        return None
+    return points / played
+
+
+def fam_season_venue(ev: dict, mu, ratings: dict | None = None) -> dict | None:
+    """§23.12 (2026-10-17.1, E1) the home/away league-table family.
+
+    The home side's HOME GF/GA against the away side's AWAY GF/GA — the venue
+    halves of the table that D1 keeps — each shrunk to ``mu`` with
+    ``season_shrink_k``. Venue rates already CONTAIN home advantage, so the
+    product is normalised by the venue-adjusted league means instead of
+    applying ``season_hfa`` again:
+    ``lh = A_h(home) * D_a(away) / (mu * hfa_home)`` and
+    ``la = A_a(away) * D_h(home) / (mu * hfa_away)`` (floor ``lambda_floor``).
+    Applicable only when BOTH venue samples reach ``families.venue_min_played``
+    (3) and carry goals; the weight ramps to ``families.venue_weight`` at half
+    of Season's cap game count. It shares Season's data source, so it never
+    counts as an extra applicable family on its own (``market_scorer``)."""
+    st = stats_of(ev).get("standings") or {}
+    h, a = st.get("home") or {}, st.get("away") or {}
+    try:
+        bh = (h.get("venue") or {}).get("home") or {}
+        ba = (a.get("venue") or {}).get("away") or {}
+    except AttributeError:
+        return None
+    nh, na = num(bh.get("played")), num(ba.get("played"))
+    vmin = _FAM["venue_min_played"]
+    if nh is None or na is None or nh < vmin or na < vmin:
+        return None
+    if None in (num(bh.get("gf")), num(bh.get("ga")), num(ba.get("gf")), num(ba.get("ga"))):
+        return None
+    k = _FAM["season_shrink_k"]
+    ah, dh = shrink(num(bh["gf"]) / nh, nh, mu, k), shrink(num(bh["ga"]) / nh, nh, mu, k)
+    aa, da = shrink(num(ba["gf"]) / na, na, mu, k), shrink(num(ba["ga"]) / na, na, mu, k)
+    ah, dh, aa, da = _rated(ah, dh, aa, da, ev, ratings)
+    hfa, floor = _FAM["season_hfa"], _FAM["lambda_floor"]
+    lh = max(floor, ah * da / (mu * hfa[0]))
+    la = max(floor, aa * dh / (mu * hfa[1]))
+    cap = _FAM["season_weight_cap_games"] / 2
+    w = _FAM["venue_weight"] * min(nh, na, cap) / cap
+    return dict(lh=lh, la=la, w=w, n=min(nh, na))
+
+
+def fam_shots_proxy(ev: dict, mu) -> dict | None:
+    """§23.12 (2026-10-17.1, E6) shots on target x league conversion, a lower-league vote.
+
+    ``lh = shrink(SoT_h * conv * (GCA_a / mu) * hfa_home, n_h, mu, k)`` and
+    ``la = shrink(SoT_a * conv * (GCA_h / mu) * hfa_away, n_a, mu, k)`` (floor
+    ``lambda_floor``), where ``SoT`` = ``possessionValue.<side>.shots_on_target_avg``,
+    ``GCA`` = the OPPONENT's ``possessionValue.<side>.goals_conceded_avg`` (its
+    defence relative to the league mean), ``conv`` = ``stats.league.conversion``
+    (league goals / league shots on target, ``scrape_fixtures._parse_league_baselines``),
+    ``hfa`` = ``families.season_hfa`` and ``n`` = ``possessionValue.<side>.matches``.
+    NEVER labelled xG. Applicable only when xG(real) is not (same test as
+    ``fam_xg``), the league conversion exists, and BOTH sides have at least
+    ``families.shots_proxy_min_matches`` matches. Weight
+    ``families.shots_proxy_weight`` (below xG's)."""
+    x = ev.get("xg") or {}
+    if xg_side_pair(x.get("home")) is not None and xg_side_pair(x.get("away")) is not None:
+        return None
+    lg = stats_of(ev).get("league")
+    conv = num(lg.get("conversion")) if isinstance(lg, dict) else None
+    if conv is None or conv <= 0 or not mu or mu <= 0:
+        return None
+    pv = stats_of(ev).get("possessionValue") or {}
+    nmin = _FAM["shots_proxy_min_matches"]
+    rows = {}
+    for side in ("home", "away"):
+        row = pv.get(side) or {}
+        sot, gca, n = (num(row.get("shots_on_target_avg")), num(row.get("goals_conceded_avg")),
+                       num(row.get("matches")))
+        if sot is None or gca is None or n is None or n < nmin:
+            return None
+        rows[side] = (sot, gca, n)
+    k, floor, hfa = _FAM["season_shrink_k"], _FAM["lambda_floor"], _FAM["season_hfa"]
+    raw_h = rows["home"][0] * conv * (rows["away"][1] / mu) * hfa[0]
+    raw_a = rows["away"][0] * conv * (rows["home"][1] / mu) * hfa[1]
+    lh = max(floor, shrink(raw_h, rows["home"][2], mu, k))
+    la = max(floor, shrink(raw_a, rows["away"][2], mu, k))
+    return dict(lh=lh, la=la, w=_FAM["shots_proxy_weight"],
+                n=min(rows["home"][2], rows["away"][2]), conversion=conv)
 
 
 def row_date(row: Any):
@@ -242,32 +429,51 @@ def drop_stale_recent(ev: dict, now: datetime, max_age_days: int) -> tuple[dict,
     ``stats.recentMatchDetails`` rows dated more than ``max_age_days`` calendar
     days before NOW are removed BEFORE any last-5 window is cut (a row exactly
     ``max_age_days`` old is kept). Undated rows are kept and counted. ``ev`` is
-    returned unchanged (same object) when nothing is dropped."""
+    returned unchanged (same object) when nothing is dropped.
+
+    §23.12 (WS8): the same age rule cleans ``stats.recentMatchDetails_long`` (the
+    Recent10 corner rows) so a team coming off a long break cannot feed months-old
+    corner counts into a "recent" group; those rows are NOT counted in
+    ``dropped`` / ``undated`` (the census keeps counting Recent5 rows only)."""
     st = stats_of(ev)
-    rm = st.get("recentMatchDetails")
-    if not isinstance(rm, dict):
-        return ev, 0, 0
     today = now.date()
-    dropped = undated = 0
-    clean = {}
-    for side, rows in rm.items():
-        if not isinstance(rows, list):
-            clean[side] = rows
-            continue
-        keep = []
-        for r in rows:
-            d = row_date(r)
-            if d is None:
-                undated += 1
-                keep.append(r)
-            elif (today - d).days > max_age_days:
-                dropped += 1
-            else:
-                keep.append(r)
-        clean[side] = keep
-    if not dropped:
+
+    def _clean(rm: Any) -> tuple[Any, int, int]:
+        dropped = undated = 0
+        clean = {}
+        for side, rows in rm.items():
+            if not isinstance(rows, list):
+                clean[side] = rows
+                continue
+            keep = []
+            for r in rows:
+                d = row_date(r)
+                if d is None:
+                    undated += 1
+                    keep.append(r)
+                elif (today - d).days > max_age_days:
+                    dropped += 1
+                else:
+                    keep.append(r)
+            clean[side] = keep
+        return clean, dropped, undated
+
+    rm, rml = st.get("recentMatchDetails"), st.get("recentMatchDetails_long")
+    new_st, dropped, undated = dict(st), 0, 0
+    changed = False
+    if isinstance(rm, dict):
+        clean, dropped, undated = _clean(rm)
+        if dropped:
+            new_st["recentMatchDetails"] = clean
+            changed = True
+    if isinstance(rml, dict):
+        clean_l, dropped_l, _ = _clean(rml)
+        if dropped_l:
+            new_st["recentMatchDetails_long"] = clean_l
+            changed = True
+    if not changed:
         return ev, 0, undated
-    return {**ev, "stats": {**st, "recentMatchDetails": clean}}, dropped, undated
+    return {**ev, "stats": new_st}, dropped, undated
 
 
 #: §23.10 (D4, rule ``level_or_no_overlap``): name affixes and team-level marker words
@@ -368,12 +574,44 @@ def xg_side_real(side: Any) -> bool:
     return side.get("xgf") is not None and side.get("xga") is not None
 
 
-def fam_xg(ev: dict, mu) -> dict | None:
-    x = ev.get("xg") or {}
-    h, a = x.get("home") or {}, x.get("away") or {}
-    if not (xg_side_real(h) and xg_side_real(a)):
+def xg_side_pair(side: Any) -> tuple[float, float] | None:
+    """§23.12 (2026-10-17.1, E11) ``(attack, defence)`` for a real-xG side, or None.
+
+    Non-penalty xG is preferred over xGF/xGA only when BOTH its attack and
+    defence halves are present: attack ``npxgf`` (the scraper's spelling,
+    ``scrape_fixtures._xg_for``; ``npxg`` also accepted) and defence ``npxga``.
+    Mixing a non-penalty attack with a penalty-inclusive defence would bias the
+    product, so a side with ``npxgf`` but no ``npxga`` (every side today: no
+    producer writes ``npxga`` yet) uses xGF/xGA exactly as before. A ``proxy``
+    src is never accepted."""
+    if not isinstance(side, dict) or not side.get("src"):
         return None
-    lh, la = lam_mult(h["xgf"], h["xga"], a["xgf"], a["xga"], mu, _FAM["xg_hfa"])
+    if "proxy" in str(side["src"]).lower() or is_proxy_xg_side(side):
+        return None
+    npa = num(side.get("npxgf")) if num(side.get("npxgf")) is not None else num(side.get("npxg"))
+    npd = num(side.get("npxga"))
+    if npa is not None and npd is not None:
+        return npa, npd
+    a, d = num(side.get("xgf")), num(side.get("xga"))
+    if a is not None and d is not None:
+        return a, d
+    return None
+
+
+def fam_xg(ev: dict, mu, wiring: bool = True) -> dict | None:
+    """xG(real) family (§3.5). §23.12 (E11, normative only): npxG when both
+    halves exist (``xg_side_pair``); ``wiring`` False = the legacy xGF/xGA read."""
+    x = ev.get("xg") or {}
+    if not wiring:
+        h, a = x.get("home") or {}, x.get("away") or {}
+        if not (xg_side_real(h) and xg_side_real(a)):
+            return None
+        lh, la = lam_mult(h["xgf"], h["xga"], a["xgf"], a["xga"], mu, _FAM["xg_hfa"])
+        return dict(lh=lh, la=la, w=_FAM["xg_weight"], n=_FAM["xg_nominal_n"])
+    hp, ap = xg_side_pair(x.get("home")), xg_side_pair(x.get("away"))
+    if hp is None or ap is None:
+        return None
+    lh, la = lam_mult(hp[0], hp[1], ap[0], ap[1], mu, _FAM["xg_hfa"])
     return dict(lh=lh, la=la, w=_FAM["xg_weight"], n=_FAM["xg_nominal_n"])
 
 
@@ -417,27 +655,142 @@ def fam_table(ev: dict, season: dict | None) -> dict | None:
     for s in ("home", "away"):
         t = fm.get(s) or {}
         fp.append(((num(t.get("w")) or 0) * 3 + (num(t.get("d")) or 0)) / 5 if t.get("last5") else None)
+    # §23.12 (E1): own-venue PPGs already contain home advantage, so the home
+    # constant is not added on top of them (season["ppg_venue"]).
     sup = (_FAM["table_ppg_coef"] * (season["ppg"][0] - season["ppg"][1])
            + (_FAM["table_form_coef"] * (fp[0] - fp[1]) if None not in fp else 0)
-           + _FAM["table_home_const"])
+           + (0.0 if season.get("ppg_venue") else _FAM["table_home_const"]))
     T = season["lh"] + season["la"]
     floor = _FAM["table_lambda_floor"]
     return dict(lh=max(floor, (T + sup) / 2), la=max(floor, (T - sup) / 2), w=_FAM["table_weight"],
                 n=season["n"], results_only=True)
 
 
+def independent_sources(names) -> int:
+    """§23.12 (E1) applicable families counted by DATA SOURCE: SeasonVenue and
+    Season both read the league table, so together they count once."""
+    return len({SEASON if n == SEASON_VENUE else n for n in names})
+
+
+def _famf(key: str, default: float) -> float:
+    """A numeric ``families.*`` threshold, or ``default`` when absent/mistyped."""
+    try:
+        return float(_FAM.get(key, default))
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def availability_side(ev: dict, side: str) -> dict:
+    """§23.12 (2026-10-17.1, E7/D6) one side's availability, merged.
+
+    D6 writes the gismo availability block to ``stats.availability.<side>``
+    (``keyPlayerPresent``, ``missing``, ``doubtful``, ``missing_usual_starters``,
+    ``missing_top_scorer``, ``formation``, ``confirmed_xi``); the older external
+    table writes the event-level ``availability.<side>`` (``keyPlayerPresent``,
+    ``idx``). D6 is primary, the external block the per-key fallback (plan D6
+    merge order). A sidecar without ``stats.availability`` reads exactly the
+    event-level block, as before."""
+    out: dict = {}
+    ext = (ev.get("availability") or {}) if isinstance(ev.get("availability"), dict) else {}
+    gis = stats_of(ev).get("availability") or {}
+    for blk in (ext.get(side), gis.get(side) if isinstance(gis, dict) else None):
+        if isinstance(blk, dict):
+            out.update({k: v for k, v in blk.items() if v is not None})
+    return out
+
+
 def context_signals(ev: dict) -> list[tuple[str, str]]:
-    """[(signal, favoured side)] for the rest-gap and key-player signals (§3.8)."""
-    out = []
-    cg = stats_of(ev).get("congestion") or {}
+    """``[(signal, favoured side)]`` for the votes-only Context family (§3.8).
+
+    §23.12 (2026-10-17.1) adds the signals D1-D10 make possible: ``trend``
+    (league-position move over the last 5 rounds, E5), ``missing_starters``
+    (E7), ``rotation`` (a congested side's opponent, E8), ``travel`` and
+    ``altitude`` (E9), ``dominance`` (possession, WS8), ``press`` (PPDA, E11),
+    ``streak`` (form streak, WS8) and ``new_manager`` (WS8). A signal whose
+    data is absent does not fire. NOT every older sidecar is silent: form
+    ``streak`` and ``possession_pct_avg`` were already scraped (the 10-09
+    sidecar carries them on 363 / 95 events), so ``streak`` / ``dominance`` can
+    fire on historical normative replays. Context is normative-only and
+    display/votes-only (w = 0, outside the evidence groups) until the owner
+    approves these signals after >= 300 graded rows. Order is fixed."""
+    out: list[tuple[str, str]] = []
+    st = stats_of(ev)
+    cg = st.get("congestion") or {}
     rh, ra = num((cg.get("home") or {}).get("rest_days")), num((cg.get("away") or {}).get("rest_days"))
     if rh is not None and ra is not None and abs(rh - ra) >= _FAM["context_rest_gap_days"]:
         out.append(("rest", "home" if rh > ra else "away"))
-    av = ev.get("availability") or {}
-    kh, ka = num((av.get("home") or {}).get("keyPlayerPresent")), num((av.get("away") or {}).get("keyPlayerPresent"))
+    avh, ava = availability_side(ev, "home"), availability_side(ev, "away")
+    kh, ka = num(avh.get("keyPlayerPresent")), num(ava.get("keyPlayerPresent"))
     if kh is not None and ka is not None and (kh == 0) != (ka == 0):
         out.append(("key_player", "home" if ka == 0 else "away"))
+    # E7: usual starters missing (D6 availability), a gap of >= context_missing_gap.
+    mh, ma = num(avh.get("missing_usual_starters")), num(ava.get("missing_usual_starters"))
+    if mh is not None and ma is not None and abs(mh - ma) >= _famf("context_missing_gap", 2):
+        out.append(("missing_starters", "home" if mh < ma else "away"))
+    # E5: D2 position history. trend_last5 = position 5 rounds ago - now.
+    ph = st.get("positionHistory") or {}
+    th = num((ph.get("home") or {}).get("trend_last5"))
+    ta = num((ph.get("away") or {}).get("trend_last5"))
+    if th is not None and ta is not None and abs(th - ta) >= _famf("context_trend_gap", 4):
+        out.append(("trend", "home" if th > ta else "away"))
+    # WS8: form streak (already kept by the parser, previously unused).
+    fm = st.get("form") or {}
+    fh_, fa_ = num((fm.get("home") or {}).get("streak")), num((fm.get("away") or {}).get("streak"))
+    if fh_ is not None and fa_ is not None and abs(fh_ - fa_) >= _famf("context_streak_gap", 4):
+        out.append(("streak", "home" if fh_ > fa_ else "away"))
+    # E9: travel and altitude both favour the home side.
+    cn = st.get("conditions") or {}
+    travel = num(cn.get("travel_km"))
+    if travel is not None and travel >= _famf("context_travel_km", 1500):
+        out.append(("travel", "home"))
+    alt, alt_away = num(cn.get("altitude_m")), num(cn.get("away_home_altitude_m"))
+    if (alt is not None and alt_away is not None
+            and alt >= _famf("context_altitude_m", 1500)
+            and alt_away < _famf("context_altitude_low_m", 500)):
+        out.append(("altitude", "home"))
+    # WS8: possession dominance (10-point share gap).
+    pv = st.get("possessionValue") or {}
+    dh, da = num((pv.get("home") or {}).get("possession_pct_avg")), num((pv.get("away") or {}).get("possession_pct_avg"))
+    if dh is not None and da is not None and abs(dh - da) >= _famf("context_possession_gap", 10.0):
+        out.append(("dominance", "home" if dh > da else "away"))
+    # E11: PPDA difference (D10), lower PPDA = more aggressive press.
+    xg = ev.get("xg") or {}
+    qh, qa = num((xg.get("home") or {}).get("ppda")), num((xg.get("away") or {}).get("ppda"))
+    if qh is not None and qa is not None and abs(qh - qa) >= _famf("context_press_gap", 2.0):
+        out.append(("press", "home" if qh < qa else "away"))
+    # E8: a rotation-risky side (D7) tilts toward its opponent.
+    for side, opp in (("home", "away"), ("away", "home")):
+        if (cg.get(side) or {}).get("rotation_risk"):
+            out.append(("rotation", opp))
+    # WS8: a manager appointed within 30 days is a mild negative for that side.
+    # The scraper writes the appointment age to stats.teamProfiles.<side>.manager_days
+    # (and mirrors it to stats.teamInfo.<side>.manager_days, read as the fallback).
+    tp, ti = st.get("teamProfiles") or {}, st.get("teamInfo") or {}
+    for side, opp in (("home", "away"), ("away", "home")):
+        days = num((tp.get(side) or {}).get("manager_days"))
+        if days is None:
+            days = num((ti.get(side) or {}).get("manager_days"))
+        if days is not None and days <= 30:
+            out.append(("new_manager", opp))
     return out
+
+
+def conditions_under_vote(ev: dict) -> bool:
+    """§23.12 (2026-10-17.1, E9) the bad-weather Under / BTTS-No vote.
+
+    ``True`` when D8's conditions block reports wind at/above
+    ``families.context_wind_kmh`` (40 km/h) or heavy rain / snow / storm.
+    This is a totals-direction vote only — it never casts a side vote. It is
+    consumed by the Under screen (``market_sop._rule_under``) as a SUPPORTING
+    vote: it can turn a screen that is otherwise ``na`` into ``pass`` and it can
+    never override a ``fail`` (§23.12). There is no BTTS-No market among the
+    allowed ids, so the BTTS-No half of the vote has no consumer today."""
+    cn = stats_of(ev).get("conditions") or {}
+    wind = num(cn.get("wind_kmh"))
+    if wind is not None and wind >= _famf("context_wind_kmh", 40):
+        return True
+    code = str(cn.get("weather_code") or "").lower()
+    return any(w in code for w in ("heavy rain", "snow", "storm"))
 
 
 def fam_context(ev: dict, season_cal: dict | None) -> dict | None:
@@ -457,8 +810,44 @@ def fam_context(ev: dict, season_cal: dict | None) -> dict | None:
                 signals=[f"{name}->{side}" for name, side in sig])
 
 
-def fh_share(ev: dict) -> float:
-    """First-half share of goals (spec §3.9); all rows, no recent_n cut."""
+def season_fh_share(ev: dict) -> float | None:
+    """§23.12 (2026-10-17.1, E2) the season first-half share, or None.
+
+    Source: the per-side season half totals
+    ``stats.seasonHalves.<side>.{goals_p1, goals_p2, matches}``, pooled over both
+    sides, when EACH side's sample reaches ``sop.season_rates_min_matches`` (5).
+    Otherwise None and the caller keeps the original 5-row estimate (spec E2).
+    The league block's half averages are deliberately not used: they describe
+    the league, not these two teams."""
+    st = stats_of(ev)
+    try:
+        need = float((METHOD_PARAMS.get("sop") or {}).get("season_rates_min_matches", 5))
+    except (AttributeError, TypeError, ValueError):
+        need = 5.0
+    sh = st.get("seasonHalves") or {}
+    if not isinstance(sh, dict):
+        return None
+    p1 = p2 = 0.0
+    for side in ("home", "away"):
+        row = sh.get(side) or {}
+        g1, g2, n = num(row.get("goals_p1")), num(row.get("goals_p2")), num(row.get("matches"))
+        if g1 is None or g2 is None or n is None or n < need:
+            return None
+        p1 += g1
+        p2 += g2
+    return p1 / (p1 + p2) if p1 + p2 > 0 else None
+
+
+def fh_share(ev: dict, wiring: bool = True) -> float:
+    """First-half share of goals (spec §3.9); all rows, no recent_n cut.
+
+    §23.12 (E2, normative only — ``wiring``): a season half-split
+    (``season_fh_share``) wins when it exists; otherwise the original 5-row
+    estimate is used unchanged."""
+    fh = season_fh_share(ev) if wiring else None
+    if fh is not None:
+        lo, hi = _FAM["fh_share_clamp"]
+        return min(hi, max(lo, fh))
     rm = stats_of(ev).get("recentMatchDetails") or {}
     fh = ft = 0
     for s in ("home", "away"):
@@ -471,17 +860,55 @@ def fh_share(ev: dict) -> float:
     return min(hi, max(lo, (_FAM["fh_share_prior"] * w + fh) / (w + ft)))
 
 
+#: §23.12 (2026-10-17.1, WS8) statscoverage flag -> the family it starves, with the
+#: data-quality phrase shown beside a family's not-applicable reason. The flags
+#: are the event's own ``statscoverage`` (what Sportradar says the league
+#: offers); the same flag->field promises are audited in
+#: ``tools/audit_endpoint_coverage.py::COVERAGE_FLAG_TO_FIELD``. Only an explicit
+#: ``False`` counts: an absent flag (every pre-10-17 sidecar) says nothing.
+#: ``halftimetable`` / ``secondhalftables`` / ``overunderhalftime`` feed no
+#: family (the season half-split is an auxiliary value, ``fh_share``), so they
+#: have no reason slot and are deliberately not mapped.
+COVERAGE_REASONS: dict[str, tuple[tuple[str, str], ...]] = {
+    SEASON: (("leaguetable", "league has no league table"),),
+    SEASON_VENUE: (("leaguetable", "league has no league table"),),
+    TABLE: (("leaguetable", "league has no league table"), ("formtable", "league has no form table")),
+    H2H: (("headtohead", "league has no head-to-head data"),),
+    SHOTS_PROXY: (("complexstat", "league has no detailed team statistics"),),
+}
+
+
+def coverage_reason(ev: dict, family: str) -> str | None:
+    """Data-quality phrase for ``family`` from the event's ``statscoverage`` flags
+    that are explicitly False, or None (no flags / nothing starved)."""
+    cov = ev.get("statscoverage") if isinstance(ev, dict) else None
+    if not isinstance(cov, dict):
+        return None
+    hits = [why for flag, why in COVERAGE_REASONS.get(family, ()) if cov.get(flag) is False]
+    return "; ".join(dict.fromkeys(hits)) or None
+
+
 def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
-                   ratings: dict | None = None, season_min: int | None = None) -> tuple[dict, dict]:
+                   ratings: dict | None = None, season_min: int | None = None,
+                   wiring: bool = True) -> tuple[dict, dict]:
     """``(families, not_applicable_reasons)`` in FAMILY_ORDER (Context is added
     after calibration by the caller). Lambdas are UNCALIBRATED here. ``ratings``
     is the opponent-ratings store (proposal, default None = legacy exactly).
     ``season_min`` overrides ``P.minimums.season_games_min`` (the reference
-    profile pins 5 for the 10-09 replay; normative reads the params)."""
-    se = fam_season(ev, mu, ratings, season_min)
+    profile pins 5 for the 10-09 replay; normative reads the params).
+
+    ``wiring`` (§23.12, PR C WS7) switches on every new data hook: SeasonVenue,
+    ShotsProxy, the venue PPG of Table and the league over/under prior. The
+    reference profile passes False, so its output cannot move whatever keys a
+    sidecar carries (the frozen 10-09 replay stays byte-identical)."""
+    se = fam_season(ev, mu, ratings, season_min, wiring)
     nmin = season_min if season_min is not None else _MIN["season_games_min"]
-    fams = {SEASON: se, RECENT: fam_recent(ev, mu, ratings), XG: fam_xg(ev, mu), H2H: fam_h2h(ev, mu, now, h2h_fix)}
+    fams = {SEASON: se, RECENT: fam_recent(ev, mu, ratings), XG: fam_xg(ev, mu, wiring),
+            H2H: fam_h2h(ev, mu, now, h2h_fix)}
     fams[TABLE] = fam_table(ev, se)
+    if wiring:
+        fams[SEASON_VENUE] = fam_season_venue(ev, mu, ratings)
+        fams[SHOTS_PROXY] = fam_shots_proxy(ev, mu)
     # Structural vs scrapable: a knockout cup whose endpoint returns no table
     # at all (scraper stamps standings_status=tables_empty) says so explicitly
     # instead of hiding inside the generic minimums wording. Detail-only: the
@@ -495,11 +922,27 @@ def build_families(ev: dict, mu, now: datetime, h2h_fix: bool = False,
         _season_why = f"played < {nmin} or standings missing"
     reasons = {
         SEASON: _season_why,
+        SEASON_VENUE: f"venue played < {_FAM['venue_min_played']} or venue table missing",
         RECENT: f"< {_MIN['recent_records_min']} recent match rows",
         XG: "no real xG on both sides (proxy or missing)",
         H2H: f"< {_FAM['h2h_min_meetings']} meetings within {_FAM['h2h_max_years']} years",
         TABLE: "Season not applicable or points missing",
+        SHOTS_PROXY: (f"real xG present, or league conversion / shots on target / goals conceded "
+                      f"missing, or < {_FAM['shots_proxy_min_matches']} matches on a side"),
     }
+    if not wiring:
+        reasons.pop(SEASON_VENUE)
+        reasons.pop(SHOTS_PROXY)
+    else:
+        # §23.12 (WS8): say WHY the league cannot supply the data, from the
+        # event's statscoverage flags (normative only — the reference profile's
+        # reason strings are frozen).
+        for k in list(reasons):
+            if fams.get(k):
+                continue
+            dq = coverage_reason(ev, k)
+            if dq:
+                reasons[k] = f"{reasons[k]}; data quality: {dq}"
     return ({k: v for k, v in fams.items() if v},
             {k: why for k, why in reasons.items() if not fams.get(k)})
 

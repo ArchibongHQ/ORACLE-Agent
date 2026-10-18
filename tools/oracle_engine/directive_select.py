@@ -767,7 +767,7 @@ def labels_for(ev: dict, cfg: dict, tier_b: dict) -> dict:
                 goal_rich_reason=reason)
 
 
-def dq_of(ev: dict, fams: dict, mu_has_sample: bool) -> dict:
+def dq_of(ev: dict, fams: dict, mu_has_sample: bool, wiring: bool = True) -> dict:
     d = _P["dq"]
     ded = []
     x = ev.get("xg") or {}
@@ -780,14 +780,57 @@ def dq_of(ev: dict, fams: dict, mu_has_sample: bool) -> dict:
         ded.append(("NO_BASELINE", d["no_baseline"], f"a team has played < {d['baseline_n']} games"))
     if SF.H2H not in fams:
         ded.append(("NO_H2H", d["no_h2h"], "head-to-head family not applicable"))
-    av = ev.get("availability") or {}
     for s in ("home", "away"):
-        if SF.num((av.get(s) or {}).get("keyPlayerPresent")) == 0:
+        # §23.12 (D6, normative only): gismo stats.availability primary, the external
+        # block the fallback; the reference profile reads the event block alone.
+        av = SF.availability_side(ev, s) if wiring else ((ev.get("availability") or {}).get(s) or {})
+        if SF.num(av.get("keyPlayerPresent")) == 0:
             ded.append(("KEY_PLAYER_OUT", d["key_player_out"], f"{s} key player absent"))
     if not mu_has_sample:
         ded.append(("NO_LEAGUE_MU", d["no_league_mu"], "league has no mu sample (uses the global mean)"))
     score = round(max(0.0, 1 - sum(a for _, a, _ in ded)), 6)
     return dict(score=score, deductions=[dict(code=c, amount=a, plain=p) for c, a, p in ded])
+
+
+def data_reach(ev: dict, fams: dict, direct_mu: bool) -> dict:
+    """§23.12 (WS8) which scraped data reached which selection consumer for one
+    analysed fixture (compact: falsy entries omitted). Census only — it changes
+    no number. ``consumers()`` flattens it into ``"<consumer>:<name>"`` labels."""
+    from .analyst import soft_context                    # lazy: analyst is a leaf module
+    from .market_sop import season_rates
+    out: dict = {"families": [k for k in SF.FAMILY_ORDER if k in fams]}
+    sig = [name for name, _ in SF.context_signals(ev)]
+    if sig:
+        out["context"] = sig
+    sop_sides = [s for s in ("home", "away") if season_rates(ev, s) is not None]
+    if sop_sides:
+        out["sop_season_rates"] = sop_sides
+    if SF.season_fh_share(ev) is not None:
+        out["fh_season"] = True
+    if direct_mu:
+        out["league_mu_direct"] = True
+    if CS.league_corners_avg(ev) is not None:
+        out["corners_league_avg"] = True
+    if SF.conditions_under_vote(ev):
+        out["conditions_under_vote"] = True
+    ctx = soft_context(ev)
+    if ctx:
+        out["analyst_context"] = sorted(ctx)
+    return out
+
+
+def reach_labels(reach: dict) -> list[str]:
+    """``data_reach`` as consumer labels (``family:SeasonVenue``, ``context:trend``, ...)."""
+    out = [f"family:{k}" for k in reach.get("families") or []]
+    out += [f"context:{k}" for k in reach.get("context") or []]
+    out += [f"analyst:{k}" for k in reach.get("analyst_context") or []]
+    for flag, label in (("sop_season_rates", "screen:season_rates"), ("fh_season", "family:fh_share"),
+                        ("league_mu_direct", "family:league_mu_direct"),
+                        ("corners_league_avg", "corners:league_avg"),
+                        ("conditions_under_vote", "screen:conditions_under_vote")):
+        if reach.get(flag):
+            out.append(label)
+    return out
 
 
 # ── the per-fixture choice (§8.2 / §8.3; §23 live: §7.4) ──────────────────────
@@ -1347,7 +1390,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
     banned_ids = {str(b.get("eventId") if isinstance(b, dict) else b) for b in banned}
     group = cfg["league_mu_group"]
-    mus, gmu, nsamp = SF.league_mu(events, group)
+    wire = not cfg["reference"]          # §23.12: every PR C data hook is normative-only
+    mus, gmu, nsamp = SF.league_mu(events, group, wiring=wire)
     tier_b = {} if cfg["goal_rich_tokens"] else _tier_b_leagues(events)
     cutoff = now + timedelta(minutes=_P["kickoff"]["analysis_min_minutes"])
 
@@ -1386,9 +1430,11 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                                         + (" (" + ", ".join(map(str, sides)) + ")" if sides else ""),
                                  closest_candidate=None)
             continue
-        fams, why_not = SF.build_families(ev, mu, now, h2h_fix=cfg["h2h_fix"],
+        fams, why_not = SF.build_families(ev, mu, now, h2h_fix=cfg["h2h_fix"], wiring=wire,
                                               season_min=cfg["season_min"])
-        rec["dq"] = dq_of(ev, fams, key is not None and key in nsamp)
+        # §23.12 (E3): a league with a DIRECT baseline (stats.league) has a mu
+        # sample even when no slate team row fed the estimator (verifier: gkey in mus).
+        rec["dq"] = dq_of(ev, fams, key is not None and key in mus, wire)
         required = (SF.SEASON, SF.RECENT) if cfg["season_required"] else (SF.RECENT,)
         if any(k not in fams for k in required):
             detail = "; ".join(f"{k}: {v}" for k, v in why_not.items() if k in required)
@@ -1412,7 +1458,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         t = SC.target_row(ev)
         if t is not None:
             fm = {k: v for k, v in fams.items() if k not in display_only}
-            targets.append((fm, *t, SF.fh_share(ev)))
+            targets.append((fm, *t, SF.fh_share(ev, wire)))
     cal = SC.calibrate(targets, coherent=cfg["coherent"])
     if cal["H"] is None:      # empty target set: identity scaling, stated (spec is silent)
         cal.update(H=1.0, rho=_P["calibration"]["rho_grid"][0], S=1.0, note="no calibration targets; identity")
@@ -1424,7 +1470,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             f12 = DS._fair_1x2(ev, cfg["devig"])
             if f12 is not None:
                 rows.append(({k: v for k, v in fams.items() if k not in display_only}, f12[0], f12[2],
-                             SF.fh_share(ev)))
+                             SF.fh_share(ev, wire)))
         kfit = SC.fit_kappa(rows, cal, cfg["coherent"])
         for rec, ev, fams in pre:
             SC.apply_kappa(fams, kfit["kappa"])
@@ -1440,7 +1486,12 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             if ctx:
                 fams[SF.CONTEXT] = ctx
             else:
-                rec["_why_not"][SF.CONTEXT] = "no rest / availability signal, or the two disagree"
+                rec["_why_not"][SF.CONTEXT] = "no Context signal fires, or the signals disagree"
+    if seven:
+        # §23.12 (WS8): per fixture, which scraped data reached which consumer.
+        _direct = SF.direct_league_mu(events, group)
+        for rec, ev, fams in pre:
+            rec["data_reach"] = data_reach(ev, fams, SF.league_key(ev, group) in _direct)
 
     # §4 scoring (raw) for every analysed fixture.
     # §23 (seven): no odds window, no slip-pool-only rows, no single-pick floor
@@ -1450,7 +1501,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     all_cands: list[dict] = []
     low_cands: list[dict] = []
     for rec, ev, fams in pre:
-        sh = SF.fh_share(ev)
+        sh = SF.fh_share(ev, wire)
         rec["fh_share"] = sh
         grids = {k: MS.family_grids(v["lh"], v["la"], cal["rho"], sh, coherent=cfg["coherent"])
                  for k, v in fams.items()}
@@ -1686,6 +1737,12 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         # §23 (E7): SOP screens that raised (pass-through, counted per run).
         census["sop_errors"] = sum(1 for rec in records for c in rec.get("_cands") or []
                                    if c.get("sop_error"))
+        # §23.12 (WS8): fixtures per consumer that received data (counts; detail per record).
+        reach: dict[str, int] = {}
+        for rec, _, _ in pre:
+            for label in reach_labels(rec.get("data_reach") or {}):
+                reach[label] = reach.get(label, 0) + 1
+        census["data_reach"] = dict(sorted(reach.items()))
         # §23.10 census: D1 rescues, D3 EV-gate kills, D4 hygiene.
         ev_fx = ev_cands = 0
         if cfg["ev_gate_picks"]:

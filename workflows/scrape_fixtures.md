@@ -151,12 +151,41 @@ Separate from the fixture-listing scrape above: once a fixture is on `today.txt`
 | 8 | `gismo/stats_season_fixtures/{season_id}` | `_parse_rest_congestion()` | `stats.congestion.{home,away}` |
 | 9 | `gismo/match_funfacts/{mid}` | `_parse_funfacts()` | `stats.commentary` |
 | 10 | `gismo/stats_season_uniqueteamstats/{season_id}` | `_parse_possession_value()` | `stats.possessionValue.{home,away}` — shots/corners/possession |
-| 11 | `gismo/stats_team_lastxextended/{home_id}` and `/{away_id}` | `_parse_recent_form_corners()`/`_parse_recent_form_goals()` | `stats.recentCorners`/`recentCornersAgainst`/`recentGoals` |
+| 11 | `gismo/stats_team_lastxextended/{home_id}` and `/{away_id}` | `_parse_recent_form_corners()`/`_parse_recent_form_goals()`/`_parse_recent_match_details()` (+ **`_parse_recent_match_details_long()` [2026-10-17]**: matches 6-30 kept as `{cf, ca, date}` corner rows: `matches[5:30]`, the newest 5 stay with Recent5) | `stats.recentCorners`/`recentCornersAgainst`/`recentGoals`/`recentMatchDetails` (+ `recentMatchDetails_long`, read by the Recent10 corner group) |
 | 12 | `gismo/stats_season_teamscoringconceding/{season_id}/{uid}/10` (×2) | `_parse_scoring_conceding()` | `stats.scoringConceding.{home,away}` |
-| 13 | `gismo/stats_season_teamdisciplinary/{season_id}/{uid}` (×2) | `_parse_disciplinary()` | `stats.disciplinary.{home,away}` — yellow/red/fouls_avg, **total_avg [2026-07-20]** |
+| 13 | `gismo/stats_season_teamdisciplinary/{season_id}/{uid}` (×2) | `_parse_disciplinary()` | `stats.disciplinary.{home,away}` — yellow_avg/red_avg/**total_avg [2026-07-20]**, **yellowred_avg/penalties_against_avg [2026-10-17]**. There is NO fouls key on this endpoint (live-checked 2026-10-17: `foulsaverage` never existed, `fouls_avg` was always empty and is removed) |
 | 14 | `gismo/stats_season_teampositionhistory/{season_id}/{uid}` (×2) | `_parse_position_history()` | `stats.positionHistory.{home,away}` |
 | 15 | `gismo/stats_season_topgoals/{season_id}` | `_parse_top_goals()` | `stats.topGoals.{home,away}` |
 | 16 | `gismo/stats_team_squad/{home_uid}` and `/{away_uid}` **[new, 2026-07-20]** | `_parse_squad_averages()` | `stats.squadAverages.{home,away}` — avg_age/avg_height_cm/avg_weight_kg |
+| 17 | `gismo/stats_season_injuries/{season_id}` **[WS6 D6, 2026-10-17]** (season doc, memoised) | `_parse_season_injuries()` → `_parse_availability()` | `stats.availability.{home,away}.{missing,doubtful,missing_usual_starters,missing_top_scorer,keyPlayerPresent}` — also folded into the event-level `availability` by `_merge_event_availability()` |
+| 18 | `gismo/stats_team_averagesquad/{uid}` (×2) **[WS6 D6]** | `_parse_average_squad()` | `stats.availability.<side>.formation` (+ usual-XI ids used for the compare) |
+| 19 | `gismo/match_squads/{mid}` **[WS6 D6]** (filled near kick-off) | `_parse_match_squads()` | `stats.availability.<side>.confirmed_xi` (+ confirmed-XI compare) |
+| 20 | `gismo/stats_team_nextx/{uid}/5` (×2) **[WS6 D7]** | inside `_parse_rest_congestion()` | `stats.congestion.<side>.{next_opponent,next_competition,rotation_risk}` |
+| 21 | `match_info` (call #2, no new call) **[WS6 D8]** + `stats_team_info/{away_uid}` stadium + Open-Meteo elevation (cached `.tmp/cache/elevation.json`) | `_parse_conditions()` / `_parse_venue()` | `stats.conditions.{referee,weather,pitchcondition,temperature,wind,travel_km,altitude_m,away_home_altitude_m,wind_kmh,precip_mm,temp_c,weather_code}`, `stats.venue.{googlecoords,pitchsize}` |
+| 22 | `stats_team_info/{uid}` (call #19 above, no new call) **[WS6]** | `_parse_team_profile(…, kickoff_uts)` | `stats.teamProfiles.<side>.{manager_since,manager_days}` and `stats.teamInfo.<side>.manager_days` (the key the engine reads) |
+
+### WS6 data acquisition (2026-10-17.1) — new datum -> where it lands
+
+| Datum | Source (live-checked 2026-10-16) | Output key |
+|---|---|---|
+| D1 home/away table | `stats_season_tables` row `winHome…posAway` | `stats.standings.<side>.venue.{home,away}.{played,w,d,l,gf,ga,points,pos}` |
+| D2 position history | `stats_season_teampositionhistory/{season}/{uid}` -> `currentseason[uid]` (the old parser looked for a key that does not exist: 0/131 coverage) | `stats.positionHistory.<side>.{trend_last5,rounds,tableSize}` |
+| D3 full over/under | `stats_season_overunder` per-team `total/home/away` blocks, lines 0.5–5.5, `p1`/`p2` | `stats.overunder.<side>.{over05…over55_pct,ht_*,sh_*,matches,venue{…},total{…}}` |
+| D3 scoring/conceding | `stats_season_teamscoringconceding/{season}/{uid}/10` (last-10 window) | `stats.scoringConceding.<side>.{total,home,away}.*`, `minutes.{scored,conceded}`; half-time fields ONLY where the league records half-time scores (El Salvador's second tier has none: omitted, not 0) |
+| seasonHalves | same doc: `goalsscoredfirsthalf`/`goalsconcededfirsthalf` vs totals | `stats.seasonHalves.<side>.{goals_p1,goals_p2,matches}` (absent without half-time data) |
+| D4 league baselines | `stats_season_overunder.league.totals` + finished fixtures of the SAME tournament sample (BTTS) + `uniqueteamstats` (corners/cards x2 = per MATCH; `conversion` = league goals / league shots on target) | `stats.league.{matches,goals_ft_avg,goals_p1_avg,goals_p2_avg,over,btts_rate,btts_matches,corners_avg,cards_avg,conversion}` |
+| D5 team season stats | `stats_season_uniqueteamstats` | `stats.possessionValue.<side>.{goals_scored_avg,goals_conceded_avg,offsides_avg,freekicks_avg,yellow_cards_avg,red_cards_avg,clean_sheets,matches,conversion}` (`conversion` = goals / all shots, per team) |
+| D6 availability | rows 17–19 above | see table above |
+| D7 next match | row 20 above | `rotation_risk` only when BOTH tournament ids are known |
+| D8 conditions | row 21 above | `stats.conditions.*` |
+| D9 line movement | no scraper change. The ENGINE stamps `odds_open` on a candidate that an earlier run of the date priced, from the append-only store `odds_open_<date>.json` next to `method_<date>.json` (`run._stamp_odds_open`; first write wins; absent-then-repriced candidates keep their first price; a first sighting stamps nothing). `tools/settlement/learning.py::build_rows` stores `odds_open` and `movement = (odds_open - closing)/odds_open`, NULL without a stamp (the board price is not a fallback: it makes movement a function of clv). Limit: a date analysed once has no movement | `learning row.{odds_open,movement}` |
+| D10 Understat advanced | `tools/fetch_xg.py --advanced-only` (`understat.com/getLeagueData/{slug}/{season}`, plain HTTP, six leagues EPL/La_liga/Bundesliga/Serie_A/Ligue_1/RFPL) -> `.tmp/xg/understat_adv_*.json` -> `build_xg_table.py` (rolling window) | `xg.<side>.{npxg,npxga,ppda,oppda,deep,deep_allowed}`; absent for every other league, never estimated |
+
+**statscoverage as a data-quality reason [2026-10-17]:** the event's `statscoverage` flags (`leaguetable`, `formtable`, `headtohead`, `complexstat`) that are explicitly False are appended to a non-applicable family's reason in the method census (engine `source_families.COVERAGE_REASONS`, verifier `aux["na_reasons"]`). The ledger scan (`test_data_ledger.py`) also follows `_safe(_parse_x, ...)` parsers, loop-written keys and the event `xg.<side>.*` block.
+
+**Caching:** season-level docs (`stats_season_x/{season}`, one slash) are memoised per run by `_gismo_doc`; the new season doc `stats_season_injuries` rides on that. Per-team docs (position history, scoring/conceding, nextx, averagesquad) are not repeated per season. Each new block is wrapped in `_safe()` so one parser failure never nulls a fixture's odds/stats.
+
+**Rule:** a new field is not done until it has a `contract/data_ledger.json` entry and a consumer (and is listed in `tools/test_gismo_raw_fields.py` as parsed or ignored-with-reason).
 
 **No real xG field exists anywhere in SportyBet/Sportradar's gismo API** (confirmed via non-headless Playwright capture of the Sportradar SIR widget, 93 captured responses, 2026-06-23 — see memory `oracle_sportybet_possession_value_endpoints.md`). `shots_on_target_avg` + `shots_off_target_avg` from endpoint #10 is the closest available shot-volume proxy for xG, and feeds the engine's possession-value feature-store work as such — it is NOT real xG and must not be relabelled as one downstream.
 

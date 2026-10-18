@@ -1039,6 +1039,15 @@ def _xg_for(table: dict[str, dict], team: str, venue: Optional[str] = None) -> O
     xagf = rec.get("xagf")
     if isinstance(xagf, (int, float)):
         out["xagf"] = float(xagf)
+    # [WS6 D10] Understat advanced metrics (six leagues only; build_xg_table's
+    # merge_advanced writes them, nothing else does). Passed through ONLY when
+    # present: a team outside those leagues gets none of these keys, never an
+    # estimate. The engine's xG family prefers npxg/npxga over xgf/xga, and the
+    # Context `press` signal reads ppda.
+    for adv_key in ("npxg", "npxga", "ppda", "oppda", "deep", "deep_allowed"):
+        v = rec.get(adv_key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[adv_key] = float(v)
     venue_rec = rec.get(venue) if venue in ("home", "away") else None
     if isinstance(venue_rec, dict) and isinstance(venue_rec.get("xgf"), (int, float)):
         out["venueXgf"] = float(venue_rec["xgf"])
@@ -2099,6 +2108,40 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
     if not tables:
         return None
 
+    def _venue_split(row: dict) -> dict:
+        """Per-venue table halves (WS6 D1). Live gismo shape (2026-10-16,
+        season 145948): each tablerow carries the venue columns
+        winHome/drawHome/lossHome/goalsForHome/goalsAgainstHome/pointsHome/posHome
+        plus a per-venue played count under the `home`/`away` keys, and the Away
+        equivalents. `home played` = the row's own `home` count when present,
+        else winHome+drawHome+lossHome (the plan's stated identity). Returns
+        {} when the row carries no venue columns (old/thin payloads), so the
+        key is omitted rather than emitting nulls.
+        """
+        out: dict[str, dict] = {}
+        for suffix, played_key in (("Home", "home"), ("Away", "away")):
+            block: dict[str, object] = {}
+            for src, out_key in (
+                (f"win{suffix}", "w"),
+                (f"draw{suffix}", "d"),
+                (f"loss{suffix}", "l"),
+                (f"goalsFor{suffix}", "gf"),
+                (f"goalsAgainst{suffix}", "ga"),
+                (f"points{suffix}", "points"),
+                (f"pos{suffix}", "pos"),
+            ):
+                v = row.get(src)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    block[out_key] = v
+            played = row.get(played_key)
+            if isinstance(played, (int, float)) and not isinstance(played, bool):
+                block["played"] = played
+            elif all(k in block for k in ("w", "d", "l")):
+                block["played"] = block["w"] + block["d"] + block["l"]
+            if block:
+                out[played_key] = block
+        return out
+
     def _entries(rows: list) -> dict:
         found: dict[str, dict] = {}
         for row in rows:
@@ -2114,6 +2157,11 @@ def _parse_standings(tables_data: dict, home_id: Optional[int], away_id: Optiona
                     "gf": row.get("goalsForTotal"),
                     "ga": row.get("goalsAgainstTotal"),
                 }
+                # WS6 D1: the home/away halves of the same row (previously
+                # downloaded and discarded — only the overall total was kept).
+                venue = _venue_split(row)
+                if venue:
+                    entry["venue"] = venue
                 # w/d/l/diff omitted entirely (not set to None) when the source
                 # row lacks them — matches this file's "never fabricate, omit
                 # rather than null" convention (see _parse_disciplinary) and
@@ -2554,19 +2602,29 @@ def _parse_h2h(versus_data: dict) -> Optional[dict]:
 
 
 def _parse_overunder(ou_data: dict, home_uid: Optional[int], away_uid: Optional[int]) -> Optional[dict]:
-    """Extract season over-1.5/2.5/3.5 (full-time) and over-0.5/1.5 (first-half)
-    percentages per team from stats_season_overunder.
+    """Season over/under rates per team from stats_season_overunder (WS6 D3).
 
-    Live gismo shape: stats is keyed by the team's "uniqueteam" id (`team.uid`),
-    NOT the "team" doctype `_id` that match_info/stats_season_tables/stats_season_goals/
-    stats_season_fixtures all key by (verified live 2026-06-20 — Czechia: _id=9509,
-    uid=4714; both ids coexist on the same match_info team object, callers must pass
-    uid here). Each entry's `total.ft["<line>"]` holds {over, under} match counts
-    across the season (both venues combined); `total.p1["<line>"]` is the same
-    shape for first-half-only goals (confirmed live 2026-07-20 — `total` also
-    carries `p2`/`ap` siblings, not read here as they weren't part of the
-    owner's ask). Percentage is over/(over+under); a line with zero matches
-    recorded is omitted rather than reported as 0%.
+    Live gismo shape (2026-10-16, seasons 145948 / 142776): `stats` is keyed by
+    the team's "uniqueteam" id (`team.uid`), NOT the "team" doctype `_id` that
+    match_info/stats_season_tables/stats_season_goals/stats_season_fixtures key
+    by (verified live 2026-06-20 — Czechia: _id=9509, uid=4714; callers must
+    pass uid). Each entry carries `team`, the played counts
+    `matches`/`homematches`/`awaymatches`, and three line blocks — `total`,
+    `home`, `away` — each with `ft` (full-time), and, in leagues with half-time
+    data, `p1` (first half) / `p2` (second half) siblings, every line a
+    `{"<line>": {over, under}}` record. Rate = over/(over+under); a line with no
+    matches recorded is omitted rather than reported as 0%. The season doc also
+    carries a top-level `league` object (see _parse_league_baselines).
+
+    Output, per side: the original flat full-time keys (`over05_pct` … — kept for
+    existing consumers), the half-time keys (`ht_*` / `sh_*` from the total
+    block), `matches`, and the WS6 D3 venue split. Each split block flattens its
+    full-time lines and nests its halves, so the plan's
+    `overunder.<side>.venue.over25_pct` resolves for the side's OWN venue
+    (home-only for the home side, away-only for the away side):
+
+        venue: {overNN_pct…, p1: {overNN_pct…}, p2: {overNN_pct…}, played}
+        total: {…}   both venues combined (played = the side's season matches)
     """
     if not ou_data:
         return None
@@ -2574,9 +2632,14 @@ def _parse_overunder(ou_data: dict, home_uid: Optional[int], away_uid: Optional[
     if not isinstance(stats, dict):
         return None
 
-    def pct_for(lines: dict, mapping: tuple) -> dict[str, float]:
+    _LINES = ("0.5", "1.5", "2.5", "3.5", "4.5", "5.5")
+    _FT_KEYS = {ln: f"over{ln.replace('.', '')}_pct" for ln in _LINES}
+    _P1_KEYS = {ln: f"ht_over{ln.replace('.', '')}_pct" for ln in _LINES}
+    _P2_KEYS = {ln: f"sh_over{ln.replace('.', '')}_pct" for ln in _LINES}
+
+    def pct_for(lines: dict, mapping: dict) -> dict[str, float]:
         pct: dict[str, float] = {}
-        for line_key, out_key in mapping:
+        for line_key, out_key in mapping.items():
             rec = lines.get(line_key)
             if not isinstance(rec, dict):
                 continue
@@ -2585,25 +2648,70 @@ def _parse_overunder(ou_data: dict, home_uid: Optional[int], away_uid: Optional[
                 pct[out_key] = round(over / (over + under), 3)
         return pct
 
+    def _count(value) -> Optional[int]:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return int(value)
+        if isinstance(value, str) and value.strip().isdigit():
+            return int(value.strip())
+        return None
+
+    def flat_block(block) -> dict:
+        """One line block (total/home/away) as {overNN_pct…, p1, p2, played}."""
+        if not isinstance(block, dict):
+            return {}
+        out = pct_for(block.get("ft") or {}, _FT_KEYS)
+        p1 = pct_for(block.get("p1") or {}, _FT_KEYS)
+        if p1:
+            out["p1"] = p1
+        p2 = pct_for(block.get("p2") or {}, _FT_KEYS)
+        if p2:
+            out["p2"] = p2
+        return out
+
     result: dict[str, Optional[dict]] = {}
     for label, tid in (("home", home_uid), ("away", away_uid)):
         entry = stats.get(str(tid)) if tid is not None else None
         if not isinstance(entry, dict):
             continue
         total = entry.get("total") or {}
-        pct = pct_for(
-            total.get("ft") or {}, (("1.5", "over15_pct"), ("2.5", "over25_pct"), ("3.5", "over35_pct"))
-        )
-        pct.update(
-            pct_for(total.get("p1") or {}, (("0.5", "ht_over05_pct"), ("1.5", "ht_over15_pct")))
-        )
-        if pct:
-            result[label] = pct
+        # The side's own venue: home side → its home block; away side → its away block.
+        own_key = "home" if label == "home" else "away"
+        own = entry.get(own_key) or {}
+
+        ft = pct_for(total.get("ft") or {}, _FT_KEYS)
+        if not ft:
+            continue
+        # Flat compat keys: full-time rates (unprefixed) + half rates (ht_/sh_).
+        side: dict = dict(ft)
+        side.update(pct_for(total.get("p1") or {}, _P1_KEYS))
+        side.update(pct_for(total.get("p2") or {}, _P2_KEYS))
+        matches = _count(entry.get("matches"))
+        if matches is not None:
+            side["matches"] = matches
+
+        for name, block, played in (
+            ("total", total, entry.get("matches")),
+            ("venue", own, entry.get(f"{own_key}matches")),
+        ):
+            sub = flat_block(block)
+            if not sub:
+                continue
+            played_n = _count(played)
+            if played_n is not None:
+                sub["played"] = played_n
+            side[name] = sub
+        result[label] = side
     return result or None
 
 
 def _parse_rest_congestion(
-    fixtures_data: dict, home_id: Optional[int], away_id: Optional[int], kickoff_uts: Optional[int]
+    fixtures_data: dict,
+    home_id: Optional[int],
+    away_id: Optional[int],
+    kickoff_uts: Optional[int],
+    current_tid: Optional[int] = None,
+    own_match_id: Optional[int] = None,
+    next_matches: Optional[dict] = None,
 ) -> Optional[dict]:
     """Derive rest days (since last match) and days-to-next-match per team from
     stats_season_fixtures, relative to this fixture's own kickoff.
@@ -2611,22 +2719,59 @@ def _parse_rest_congestion(
     Live gismo shape: matches[] is a flat season schedule with teams.home/away._id
     and time.uts (unix seconds). Postponed/canceled entries are excluded — they
     didn't actually consume a match slot. `rest_days` feeds the engine's existing
-    (currently-dormant) restH/restA fatigue-decay input; `next_days` is ranker/LLM-
-    only congestion context with no engine consumption point.
+    (currently-dormant) restH/restA fatigue-decay input.
+
+    WS6 D7 additions, live-verified 2026-10-16 (`match_info/74172968`: the match
+    carries `_tid` 151681; `stats_season_fixtures/142776` carries a `tournaments`
+    map keyed by tournament id → `{name, groupname}` and per-match `_tid`):
+    `next_opponent`, `next_competition` (resolved from the NEXT match's own `_tid`
+    through that map — the season doc's own `name` is only the fallback, since a
+    season umbrella spans several tournaments, e.g. UEFA league phase + qualifiers)
+    and `rotation_risk` = a congested turnaround (next_days ≤ 3) in a DIFFERENT
+    competition than this one (a European tie mid-week, say). `current_tid` is
+    this fixture's own `match_info.match._tid`. `rotation_risk` is emitted ONLY
+    when both tournament ids are known (an unprovable difference emits nothing),
+    and the fixture's own match (`own_match_id`) is never counted as last/next.
+
+    The season fixtures doc only holds THIS season's tournaments, so a next match
+    in another competition (a domestic game after a European one) is invisible
+    there. `next_matches` ({"home"/"away": (stats_team_nextx doc, team uid)})
+    supplies it: live-verified 2026-10-16, `stats_team_nextx/{uid}/5` lists the
+    team's next matches across ALL competitions, each with `_tid` and a top-level
+    `tournaments` map {tid: {name}}. When present for a side, its first match
+    after kickoff replaces the season doc's next match if it is earlier or equal.
     """
-    if not fixtures_data or not kickoff_uts:
+    if not kickoff_uts or (not fixtures_data and not next_matches):
         return None
-    matches = fixtures_data.get("matches") or []
+    matches = (fixtures_data or {}).get("matches") or []
     if not isinstance(matches, list):
         return None
+    season_name = (fixtures_data or {}).get("name")
+
+    def _competition_name(tid: Optional[int]) -> Optional[str]:
+        if tid is None:
+            return None
+        tourneys = (fixtures_data or {}).get("tournaments")
+        rec = tourneys.get(str(tid)) if isinstance(tourneys, dict) else None
+        if isinstance(rec, dict):
+            for key in ("name", "groupname"):
+                val = rec.get(key)
+                if isinstance(val, str) and val.strip():
+                    return val.strip()
+        return None
+
     result: dict[str, Optional[dict]] = {}
     for label, tid in (("home", home_id), ("away", away_id)):
         if tid is None:
             continue
         last_uts: Optional[int] = None
         next_uts: Optional[int] = None
+        next_opponent: Optional[str] = None
+        next_tid: Optional[int] = None
         for m in matches:
             if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
+                continue
+            if own_match_id is not None and m.get("_id") == own_match_id:
                 continue
             teams = m.get("teams") or {}
             mh = (teams.get("home") or {}).get("_id")
@@ -2640,11 +2785,57 @@ def _parse_rest_congestion(
                 last_uts = uts
             elif uts > kickoff_uts and (next_uts is None or uts < next_uts):
                 next_uts = uts
-        entry: dict[str, float] = {}
+                # WS6 D7: the next opponent (the other side of the next fixture).
+                if tid == mh:
+                    next_opponent = (teams.get("away") or {}).get("name")
+                else:
+                    next_opponent = (teams.get("home") or {}).get("name")
+                mtid = m.get("_tid")
+                next_tid = int(mtid) if isinstance(mtid, (int, float)) and not isinstance(mtid, bool) else None
+        next_comp: Optional[str] = _competition_name(next_tid)
+        # Team-level next matches (all competitions) win when earlier or equal.
+        nx = (next_matches or {}).get(label)
+        if nx:
+            nx_doc, nx_uid = nx
+            nx_names = nx_doc.get("tournaments") if isinstance(nx_doc, dict) else None
+            for m in (nx_doc or {}).get("matches") or []:
+                if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
+                    continue
+                if own_match_id is not None and m.get("_id") == own_match_id:
+                    continue
+                uts = (m.get("time") or {}).get("uts") if isinstance(m.get("time"), dict) else None
+                if not isinstance(uts, (int, float)) or uts <= kickoff_uts:
+                    continue
+                if next_uts is None or uts <= next_uts:
+                    teams = m.get("teams") or {}
+                    if (teams.get("home") or {}).get("uid") == nx_uid:
+                        next_opponent = (teams.get("away") or {}).get("name")
+                    else:
+                        next_opponent = (teams.get("home") or {}).get("name")
+                    mtid = m.get("_tid")
+                    next_tid = int(mtid) if isinstance(mtid, (int, float)) and not isinstance(mtid, bool) else None
+                    rec = nx_names.get(str(next_tid)) if isinstance(nx_names, dict) and next_tid is not None else None
+                    next_comp = rec.get("name") if isinstance(rec, dict) and rec.get("name") else None
+                    next_uts = uts
+                break
+        entry: dict = {}
         if last_uts is not None:
             entry["rest_days"] = round((kickoff_uts - last_uts) / 86400, 2)
         if next_uts is not None:
             entry["next_days"] = round((next_uts - kickoff_uts) / 86400, 2)
+            if next_opponent:
+                entry["next_opponent"] = str(next_opponent)
+            if not next_comp and isinstance(season_name, str) and next_tid is not None:
+                next_comp = season_name
+            if next_comp:
+                entry["next_competition"] = next_comp
+            # WS6 D7: a congested turnaround (<= 3 days) in a DIFFERENT competition.
+            # Only emitted when both tournament ids are known: if either is
+            # missing the difference cannot be proven, so no flag is written.
+            if current_tid is not None and next_tid is not None:
+                entry["rotation_risk"] = (
+                    entry["next_days"] <= 3 and int(current_tid) != next_tid
+                )
         if entry:
             result[label] = entry
     return result or None
@@ -2695,13 +2886,260 @@ def _parse_possession_value(
             ("shots_blocked", "shots_blocked_avg"),
             ("corner_kicks", "corners_avg"),
             ("ball_possession", "possession_pct_avg"),
+            # WS6 D5: goals and the real match count were previously discarded,
+            # so shot conversion could not be computed and the corner sample
+            # fell back to the league table's played count.
+            ("goals_scored", "goals_scored_avg"),
+            ("goals_conceded", "goals_conceded_avg"),
+            ("offside", "offsides_avg"),
+            ("offsides", "offsides_avg"),
+            ("freekicks", "freekicks_avg"),
+            ("yellow_cards", "yellow_cards_avg"),
+            ("red_cards", "red_cards_avg"),
         ):
             avg = (entry.get(key) or {}).get("average")
-            if isinstance(avg, (int, float)):
+            if isinstance(avg, (int, float)) and not isinstance(avg, bool):
                 out[out_key] = round(float(avg), 2)
+        matches = (entry.get("matches") or {}).get("total")
+        if isinstance(matches, (int, float)) and not isinstance(matches, bool) and matches > 0:
+            out["matches"] = int(matches)
+        # clean_sheet arrives as {"total": "<n>"} (string) — coerce, never fabricate.
+        cs_total = (entry.get("clean_sheet") or {}).get("total")
+        if isinstance(cs_total, str) and cs_total.strip().isdigit():
+            out["clean_sheets"] = int(cs_total.strip())
+        elif isinstance(cs_total, (int, float)) and not isinstance(cs_total, bool):
+            out["clean_sheets"] = int(cs_total)
+        # WS6 D5: conversion = goals ÷ (on-target + off-target + blocked) shots,
+        # both totals from this same entry.
+        def _total(key: str) -> Optional[float]:
+            t = (entry.get(key) or {}).get("total")
+            return float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+
+        goals_t = _total("goals_scored")
+        shots_t = [
+            _total(k) for k in ("shots_on_goal", "shots_off_goal", "shots_blocked")
+        ]
+        if goals_t is not None and all(s is not None for s in shots_t):
+            denom = sum(s for s in shots_t if s is not None)
+            if denom > 0:
+                out["conversion"] = round(goals_t / denom, 4)
         if out:
             result[label] = out
     return result or None
+
+
+def _is_finished_match(m: dict, now_ts: float) -> bool:
+    """A `stats_season_fixtures` match that really finished and counts: not
+    postponed / canceled / walkover / retired / disqualified, kicked off more than
+    3 hours ago (`inlivescore` is True on every row, finished or not, so it cannot
+    be used), and carrying a numeric result."""
+    if any(m.get(k) for k in ("postponed", "canceled", "walkover", "retired", "disqualified")):
+        return False
+    uts = (m.get("time") or {}).get("uts") if isinstance(m.get("time"), dict) else None
+    if isinstance(uts, (int, float)) and uts > now_ts - 3 * 3600:
+        return False
+    res = m.get("result")
+    return isinstance(res, dict) and isinstance(res.get("home"), (int, float)) and isinstance(res.get("away"), (int, float))
+
+
+def _parse_league_baselines(
+    ou_data: dict, fixtures_data: dict, uts_data: dict, current_tid: Optional[int] = None
+) -> Optional[dict]:
+    """League-wide baselines (WS6 D4).
+
+    Live-verified shape 2026-10-16 (`stats_season_overunder/{season}`, seasons
+    145948 / 142776): the season doc carries a top-level `league` object with
+    `{totals, home, away}`, each holding `matches`, `goalsscored`/`conceded`
+    (`{ft, p1, p2: {average, total, matches}}`) and `ft`/`p1`/`p2` line blocks of
+    `{totalover, totalunder, over, under}`. The plan's
+    `stats_season_overunder.league.totals` therefore resolves WITHOUT a separate
+    query (the `.../{season}/league` path is what returns gismo `exception` — the
+    plan's phrasing pointed at a sub-endpoint that does not exist, but the data
+    itself does, inline). So the goals/over rates come straight from the league
+    block when present; the finished-fixture scan in `stats_season_fixtures`
+    stays as the fallback for leagues whose block is thin.
+
+    - `btts_rate`: worked out from the finished matches in `stats_season_fixtures`
+      (both teams scored ÷ finished) — the plan's stated source — over the SAME
+      sample `league.totals` describes. A season umbrella can hold several
+      tournaments (live 2026-10-16, season 142776: Europa League qualification
+      `_tid` 10910 = 56 finished, playoff 135399 = 24, league phase 151681 = 36,
+      while `league.totals.matches` = 36; season 145948 has two groups of 74 whose
+      sum 148 = `league.totals.matches`). The tournament set whose finished count
+      equals `league.totals.matches` is used (this fixture's own `current_tid` is
+      preferred when it matches); when no set aligns, or there is no league block
+      and the tournament is ambiguous, `btts_rate` is omitted rather than mixed.
+      `btts_matches` records the sample size used.
+    - Half-time goal averages (`goals_p1_avg`/`goals_p2_avg`) are emitted only when
+      the league really records half-time scores (a first-half average of 0 beside
+      a non-zero full-time average means "not recorded", and is dropped).
+    - `conversion`: league goals ÷ league SHOTS ON TARGET, pooled over every team's
+      season totals in `stats_season_uniqueteamstats`. This is NOT the per-team
+      `possessionValue.conversion` (goals ÷ on+off+blocked shots): the engine's
+      ShotsProxy multiplies a side's shots-on-target average by it, so goals per
+      shot on target is the matching basis.
+    - `corners_avg`/`cards_avg`: matches-weighted average over every team in
+      `stats_season_uniqueteamstats` (one doc covers the whole league), doubled
+      from per-team-match to per MATCH (both teams combined).
+
+    The `league.home`/`league.away` venue baselines are consumed by the per-side
+    `_parse_overunder` venue split; only the totals feed `stats.league`.
+
+    Returns `{matches, goals_ft_avg, goals_p1_avg, goals_p2_avg, over:{...},
+    btts_rate, corners_avg, cards_avg}` (each key omitted when unsupported), or
+    None when no source carries data.
+    """
+    out: dict = {}
+
+    # WS6 D4 primary source: the inline `league.totals` block of the season doc.
+    league = (ou_data or {}).get("league")
+    totals = league.get("totals") if isinstance(league, dict) else None
+    if isinstance(totals, dict):
+        n = totals.get("matches")
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+            out["matches"] = int(n)
+        scored = totals.get("goalsscored") or {}
+        if isinstance(scored, dict):
+            for phase, key in (("ft", "goals_ft_avg"), ("p1", "goals_p1_avg"), ("p2", "goals_p2_avg")):
+                blk = scored.get(phase) or {}
+                avg = blk.get("average") if isinstance(blk, dict) else None
+                if isinstance(avg, (int, float)) and not isinstance(avg, bool):
+                    out[key] = round(float(avg), 3)
+        ft = totals.get("ft") or {}
+        if isinstance(ft, dict):
+            over: dict[str, float] = {}
+            for ln, rec in ft.items():
+                val = rec.get("over") if isinstance(rec, dict) else None
+                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                    over[str(ln)] = round(float(val), 3)
+            if over:
+                out["over"] = over
+        # No half-time record: a first-half average of 0 beside real full-time
+        # goals is "not recorded", not "no first-half goals".
+        if out.get("goals_p1_avg") == 0 and (out.get("goals_ft_avg") or 0) > 0:
+            out.pop("goals_p1_avg", None)
+            out.pop("goals_p2_avg", None)
+
+    matches = (fixtures_data or {}).get("matches")
+    if isinstance(matches, list):
+        # Finished matches, grouped by tournament, so the fallback scan and the
+        # BTTS rate use the same sample as `league.totals` (see docstring).
+        finished: list[tuple[Optional[int], dict]] = []
+        now_ts = time.time()
+        for m in matches:
+            if not isinstance(m, dict) or not _is_finished_match(m, now_ts):
+                continue
+            res = m.get("result")
+            if not isinstance(res, dict):
+                continue
+            hg, ag = res.get("home"), res.get("away")
+            if not (isinstance(hg, (int, float)) and isinstance(ag, (int, float))):
+                continue
+            if isinstance(hg, bool) or isinstance(ag, bool):
+                continue
+            mt = m.get("_tid")
+            finished.append((int(mt) if isinstance(mt, (int, float)) and not isinstance(mt, bool) else None, m))
+        by_tid: dict[Optional[int], list[dict]] = {}
+        for t_id, m in finished:
+            by_tid.setdefault(t_id, []).append(m)
+        want = out.get("matches") if isinstance(totals, dict) else None
+        sample: Optional[list[dict]] = None
+        if want:
+            if len(finished) == want:
+                sample = [m for _, m in finished]
+            elif current_tid in by_tid and len(by_tid[current_tid]) == want:
+                sample = by_tid[current_tid]
+            else:
+                aligned = [g for g in by_tid.values() if len(g) == want]
+                if len(aligned) == 1:
+                    sample = aligned[0]
+        elif len(by_tid) <= 1:
+            sample = [m for _, m in finished]
+        elif current_tid in by_tid:
+            sample = by_tid[current_tid]
+        n = n_p1 = 0
+        tot = p1 = p2 = 0.0
+        btts = 0
+        over = {ln: 0 for ln in (0.5, 1.5, 2.5, 3.5, 4.5)}
+        for m in sample or []:
+            res = m["result"]
+            hg, ag = res["home"], res["away"]
+            n += 1
+            g = hg + ag
+            tot += g
+            if hg > 0 and ag > 0:
+                btts += 1
+            for ln in over:
+                if g > ln:
+                    over[ln] += 1
+            periods = m.get("periods") or {}
+            p1d = periods.get("p1") or {}
+            if isinstance(p1d.get("home"), (int, float)) and isinstance(p1d.get("away"), (int, float)):
+                h1 = p1d["home"] + p1d["away"]
+                p1 += h1
+                p2 += g - h1
+                n_p1 += 1
+        if n:
+            # League block (above) wins where it resolved; this scan only fills gaps.
+            out.setdefault("matches", n)
+            out.setdefault("goals_ft_avg", round(tot / n, 3))
+            if p1 > 0 and n_p1:  # p1 == 0 means no half-time scores recorded
+                # Averaged over the matches that CARRY a first-half score only.
+                out.setdefault("goals_p1_avg", round(p1 / n_p1, 3))
+                out.setdefault("goals_p2_avg", round(p2 / n_p1, 3))
+            if "over" not in out:
+                out["over"] = {str(ln): round(over[ln] / n, 3) for ln in over}
+            out["btts_rate"] = round(btts / n, 3)
+            out["btts_matches"] = n
+
+    teams = ((uts_data or {}).get("stats") or {}).get("uniqueteams")
+    if isinstance(teams, dict):
+        def weighted(key: str) -> Optional[float]:
+            tot_sum = 0.0
+            matches_sum = 0.0
+            for entry in teams.values():
+                if not isinstance(entry, dict):
+                    continue
+                rec = entry.get(key)
+                if not isinstance(rec, dict):
+                    continue
+                t, mm = rec.get("total"), rec.get("matches")
+                if (
+                    isinstance(t, (int, float)) and not isinstance(t, bool)
+                    and isinstance(mm, (int, float)) and not isinstance(mm, bool) and mm > 0
+                ):
+                    tot_sum += float(t)
+                    matches_sum += float(mm)
+            return round(tot_sum / matches_sum, 3) if matches_sum > 0 else None
+
+        # uniqueteamstats averages are per TEAM-match; the league baselines are
+        # per MATCH (both teams), which is what corners_slip.league_corners_avg
+        # (divides by 2) and the H2H "League" column expect -> x2.
+        corners = weighted("corner_kicks")
+        if corners is not None:
+            out["corners_avg"] = round(2 * corners, 3)
+        y = weighted("yellow_cards")
+        r = weighted("red_cards")
+        if y is not None or r is not None:
+            out["cards_avg"] = round(2 * ((y or 0.0) + (r or 0.0)), 3)
+
+        # League conversion = league goals ÷ league shots on target (the engine's
+        # ShotsProxy multiplies a side's shots-on-target average by it). Summed
+        # over every team's season totals in the same doc, so it is a pooled
+        # ratio, not a mean of ratios. Needs a real sample of both; omitted else.
+        def _sum_total(key: str) -> float:
+            acc = 0.0
+            for entry in teams.values():
+                rec = entry.get(key) if isinstance(entry, dict) else None
+                t = rec.get("total") if isinstance(rec, dict) else None
+                if isinstance(t, (int, float)) and not isinstance(t, bool):
+                    acc += float(t)
+            return acc
+
+        goals_sum, sot_sum = _sum_total("goals_scored"), _sum_total("shots_on_goal")
+        if goals_sum > 0 and sot_sum > 0:
+            out["conversion"] = round(goals_sum / sot_sum, 4)
+    return out or None
 
 
 def _lastx_doc_for(
@@ -2909,6 +3347,86 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     return out or None
 
 
+def _parse_recent_match_details_long(
+    lastx_data: dict, skip: int = 5, n: int = 30
+) -> Optional[list]:
+    """[2026-10-17 WS8] Matches 6-30 of `stats_team_lastxextended` (`matches[skip:n]`,
+    i.e. everything AFTER the newest `skip` = 5 that `_parse_recent_match_details`,
+    `_parse_recent_form_corners` and `_parse_recent_form_goals` already read), kept as
+    per-match corner counts for the Recent10 corner group. Skipping those 5 by INDEX
+    is what keeps Recent10 independent of Recent5: the two groups never share a match.
+
+    Same `stats_team_lastxextended` doc and ordering (matches[] most-recent-first,
+    live-checked 2026-10-17 on uid 1925: 30 football matches, each with
+    `corners {home, away}` keyed by venue, `teams.home/away` {_id, uid}, `time
+    {date: "dd/mm/yy"}`). A row is kept only when the queried team is one of the
+    two sides, the match was played (not postponed/canceled) and BOTH corner
+    counts are numeric; rows are never filled in. `cf` = corners the queried team
+    won, `ca` = corners it conceded (the opponent's), `date` = the match date
+    (the engine's recent-row age hygiene reads it). At most `n - skip` = 25 rows.
+    """
+    if not lastx_data:
+        return None
+    team = lastx_data.get("team") or {}
+    team_ids = {v for v in (team.get("_id"), team.get("uid")) if v is not None}
+    matches = lastx_data.get("matches")
+    if not isinstance(matches, list) or not team_ids:
+        return None
+    out: list = []
+    for m in matches[skip:n]:
+        if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
+            continue
+        corners = m.get("corners")
+        if not isinstance(corners, dict):
+            continue
+        ch, ca_ = corners.get("home"), corners.get("away")
+        if not all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (ch, ca_)):
+            continue
+        teams = m.get("teams") or {}
+        home, away = teams.get("home") or {}, teams.get("away") or {}
+        if home.get("_id") in team_ids or home.get("uid") in team_ids:
+            cf, conceded = float(ch), float(ca_)
+        elif away.get("_id") in team_ids or away.get("uid") in team_ids:
+            cf, conceded = float(ca_), float(ch)
+        else:
+            continue
+        row: dict = {"cf": cf, "ca": conceded}
+        tdate = ((m.get("time") or {}).get("date")) or ""
+        if tdate:
+            row["date"] = tdate
+        out.append(row)
+    return out or None
+
+
+def _scyc_has_half_time(stats: dict) -> bool:
+    """True when a `stats_season_teamscoringconceding` doc carries REAL half-time
+    data. Leagues without half-time scores (live: El Salvador Liga de Ascenso,
+    season 145948) return `goalsscoredfirsthalf` / `goalsconcededfirsthalf` /
+    `scoringathalftime` as stored zeros beside non-zero full-time goals, with no
+    `goalsbyminutes` key. Real data = any first-half goal in the sample, or any
+    non-zero goals-by-minute band. A side with real data but zero first-half
+    goals scored AND conceded over its sample is vanishingly rare and is treated
+    as missing (conservative: omit rather than assert 0)."""
+    def _tot(block, key):
+        rec = block.get(key) if isinstance(block, dict) else None
+        v = rec.get("total") if isinstance(rec, dict) else None
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+    scoring, conceding = stats.get("scoring") or {}, stats.get("conceding") or {}
+    if _tot(scoring, "goalsscoredfirsthalf") + _tot(conceding, "goalsconcededfirsthalf") > 0:
+        return True
+    for blk in (scoring, conceding):
+        bm = blk.get("goalsbyminutes") if isinstance(blk, dict) else None
+        if isinstance(bm, dict):
+            for rec in bm.values():
+                if isinstance(rec, dict) and any(
+                    isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0
+                    for x in rec.values()
+                ):
+                    return True
+    return False
+
+
 def _parse_scoring_conceding(scyc_data: dict, venue: str) -> Optional[dict]:
     """Extract season scoring/conceding profile from stats_season_teamscoringconceding.
 
@@ -2921,38 +3439,92 @@ def _parse_scoring_conceding(scyc_data: dict, venue: str) -> Optional[dict]:
 
     `venue` selects which venue split to surface for this fixture's role: "home"
     for the home team, "away" for the away team — a team's home goal rate is the
-    relevant prior when it plays at home. Returns a flat dict of the goals-relevant
-    averages, or None when the season has no recorded matches yet.
+    relevant prior when it plays at home. Returns a dict of the goals-relevant
+    averages (flat, venue-applied, for existing consumers) plus the WS6 D3
+    `total` / `home` / `away` venue sub-blocks (each with its own `matches`) and
+    the 15-minute `minutes` goal histogram, or None when the season has no
+    recorded matches yet.
     """
     if not scyc_data:
         return None
     stats = scyc_data.get("stats")
     if not isinstance(stats, dict):
         return None
-    total_matches = ((stats.get("totalmatches") or {}).get(venue)) or 0
-    if not total_matches:
+    # Gate on the side's TOTAL matches, not only its own-venue count: a side with 0
+    # matches at its venue but matches elsewhere still has a usable total block.
+    if not ((stats.get("totalmatches") or {}).get("total")) and not (
+        (stats.get("totalmatches") or {}).get(venue)
+    ):
         return None
     scoring = stats.get("scoring") or {}
     conceding = stats.get("conceding") or {}
+    half_time = _scyc_has_half_time(stats)
 
-    def avg(block: dict, key: str) -> Optional[float]:
+    def avg(block: dict, key: str, v: str) -> Optional[float]:
         rec = block.get(key)
-        v = rec.get(venue) if isinstance(rec, dict) else None
-        return round(float(v), 2) if isinstance(v, (int, float)) else None
+        val = rec.get(v) if isinstance(rec, dict) else None
+        return round(float(val), 2) if isinstance(val, (int, float)) else None
 
-    out = {
-        "matches": int(total_matches),
-        "scored_avg": avg(scoring, "goalsscoredaverage"),
-        "conceded_avg": avg(conceding, "goalsconcededaverage"),
-        "btts_rate": avg(scoring, "bothteamsscoredaverage"),
-        "failed_to_score_rate": avg(scoring, "failedtoscoreaverage"),
-        "scoring_1h_rate": avg(scoring, "scoringathalftimeaverage"),
-        "goals_1h_avg": avg(scoring, "goalsscoredfirsthalfaverage"),
-        "clean_sheet_rate": avg(conceding, "cleansheetsaverage"),
-    }
+    def _bands(block: dict, v: str) -> dict[str, float]:
+        """15-minute goal bands for one block/venue (WS6 D3)."""
+        bm = block.get("goalsbyminutes")
+        out: dict[str, float] = {}
+        if isinstance(bm, dict):
+            for band, rec in bm.items():
+                val = rec.get(v) if isinstance(rec, dict) else None
+                if isinstance(val, (int, float)):
+                    out[band] = round(float(val), 2)
+        return out
+
+    def block_for(v: str) -> dict:
+        """The goals-relevant rates for one venue split (total/home/away)."""
+        m = ((stats.get("totalmatches") or {}).get(v)) or 0
+        if not m:
+            return {}
+        out = {
+            "matches": int(m),
+            "scored_avg": avg(scoring, "goalsscoredaverage", v),
+            "conceded_avg": avg(conceding, "goalsconcededaverage", v),
+            "btts_rate": avg(scoring, "bothteamsscoredaverage", v),
+            "failed_to_score_rate": avg(scoring, "failedtoscoreaverage", v),
+            "clean_sheet_rate": avg(conceding, "cleansheetsaverage", v),
+        }
+        # Half-time fields only for a league that records half-time scores: in
+        # one that does not (El Salvador's second tier) every first-half figure
+        # is a stored 0, which would read as "never scores in the first half".
+        if half_time:
+            out["scoring_1h_rate"] = avg(scoring, "scoringathalftimeaverage", v)
+            out["goals_1h_avg"] = avg(scoring, "goalsscoredfirsthalfaverage", v)
+            scored_bands = _bands(scoring, v)
+            conc_bands = _bands(conceding, v)
+            if scored_bands:
+                out["goals_2h_avg"] = round(sum(scored_bands.get(b, 0.0) for b in ("46-60", "61-75", "76-90")), 2)
+            if conc_bands:
+                out["conceded_2h_avg"] = round(sum(conc_bands.get(b, 0.0) for b in ("46-60", "61-75", "76-90")), 2)
+            out["conceded_1h_avg"] = avg(conceding, "goalsconcededfirsthalfaverage", v)
+        return {k: x for k, x in out.items() if x is not None}
+
+    out = block_for(venue)
     # Drop keys that came back null so the report only shows real values.
     cleaned = {k: v for k, v in out.items() if v is not None}
-    return cleaned if len(cleaned) > 1 else None
+    # WS6 D3: the total block and BOTH venue blocks as sibling sub-blocks, each
+    # carrying its own `matches` sample — the flat venue-applied keys above stay
+    # for the existing consumers (sportyBetStats.ts gates on them). The engine's
+    # E2 season-rates screen reads `scoringConceding.<side>.<side>` (a side's own
+    # venue) with a fallback to the flat keys.
+    for block_name in ("total", "home", "away"):
+        blk = block_for(block_name)
+        if blk:
+            cleaned[block_name] = blk
+    # WS6 D3: goals-by-minute histogram (15-minute bands) for this side's venue.
+    # Live shape (Ferencvarosi 142776/1925): `scoring.goalsbyminutes` and
+    # `conceding.goalsbyminutes` map each band to {total, home, away} per-match
+    # averages; leagues without half-time data have no such key at all.
+    scored_bands = _bands(scoring, venue) if half_time else {}
+    conc_bands = _bands(conceding, venue) if half_time else {}
+    if scored_bands or conc_bands:
+        cleaned["minutes"] = {"scored": scored_bands, "conceded": conc_bands}
+    return cleaned if any(k != "matches" for k in cleaned) else None
 
 
 def _parse_funfacts(funfacts_data: dict) -> Optional[list[str]]:
@@ -2970,14 +3542,68 @@ def _parse_funfacts(funfacts_data: dict) -> Optional[list[str]]:
     return out or None
 
 
+def _parse_season_halves(scyc_data: dict) -> Optional[dict]:
+    """First/second-half goal totals for one side's matches (WS6 / engine E2).
+
+    Source: the same `stats_season_teamscoringconceding/{season}/{uid}/10` doc
+    `_parse_scoring_conceding` reads (live-verified 2026-10-16, season 145948 /
+    uid 574741): `stats.scoring.goalsscored.total` + `goalsscoredfirsthalf.total`
+    and `stats.conceding.goalsconceded.total` + `goalsconcededfirsthalf.total`,
+    over `stats.totalmatches.total` matches (the doc's `/10` argument is a
+    last-10-matches window, so `matches` is that real sample, not the season's
+    played count). Output is `{goals_p1, goals_p2, matches}`: goals scored AND
+    conceded in the side's matches, split first half / second half (second =
+    total minus first). The engine pools the two sides into a first-half share.
+
+    Returns None when the half split is not usable: any figure missing, no
+    matches, or first-half goals of 0 despite goals in the matches — leagues
+    without half-time data (El Salvador's second tier) record
+    `goalsscoredfirsthalf` = 0 for everyone, which would otherwise read as
+    "no goals ever in the first half". Never estimated.
+    """
+    if not scyc_data or not isinstance(scyc_data, dict):
+        return None
+    stats = scyc_data.get("stats")
+    if not isinstance(stats, dict):
+        return None
+
+    def _tot(block: dict, key: str) -> Optional[float]:
+        rec = block.get(key) if isinstance(block, dict) else None
+        v = rec.get("total") if isinstance(rec, dict) else None
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    scoring = stats.get("scoring") or {}
+    conceding = stats.get("conceding") or {}
+    gs, gs1 = _tot(scoring, "goalsscored"), _tot(scoring, "goalsscoredfirsthalf")
+    gc, gc1 = _tot(conceding, "goalsconceded"), _tot(conceding, "goalsconcededfirsthalf")
+    matches = _tot(stats, "totalmatches")
+    if None in (gs, gs1, gc, gc1, matches) or matches <= 0:
+        return None
+    total = gs + gc
+    p1 = gs1 + gc1
+    if total <= 0 or p1 <= 0 or p1 > total:
+        return None
+    return {"goals_p1": int(p1), "goals_p2": int(total - p1), "matches": int(matches)}
+
+
 def _parse_disciplinary(disc_data: dict, venue: str) -> Optional[dict]:
     """Cards/fouls per team from stats_season_teamdisciplinary/{seasonid}/{uid}.
 
-    Marginal goals signal (card-heavy refs → stoppages, fewer goals; many fouls →
-    set-pieces). Defensive against unverified schema: known gismo disciplinary docs
-    expose a `stats` dict with per-90 averages; we read the documented keys and
-    return None on any shape mismatch (never fabricate — see oracle_gismo_parsers).
+    Marginal goals signal (card-heavy refs → stoppages, fewer goals). Defensive
+    against unverified schema: known gismo disciplinary docs expose a `stats` dict
+    with per-match averages; we read the documented keys and return None on any
+    shape mismatch (never fabricate — see oracle_gismo_parsers).
     `venue` selects the home/away split when present, falling back to `total`.
+
+    [2026-10-17 WS8 — fouls key] Live-checked 2026-10-17 (season 145948 team
+    574741 and season 142776 team 1925, both saved under tools/fixtures/gismo/):
+    the doc's `stats` keys are `totalmatches`, `yellowcards[average]`,
+    `yellowredcards[average]`, `redcards[average]` and
+    `penaltiesawardedagainst[average]`, each `{total, home, away}`. There is NO
+    fouls key: `foulsaverage` never existed, so `fouls_avg` was always empty. It
+    is removed rather than faked (free kicks awarded are not fouls committed).
+    The real keys the endpoint does carry are read instead: `yellowred_avg` and
+    `penalties_against_avg`.
     """
     if not disc_data:
         return None
@@ -2996,7 +3622,8 @@ def _parse_disciplinary(disc_data: dict, venue: str) -> Optional[dict]:
     out: dict[str, Optional[float]] = {
         "yellow_avg": avg("yellowcardsaverage"),
         "red_avg": avg("redcardsaverage"),
-        "fouls_avg": avg("foulsaverage"),
+        "yellowred_avg": avg("yellowredcardsaverage"),
+        "penalties_against_avg": avg("penaltiesawardedagainstaverage"),
     }
     # Total-cards display figure (owner reference-screenshot request, 2026-07-20):
     # only computed when yellow is present — red defaults to 0.0 when genuinely
@@ -3008,34 +3635,69 @@ def _parse_disciplinary(disc_data: dict, venue: str) -> Optional[dict]:
     return cleaned or None
 
 
-def _parse_position_history(ph_data: dict) -> Optional[dict]:
+def _parse_position_history(ph_data: dict, uid: Optional[int] = None) -> Optional[dict]:
     """League-position trend from stats_season_teampositionhistory/{seasonid}/{uid}.
 
     Momentum signal: a team climbing vs sliding over recent rounds. Defensive parse —
     returns {current, best, worst, trend} where trend = sign(earliest − latest) so a
     positive trend means improving (lower position number). None on shape mismatch.
+
+    [2026-10-16 WS6 D2 — root-cause fix] The old parser looked for a key named
+    `positionhistory`/`history`, which does not exist: live probe (season 145948)
+    shows the payload's `currentseason` is a dict keyed by the team's uniqueteam
+    `uid` (string) whose value is a list of `{_doc: seasonpos, round, position,
+    seasonid, matchid}` rows, most-recent-last. That mismatch gave 0/131 coverage.
+    `uid` selects the right team's series; `tableSize` comes from the doc's own
+    `teamcount`. `trend_last5` is (position 5 rounds ago − now), positive =
+    climbed. `rounds` is the sorted [[round, position], …] series.
     """
     if not ph_data:
         return None
-    hist = ph_data.get("positionhistory") or ph_data.get("history")
-    if not isinstance(hist, list) or not hist:
+    rows: Optional[list] = None
+    cs = ph_data.get("currentseason") if isinstance(ph_data, dict) else None
+    if isinstance(cs, dict):
+        # With a uid, ONLY that team's series is accepted (never another team's).
+        keys = [str(uid)] if uid is not None else list(cs.keys())
+        for key in keys:
+            rec = cs.get(key)
+            if isinstance(rec, list) and rec:
+                rows = rec
+                break
+    if not rows:
+        # Legacy fallback for older/fixture payloads that carried a flat list.
+        hist = ph_data.get("positionhistory") or ph_data.get("history")
+        rows = hist if isinstance(hist, list) and hist else None
+    if not rows:
         return None
-    positions: list[int] = []
-    for entry in hist:
-        p = entry.get("position") if isinstance(entry, dict) else entry
+    series: list[tuple[float, int]] = []
+    for entry in rows:
+        if isinstance(entry, dict):
+            p = entry.get("position")
+            r = entry.get("round")
+        else:
+            p, r = entry, None
         if isinstance(p, (int, float)):
-            positions.append(int(p))
-    if not positions:
+            series.append((float(r) if isinstance(r, (int, float)) else float(len(series) + 1), int(p)))
+    if not series:
         return None
+    series.sort(key=lambda t: t[0])
+    positions = [p for _, p in series]
     current = positions[-1]
     trend = positions[0] - current  # >0 = climbed (lower number = better)
-    return {
+    out: dict = {
         "current": current,
         "best": min(positions),
         "worst": max(positions),
         "trend": trend,
         "n": len(positions),
+        "rounds": [[int(r) if float(r).is_integer() else r, p] for r, p in series],
     }
+    if len(positions) >= 6:
+        out["trend_last5"] = positions[-6] - current
+    teamcount = ph_data.get("teamcount") if isinstance(ph_data, dict) else None
+    if isinstance(teamcount, (int, float)) and not isinstance(teamcount, bool) and teamcount >= 2:
+        out["tableSize"] = int(teamcount)
+    return out
 
 
 def _parse_top_goals(tg_data: dict, team_id: Optional[int], team_uid: Optional[int]) -> Optional[dict]:
@@ -3092,10 +3754,16 @@ def _parse_top_goals(tg_data: dict, team_id: Optional[int], team_uid: Optional[i
             name = pobj.get("name")
         elif p.get("name"):
             name = p.get("name")
-        return {
+        res = {
             "top_scorer_goals": int(goals),
             "top_scorer_name": str(name),
         }
+        # Player id (when the entry carries one) lets availability match the top
+        # scorer against injury / lineup rows by id instead of by spelling.
+        pid = pobj.get("_id") if isinstance(pobj, dict) else None
+        if isinstance(pid, (int, float)) and not isinstance(pid, bool):
+            res["top_scorer_id"] = int(pid)
+        return res
     return None
 
 
@@ -3250,7 +3918,7 @@ def _parse_lineup(lu_data: dict) -> Optional[dict]:
     }
 
 
-def _parse_team_profile(ti_data: dict) -> Optional[dict]:
+def _parse_team_profile(ti_data: dict, ref_uts: Optional[float] = None) -> Optional[dict]:
     """Team identity/kit/staff from stats_team_info/{uid}.
 
     [B-0 2026-09-04] Live-probed confirmed no-auth endpoint: `{team{name,
@@ -3258,6 +3926,16 @@ def _parse_team_profile(ti_data: dict) -> Optional[dict]:
     matchup, twitter, hashtag}`. Covers the **jerseys**, **stadium** and
     **staff/managers** tables advertised in `statscoverage` for each fixture
     side. Report-only descriptive context (kit/founding) — not a pricing signal.
+
+    [WS6 2026-10-17 manager tenure] Live-checked 2026-10-16 (Ferencvarosi uid
+    1925, Plzen uid 4502): `manager` is a player-style object whose
+    `membersince.uts` is the appointment date (Unix seconds). That is the one
+    working source — `match_info.manager.<side>` carries NO `membersince`, and
+    `stats_uniqueteam_seasonofficials/{season}/{uid}` returns an unrelated
+    season doc / nothing, so neither is used. With a reference time `ref_uts`
+    (the fixture kickoff, else now) it adds `manager_since` (uts) and
+    `manager_days` (whole days in post, never negative) — the new-manager
+    signal the Context family reads. Omitted when `membersince` is absent.
     """
     if not ti_data:
         return None
@@ -3275,6 +3953,11 @@ def _parse_team_profile(ti_data: dict) -> Optional[dict]:
     m = ti_data.get("manager")
     if isinstance(m, dict) and m.get("name"):
         out["manager"] = m.get("name")
+        since = (m.get("membersince") or {}).get("uts") if isinstance(m.get("membersince"), dict) else None
+        if isinstance(since, (int, float)) and not isinstance(since, bool) and since > 0:
+            out["manager_since"] = int(since)
+            ref = float(ref_uts) if isinstance(ref_uts, (int, float)) and not isinstance(ref_uts, bool) else time.time()
+            out["manager_days"] = max(0, int((ref - since) // 86400))
     elif isinstance(m, str) and m:
         out["manager"] = m
     st = ti_data.get("stadium")
@@ -3374,6 +4057,254 @@ def _parse_injuries(inj_data: dict) -> Optional[dict]:
     return inj_data if inj_data else None
 
 
+def _parse_season_injuries(
+    inj_data: dict, uid: Optional[int], kickoff_uts: Optional[float] = None
+) -> Optional[dict]:
+    """Per-team injury/suspension summary from stats_season_injuries/{season} (WS6 D6).
+
+    Live-verified shape 2026-10-16 (season 142776, UEFA Europa League; the El
+    Salvador league returns []): `data` is a LIST of `playerstatus` objects, each
+    carrying `uniqueteam._id` (the uid), `player.{_id, name}` and
+    `status.{missing, doubtful, start.uts, end.uts}` (`end` = expected return).
+    The list covers the WHOLE league, so it is filtered to one team here.
+
+    - A status whose `end.uts` is before `kickoff_uts` has expired by kickoff and
+      is not counted (neither missing nor doubtful); one with no `end` counts.
+    - A player is counted once (de-duplicated by player id, falling back to name):
+      a missing row wins over a doubtful one.
+    - An EMPTY league list means "this league publishes no injury data" -> None.
+      A NON-empty list where this team has no rows means "nobody reported" ->
+      `{missing: 0, doubtful: 0, missing_ids: [], missing_names: []}`, so a
+      side-versus-side comparison can still fire.
+
+    Returns {missing, doubtful, missing_ids, missing_names}.
+    """
+    if not isinstance(inj_data, list) or not inj_data or uid is None:
+        return None
+    seen: dict = {}
+    for rec in inj_data:
+        if not isinstance(rec, dict):
+            continue
+        team = rec.get("uniqueteam") or {}
+        if team.get("_id") != uid:
+            continue
+        status = rec.get("status") or {}
+        end = (status.get("end") or {}).get("uts") if isinstance(status.get("end"), dict) else None
+        if (
+            isinstance(end, (int, float)) and not isinstance(end, bool)
+            and kickoff_uts is not None and end < kickoff_uts
+        ):
+            continue
+        missing, doubtful = bool(status.get("missing")), bool(status.get("doubtful"))
+        if not (missing or doubtful):
+            continue
+        player = rec.get("player") or {}
+        pid = player.get("_id")
+        pid = int(pid) if isinstance(pid, (int, float)) and not isinstance(pid, bool) else None
+        name = player.get("name").strip() if isinstance(player.get("name"), str) else ""
+        key = pid if pid is not None else (name or id(rec))
+        prev = seen.get(key)
+        if prev is None or (missing and not prev[0]):
+            seen[key] = (missing, pid, name)
+    missing_ids = sorted({p for m, p, _ in seen.values() if m and p is not None})
+    missing_names = [n for m, _, n in seen.values() if m and n]
+    n_missing = sum(1 for m, _, _ in seen.values() if m)
+    n_doubtful = sum(1 for m, _, _ in seen.values() if not m)
+    return {
+        "missing": n_missing,
+        "doubtful": n_doubtful,
+        "missing_ids": missing_ids,
+        "missing_names": missing_names,
+    }
+
+
+def _parse_average_squad(aqs_data: dict) -> Optional[dict]:
+    """Usual starting XI + formation from stats_team_averagesquad/{uid} (WS6 D6).
+
+    Live-verified shape 2026-10-16 (uid 1925, Ferencvari): `data` carries
+    `players` (the usual XI, each a player object with `_id`/`name`),
+    `formation` ("4-2-3-1") and `averagestartingxiage`. Absent for small leagues
+    (El Salvador returned {"players": null}).
+    """
+    if not aqs_data or not isinstance(aqs_data, dict):
+        return None
+    players = aqs_data.get("players")
+    if not isinstance(players, list) or not players:
+        return None
+    out: dict = {}
+    ids: list[int] = []
+    names: list[str] = []
+    for p in players:
+        if not isinstance(p, dict):
+            continue
+        pid = p.get("_id")
+        if isinstance(pid, (int, float)) and not isinstance(pid, bool):
+            ids.append(int(pid))
+        if isinstance(p.get("name"), str) and p["name"].strip():
+            names.append(p["name"].strip())
+    if ids:
+        out["starting_xi_ids"] = ids
+    if names:
+        out["starting_xi_names"] = names
+    fmt = aqs_data.get("formation")
+    if isinstance(fmt, str) and fmt.strip():
+        out["formation"] = fmt.strip()
+    age = aqs_data.get("averagestartingxiage")
+    if isinstance(age, (int, float)) and not isinstance(age, bool):
+        out["avg_age"] = round(float(age), 1)
+    return out or None
+
+
+def _parse_match_squads(squads_data: dict) -> Optional[dict]:
+    """Confirmed XI + formation from match_squads/{match} (WS6 D6).
+
+    Live-verified shape 2026-10-16 (match 74172968): `data.home`/`data.away`
+    each carry `startinglineup.{formation, players[]}` (players[] hold
+    `playerid`/`playername`), filled close to kick-off and empty pre-match a
+    long way out. Returns {home:{formation, player_ids, player_names, confirmed},
+    away:{…}} or None.
+    """
+    if not squads_data or not isinstance(squads_data, dict):
+        return None
+    out: dict = {}
+    for side in ("home", "away"):
+        block = squads_data.get(side)
+        if not isinstance(block, dict):
+            continue
+        sl = block.get("startinglineup")
+        if not isinstance(sl, dict):
+            continue
+        players = sl.get("players")
+        ids: list[int] = []
+        names: list[str] = []
+        if isinstance(players, list):
+            for p in players:
+                if not isinstance(p, dict):
+                    continue
+                pid = p.get("playerid")
+                if isinstance(pid, (int, float)) and not isinstance(pid, bool):
+                    ids.append(int(pid))
+                nm = p.get("playername") or p.get("name")
+                if isinstance(nm, str) and nm.strip():
+                    names.append(nm.strip())
+        entry: dict = {"confirmed": bool(ids)}
+        if ids:
+            entry["player_ids"] = ids
+        if names:
+            entry["player_names"] = names
+        fmt = sl.get("formation")
+        if isinstance(fmt, str) and fmt.strip():
+            entry["formation"] = fmt.strip()
+        out[side] = entry
+    return out or None
+
+
+def _parse_availability(
+    inj_data: Optional[dict],
+    squads_doc: Optional[dict],
+    avg_squads: Optional[dict],
+    top_goals: Optional[dict],
+    home_uid: Optional[int],
+    away_uid: Optional[int],
+    kickoff_uts: Optional[float] = None,
+) -> Optional[dict]:
+    """Per-side squad availability (WS6 D6), merged into stats.availability.
+
+    Combines three sources: the league injury list (`stats_season_injuries`,
+    filtered to the team), the confirmed XI (`match_squads`), and the usual XI +
+    formation (`stats_team_averagesquad`).
+
+    Evidence rules (nothing is invented):
+    - `missing` / `doubtful` / injury-based `missing_usual_starters` are emitted
+      only when the league publishes an injury list at all (non-empty); a team
+      with no rows then reads 0 / 0 / 0.
+    - When a confirmed XI of >= 11 players AND the usual XI both exist, the
+      lineup is authoritative: `missing_usual_starters` = usual starters not in
+      the confirmed XI, and the top scorer is missing when he is not in it.
+    - `keyPlayerPresent` (the flag `source_families.context_signals` reads) is
+      set ONLY when one of those two evidence bases exists: 0 when the top
+      scorer is out or >= 2 usual starters are, else 1. A formation or
+      `confirmed_xi` flag alone never sets it.
+    Returns None when no side has any availability signal.
+    """
+    if not inj_data and not squads_doc and not avg_squads:
+        return None
+    top_goals = top_goals or {}
+    feed = isinstance(inj_data, list) and bool(inj_data)
+    out: dict = {}
+    for side, uid in (("home", home_uid), ("away", away_uid)):
+        entry: dict = {}
+        inj = _parse_season_injuries(inj_data, uid, kickoff_uts) if feed else None
+        if inj is not None:
+            entry["missing"] = inj["missing"]
+            entry["doubtful"] = inj["doubtful"]
+        aqs = (avg_squads or {}).get(side) or {}
+        xi_ids = set(aqs.get("starting_xi_ids") or [])
+        if aqs.get("formation"):
+            entry["formation"] = aqs["formation"]
+        squads = (squads_doc or {}).get(side) or {}
+        confirmed_ids = set(squads.get("player_ids") or [])
+        if squads:
+            entry["confirmed_xi"] = bool(squads.get("confirmed"))
+            if squads.get("formation"):
+                entry.setdefault("formation", squads["formation"])
+
+        tg = top_goals.get(side) or {}
+        scorer_id, scorer = tg.get("top_scorer_id"), tg.get("top_scorer_name")
+        basis = False
+        top_out = False
+        if inj is not None:
+            basis = True
+            if xi_ids:
+                entry["missing_usual_starters"] = len(xi_ids & set(inj["missing_ids"]))
+            if isinstance(scorer_id, int):
+                top_out = scorer_id in inj["missing_ids"]
+            elif isinstance(scorer, str) and scorer:
+                top_out = scorer in (inj["missing_names"] or [])
+        if len(confirmed_ids) >= 11 and xi_ids:
+            entry["missing_usual_starters"] = len(xi_ids - confirmed_ids)
+            basis = True
+            if isinstance(scorer_id, int):
+                top_out = scorer_id not in confirmed_ids
+        if top_out:
+            entry["missing_top_scorer"] = True
+        if basis:
+            entry["keyPlayerPresent"] = 0 if (
+                top_out or (entry.get("missing_usual_starters") or 0) >= 2
+            ) else 1
+        if entry:
+            out[side] = entry
+    return out or None
+
+
+def _merge_event_availability(external: Optional[dict], gismo: Optional[dict]) -> Optional[dict]:
+    """Event-level `availability` = external (Kaggle) table + the gismo block (WS6 D6).
+
+    `source_families.context_signals` and the verifier read
+    `ev.availability.<side>.{keyPlayerPresent, missing_usual_starters}` at the
+    EVENT level, while the scraper builds the gismo block under `stats.availability`;
+    this folds the latter into the former, per side, with the gismo value
+    winning wherever it has one (the external `idx`/`keyPlayerPresent` stays as
+    the fallback for sides gismo says nothing about). A real external
+    `keyPlayerPresent = 0` is never overwritten by a gismo 1 (the absence is
+    kept if either source reports it). Returns the external block untouched when
+    gismo has nothing, and never invents a side."""
+    if not gismo:
+        return external
+    out: dict = {"home": None, "away": None}
+    for side in ("home", "away"):
+        ext = (external or {}).get(side)
+        gz = gismo.get(side)
+        if isinstance(gz, dict) and gz:
+            merged = {**(ext if isinstance(ext, dict) else {}), **gz}
+            if isinstance(ext, dict) and ext.get("keyPlayerPresent") == 0:
+                merged["keyPlayerPresent"] = 0
+            out[side] = merged
+        else:
+            out[side] = ext
+    return out
+
+
 def _parse_venue(mi_data: dict) -> Optional[dict]:
     """Stadium name/city/country/capacity from match_info's embedded `stadium`
     object — report-only descriptive context, NOT a pricing signal.
@@ -3418,7 +4349,229 @@ def _parse_venue(mi_data: dict) -> Optional[dict]:
         out["capacity"] = int(cap)
     elif isinstance(cap, str) and cap.strip().isdigit() and int(cap) > 0:
         out["capacity"] = int(cap.strip())
+    # WS6 D8: coordinates + pitch dimensions (previously downloaded and ignored).
+    coords = _coords_from_googlecoords(st.get("googlecoords"))
+    if coords is not None:
+        out["googlecoords"] = {"lat": coords[0], "lon": coords[1]}
+    ps = st.get("pitchsize")
+    if isinstance(ps, dict):
+        x, y = ps.get("x"), ps.get("y")
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y)):
+            out["pitchsize"] = {"x": int(x), "y": int(y)}
     return out or None
+
+
+def _coords_from_googlecoords(value) -> Optional[tuple[float, float]]:
+    """Parse a gismo `googlecoords` string ("56.691230,16.314930") to (lat, lon).
+
+    Live-verified 2026-10-16 (match_info/74172968 stadium: "47.475278,19.096111",
+    pitchsize {"x":105,"y":68}). Returns None on any malformed / out-of-range value
+    — never fabricates a coordinate.
+    """
+    if not isinstance(value, str):
+        return None
+    parts = value.split(",")
+    if len(parts) != 2:
+        return None
+    try:
+        lat, lon = float(parts[0].strip()), float(parts[1].strip())
+    except ValueError:
+        return None
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        return None
+    return (lat, lon)
+
+
+def _haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """Great-circle distance between two (lat, lon) points, kilometres."""
+    import math as _math
+
+    lat1, lon1 = _math.radians(a[0]), _math.radians(a[1])
+    lat2, lon2 = _math.radians(b[0]), _math.radians(b[1])
+    dlat, dlon = lat2 - lat1, lon2 - lon1
+    h = _math.sin(dlat / 2) ** 2 + _math.cos(lat1) * _math.cos(lat2) * _math.sin(dlon / 2) ** 2
+    return 2 * 6371.0088 * _math.asin(min(1.0, _math.sqrt(h)))
+
+
+# WS6 D8: the adverse-precipitation threshold, mirroring
+# tools/fetch_weather.py's ADVERSE_PRECIP_MM — kept as a local constant so the
+# conditions parser never has to import fetch_weather.
+_ADVERSE_PRECIP_MM = 5.0
+
+# WS6 D8: stadium elevation, from Open-Meteo's elevation API (free, no key).
+# Cached forever per rounded coordinate in .tmp/cache/elevation.json, because a
+# stadium's altitude never changes — so the cost is one call per NEW venue, not
+# one per fixture. Fail-open: any fetch/parse failure omits the altitude for that
+# fixture (never fabricates a value) and is NOT persisted, so a transient outage
+# cannot poison the cache for good.
+_ELEVATION_PATH = ROOT / ".tmp" / "cache" / "elevation.json"
+_ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
+_ELEVATION_CACHE: Optional[dict] = None
+_ELEVATION_LOCK = __import__("threading").Lock()
+
+
+def _elevation_key(coords: tuple[float, float]) -> str:
+    """Cache key for a coordinate pair, 3 dp (~110 m) — plenty for a stadium."""
+    return f"{coords[0]:.3f},{coords[1]:.3f}"
+
+
+def _load_elevation_cache() -> dict:
+    global _ELEVATION_CACHE
+    if _ELEVATION_CACHE is None:
+        try:
+            data = json.loads(_ELEVATION_PATH.read_text(encoding="utf-8"))
+            _ELEVATION_CACHE = data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            _ELEVATION_CACHE = {}
+    return _ELEVATION_CACHE
+
+
+def _save_elevation_cache(cache: dict) -> None:
+    try:
+        _ELEVATION_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _ELEVATION_PATH.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, _ELEVATION_PATH)
+    except OSError:
+        pass  # cache is an optimisation, never fatal
+
+
+# Per-run circuit breaker: after this many CONSECUTIVE failures the elevation API
+# is treated as down for the rest of the run (no more 4 s waits per fixture), and
+# coordinates that already failed are not retried within the run.
+_ELEVATION_MAX_CONSEC_FAILS = 3
+_ELEVATION_FAILED: set = set()
+_ELEVATION_STATE = {"consec_fails": 0}
+_ELEVATION_TIMEOUT = 4
+
+
+def _elevation_m(coords: Optional[tuple[float, float]]) -> Optional[float]:
+    """Metres above sea level for a (lat, lon), cached per coordinate (WS6 D8).
+
+    One Open-Meteo call per unseen coordinate; the response is
+    `{"elevation": [<m>]}`. Returns None when coords are absent, the API fails,
+    or it reports no data — the caller then omits the key. The HTTP call runs
+    OUTSIDE `_ELEVATION_LOCK` (the lock only guards the cache read and write), so
+    a slow API never serialises the enrichment pool; a failed coordinate is
+    remembered for the run, and after `_ELEVATION_MAX_CONSEC_FAILS` consecutive
+    failures the lookup stops calling the API at all.
+    """
+    if coords is None:
+        return None
+    key = _elevation_key(coords)
+    with _ELEVATION_LOCK:
+        cache = _load_elevation_cache()
+        if key in cache:
+            val = cache[key]
+            return float(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
+        if key in _ELEVATION_FAILED or _ELEVATION_STATE["consec_fails"] >= _ELEVATION_MAX_CONSEC_FAILS:
+            return None
+    url = f"{_ELEVATION_URL}?latitude={coords[0]:.4f}&longitude={coords[1]:.4f}"
+    metres: Optional[float] = None
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "oracle-agent/1.0"})
+        with urllib.request.urlopen(req, timeout=_ELEVATION_TIMEOUT) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        vals = payload.get("elevation") or []
+        if vals and isinstance(vals[0], (int, float)) and not isinstance(vals[0], bool):
+            metres = round(float(vals[0]), 1)
+    except Exception:  # noqa: BLE001 — never fatal to acquisition
+        metres = None
+    with _ELEVATION_LOCK:
+        if metres is None:
+            _ELEVATION_FAILED.add(key)
+            _ELEVATION_STATE["consec_fails"] += 1
+            return None
+        _ELEVATION_STATE["consec_fails"] = 0
+        cache = _load_elevation_cache()
+        cache[key] = metres
+        _save_elevation_cache(cache)
+    return metres
+
+
+def _parse_conditions(
+    mi_data: dict,
+    away_coords: Optional[tuple[float, float]] = None,
+    venue_altitude_m: Optional[float] = None,
+    away_altitude_m: Optional[float] = None,
+    forecast: Optional[dict] = None,
+) -> Optional[dict]:
+    """Match-day conditions from match_info (WS6 D8) — previously downloaded and ignored.
+
+    Live-verified shape 2026-10-16 (match_info/74172968): `data.referee` is a
+    player-style object {name, _id, nationality}; the match object carries
+    `_tid` (this fixture's tournament), `weather`/`pitchcondition` (raw int
+    codes), `temperature`, `wind` (may be null); the venue's coordinates live on
+    `data.stadium.googlecoords`. `travel_km` is the haversine distance from the
+    away team's home stadium (passed in from stats_team_info/{away uid}) to this
+    venue, emitted only when both coordinate pairs resolve.
+
+    `altitude_m` (this venue) and `away_home_altitude_m` (the away team's own
+    stadium) are the Open-Meteo elevations resolved by the caller via
+    `_elevation_m` — the parser itself stays pure/offline so it can be unit
+    tested without network. They are the pair the engine's altitude signal reads
+    (high venue + low away home).
+
+    `forecast` is the optional open-meteo match-day forecast block
+    ({tempC, precipMm, windKph}) that the gated ORACLE_FETCH_WEATHER table
+    already carries; when present it adds `wind_kmh`/`precip_mm`/`temp_c` plus a
+    deterministic `weather_code` ("snow" when freezing with precipitation,
+    "heavy rain" at/above fetch_weather's adverse-precipitation threshold) for
+    the totals screens' bad-weather vote. Every field is omitted rather than
+    nulled when absent.
+    """
+    if not mi_data:
+        return None
+    out: dict = {}
+    ref = mi_data.get("referee")
+    if isinstance(ref, dict):
+        r: dict = {}
+        if isinstance(ref.get("name"), str) and ref["name"].strip():
+            r["name"] = ref["name"].strip()
+        if isinstance(ref.get("_id"), (int, float)) and not isinstance(ref.get("_id"), bool):
+            r["id"] = int(ref["_id"])
+        if r:
+            out["referee"] = r
+    match = mi_data.get("match") or {}
+    for key in ("weather", "pitchcondition", "temperature", "wind"):
+        v = match.get(key)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[key] = v
+    venue_coords = _coords_from_googlecoords((mi_data.get("stadium") or {}).get("googlecoords"))
+    if venue_coords is not None and away_coords is not None:
+        out["travel_km"] = round(_haversine_km(away_coords, venue_coords), 1)
+    if isinstance(venue_altitude_m, (int, float)) and not isinstance(venue_altitude_m, bool):
+        out["altitude_m"] = round(float(venue_altitude_m), 1)
+    if isinstance(away_altitude_m, (int, float)) and not isinstance(away_altitude_m, bool):
+        out["away_home_altitude_m"] = round(float(away_altitude_m), 1)
+    if isinstance(forecast, dict):
+        wind = forecast.get("windKph")
+        if isinstance(wind, (int, float)) and not isinstance(wind, bool):
+            out["wind_kmh"] = round(float(wind), 1)
+        precip = forecast.get("precipMm")
+        has_precip = isinstance(precip, (int, float)) and not isinstance(precip, bool)
+        if has_precip:
+            out["precip_mm"] = round(float(precip), 2)
+        temp = forecast.get("tempC")
+        has_temp = isinstance(temp, (int, float)) and not isinstance(temp, bool)
+        if has_temp:
+            out["temp_c"] = round(float(temp), 1)
+        if has_precip and has_temp and float(temp) <= 0.0 and float(precip) > 0:
+            out["weather_code"] = "snow"
+        elif has_precip and float(precip) > _ADVERSE_PRECIP_MM:
+            out["weather_code"] = "heavy rain"
+    return out or None
+
+
+def _safe(fn, *args, **kwargs):
+    """Run one of the new WS6 parsers and return None if it raises, so a parser
+    bug on one fixture can never null that fixture's odds / other stats blocks."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - isolation is the point
+        print(f"[enrich] WARN {getattr(fn, '__name__', 'parser')} failed: {type(exc).__name__}: {exc}",
+              flush=True)
+        return None
 
 
 def _fetch_fixture_detail(
@@ -3426,6 +4579,7 @@ def _fetch_fixture_detail(
     kickoff_utc: Optional[str] = None,
     home: str = "",
     away: str = "",
+    forecast: Optional[dict] = None,
 ) -> dict:
     """
     Fetch markets + stats for one fixture via anonymous plain HTTP.
@@ -3436,6 +4590,10 @@ def _fetch_fixture_detail(
     home/away are used ONLY for the optional, dormant Apify reliability fallback
     (tools/fetch_apify_stats.py) — a no-op unless APIFY_TOKEN is set. gismo stays
     the primary source; Apify only fills H2H/standings when gismo returned null.
+
+    `forecast` is this fixture's match-day weather block from the gated
+    ORACLE_FETCH_WEATHER table (None when the gate is off) — folded into
+    stats.conditions so the engine's bad-weather totals vote can read it.
     """
     mid = event_id.rsplit(":", 1)[-1]
     # Validate mid is numeric-only before using it in Gismo URL paths to prevent path traversal
@@ -3563,7 +4721,24 @@ def _fetch_fixture_detail(
         except ValueError:
             kickoff_uts = None
     fixtures_data = _gismo_doc(f"stats_season_fixtures/{season_id}") if season_id else None
-    congestion = _parse_rest_congestion(fixtures_data, home_id, away_id, kickoff_uts)
+    current_tid: Optional[int] = None
+    if mi_data:
+        _raw_tid = (mi_data.get("match") or {}).get("_tid")
+        current_tid = int(_raw_tid) if isinstance(_raw_tid, (int, float)) and not isinstance(_raw_tid, bool) else None
+    # WS6 D7: team-level next matches across ALL competitions (the season doc only
+    # holds this season's tournaments). One small call per side, uid-keyed.
+    next_matches: dict[str, tuple] = {}
+    if kickoff_uts:
+        for _side, _uid in (("home", home_uid), ("away", away_uid)):
+            if _uid:
+                _time.sleep(_SB_PACE)
+                _nx = _gismo_doc(f"stats_team_nextx/{_uid}/5")
+                if isinstance(_nx, dict) and _nx.get("matches"):
+                    next_matches[_side] = (_nx, _uid)
+    congestion = _safe(
+        _parse_rest_congestion, fixtures_data, home_id, away_id, kickoff_uts, current_tid,
+        own_match_id=int(mid), next_matches=next_matches or None,
+    )
 
     # 9. Pre-match facts (match_funfacts) — additive, best-effort "commentary" subtab.
     _time.sleep(_SB_PACE)
@@ -3578,6 +4753,13 @@ def _fetch_fixture_detail(
     possession_value = _parse_possession_value(
         uts_data, home_id, away_id, home_uid, away_uid
     )
+
+    # 10b. [WS6 D4] League baselines — the inline `league.totals` block of the
+    # season over/under doc (already fetched at step 7) is the primary source
+    # (goals + over rates); the finished-fixture scan of stats_season_fixtures
+    # (step 8) fills BTTS and any gaps, and the corner/card averages are
+    # matches-weighted over every team in uniqueteamstats (step 10).
+    league = _safe(_parse_league_baselines, ou_data, fixtures_data, uts_data, current_tid)
 
     # 11. Recent-form corners (last 5 matches per team), recency complement to #10.
     # [2026-09-09] _lastx_doc_for: uid-first fetch + ownership validation — the
@@ -3628,6 +4810,15 @@ def _fetch_fixture_detail(
         recent_matches["home"] = h_rm
     if a_rm:
         recent_matches["away"] = a_rm
+    # 11b3. [2026-10-17 WS8] Matches 6-30 of the SAME lastx docs, kept as
+    # per-match corner counts (previously thrown away) for the Recent10 group.
+    recent_matches_long: dict[str, list] = {}
+    h_rml = _parse_recent_match_details_long(home_lastx)
+    a_rml = _parse_recent_match_details_long(away_lastx)
+    if h_rml:
+        recent_matches_long["home"] = h_rml
+    if a_rml:
+        recent_matches_long["away"] = a_rml
 
     # 11c. Scoring & Conceding profile (stats_season_teamscoringconceding) — the
     # richest pre-match goals subtab: BTTS rate, failed-to-score rate, half-time
@@ -3635,18 +4826,25 @@ def _fetch_fixture_detail(
     # live 2026-06-25). home team's "home" venue split + away team's "away" split
     # are the relevant priors for this fixture's matchup.
     scoring_conceding: dict[str, dict] = {}
+    season_halves: dict[str, dict] = {}
     if season_id and home_uid:
         _time.sleep(_SB_PACE)
         h_scyc = _gismo_doc(f"stats_season_teamscoringconceding/{season_id}/{home_uid}/10")
         parsed = _parse_scoring_conceding(h_scyc, "home")
         if parsed:
             scoring_conceding["home"] = parsed
+        halves = _safe(_parse_season_halves, h_scyc)
+        if halves:
+            season_halves["home"] = halves
     if season_id and away_uid:
         _time.sleep(_SB_PACE)
         a_scyc = _gismo_doc(f"stats_season_teamscoringconceding/{season_id}/{away_uid}/10")
         parsed = _parse_scoring_conceding(a_scyc, "away")
         if parsed:
             scoring_conceding["away"] = parsed
+        halves = _safe(_parse_season_halves, a_scyc)
+        if halves:
+            season_halves["away"] = halves
 
     # 12. Disciplinary (cards/fouls) — stats_season_teamdisciplinary/{seasonid}/{uid}.
     # Marginal goals signal (referee/foul proxy). uid-keyed like overunder/h2h.
@@ -3669,13 +4867,13 @@ def _fetch_fixture_detail(
     if season_id and home_uid:
         _time.sleep(_SB_PACE)
         h_ph = _gismo_doc(f"stats_season_teampositionhistory/{season_id}/{home_uid}")
-        parsed = _parse_position_history(h_ph)
+        parsed = _safe(_parse_position_history, h_ph, home_uid)
         if parsed:
             position_history["home"] = parsed
     if season_id and away_uid:
         _time.sleep(_SB_PACE)
         a_ph = _gismo_doc(f"stats_season_teampositionhistory/{season_id}/{away_uid}")
-        parsed = _parse_position_history(a_ph)
+        parsed = _safe(_parse_position_history, a_ph, away_uid)
         if parsed:
             position_history["away"] = parsed
 
@@ -3743,18 +4941,29 @@ def _fetch_fixture_detail(
     # stats_team_info/{uid} (live-probed confirmed no-auth endpoint, Real
     # Sociedad uid 2824). Covers the jerseys + stadium + staff/managers tables.
     team_profiles: dict[str, dict] = {}
+    # [WS6] Manager tenure for the Context `new_manager` signal. The engine and
+    # verifier read it from `stats.teamInfo.<side>.manager_days`; the same value
+    # also rides on `teamProfiles.<side>` next to the manager's name.
+    team_info: dict[str, dict] = {}
+    home_ti_doc = away_ti_doc = None
     if home_uid:
         _time.sleep(_SB_PACE)
         h_ti = _gismo_doc(f"stats_team_info/{home_uid}")
-        parsed = _parse_team_profile(h_ti)
+        home_ti_doc = h_ti
+        parsed = _parse_team_profile(h_ti, kickoff_uts)
         if parsed:
             team_profiles["home"] = parsed
+            if "manager_days" in parsed:
+                team_info["home"] = {"manager_days": parsed["manager_days"]}
     if away_uid:
         _time.sleep(_SB_PACE)
         a_ti = _gismo_doc(f"stats_team_info/{away_uid}")
-        parsed = _parse_team_profile(a_ti)
+        away_ti_doc = a_ti
+        parsed = _parse_team_profile(a_ti, kickoff_uts)
         if parsed:
             team_profiles["away"] = parsed
+            if "manager_days" in parsed:
+                team_info["away"] = {"manager_days": parsed["manager_days"]}
 
     # 20. [B-0 2026-09-04] Match-level complex stats — stats_match_stats/{mid}.
     # Only populated post-live (pre-match fixtures return nothing); best-effort.
@@ -3795,6 +5004,51 @@ def _fetch_fixture_detail(
         ])
         injurylist["away"] = _parse_injuries(inj_data2)
 
+    # 23. [WS6 D6] Availability — league injury list (cached per season), the
+    # usual XI + formation (stats_team_averagesquad/{uid}), and the confirmed XI
+    # (match_squads/{mid}). Merged into stats.availability; keyPlayerPresent is
+    # the event-level flag the Context family reads.
+    season_injuries: Optional[dict] = None
+    if season_id:
+        _time.sleep(_SB_PACE)
+        season_injuries = _gismo_doc(f"stats_season_injuries/{season_id}")
+    avg_squads: dict[str, dict] = {}
+    for side, uid in (("home", home_uid), ("away", away_uid)):
+        if uid:
+            _time.sleep(_SB_PACE)
+            parsed = _safe(_parse_average_squad, _gismo_doc(f"stats_team_averagesquad/{uid}"))
+            if parsed:
+                avg_squads[side] = parsed
+    squads_doc: Optional[dict] = None
+    if mi_data:
+        _time.sleep(_SB_PACE)
+        squads_doc = _safe(_parse_match_squads, _gismo_doc(f"match_squads/{mid}"))
+    availability = _safe(
+        _parse_availability,
+        season_injuries, squads_doc, avg_squads, top_goals, home_uid, away_uid, kickoff_uts,
+    )
+
+    # 23b. [WS6 D8] Match conditions — referee + weather codes, pitch condition,
+    # temperature, wind from match_info, plus travel distance from the venue to
+    # the away team's own home stadium (both googlecoords from gismo stadium
+    # objects) and the two stadium elevations (Open-Meteo, cached per venue).
+    # The optional match-day forecast (gated ORACLE_FETCH_WEATHER) adds wind_kmh
+    # and the derived weather_code for the totals screens' bad-weather vote.
+    away_coords = _coords_from_googlecoords(
+        ((away_ti_doc or {}).get("stadium") or {}).get("googlecoords")
+    )
+    venue_coords = _coords_from_googlecoords(
+        ((mi_data or {}).get("stadium") or {}).get("googlecoords")
+    )
+    conditions = _safe(
+        _parse_conditions,
+        mi_data,
+        away_coords,
+        venue_altitude_m=_elevation_m(venue_coords),
+        away_altitude_m=_elevation_m(away_coords),
+        forecast=forecast,
+    )
+
     # [2026-09-09 granular-fetch telemetry] Stamp WHICH granular families
     # resolved for THIS fixture into statscoverage — the report/data-health can
     # then show honest per-fixture coverage instead of silent absence (the
@@ -3810,6 +5064,11 @@ def _fetch_fixture_detail(
         "topGoals": bool(top_goals),
         "goalMinutes": bool(goal_minutes),
         "injuries": bool(injurylist),
+        "league": bool(league),
+        "availability": bool(availability),
+        "conditions": bool(conditions),
+        "seasonHalves": bool(season_halves),
+        "teamInfo": bool(team_info),
     }
     try:
         statscoverage = statscoverage or {}
@@ -3846,6 +5105,8 @@ def _fetch_fixture_detail(
         stats["recentGoals"] = recent_goals
     if recent_matches:
         stats["recentMatchDetails"] = recent_matches
+    if recent_matches_long:
+        stats["recentMatchDetails_long"] = recent_matches_long
     if scoring_conceding:
         stats["scoringConceding"] = scoring_conceding
     if disciplinary:
@@ -3870,6 +5131,16 @@ def _fetch_fixture_detail(
         stats["goalMinutes"] = goal_minutes
     if injurylist:
         stats["injuries"] = injurylist
+    if season_halves:
+        stats["seasonHalves"] = season_halves
+    if team_info:
+        stats["teamInfo"] = team_info
+    if league:
+        stats["league"] = league
+    if availability:
+        stats["availability"] = availability
+    if conditions:
+        stats["conditions"] = conditions
 
     return {
         "odds": odds,
@@ -3974,7 +5245,13 @@ def enrich_sportybet_events(
             }
         try:
             detail = _fetch_fixture_detail(
-                eid, ev.get("kickoff_utc"), ev.get("home", ""), ev.get("away", "")
+                eid, ev.get("kickoff_utc"), ev.get("home", ""), ev.get("away", ""),
+                forecast=weather,
+            )
+            # WS6 D6: fold the gismo availability into the event-level block the
+            # engine reads (the external table stays the fallback).
+            availability = _merge_event_availability(
+                availability, ((detail.get("stats") or {}).get("availability"))
             )
             return {
                 **ev, **detail, "xg": xg, "availability": availability,
@@ -4010,11 +5287,13 @@ def enrich_sportybet_events(
     # kill meant the graceful stop could never fire (observed: "timed out after
     # 1500000ms", acquired:0, no lake write). Keep this < that kill.
     try:
-        ENRICH_BUDGET_SEC = max(
-            60, int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1200"))
-        )
+        _raw_budget = int(os.environ.get("ORACLE_ENRICH_BUDGET_SEC", "1200"))
     except ValueError:
-        ENRICH_BUDGET_SEC = 1200
+        _raw_budget = 1200
+    # [2026-10-19 PR E] `0` means UNBOUNDED, the same convention as
+    # `budget_sec=0`; the old `max(60, ...)` silently turned it into a 60-second
+    # pass (observed: 1 of 964 fixtures enriched, then the daily aborted).
+    ENRICH_BUDGET_SEC = float("inf") if _raw_budget <= 0 else max(60, _raw_budget)
     if budget_sec is not None:
         # [2026-10-12] budget_sec <= 0 = unbounded (the --enrich-missing
         # default): the pass runs to completion and only WATCHDOG_SILENCE

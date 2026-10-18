@@ -84,6 +84,8 @@ more infrastructure than a host that already works.
    `SportyBetStats` in `packages/runtime/src/selectFixtures.ts`. Update
    `workflows/scrape_fixtures.md`'s endpoint table.
 
+7. **Definition of done.** Rule: a new field is not done until it has a contract/data_ledger.json entry and a consumer. Save the raw response under `tools/fixtures/gismo/` and list every new raw field in `tools/test_gismo_raw_fields.py` (`PARSED_RAW_FIELDS`, or `IGNORED_RAW_FIELDS` with a one-line reason).
+
 ## Confirmed findings (2026-06-23, do not re-probe — reuse directly)
 
 - No `xG` field exists in SportyBet/Sportradar's **gismo** API — re-verified
@@ -176,3 +178,13 @@ more infrastructure than a host that already works.
   separate rate-limited h2h.ts external-API module," which it never actually
   touched) — now reconnected. See `packages/engine/src/marketsV3/
   analyzeFixtureMarkets.ts`'s `V3AllMarketsInput.h2hOversRate` doc comment.
+
+## Confirmed findings (2026-10-16 WS6, do not re-probe — reuse directly)
+
+- `stats_team_info/{uid}` `manager.membersince.uts` is the manager's appointment date (the ONLY working tenure source: `match_info.manager.<side>` has no `membersince`, and `stats_uniqueteam_seasonofficials/{season}/{uid}` returns an unrelated season doc).
+- `stats_team_nextx/{uid}/5` lists the team's next matches across ALL competitions (`_tid`, top-level `tournaments` name map) — `stats_season_fixtures` only covers the one season umbrella. `stats_formtable/{season}` was not needed.
+- `stats_season_overunder/{season}` carries a top-level `league` object (`totals/home/away`) inline — the `.../league` sub-path returns an exception. `league.totals.matches` can cover a SUBSET of `stats_season_fixtures` (season 142776: 36 league-phase matches of 116 finished across three tournaments), so any rate computed from the fixtures doc must use the same tournament sample.
+- Leagues without half-time scores (El Salvador Liga de Ascenso, season 145948) return `goalsscoredfirsthalf`, `scoringathalftime`, band averages as stored ZEROS beside non-zero goals, and have no `goalsbyminutes` key: treat as "not recorded".
+- `stats_season_injuries/{season}` is `[]` for small leagues; a non-empty list covers the whole league and a team with no rows is "nobody reported". `status.end.uts` is the expected return.
+- `stats_season_fixtures` rows have `inlivescore: true` on every row, finished or not: do not use it as a finished flag.
+- Understat `GET https://understat.com/getLeagueData/{slug}/{season}` with `X-Requested-With: XMLHttpRequest` returns gzip JSON `{teams, players, dates}` over plain HTTP (no Playwright): per-team `history[]` with `xG, xGA, npxG, npxGA, ppda{att,def}, ppda_allowed{att,def}, deep, deep_allowed`.

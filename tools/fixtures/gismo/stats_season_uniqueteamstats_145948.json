@@ -1,0 +1,202 @@
+{
+  "stats": {
+    "uniqueteams": {
+      "574741": {
+        "uniqueteam": {
+          "_doc": "uniqueteam",
+          "_id": 574741,
+          "_rcid": 393,
+          "_sid": 1,
+          "name": "Neo Pipil San Juan Nonualco",
+          "mediumname": "Neo Pipil San Juan Nonualco",
+          "suffix": null,
+          "abbr": "NEO",
+          "nickname": null,
+          "teamtypeid": 0,
+          "iscountry": false,
+          "sex": "m",
+          "haslogo": false,
+          "founded": null,
+          "website": null
+        },
+        "matches": {
+          "average": 1,
+          "total": 5,
+          "matches": 5
+        },
+        "shots_on_goal": {
+          "average": 3.2,
+          "total": 16,
+          "matches": 5
+        },
+        "shots_off_goal": {
+          "average": 5.8,
+          "total": 29,
+          "matches": 5
+        },
+        "corner_kicks": {
+          "average": 4.2,
+          "total": 21,
+          "matches": 5
+        },
+        "shots_blocked": {
+          "average": 1.6,
+          "total": 8,
+          "matches": 5
+        },
+        "cards_given": {
+          "average": 1.8,
+          "total": 9,
+          "matches": 5
+        },
+        "freekicks": {
+          "average": 13,
+          "total": 65,
+          "matches": 5
+        },
+        "offside": {
+          "average": 1.2,
+          "total": 6,
+          "matches": 5
+        },
+        "shots_hit_woodwork": {
+          "average": 0.4,
+          "total": 2,
+          "matches": 5
+        },
+        "yellow_cards": {
+          "average": 1.8,
+          "total": 9,
+          "matches": 5
+        },
+        "red_cards": {
+          "average": 0,
+          "total": 0,
+          "matches": 5
+        },
+        "goals_scored": {
+          "average": 0.6,
+          "total": 3,
+          "matches": 5
+        },
+        "goals_conceded": {
+          "average": 2,
+          "total": 10,
+          "matches": 5
+        },
+        "yellowred_cards": {
+          "average": 0,
+          "total": 0,
+          "matches": 5
+        },
+        "penalty_success_count": {
+          "total": "0"
+        },
+        "penalty_fail_count": {
+          "total": "2"
+        },
+        "clean_sheet": {
+          "total": "2"
+        }
+      },
+      "1386464": {
+        "uniqueteam": {
+          "_doc": "uniqueteam",
+          "_id": 1386464,
+          "_rcid": 367,
+          "_sid": 1,
+          "name": "CD Sal Y Mar",
+          "mediumname": "CD Sal Y Mar",
+          "suffix": null,
+          "abbr": "SAL",
+          "nickname": null,
+          "teamtypeid": 0,
+          "iscountry": false,
+          "sex": "m",
+          "haslogo": false,
+          "founded": null,
+          "website": null
+        },
+        "matches": {
+          "average": 1,
+          "total": 6,
+          "matches": 6
+        },
+        "shots_on_goal": {
+          "average": 6.17,
+          "total": 37,
+          "matches": 6
+        },
+        "shots_off_goal": {
+          "average": 7,
+          "total": 42,
+          "matches": 6
+        },
+        "corner_kicks": {
+          "average": 5.83,
+          "total": 35,
+          "matches": 6
+        },
+        "shots_blocked": {
+          "average": 2,
+          "total": 12,
+          "matches": 6
+        },
+        "cards_given": {
+          "average": 1.33,
+          "total": 8,
+          "matches": 6
+        },
+        "freekicks": {
+          "average": 14.17,
+          "total": 85,
+          "matches": 6
+        },
+        "offside": {
+          "average": 4.17,
+          "total": 25,
+          "matches": 6
+        },
+        "shots_hit_woodwork": {
+          "average": 0.33,
+          "total": 2,
+          "matches": 6
+        },
+        "yellow_cards": {
+          "average": 1.17,
+          "total": 7,
+          "matches": 6
+        },
+        "red_cards": {
+          "average": 0.17,
+          "total": 1,
+          "matches": 6
+        },
+        "goals_scored": {
+          "average": 2,
+          "total": 12,
+          "matches": 6
+        },
+        "goals_conceded": {
+          "average": 0.67,
+          "total": 4,
+          "matches": 6
+        },
+        "yellowred_cards": {
+          "average": 0,
+          "total": 0,
+          "matches": 6
+        },
+        "penalty_success_count": {
+          "total": "0"
+        },
+        "penalty_fail_count": {
+          "total": "1"
+        },
+        "clean_sheet": {
+          "total": "2"
+        }
+      }
+    }
+  }
+}

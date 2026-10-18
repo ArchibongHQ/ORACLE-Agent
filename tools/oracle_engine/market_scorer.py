@@ -20,7 +20,7 @@ import sys
 import numpy as np
 
 from .directive import METHOD_PARAMS
-from .source_families import RECENT, RESULTS_ONLY, SEASON, num, recent_rows
+from .source_families import RECENT, RESULTS_ONLY, SEASON, independent_sources, num, recent_rows
 from .source_families import scored_rate as _scored_rate
 from .source_families import season_recent_gap as _season_recent_gap
 
@@ -1012,7 +1012,10 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
                     if rate is not None:
                         pc = (1 - _BLEND) * pc + _BLEND * (rate if words[0] == "Over" else 1 - rate)
                 per[k], wts[k] = (pc, w, q), fams[k]["w"]
-            if sum(1 for k in per if wts[k] > 0 and k not in display_only) < _GATES["candidate_min_applicable"]:
+            # §23.12 (E1): SeasonVenue shares Season's data source (the league
+            # table), so the two count as ONE applicable source here.
+            if independent_sources(k for k in per if wts[k] > 0
+                                   and k not in display_only) < _GATES["candidate_min_applicable"]:
                 continue
         voting = [k for k in per if wts[k] > 0 and k not in display_only]
         wsum = sum(wts[k] for k in voting)

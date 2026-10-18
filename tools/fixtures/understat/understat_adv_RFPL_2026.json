@@ -1,0 +1,184 @@
+{
+  "Spartak Moscow": [
+    {
+      "h_a": "h",
+      "date": "2026-07-25 17:45:00",
+      "xG": 3.12371,
+      "xGA": 0.409375,
+      "npxG": 3.12371,
+      "npxGA": 0.409375,
+      "ppda": {
+        "att": 208,
+        "def": 27
+      },
+      "ppda_allowed": {
+        "att": 243,
+        "def": 18
+      },
+      "deep": 27,
+      "deep_allowed": 2
+    },
+    {
+      "h_a": "a",
+      "date": "2026-08-02 17:30:00",
+      "xG": 1.04462,
+      "xGA": 0.856164,
+      "npxG": 1.04462,
+      "npxGA": 0.101889,
+      "ppda": {
+        "att": 97,
+        "def": 32
+      },
+      "ppda_allowed": {
+        "att": 327,
+        "def": 15
+      },
+      "deep": 9,
+      "deep_allowed": 1
+    },
+    {
+      "h_a": "h",
+      "date": "2026-08-09 17:30:00",
+      "xG": 1.79022,
+      "xGA": 1.23661,
+      "npxG": 1.79022,
+      "npxGA": 1.23661,
+      "ppda": {
+        "att": 134,
+        "def": 21
+      },
+      "ppda_allowed": {
+        "att": 255,
+        "def": 27
+      },
+      "deep": 11,
+      "deep_allowed": 11
+    },
+    {
+      "h_a": "a",
+      "date": "2026-08-16 16:30:00",
+      "xG": 0.935597,
+      "xGA": 0.56059,
+      "npxG": 0.935597,
+      "npxGA": 0.56059,
+      "ppda": {
+        "att": 85,
+        "def": 17
+      },
+      "ppda_allowed": {
+        "att": 294,
+        "def": 22
+      },
+      "deep": 3,
+      "deep_allowed": 7
+    },
+    {
+      "h_a": "h",
+      "date": "2026-08-23 17:00:00",
+      "xG": 0.807468,
+      "xGA": 0.558674,
+      "npxG": 0.807468,
+      "npxGA": 0.558674,
+      "ppda": {
+        "att": 300,
+        "def": 23
+      },
+      "ppda_allowed": {
+        "att": 174,
+        "def": 24
+      },
+      "deep": 2,
+      "deep_allowed": 8
+    },
+    {
+      "h_a": "h",
+      "date": "2026-08-30 14:30:00",
+      "xG": 1.80962,
+      "xGA": 0.400123,
+      "npxG": 1.05535,
+      "npxGA": 0.400123,
+      "ppda": {
+        "att": 68,
+        "def": 20
+      },
+      "ppda_allowed": {
+        "att": 311,
+        "def": 35
+      },
+      "deep": 11,
+      "deep_allowed": 4
+    },
+    {
+      "h_a": "a",
+      "date": "2026-09-06 15:30:00",
+      "xG": 1.07555,
+      "xGA": 1.77084,
+      "npxG": 1.07555,
+      "npxGA": 1.77084,
+      "ppda": {
+        "att": 178,
+        "def": 12
+      },
+      "ppda_allowed": {
+        "att": 349,
+        "def": 28
+      },
+      "deep": 4,
+      "deep_allowed": 8
+    },
+    {
+      "h_a": "h",
+      "date": "2026-09-13 14:00:00",
+      "xG": 2.84067,
+      "xGA": 0.287997,
+      "npxG": 2.08639,
+      "npxGA": 0.287997,
+      "ppda": {
+        "att": 129,
+        "def": 21
+      },
+      "ppda_allowed": {
+        "att": 282,
+        "def": 31
+      },
+      "deep": 6,
+      "deep_allowed": 4
+    },
+    {
+      "h_a": "h",
+      "date": "2026-09-16 15:30:00",
+      "xG": 2.06745,
+      "xGA": 0.0841759,
+      "npxG": 2.06745,
+      "npxGA": 0.0841759,
+      "ppda": {
+        "att": 85,
+        "def": 18
+      },
+      "ppda_allowed": {
+        "att": 336,
+        "def": 23
+      },
+      "deep": 8,
+      "deep_allowed": 1
+    },
+    {
+      "h_a": "a",
+      "date": "2026-10-10 14:30:00",
+      "xG": 0.457821,
+      "xGA": 2.37221,
+      "npxG": 0.457821,
+      "npxGA": 2.37221,
+      "ppda": {
+        "att": 213,
+        "def": 23
+      },
+      "ppda_allowed": {
+        "att": 149,
+        "def": 21
+      },
+      "deep": 2,
+      "deep_allowed": 12
+    }
+  ]
+}

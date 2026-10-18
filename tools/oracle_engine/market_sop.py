@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .directive import METHOD_PARAMS
-from .source_families import h2h_orient, num, recent_rows
+from .source_families import conditions_under_vote, h2h_orient, num, recent_rows, stats_of
 
 LOW_SCORING = "LOW_SCORING"
 CONSISTENCY = "CONSISTENCY"
@@ -57,6 +57,77 @@ def _home_away(ev: dict) -> tuple[list, list]:
         return list(recent_rows(ev, "home"))[:5], list(recent_rows(ev, "away"))[:5]
     except (AttributeError, TypeError):
         return [], []
+
+
+def _season_cfg() -> tuple[bool, float]:
+    """§23.12 (E2) ``(enabled, min_matches)`` for the season scoring block."""
+    cfg = _sop()
+    enabled = bool(cfg.get("season_rates", True))
+    try:
+        need = float(cfg.get("season_rates_min_matches", 5))
+    except (TypeError, ValueError):
+        need = 5.0
+    return enabled, need
+
+
+def _side_season_block(ev: dict, side: str) -> dict | None:
+    """The side's D3 season scoring/conceding block for its own venue.
+
+    D3 stores ``stats.scoringConceding.<side>`` with ``total`` / ``home`` /
+    ``away`` sub-blocks. The home side reads its ``home`` block, the away side
+    its ``away`` block. The flat pre-D3 shape (historical 10-13..10-15
+    sidecars) is IGNORED, so those replays keep their old verdicts."""
+    try:
+        blk = (stats_of(ev).get("scoringConceding") or {}).get(side) or {}
+    except (AttributeError, TypeError):
+        return None
+    if not isinstance(blk, dict):
+        return None
+    venue = "home" if side == "home" else "away"
+    sub = blk.get(venue)
+    return dict(sub) if isinstance(sub, dict) else None
+
+
+def season_rates(ev: dict, side: str) -> tuple[float | None, float | None, float] | None:
+    """§23.12 (E2) ``(scored_rate, concede_rate, n)`` from the season block, or None.
+
+    The season block is the same quantity the recent rows measure, so its
+    ``failed_to_score_rate`` maps to a scored rate (``1 - fts``) and its
+    ``clean_sheet_rate`` to a concede rate (``1 - cs``), letting each screen
+    apply its OWN existing bar to the extra evidence. None when the block is
+    absent, disabled, or its sample is below ``season_rates_min_matches``."""
+    enabled, need = _season_cfg()
+    if not enabled:
+        return None
+    blk = _side_season_block(ev, side)
+    if not blk:
+        return None
+    n = num(blk.get("matches"))
+    if n is None or n < need:
+        return None
+    fts, cs = num(blk.get("failed_to_score_rate")), num(blk.get("clean_sheet_rate"))
+    scored = None if fts is None else 1.0 - fts
+    conceded = None if cs is None else 1.0 - cs
+    if scored is None and conceded is None:
+        return None
+    return scored, conceded, n
+
+
+def _pool(recent_rate: float | None, recent_n: int, season: float | None, season_n: float) -> float | None:
+    """Pool a recent rate with the season evidence (same bar as the caller's).
+
+    The scoringConceding block is a last-10 window (``/10``) that already
+    CONTAINS the ``recent_n`` recent rows, so the season rate is weighted by its
+    matches beyond them, ``max(season_n - recent_n, 0)`` — a 10-match block adds
+    5 new matches to a 5-row window, a 5-match block adds nothing."""
+    if season is None:
+        return recent_rate
+    extra = max(float(season_n) - recent_n, 0.0)
+    if recent_rate is None:
+        return season if extra > 0 else None
+    if extra <= 0:
+        return recent_rate
+    return (recent_rate * recent_n + season * extra) / (recent_n + extra)
 
 
 def _short(ev: dict) -> bool:
@@ -222,7 +293,11 @@ def _rule_match_over(ev: dict) -> str:
 
 
 def _rule_under(ev: dict) -> str:
-    """``ou_u35`` / ``ou_u45``: §4.10 rule 4 (false-unders guard)."""
+    """``ou_u35`` / ``ou_u45``: §4.10 rule 4 (false-unders guard).
+
+    §23.12 (E9): the bad-weather vote (``conditions_under_vote``) never changes
+    this verdict (no na/fail is converted); ``screen`` only records it in the
+    detail as a supporting vote for the analyst and the report."""
     if _short(ev):
         return "na"
     cfg = _gc_cfg()
@@ -233,7 +308,14 @@ def _rule_under(ev: dict) -> str:
 
 
 def _rule_team_over05(ev: dict, market_id: str) -> str:
-    """``tth_o05`` / ``tta_o05``: backed scored ≥4/5 AND opp clean ≤2/5."""
+    """``tth_o05`` / ``tta_o05``: backed scored ≥4/5 AND opp clean ≤2/5.
+
+    §23.12 (E2): the side's season block is then pooled in on each side of the
+    same bar (backed scored, opponent clean). The bars are RATES over the
+    5-match window (``need / window_n``, ``max_clean / window_n``), so a 4-row
+    side is not held to 4/4 = 1.0 and more evidence cannot turn a pass that the
+    rows support into a fail by a moving bar. The season evidence can only
+    tighten the screen."""
     if _short(ev):
         return "na"
     cfg = (_sop().get("team_over05") or {})
@@ -247,15 +329,24 @@ def _rule_team_over05(ev: dict, market_id: str) -> str:
         max_clean = 2
     rh, ra = _home_away(ev)
     if market_id == "tth_o05":
-        backed, opp = rh, ra
+        backed, opp, back_side, opp_side = rh, ra, "home", "away"
     elif market_id == "tta_o05":
-        backed, opp = ra, rh
+        backed, opp, back_side, opp_side = ra, rh, "away", "home"
     else:
         return "na"
     if _scored(backed, 1) < need:
         return "fail"
     if _clean(opp) > max_clean:
         return "fail"
+    win = _gc_cfg()["window_n"]
+    s_back, s_opp = season_rates(ev, back_side), season_rates(ev, opp_side)
+    if s_back is not None and s_back[0] is not None and backed:
+        if _pool(_scored(backed, 1) / len(backed), len(backed), s_back[0], s_back[2]) < need / win:
+            return "fail"
+    if s_opp is not None and s_opp[1] is not None and opp:
+        clean_season = 1.0 - s_opp[1]
+        if _pool(_clean(opp) / len(opp), len(opp), clean_season, s_opp[2]) > max_clean / win:
+            return "fail"
     return "pass"
 
 
@@ -318,7 +409,12 @@ def _rule_or_over(ev: dict, market_id: str, fairs: dict | None) -> str:
 
 
 def _rule_btts(ev: dict) -> str:
-    """``btts_yes``: both score ≥0.6 AND both concede ≥0.6."""
+    """``btts_yes``: both score ≥0.6 AND both concede ≥0.6.
+
+    §23.12 (E2): each side's season block is then added as extra evidence on
+    both the scored and the conceded leg (same bars, sample-weighted pool). The
+    season evidence can only TIGHTEN the screen: a leg the recent rows fail
+    stays failed (same convention as ``_rule_team_over05``)."""
     if _short(ev):
         return "na"
     cfg = (_sop().get("btts") or {})
@@ -331,13 +427,21 @@ def _rule_btts(ev: dict) -> str:
     except (TypeError, ValueError):
         cmin = 0.6
     rh, ra = _home_away(ev)
-    for fn, bar in ((_scored_rate, smin), (_concede_rate, cmin)):
-        for rows in (rh, ra):
-            rate = fn(rows)
-            if rate is None:
-                return "na"
-            if rate < bar:
-                return "fail"
+    for side, rows in (("home", rh), ("away", ra)):
+        if not rows:
+            return "na"
+        sr, cr = _scored_rate(rows), _concede_rate(rows)
+        if sr is None or cr is None:
+            return "na"
+        if sr < smin or cr < cmin:
+            return "fail"
+        season = season_rates(ev, side)
+        if season is not None:
+            s_scored, s_conceded, s_n = season
+            sr = _pool(sr, len(rows), s_scored, s_n)
+            cr = _pool(cr, len(rows), s_conceded, s_n)
+        if sr < smin or cr < cmin:
+            return "fail"
     return "pass"
 
 
@@ -609,6 +713,8 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
         _apply(_rule_match_over(ev), CONSISTENCY)
     elif mid in ("ou_u35", "ou_u45"):
         _apply(_rule_under(ev), SLUMP)
+        if conditions_under_vote(ev):          # §23.12 (E9) supporting vote, shown
+            detail["conditions_under_vote"] = True
     elif mid in ("tth_o05", "tta_o05"):
         _apply(_rule_team_over05(ev, mid), TEAM_BLANKS)
     elif mid == "tth_o15":

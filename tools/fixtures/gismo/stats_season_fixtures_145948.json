@@ -1,0 +1,507 @@
+{
+  "name": "Liga de Ascenso 26/27",
+  "currentseasonid": 145948,
+  "matches": [
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 75199886,
+      "_sid": 1,
+      "_rcid": 367,
+      "_tid": 196642,
+      "_utid": 39173,
+      "round": 10,
+      "week": 40,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 31903582,
+          "_sid": 1,
+          "uid": 574741,
+          "virtual": false,
+          "name": "Neo Pipil San Juan Nonualco",
+          "mediumname": "Neo Pipil San Juan Nonualco",
+          "abbr": "NEO",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 34676380,
+          "_sid": 1,
+          "uid": 1326938,
+          "virtual": false,
+          "name": "AD Tenancingo",
+          "mediumname": "AD Tenancingo",
+          "abbr": "TEN",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 0,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 1,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 1,
+        "away": 0,
+        "period": "nt",
+        "winner": "home"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "21:00",
+        "date": "01/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1790888400
+      },
+      "numberofperiods": 2,
+      "_seasonid": 145948,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 10,
+        "name": 10
+      }
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 75259318,
+      "_sid": 1,
+      "_rcid": 367,
+      "_tid": 196642,
+      "_utid": 39173,
+      "round": 11,
+      "week": 40,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 34676308,
+          "_sid": 1,
+          "uid": 1386458,
+          "virtual": false,
+          "name": "Orion FC",
+          "mediumname": "Orion FC",
+          "abbr": "ORI",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 34676312,
+          "_sid": 1,
+          "uid": 1386464,
+          "virtual": false,
+          "name": "CD Sal Y Mar",
+          "mediumname": "CD Sal Y Mar",
+          "abbr": "SAL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 0,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 1,
+          "away": 3
+        }
+      },
+      "result": {
+        "home": 1,
+        "away": 3,
+        "period": "nt",
+        "winner": "away"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "14:30",
+        "date": "02/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1790951400
+      },
+      "numberofperiods": 2,
+      "_seasonid": 145948,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 11,
+        "name": 11
+      }
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 75311426,
+      "_sid": 1,
+      "_rcid": 367,
+      "_tid": 196642,
+      "_utid": 39173,
+      "round": 11,
+      "week": 40,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 34676378,
+          "_sid": 1,
+          "uid": 1386474,
+          "virtual": false,
+          "name": "AD Sesa",
+          "mediumname": "AD Sesa",
+          "abbr": "SES",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 31903582,
+          "_sid": 1,
+          "uid": 574741,
+          "virtual": false,
+          "name": "Neo Pipil San Juan Nonualco",
+          "mediumname": "Neo Pipil San Juan Nonualco",
+          "abbr": "NEO",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 0,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 4,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 4,
+        "away": 0,
+        "period": "nt",
+        "winner": "home"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "20:30",
+        "date": "04/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1791145800
+      },
+      "numberofperiods": 2,
+      "_seasonid": 145948,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 11,
+        "name": 11
+      }
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 75406744,
+      "_sid": 1,
+      "_rcid": 367,
+      "_tid": 196642,
+      "_utid": 39173,
+      "round": 12,
+      "week": 41,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 31903582,
+          "_sid": 1,
+          "uid": 574741,
+          "virtual": false,
+          "name": "Neo Pipil San Juan Nonualco",
+          "mediumname": "Neo Pipil San Juan Nonualco",
+          "abbr": "NEO",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 34676374,
+          "_sid": 1,
+          "uid": 677025,
+          "virtual": false,
+          "name": "AD San Rafael",
+          "mediumname": "AD San Rafael",
+          "abbr": "SAN",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 0,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 1,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 1,
+        "away": 0,
+        "period": "nt",
+        "winner": "home"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "21:00",
+        "date": "09/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1791579600
+      },
+      "numberofperiods": 2,
+      "_seasonid": 145948,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 12,
+        "name": 12
+      }
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 75477490,
+      "_sid": 1,
+      "_rcid": 367,
+      "_tid": 196642,
+      "_utid": 39173,
+      "round": 12,
+      "week": 41,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 34676316,
+          "_sid": 1,
+          "uid": 603276,
+          "virtual": false,
+          "name": "Independiente FC",
+          "mediumname": "Independiente FC",
+          "abbr": "IND",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 34676312,
+          "_sid": 1,
+          "uid": 1386464,
+          "virtual": false,
+          "name": "CD Sal Y Mar",
+          "mediumname": "CD Sal Y Mar",
+          "abbr": "SAL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 36521,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 2,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 2,
+        "away": 0,
+        "period": "nt",
+        "winner": "home"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "20:30",
+        "date": "10/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1791664200
+      },
+      "numberofperiods": 2,
+      "_seasonid": 145948,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 12,
+        "name": 12
+      }
+    },
+    {
+      "_doc": "match",
+      "_doctype": "generic",
+      "_id": 75602930,
+      "_sid": 1,
+      "_rcid": 367,
+      "_tid": 196642,
+      "_utid": 39173,
+      "round": 13,
+      "week": 42,
+      "teams": {
+        "home": {
+          "_doc": "team",
+          "_id": 31903582,
+          "_sid": 1,
+          "uid": 574741,
+          "virtual": false,
+          "name": "Neo Pipil San Juan Nonualco",
+          "mediumname": "Neo Pipil San Juan Nonualco",
+          "abbr": "NEO",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        },
+        "away": {
+          "_doc": "team",
+          "_id": 34676312,
+          "_sid": 1,
+          "uid": 1386464,
+          "virtual": false,
+          "name": "CD Sal Y Mar",
+          "mediumname": "CD Sal Y Mar",
+          "abbr": "SAL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": false
+        }
+      },
+      "tobeannounced": false,
+      "postponed": false,
+      "stadiumid": 0,
+      "walkover": false,
+      "retired": false,
+      "comment": null,
+      "inlivescore": true,
+      "disqualified": false,
+      "neutralground": false,
+      "canceled": false,
+      "bestof": null,
+      "periods": {
+        "ft": {
+          "home": 1,
+          "away": 0
+        }
+      },
+      "result": {
+        "home": 1,
+        "away": 0,
+        "period": "nt",
+        "winner": "home"
+      },
+      "status": null,
+      "time": {
+        "_doc": "time",
+        "time": "21:00",
+        "date": "15/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1792098000
+      },
+      "numberofperiods": 2,
+      "_seasonid": 145948,
+      "roundname": {
+        "_doc": "tableround",
+        "_id": 13,
+        "name": 13
+      }
+    }
+  ],
+  "tournaments": {
+    "196642": {
+      "_doc": "statistics_table",
+      "_id": "113194",
+      "tournamentid": 196642,
+      "name": "Apertura, Center East",
+      "abbr": "Liga de Asce",
+      "groupname": "Apertura, Center-East",
+      "maxrounds": "22",
+      "seasonid": "145948",
+      "seasontype": "21",
+      "seasontypename": "Apertura",
+      "seasontypeunique": "87",
+      "start": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "28/08/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1787875200
+      },
+      "end": {
+        "_doc": "time",
+        "time": "23:59",
+        "date": "01/11/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1793577540
+      },
+      "roundbyround": true,
+      "order": null
+    }
+  }
+}

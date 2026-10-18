@@ -774,6 +774,7 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         raise
     if method_res is not None:
         mpath = out / f"method_{date}.json"
+        _stamp_odds_open(method_res, out / f"odds_open_{date}.json", mpath)
         mtmp = out / f".method_{date}.{os.getpid()}.tmp"
         with open(mtmp, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(_sanitize(method_res), ensure_ascii=False, indent=1, allow_nan=False) + "\n")
@@ -794,6 +795,75 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     print(census_line(census), file=stdout)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census}
+
+
+def _stamp_odds_open(method_res: dict, store: Path, mpath: Optional[Path] = None) -> int:
+    """[2026-10-17 WS8 / D9] Stamp ``odds_open`` (the FIRST scrape's price of a candidate)
+    from an append-only per-date store, ``DIR/odds_open_<date>.json`` ``{"odds": {"<eventId>|<type_key>":
+    price}}``, merged read-modify-write through ``tools.atomic_io`` with FIRST WRITE WINS.
+
+    A candidate already in the store (an EARLIER run saw it) gets ``odds_open`` = that price
+    and the store is left alone for it; a candidate the store has not seen is recorded at
+    its current ``odds`` and gets NO stamp this run (it is the first sighting, so its open is
+    its board price and ``movement`` stays null until a later run re-confirms it). Entries
+    survive runs that do not carry the candidate (priced in run 1, absent in run 2, repriced
+    in run 3 -> run 3 stamps run 1's price), unlike reading only the previous method file.
+    When the store does not exist yet but an earlier ``mpath`` method file does (a date
+    already analysed before the store shipped), the store is seeded from it (its own
+    ``odds_open``, else its ``odds``). Unreadable store/file = start empty. Returns the
+    number of candidates stamped."""
+    try:
+        from tools.atomic_io import atomic_replace_with_retry
+    except ImportError:  # tools/ itself on sys.path
+        from atomic_io import atomic_replace_with_retry  # type: ignore[no-redef]
+
+    def _key(rec: dict, c: dict) -> str:
+        return f"{rec.get('eventId')}|{c.get('type_key')}"
+
+    def _cands(doc: Any):
+        for rec in (doc.get("records") or []) if isinstance(doc, dict) else []:
+            for c in (rec.get("candidates") or []) if isinstance(rec, dict) else []:
+                if isinstance(c, dict):
+                    yield rec, c
+
+    store = Path(store)
+    seen: dict[str, Any] = {}
+    try:
+        loaded = json.loads(store.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict) and isinstance(loaded.get("odds"), dict):
+            seen = dict(loaded["odds"])
+    except FileNotFoundError:
+        if mpath is not None:
+            try:
+                for rec, c in _cands(json.loads(Path(mpath).read_text(encoding="utf-8"))):
+                    v = c.get("odds_open") if c.get("odds_open") is not None else c.get("odds")
+                    if isinstance(v, (int, float)) and not isinstance(v, bool):
+                        seen.setdefault(_key(rec, c), v)
+            except (OSError, ValueError):
+                pass
+    except (OSError, ValueError):
+        pass
+    stamped = 0
+    fresh: dict[str, Any] = {}
+    for rec, c in _cands(method_res):
+        k = _key(rec, c)
+        if k in seen:
+            c["odds_open"] = seen[k]
+            stamped += 1
+        elif isinstance(c.get("odds"), (int, float)) and not isinstance(c.get("odds"), bool):
+            fresh.setdefault(k, c["odds"])
+    if fresh or not store.exists():
+        merged = {**fresh, **seen}          # earlier prices win over anything seen this run
+        tmp = store.with_name(f".{store.name}.{os.getpid()}.tmp")
+        text = json.dumps({"odds": merged}, ensure_ascii=False, indent=1) + "\n"
+        with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        try:
+            atomic_replace_with_retry(tmp, store)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+            raise
+    return stamped
 
 
 def _fx_name(fx: Optional[dict]) -> Optional[str]:

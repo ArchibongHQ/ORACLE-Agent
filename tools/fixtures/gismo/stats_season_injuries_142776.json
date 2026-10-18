@@ -1,0 +1,250 @@
+[
+  {
+    "_doc": "playerstatus",
+    "_id": 587843,
+    "_tid": 0,
+    "_playerid": 961253,
+    "status": {
+      "_id": 1,
+      "_statusid": 1,
+      "status": "Missing",
+      "name": "Injured",
+      "comment": "",
+      "missing": 1,
+      "doubtful": 0,
+      "start": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "05/01/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1767571200
+      },
+      "end": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "14/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1791936000
+      }
+    },
+    "player": {
+      "_doc": "player",
+      "_id": 961253,
+      "name": "Schuurs, Perr",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "26/11/99",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 943574400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 150,
+        "a2": "nl",
+        "name": "Netherlands",
+        "a3": "NLD",
+        "ioc": "NED",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 16600000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "shirtnumber": "4"
+    },
+    "uniqueteam": {
+      "_doc": "uniqueteam",
+      "_id": 2962,
+      "_rcid": 35,
+      "_sid": 1,
+      "name": "Nijmegen",
+      "mediumname": "NEC Nijmegen",
+      "suffix": null,
+      "abbr": "NIJ",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": null,
+      "website": null
+    }
+  },
+  {
+    "_doc": "playerstatus",
+    "_id": 639944,
+    "_tid": 0,
+    "_playerid": 353250,
+    "status": {
+      "_id": 1,
+      "_statusid": 1,
+      "status": "Missing",
+      "name": "Injured",
+      "comment": "",
+      "missing": 1,
+      "doubtful": 0,
+      "start": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "12/08/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1786492800
+      },
+      "end": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "01/11/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1793491200
+      }
+    },
+    "player": {
+      "_doc": "player",
+      "_id": 353250,
+      "name": "Odriozola, Alvaro",
+      "fullname": "Odriozola Arzallus, Alvaro",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "14/12/95",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 818899200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 199,
+        "a2": "es",
+        "name": "Spain",
+        "a3": "ESP",
+        "ioc": "ESP",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 46000000
+      },
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      },
+      "primarypositiontype": null,
+      "haslogo": true,
+      "shirtnumber": "20"
+    },
+    "uniqueteam": {
+      "_doc": "uniqueteam",
+      "_id": 2824,
+      "_rcid": 32,
+      "_sid": 1,
+      "name": "Real Sociedad",
+      "mediumname": "Real Sociedad San Sebastian",
+      "suffix": null,
+      "abbr": "RSO",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1909",
+      "website": null
+    }
+  },
+  {
+    "_doc": "playerstatus",
+    "_id": 640378,
+    "_tid": 0,
+    "_playerid": 2388409,
+    "status": {
+      "_id": 1,
+      "_statusid": 1,
+      "status": "Missing",
+      "name": "Injured",
+      "comment": "",
+      "missing": 1,
+      "doubtful": 0,
+      "start": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "16/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1792108800
+      },
+      "end": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "23/10/26",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1792713600
+      }
+    },
+    "player": {
+      "_doc": "player",
+      "_id": 2388409,
+      "name": "Gottskalk Thordarson, Gisli",
+      "fullname": "Gottskalk Thordarson, Gisli",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "12/09/04",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 1094947200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 98,
+        "a2": "is",
+        "name": "Iceland",
+        "a3": "ISL",
+        "ioc": "ISL",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 346000
+      },
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      },
+      "primarypositiontype": null,
+      "haslogo": false,
+      "shirtnumber": "23"
+    },
+    "uniqueteam": {
+      "_doc": "uniqueteam",
+      "_id": 3121,
+      "_rcid": 47,
+      "_sid": 1,
+      "name": "Lech Poznan",
+      "mediumname": "KKS Lech Poznan",
+      "suffix": null,
+      "abbr": "LPO",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1922",
+      "website": null
+    }
+  }
+]

@@ -356,3 +356,24 @@ def test_quiet_prints_one_summary_line_and_store_aliases(tmp_path, capsys):
     st = tmp_path / "stage" / "method_state.json"
     assert fit.main(["--learning-store", str(out), "--state-out", str(st)]) == 0
     assert not st.exists()                                   # below thresholds: nothing written
+
+
+def test_movement_needs_an_engine_stamped_opening_price(tmp_path):
+    """WS6 D9: movement = (odds_open - close) / odds_open, only from the engine-stamped first-scrape price.
+    Without a stamp it is null: the board price against the same close would make movement a pure
+    function of clv (movement = 1 - 1 / (1 + clv))."""
+    closing = _closing_rows(tmp_path)                       # captured close for Over 1.5 = 1.33
+    plain, _ = learning.build_rows(_method(), "2026-10-09", recorded=RESULTS, closing_rows=closing)
+    o = next(r for r in plain if r["type_key"] == "Over/Under Over 1.5")
+    assert o["odds_open"] is None and o["movement"] is None
+    assert o["clv"] == pytest.approx(1.40 / 1.33 - 1, abs=1e-6)     # CLV is unaffected
+    stamped = _method()
+    stamped["records"][0]["candidates"][0]["odds_open"] = 1.50     # opened at 1.50, board price now 1.40
+    rows, _ = learning.build_rows(stamped, "2026-10-09", recorded=RESULTS, closing_rows=closing)
+    o = next(r for r in rows if r["type_key"] == "Over/Under Over 1.5")
+    assert o["odds"] == 1.40 and o["odds_open"] == 1.50
+    assert o["movement"] == pytest.approx(0.113333, abs=1e-6)       # (1.50 - 1.33) / 1.50
+    assert o["clv"] == pytest.approx(1.40 / 1.33 - 1, abs=1e-6)     # CLV still prices the board odds
+    nocl = next(r for r in learning.build_rows(stamped, "2026-10-09", recorded=RESULTS, closing_rows=[])[0]
+                if r["type_key"] == "Over/Under Over 1.5")
+    assert nocl["movement"] is None and nocl["odds_open"] == 1.50

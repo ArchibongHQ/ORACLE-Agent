@@ -22,6 +22,12 @@ ROW SCHEMA (one JSON object per line; key = (date, eventId, type_key))
     h2h_p_raw
     closing_odds, closing_seen_at, closing_source ("capture" | "legacy_snapshot")
     clv                  odds / closing_odds - 1   (null when either price is missing)
+    odds_open            the first scrape's price of this candidate, stamped by the engine on a LATER run
+                         of the same date (`run._stamp_odds_open`, from the per-date store); null when no
+                         earlier run saw the candidate
+    movement             (odds_open - close) / odds_open, the market's own line movement (WS6 D9); null
+                         without an engine-stamped odds_open (the board price is NOT a substitute: against
+                         the same close it makes movement a function of clv)
     outcome              1 win | 0 loss | "push" | "half_win" | "half_loss" | null (ungradable)
     score, result_source, unsettleable_reason
 
@@ -65,6 +71,21 @@ def clv_ratio(odds: Any, closing: Any) -> Optional[float]:
     price is unusable. Delegates to the audited `clv.clv_linear`."""
     v = clvmod.clv_linear(odds, closing)
     return None if v is None else round(v, 6)
+
+
+def movement(odds: Any, closing: Any) -> Optional[float]:
+    """`(open − close) / open` for one candidate (WS6 D9) — the opening price is
+    the first daily scrape's price (`odds`), the close is the closing sweep's
+    (`closing_odds`). Positive = the price shortened (money came in); None when
+    either price is unusable. Distinct from `clv`, which is the bettor's
+    `odds/closing − 1`; this is the market's own line movement, for the Benter
+    fit as a logged feature until the owner approves it (WS2e).
+    """
+    o = _num(odds)
+    c = _num(closing)
+    if o is None or c is None or o <= 0:
+        return None
+    return round((o - c) / o, 6)
 
 
 _RE_OU_UNDER = re.compile(r"^ou_u(\d+)$")
@@ -143,6 +164,8 @@ def _cand_row(rec: dict, cand: dict, date: str, method: dict, picks: dict[str, s
         "ev_gate": _num(cand.get("ev_gate")),
         "push": _num(cand.get("push")),
         "odds": _num(cand.get("odds")),
+        # WS6 D9: the earliest scrape's price, only when the engine stamped one (never the board price).
+        "odds_open": _num(cand.get("odds_open")),
         "selectable": cand.get("selectable"),
         "restricted": bool(cand.get("restricted")),
         "groups": cand.get("groups"),
@@ -231,7 +254,8 @@ def build_rows(
                     close_odds, source = q.odds, "legacy_snapshot"
             row.update(
                 closing_odds=close_odds, closing_seen_at=seen, closing_source=source,
-                clv=clv_ratio(row["odds"], close_odds), outcome=outcome,
+                clv=clv_ratio(row["odds"], close_odds),
+                movement=movement(row["odds_open"], close_odds), outcome=outcome,
                 score=f"{res.home_goals}-{res.away_goals}", result_source=res.source,
                 unsettleable_reason=reason,
             )

@@ -1,0 +1,92 @@
+{
+  "teamcount": 12,
+  "roundcount": 22,
+  "currentseason": {
+    "574741": [
+      {
+        "_doc": "seasonpos",
+        "round": 1,
+        "position": 4,
+        "seasonid": 145948,
+        "matchid": 74143870
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 2,
+        "position": 7,
+        "seasonid": 145948,
+        "matchid": -1
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 3,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 74332982
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 4,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 74481738
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 5,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 74640940
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 6,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 74724724
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 7,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 74845470
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 8,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 74953094
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 9,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 75083342
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 10,
+        "position": 10,
+        "seasonid": 145948,
+        "matchid": 75199886
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 11,
+        "position": 11,
+        "seasonid": 145948,
+        "matchid": 75311426
+      },
+      {
+        "_doc": "seasonpos",
+        "round": 12,
+        "position": 10,
+        "seasonid": 145948,
+        "matchid": 75406744
+      }
+    ]
+  }
+}

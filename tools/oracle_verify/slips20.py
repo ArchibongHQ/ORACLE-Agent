@@ -14,7 +14,8 @@ from .data import num
 from .devig import fair_two_way, shin_book, shin_two_way
 
 KIND = "CORNERS"
-GROUPS = ("Recent5", "SeasonTable")  # §20.2 table order
+GROUPS = ("Recent5", "Recent10", "SeasonTable")  # §20.2 table order (+ §23.12 Recent10)
+RECENT10_N = 10  # §23.12: Recent10 window (newest rows with corner counts)
 # §20.4 (market name, subject, market_id prefix, line list key)
 MARKETS = (("Corners - Over/Under", "T", "cor_t_o", "total_lines"),
            ("Home Team Total Corners", "H", "cor_h_o", "team_lines"),
@@ -75,14 +76,34 @@ def corner_groups(ev, P) -> dict:
         lh, la = clamp((v[0] + v[3]) / 2), clamp((v[1] + v[2]) / 2)
         out["Recent5"] = {"lh": lh, "la": la, "lt": lh + la, "w": P["families"]["recent_weight"],
                           "n_home": nh, "n_away": na}
+    # §23.12 (WS8) Recent10: the first RECENT10_N rows with numeric cf/ca of
+    # stats.recentMatchDetails_long (lastx matches 6-30; the newest 5 belong to Recent5
+    # and are skipped by the scraper), BOTH teams; same lambda convention as Recent5.
+    means = []
+    for side in ("home", "away"):
+        rows_ = [(num(r.get("cf")), num(r.get("ca")))
+                 for r in (mt._g(st, "recentMatchDetails_long", side) or []) if isinstance(r, dict)]
+        rows_ = [r for r in rows_ if r[0] is not None and r[1] is not None][:RECENT10_N]
+        if len(rows_) < RECENT10_N:
+            means = None
+            break
+        means.append((sum(r[0] for r in rows_) / RECENT10_N, sum(r[1] for r in rows_) / RECENT10_N))
+    if means:
+        lh, la = clamp((means[0][0] + means[1][1]) / 2), clamp((means[1][0] + means[0][1]) / 2)
+        out["Recent10"] = {"lh": lh, "la": la, "lt": lh + la, "w": S["recent10_weight"],
+                           "n_home": RECENT10_N, "n_away": RECENT10_N}
     ch, ca = num(mt._g(st, "possessionValue", "home", "corners_avg")), num(mt._g(st, "possessionValue", "away", "corners_avg"))
-    ph, pa = num(mt._g(st, "standings", "home", "played")), num(mt._g(st, "standings", "away", "played"))
+    # §23.12 (E4): true corner sample is possessionValue.matches, standings.played the fallback.
+    ph, pa = num(mt._g(st, "possessionValue", "home", "matches")), num(mt._g(st, "possessionValue", "away", "matches"))
+    if ph is None or pa is None:
+        ph, pa = num(mt._g(st, "standings", "home", "played")), num(mt._g(st, "standings", "away", "played"))
     if ch is not None and ca is not None and ph is not None and pa is not None:
         n = min(ph, pa)
         if n >= ms:
             lh, la, w, shr = clamp(ch), clamp(ca), S["season_weight"], False
         elif n >= S["season_shrink_min_played"]:
-            mu = CORNER_MU / 2                                  # per-team league mean
+            lg = league_corners_avg(ev)                         # §23.12 (E4) shrink target
+            mu = (lg if lg is not None else CORNER_MU) / 2      # per-team league mean
             lh, la = clamp(mt.shrink(ch, ph, mu, SMALL_SAMPLE_K)), clamp(mt.shrink(ca, pa, mu, SMALL_SAMPLE_K))
             w, shr = S["season_weight"] * n / ms, True
         else:
@@ -90,6 +111,14 @@ def corner_groups(ev, P) -> dict:
         if lh is not None:
             out["SeasonTable"] = {"lh": lh, "la": la, "lt": lh + la, "w": w, "n_home": ph, "n_away": pa, "shrunk": shr}
     return out
+
+
+def league_corners_avg(ev):
+    """§23.12 (E4) the LEAGUE corner average per match (``stats.league.corners_avg``), or None."""
+    blk = mt._g(ev, "stats", "league")
+    if not isinstance(blk, dict):
+        return None
+    return num(blk.get("corners_avg"))
 
 
 def _fav_fairs(mk, P):
@@ -179,12 +208,15 @@ def score_fixture(r, P, devig, recal, w_c, phi=None, seven=False):
     app = [k for k in GROUPS if k in grp]
     E = (sum(grp[k]["lt"] for k in app) / len(app)) if app else None
     eligible = len(app) >= S["min_groups"] and E >= S["rich_min_total"]
+    # §23.12 (E4): the reason text also shows the league corner average when D4 provides it.
+    lg = league_corners_avg(ev)
+    suffix = f" (league corners/match {lg:g})" if lg is not None else ""
     if not app:
-        reason = "no corner data"
+        reason = "no corner data" + suffix
     elif len(app) < S["min_groups"]:
-        reason = "corner data incomplete"
+        reason = "corner data incomplete" + suffix
     elif not eligible:
-        reason = "not corners rich"
+        reason = "not corners rich" + suffix
     else:
         reason = None
     phi_eff = None

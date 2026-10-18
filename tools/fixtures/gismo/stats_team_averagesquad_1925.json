@@ -1,0 +1,127 @@
+{
+  "players": [
+    {
+      "_id": 75425,
+      "name": "Dibusz, Denes",
+      "position": {
+        "_id": "2",
+        "_type": "G",
+        "name": "Goalkeeper",
+        "shortname": "GK",
+        "abbr": "G"
+      }
+    },
+    {
+      "_id": 1955904,
+      "name": "Raemaekers, Toon",
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      }
+    },
+    {
+      "_id": 1336118,
+      "name": "Gomez, Mariano",
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      }
+    },
+    {
+      "_id": 223168,
+      "name": "Osvath, Attila",
+      "position": {
+        "_id": "4",
+        "_type": "D",
+        "name": "Defender",
+        "shortname": "DEF",
+        "abbr": "D"
+      }
+    },
+    {
+      "_id": 1930340,
+      "name": "Corbu, Marius",
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      }
+    },
+    {
+      "_id": 2044853,
+      "name": "Lopes Cruz, Carlos Eduardo",
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      }
+    },
+    {
+      "_id": 548312,
+      "name": "Zachariassen, Kristoffer",
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      }
+    },
+    {
+      "_id": 839579,
+      "name": "Nagy, Adam",
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      }
+    },
+    {
+      "_id": 305230,
+      "name": "O'Dowda, Callum",
+      "position": {
+        "_id": "6",
+        "_type": "M",
+        "name": "Midfielder",
+        "shortname": "MID",
+        "abbr": "M"
+      }
+    },
+    {
+      "_id": 2018247,
+      "name": "Bamidele, Yusuf",
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      }
+    },
+    {
+      "_id": 2134242,
+      "name": "Joseph, Lenny",
+      "position": {
+        "_id": "8",
+        "_type": "F",
+        "name": "Forward",
+        "shortname": "FWD",
+        "abbr": "F"
+      }
+    }
+  ],
+  "formation": "3-5-2",
+  "averagestartingxiage": 27.32
+}

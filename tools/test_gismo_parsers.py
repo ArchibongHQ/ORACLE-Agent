@@ -365,10 +365,16 @@ class TestParseOverunder:
     }
 
     def test_derives_pct_from_over_under_counts(self):
+        # WS6 D3 (2026-10-17.1) extends the line table to 0.5–5.5, so 0.5 comes
+        # back as well; the older 1.5/2.5/3.5 values are unchanged.
         out = _parse_overunder(self.DATA, HOME_UID, AWAY_UID)
-        assert out["home"] == {"over15_pct": 1.0, "over25_pct": 0.5, "over35_pct": 0.0}
+        flat = {"over05_pct": 1.0, "over15_pct": 1.0, "over25_pct": 0.5, "over35_pct": 0.0}
+        # The same full-time lines are mirrored in the D3 `total` sub-block (no
+        # `matches` in this trimmed DATA, so no `played`, and no home/away block
+        # → no `venue`).
+        assert out["home"] == {**flat, "total": flat}
         # away 1.5 line has 0+0 matches → omitted; 2.5 line has 0/2 → 0.0
-        assert out["away"] == {"over25_pct": 0.0}
+        assert out["away"] == {"over25_pct": 0.0, "total": {"over25_pct": 0.0}}
 
     def test_none_on_empty(self):
         assert _parse_overunder(None, HOME_UID, AWAY_UID) is None
@@ -439,6 +445,9 @@ class TestParseRestCongestion:
 
     def test_derives_rest_and_next_days_per_team(self):
         out = _parse_rest_congestion(self.DATA, self.HOME_ID, self.AWAY_ID, 1_000_000)
+        # WS6 D7: this trimmed DATA carries no tournament ids, so a different-
+        # competition turnaround cannot be proven -> rotation_risk is NOT emitted
+        # (the real-capture tests below cover the case with ids).
         assert out["home"] == {"rest_days": 3.0, "next_days": 2.0}
         assert out["away"] == {"rest_days": 5.0}  # no future match in the fixture list
 
@@ -464,15 +473,39 @@ class TestParseDisciplinary:
         "stats": {
             "yellowcardsaverage": {"home": 4.83, "total": 3.5},
             "redcardsaverage": {"home": 0.0, "total": 0.1},
-            "foulsaverage": {"home": 12.1, "total": 11.0},
         }
     }
 
-    def test_extracts_yellow_red_fouls_for_venue(self):
+    def test_extracts_yellow_red_for_venue(self):
         out = _parse_disciplinary(self.DATA, "home")
         assert out["yellow_avg"] == 4.83
         assert out["red_avg"] == 0.0
-        assert out["fouls_avg"] == 12.1
+        assert "fouls_avg" not in out    # the endpoint has no fouls key; never faked
+
+    def test_real_capture_reads_the_real_keys_and_has_no_fouls(self):
+        """REAL stats_season_teamdisciplinary docs (live 2026-10-17): the endpoint carries
+        yellowcards / yellowredcards / redcards / penaltiesawardedagainst (+ ...average)
+        and NO fouls key, which is why fouls_avg was always empty."""
+        import json as _j
+        base = _Path(__file__).resolve().parent / "fixtures" / "gismo"
+        neo = _j.loads((base / "stats_season_teamdisciplinary_145948_574741.json").read_text(encoding="utf-8"))
+        assert not any("foul" in k for k in neo["stats"])
+        # Neo Pipil, season 145948: home yellow 2.0, away 1.5, total 1.8; penalties against
+        # home 1/3 -> 0.33, away 0.5, total 0.4; no reds, no second yellows.
+        assert _parse_disciplinary(neo, "home") == {
+            "yellow_avg": 2.0, "red_avg": 0.0, "yellowred_avg": 0.0, "penalties_against_avg": 0.33,
+            "total_avg": 2.0}
+        assert _parse_disciplinary(neo, "away") == {
+            "yellow_avg": 1.5, "red_avg": 0.0, "yellowred_avg": 0.0, "penalties_against_avg": 0.5,
+            "total_avg": 1.5}
+        ftc = _j.loads((base / "stats_season_teamdisciplinary_142776_1925.json").read_text(encoding="utf-8"))
+        # Ferencvarosi, season 142776: away yellow 2.2, red 0.0; home yellow 1.4, red 0.2 (1 red in 5 home games);
+        # total yellow 1.8 + red 0.1 = 1.9; penalties against total 0.1.
+        assert _parse_disciplinary(ftc, "home")["total_avg"] == 1.6
+        assert _parse_disciplinary(ftc, "total") is not None
+        assert _parse_disciplinary(ftc, "total") == {
+            "yellow_avg": 1.8, "red_avg": 0.1, "yellowred_avg": 0.0, "penalties_against_avg": 0.1,
+            "total_avg": 1.9}
 
     def test_total_avg_sums_yellow_and_red(self):
         out = _parse_disciplinary(self.DATA, "home")
@@ -915,3 +948,549 @@ class TestTopGoalsTeamsDictShape:
         ]}
         assert _parse_top_goals(doc, 122668, 3250) == {
             "top_scorer_goals": 4, "top_scorer_name": "Legacy"}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# WS6 (2026-10-17.1) — one test per new parser / D-item, built from REAL gismo
+# captures saved under tools/fixtures/gismo/ (live, 2026-10-16, via _gismo_doc;
+# big docs trimmed to the rows a test needs, field shapes untouched).
+#
+# NOTE on the plan's numbers: the plan quotes Neo Pipil / Sal Y Mar figures from
+# the PRE-match screenshot. The capture was taken after that match was played
+# (Neo Pipil 1-0), so the raw values are one match later; the pre-match numbers
+# are asserted too, as "capture minus the 1-0 result". The plan's "~18%" Sal Y
+# Mar conversion and "~3.37" league goals do NOT reproduce from the raw docs
+# (raw: 13.2% and 3.33), so those tests assert the raw-derived values.
+# ══════════════════════════════════════════════════════════════════════════════
+import json as _json
+from pathlib import Path as _Path
+
+try:
+    from scrape_fixtures import (
+        _coords_from_googlecoords,
+        _haversine_km,
+        _is_finished_match,
+        _merge_event_availability,
+        _parse_availability,
+        _parse_average_squad,
+        _parse_conditions,
+        _parse_league_baselines,
+        _parse_match_squads,
+        _parse_position_history,
+        _parse_possession_value,
+        _parse_scoring_conceding,
+        _parse_season_halves,
+        _parse_season_injuries,
+        _parse_team_profile,
+    )
+except ImportError:  # repo root on sys.path instead of tools/
+    from tools.scrape_fixtures import (
+        _coords_from_googlecoords,
+        _haversine_km,
+        _is_finished_match,
+        _merge_event_availability,
+        _parse_availability,
+        _parse_average_squad,
+        _parse_conditions,
+        _parse_league_baselines,
+        _parse_match_squads,
+        _parse_position_history,
+        _parse_possession_value,
+        _parse_scoring_conceding,
+        _parse_season_halves,
+        _parse_season_injuries,
+        _parse_team_profile,
+    )
+
+_GISMO = _Path(__file__).resolve().parent / "fixtures" / "gismo"
+
+
+def _cap(name):
+    return _json.loads((_GISMO / name).read_text(encoding="utf-8"))
+
+
+# Neo Pipil (home) v CD Sal Y Mar (away), Liga de Ascenso, season 145948.
+NEO_ID, NEO_UID = 31903582, 574741
+SAL_ID, SAL_UID = 34676312, 1386464
+# Ferencvarosi (home) v Plzen (away), Europa League, season 142776.
+FTC_ID, FTC_UID = 121676, 1925
+PLZ_ID, PLZ_UID = 5493090, 4502
+FTC_MATCH = 74172968
+
+
+class TestWs6D1VenueTable:
+    def test_home_away_table_halves(self):
+        out = _parse_standings(_cap("stats_season_tables_145948.json"), NEO_ID, SAL_ID)
+        neo_home = out["home"]["venue"]["home"]
+        sal_away = out["away"]["venue"]["away"]
+        # Raw capture (taken after Neo Pipil's 1-0 home win over Sal Y Mar).
+        assert neo_home == {"played": 7, "w": 4, "d": 0, "l": 3, "gf": 7, "ga": 8, "points": 12, "pos": 6}
+        assert sal_away == {"played": 8, "w": 2, "d": 2, "l": 4, "gf": 10, "ga": 11, "points": 8, "pos": 2}
+        # Played = W+D+L, the plan's stated identity.
+        for blk in (neo_home, sal_away):
+            assert blk["played"] == blk["w"] + blk["d"] + blk["l"]
+
+    def test_plan_prematch_figures_are_capture_minus_the_1_0_result(self):
+        out = _parse_standings(_cap("stats_season_tables_145948.json"), NEO_ID, SAL_ID)
+        n, s = dict(out["home"]["venue"]["home"]), dict(out["away"]["venue"]["away"])
+        # Remove the 1-0 home win (Neo +1 W, +1 GF, +3 pts; Sal +1 L, +1 GA).
+        n.update(played=n["played"] - 1, w=n["w"] - 1, gf=n["gf"] - 1, points=n["points"] - 3)
+        s.update(played=s["played"] - 1, l=s["l"] - 1, ga=s["ga"] - 1)
+        # The screenshot: Neo home 6 played 3-0-3 6:8 9 pts; Sal away 7 played 2-2-3 10:10 8 pts.
+        assert (n["played"], n["w"], n["d"], n["l"], n["gf"], n["ga"], n["points"]) == (6, 3, 0, 3, 6, 8, 9)
+        assert (s["played"], s["w"], s["d"], s["l"], s["gf"], s["ga"], s["points"]) == (7, 2, 2, 3, 10, 10, 8)
+
+
+class TestWs6D2PositionHistory:
+    def test_currentseason_uid_keyed_series(self):
+        out = _parse_position_history(_cap("stats_season_teampositionhistory_145948_574741.json"), NEO_UID)
+        assert out["current"] == 10 and out["best"] == 4 and out["worst"] == 11 and out["n"] == 12
+        assert out["tableSize"] == 12
+        # trend_last5 = position 5 rounds ago (round 7: 11) - now (round 12: 10)
+        assert out["trend_last5"] == 1
+        assert out["rounds"][0] == [1, 4] and out["rounds"][-1] == [12, 10]
+
+    def test_other_team_series_is_never_used(self):
+        # Passing a uid that is not in the doc must NOT fall back to the first series.
+        assert _parse_position_history(_cap("stats_season_teampositionhistory_145948_574741.json"), 999) is None
+
+
+class TestWs6D3OverUnderVenue:
+    def test_venue_split_is_the_sides_own_venue(self):
+        out = _parse_overunder(_cap("stats_season_overunder_145948.json"), NEO_UID, SAL_UID)
+        # Neo Pipil's HOME block: 7 home matches, Over 2.5 = 3/7 (pre-match 3/6 = 50% as in the plan).
+        assert out["home"]["venue"]["played"] == 7
+        assert out["home"]["venue"]["over25_pct"] == round(3 / 7, 3)
+        # Sal Y Mar's AWAY block: 8 away matches.
+        assert out["away"]["venue"]["played"] == 8
+        assert out["away"]["venue"]["over25_pct"] == 0.375
+        assert out["home"]["total"]["played"] == 12 and out["home"]["matches"] == 12
+
+    def test_all_six_lines_present(self):
+        out = _parse_overunder(_cap("stats_season_overunder_145948.json"), NEO_UID, SAL_UID)
+        for k in ("over05_pct", "over15_pct", "over25_pct", "over35_pct", "over45_pct", "over55_pct"):
+            assert k in out["home"] and k in out["home"]["venue"]
+
+    def test_half_blocks_only_where_the_league_has_them(self):
+        us = _parse_overunder(_cap("stats_season_overunder_142776.json"), FTC_UID, PLZ_UID)
+        assert "ht_over05_pct" in us["home"] and "sh_over05_pct" in us["home"]
+        es = _parse_overunder(_cap("stats_season_overunder_145948.json"), NEO_UID, SAL_UID)
+        assert "ht_over05_pct" not in es["home"]
+
+
+class TestWs6D3ScoringConceding:
+    def test_el_salvador_has_no_half_time_fields_and_no_minutes(self):
+        out = _parse_scoring_conceding(_cap("stats_season_teamscoringconceding_145948_574741_10.json"), "home")
+        for blk in (out, out["total"], out["home"], out["away"]):
+            for k in ("scoring_1h_rate", "goals_1h_avg", "goals_2h_avg", "conceded_1h_avg", "conceded_2h_avg"):
+                assert k not in blk, (k, blk)
+        assert "minutes" not in out
+        # Full-time figures still come through.
+        assert out["total"]["matches"] == 10 and out["total"]["btts_rate"] == 0.2
+        assert out["total"]["clean_sheet_rate"] == 0.4 and out["total"]["failed_to_score_rate"] == 0.4
+        assert out["home"]["matches"] == 6 and out["away"]["matches"] == 4
+
+    def test_europa_league_team_keeps_real_half_time_data(self):
+        out = _parse_scoring_conceding(_cap("stats_season_teamscoringconceding_142776_1925_10.json"), "home")
+        assert out["total"]["goals_1h_avg"] == 0.9 and out["total"]["goals_2h_avg"] == 1.2
+        assert out["total"]["conceded_1h_avg"] == 0.4 and out["total"]["conceded_2h_avg"] == 0.3
+        assert out["total"]["scoring_1h_rate"] == 0.7
+        assert out["home"]["goals_2h_avg"] == 1.6 and out["home"]["matches"] == 5
+        assert out["minutes"]["scored"]["46-60"] == 0.8 and out["minutes"]["conceded"]["76-90"] == 0.6
+
+    def test_total_block_survives_zero_own_venue_matches(self):
+        doc = _cap("stats_season_teamscoringconceding_142776_1925_10.json")
+        doc["stats"]["totalmatches"]["home"] = 0
+        out = _parse_scoring_conceding(doc, "home")
+        assert out is not None and out["total"]["matches"] == 10 and "home" not in out
+
+
+class TestWs6SeasonHalves:
+    def test_europa_league_halves_from_first_half_totals(self):
+        # scored 21 (9 in the 1st half) + conceded 7 (4) over 10 matches.
+        out = _parse_season_halves(_cap("stats_season_teamscoringconceding_142776_1925_10.json"))
+        assert out == {"goals_p1": 13, "goals_p2": 15, "matches": 10}
+
+    def test_no_half_time_data_gives_none_never_zero(self):
+        assert _parse_season_halves(_cap("stats_season_teamscoringconceding_145948_574741_10.json")) is None
+
+
+class TestWs6D4LeagueBaselines:
+    def _es(self):
+        return _parse_league_baselines(
+            _cap("stats_season_overunder_145948.json"),
+            _cap("stats_season_fixtures_145948.json"),
+            _cap("stats_season_uniqueteamstats_145948.json"),
+            196642,
+        )
+
+    def test_el_salvador_goals_and_overs(self):
+        out = self._es()
+        assert out["matches"] == 147
+        # Raw league.totals.goalsscored.ft.average is 3.33 (the plan's ~3.37 does not reproduce).
+        assert abs(out["goals_ft_avg"] - 3.33) < 0.005
+        assert abs(out["goals_ft_avg"] - 3.37) <= 0.05  # still inside the plan's tolerance
+        assert abs(out["over"]["1.5"] - 0.79) <= 0.02
+        # No half-time record in this league -> absent, never 0.
+        assert "goals_p1_avg" not in out and "goals_p2_avg" not in out
+
+    def test_corners_and_cards_are_per_match_not_per_team(self):
+        out = self._es()
+        teams = _cap("stats_season_uniqueteamstats_145948.json")["stats"]["uniqueteams"]
+        tot = sum(t["corner_kicks"]["total"] for t in teams.values())
+        mm = sum(t["corner_kicks"]["matches"] for t in teams.values())
+        assert out["corners_avg"] == round(2 * tot / mm, 3)
+        assert out["corners_avg"] > 9  # ~10.2 per match (both teams), not ~5.1 per team
+
+    def test_league_conversion_is_goals_per_shot_on_target(self):
+        out = self._es()
+        teams = _cap("stats_season_uniqueteamstats_145948.json")["stats"]["uniqueteams"]
+        goals = sum(t["goals_scored"]["total"] for t in teams.values())
+        sot = sum(t["shots_on_goal"]["total"] for t in teams.values())
+        assert out["conversion"] == round(goals / sot, 4)
+
+    def test_btts_uses_the_same_sample_as_league_totals(self):
+        # Season 142776 holds finished matches of THREE tournaments (56 + 24 + 36)
+        # while league.totals covers only the 36 league-phase matches.
+        ou, fx = _cap("stats_season_overunder_142776.json"), _cap("stats_season_fixtures_142776.json")
+        out = _parse_league_baselines(ou, fx, None, 151681)
+        assert out["matches"] == 36 and out["btts_matches"] == 36
+        lp = [
+            m for m in fx["matches"]
+            if m["_tid"] == 151681 and _is_finished_match(m, 4_000_000_000)
+        ]
+        assert len(lp) == 36
+        both = sum(1 for m in lp if m["result"]["home"] > 0 and m["result"]["away"] > 0)
+        assert out["btts_rate"] == round(both / 36, 3) == 0.528
+        # The all-tournaments rate (the old bug) is different.
+        fin = [m for m in fx["matches"] if _is_finished_match(m, 4_000_000_000)]
+        assert len(fin) == 116
+        assert round(sum(1 for m in fin if m["result"]["home"] > 0 and m["result"]["away"] > 0) / 116, 3) == 0.474
+        assert out["goals_p1_avg"] == 1.28 and out["goals_p2_avg"] == 1.58
+
+    def test_btts_omitted_when_sample_cannot_be_aligned(self):
+        ou, fx = _cap("stats_season_overunder_142776.json"), _cap("stats_season_fixtures_142776.json")
+        ou["league"]["totals"]["matches"] = 37  # no tournament has 37 finished matches
+        assert "btts_rate" not in _parse_league_baselines(ou, fx, None, None)
+
+    def test_unfinished_and_voided_matches_are_not_finished(self):
+        base = {"result": {"home": 1, "away": 0}, "time": {"uts": 1_000}}
+        assert _is_finished_match(base, 1_000_000)
+        assert not _is_finished_match({**base, "postponed": True}, 1_000_000)
+        assert not _is_finished_match({**base, "walkover": True}, 1_000_000)
+        assert not _is_finished_match({**base, "result": {"home": None, "away": None}}, 1_000_000)
+        assert not _is_finished_match({**base, "time": {"uts": 999_000}}, 1_000_000)  # kicked off < 3h ago
+
+
+class TestWs6D5PossessionValue:
+    def test_conversion_and_sample(self):
+        out = _parse_possession_value(
+            _cap("stats_season_uniqueteamstats_145948.json"), NEO_ID, SAL_ID, NEO_UID, SAL_UID
+        )
+        # Raw: Neo goals/(on+off+blocked) = 5.66% ; Sal 13.19% (plan's ~5% / ~18% - only Neo reproduces).
+        assert abs(out["home"]["conversion"] - 0.0566) < 0.0005
+        assert abs(out["away"]["conversion"] - 0.1319) < 0.0005
+        assert out["home"]["matches"] == 5 and out["away"]["matches"] == 6
+        assert out["home"]["goals_scored_avg"] == 0.6 and out["away"]["clean_sheets"] == 2
+
+
+class TestWs6D6Availability:
+    INJ = None
+
+    def test_injury_rows_are_filtered_to_the_team_and_deduplicated(self):
+        inj = _cap("stats_season_injuries_142776.json")
+        out = _parse_season_injuries(inj, 2962)
+        assert out == {"missing": 1, "doubtful": 0, "missing_ids": [961253], "missing_names": ["Schuurs, Perr"]}
+        # Duplicate the same player's row: still one missing player.
+        assert _parse_season_injuries(inj + [inj[0]], 2962)["missing"] == 1
+
+    def test_expired_status_is_not_counted(self):
+        inj = _cap("stats_season_injuries_142776.json")
+        end = inj[0]["status"]["end"]["uts"]
+        assert _parse_season_injuries(inj, 2962, kickoff_uts=end - 86400)["missing"] == 1
+        assert _parse_season_injuries(inj, 2962, kickoff_uts=end + 86400)["missing"] == 0
+
+    def test_team_without_rows_reads_zero_when_the_league_publishes_a_list(self):
+        inj = _cap("stats_season_injuries_142776.json")
+        assert _parse_season_injuries(inj, FTC_UID) == {
+            "missing": 0, "doubtful": 0, "missing_ids": [], "missing_names": [],
+        }
+        # An EMPTY league list (El Salvador) stays None - no data is not "all fit".
+        assert _parse_season_injuries([], FTC_UID) is None
+
+    def test_average_squad_and_match_squads(self):
+        aqs = _parse_average_squad(_cap("stats_team_averagesquad_1925.json"))
+        assert aqs["formation"] == "3-5-2" and aqs["avg_age"] == 27.3 and len(aqs["starting_xi_ids"]) == 11
+        sq = _parse_match_squads(_cap("match_squads_74172968.json"))
+        assert sq["home"]["confirmed"] and len(sq["home"]["player_ids"]) == 11
+        assert sq["away"]["formation"] == "4-2-3-1"
+
+    def test_confirmed_xi_vs_usual_xi_drives_missing_starters(self):
+        inj = _cap("stats_season_injuries_142776.json")
+        aqs = _parse_average_squad(_cap("stats_team_averagesquad_1925.json"))
+        sq = _parse_match_squads(_cap("match_squads_74172968.json"))
+        tg = {"home": {"top_scorer_name": "Lopes Cruz, Carlos Eduardo", "top_scorer_id": 2044853}}
+        out = _parse_availability(inj, sq, {"home": aqs}, tg, FTC_UID, PLZ_UID)
+        # Real data: 8 of the usual XI start, so 3 usual starters are not in the XI.
+        assert out["home"]["missing_usual_starters"] == 3
+        assert out["home"]["keyPlayerPresent"] == 0
+        assert out["home"]["confirmed_xi"] is True and out["home"]["formation"] == "3-5-2"
+        assert "missing_top_scorer" not in out["home"]  # the top scorer IS in the XI
+        # Plzen: league list exists, no rows, no usual XI -> zero missing, flag 1.
+        assert out["away"]["missing"] == 0 and out["away"]["keyPlayerPresent"] == 1
+
+    def test_formation_alone_never_sets_key_player_present(self):
+        aqs = _parse_average_squad(_cap("stats_team_averagesquad_1925.json"))
+        out = _parse_availability([], None, {"home": aqs}, None, FTC_UID, PLZ_UID)
+        assert out["home"] == {"formation": "3-5-2"}
+        # confirmed_xi flag with < 11 ids and no injury feed: still no flag.
+        out2 = _parse_availability([], {"home": {"confirmed": True, "player_ids": [1, 2, 3]}}, None, None, FTC_UID, None)
+        assert "keyPlayerPresent" not in out2["home"]
+
+    def test_merge_never_overwrites_external_zero_with_one(self):
+        ext = {"home": {"idx": 3, "keyPlayerPresent": 0}, "away": {"idx": 1, "keyPlayerPresent": 1}}
+        gz = {"home": {"keyPlayerPresent": 1, "missing": 0}, "away": {"keyPlayerPresent": 0}}
+        out = _merge_event_availability(ext, gz)
+        assert out["home"]["keyPlayerPresent"] == 0 and out["home"]["idx"] == 3 and out["home"]["missing"] == 0
+        assert out["away"]["keyPlayerPresent"] == 0  # gismo 0 wins over external 1
+        assert _merge_event_availability(ext, None) is ext
+
+
+class TestWs6D7NextMatch:
+    FX = None
+
+    def _args(self):
+        return _cap("stats_season_fixtures_142776.json"), _cap("stats_team_nextx_1925_5.json")
+
+    def test_cross_competition_next_match_flags_rotation(self):
+        fx, nx = self._args()
+        # Domestic NB I match (tournament 50) 2 days after a Europa League kickoff (tid 151681).
+        ko = nx["matches"][0]["time"]["uts"] - 2 * 86400
+        out = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, 151681, FTC_MATCH, {"home": (nx, FTC_UID)})
+        assert out["home"]["next_competition"] == "NB I"
+        assert out["home"]["next_opponent"] == "Kisvarda FC"
+        assert out["home"]["next_days"] == 2.0 and out["home"]["rotation_risk"] is True
+
+    def test_same_competition_or_unknown_tid_is_not_flagged(self):
+        fx, nx = self._args()
+        ko = nx["matches"][0]["time"]["uts"] - 2 * 86400
+        # Same competition id -> False (not True).
+        same = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, 50, FTC_MATCH, {"home": (nx, FTC_UID)})
+        assert same["home"]["rotation_risk"] is False
+        # Unknown own tournament id -> the key is not written at all.
+        unk = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, None, FTC_MATCH, {"home": (nx, FTC_UID)})
+        assert "rotation_risk" not in unk["home"]
+
+    def test_far_next_match_is_not_rotation(self):
+        fx, nx = self._args()
+        ko = nx["matches"][0]["time"]["uts"] - 6 * 86400
+        out = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, 151681, FTC_MATCH, {"home": (nx, FTC_UID)})
+        assert out["home"]["rotation_risk"] is False
+
+    def test_own_match_is_never_last_or_next(self):
+        fx = _cap("stats_season_fixtures_142776.json")
+        own = next(m for m in fx["matches"] if m["_id"] == FTC_MATCH)
+        ko = own["time"]["uts"]
+        with_own = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, 151681, FTC_MATCH)
+        fx2 = {**fx, "matches": [m for m in fx["matches"] if m["_id"] != FTC_MATCH]}
+        without = _parse_rest_congestion(fx2, FTC_ID, PLZ_ID, ko, 151681, FTC_MATCH)
+        assert with_own == without
+
+
+class TestWs6D8ConditionsAndManager:
+    def test_haversine_known_distance(self):
+        # London (51.5074, -0.1278) -> Paris (48.8566, 2.3522) is about 344 km.
+        assert abs(_haversine_km((51.5074, -0.1278), (48.8566, 2.3522)) - 343.6) < 1.5
+
+    def test_coords_parsing(self):
+        assert _coords_from_googlecoords("47.475278,19.096111") == (47.475278, 19.096111)
+        assert _coords_from_googlecoords("95,10") is None and _coords_from_googlecoords("x,y") is None
+        assert _coords_from_googlecoords(None) is None
+
+    def test_conditions_from_match_info_and_away_stadium(self):
+        mi = _cap("match_info_74172968.json")
+        away_coords = _coords_from_googlecoords(_cap("stats_team_info_4502.json")["stadium"]["googlecoords"])
+        out = _parse_conditions(mi, away_coords, venue_altitude_m=120.0, away_altitude_m=330.0)
+        # Plzen (Doosan Arena) -> Budapest (Groupama Arena): about 490 km great-circle.
+        assert abs(out["travel_km"] - 490) < 5
+        assert out["referee"] == {"name": "Sylwestrzak, Damian", "id": 1606598}
+        assert out["weather"] == 2 and out["pitchcondition"] == 1
+        assert "wind" not in out and "temperature" not in out  # null in the source: omitted, not 0
+        assert out["altitude_m"] == 120.0 and out["away_home_altitude_m"] == 330.0
+
+    def test_forecast_codes_use_strictly_greater_than_threshold(self):
+        mi = _cap("match_info_74172968.json")
+        rain = _parse_conditions(mi, forecast={"windKph": 45.0, "precipMm": 5.01, "tempC": 8.0})
+        assert rain["weather_code"] == "heavy rain" and rain["wind_kmh"] == 45.0
+        edge = _parse_conditions(mi, forecast={"windKph": 10.0, "precipMm": 5.0, "tempC": 8.0})
+        assert "weather_code" not in edge  # exactly 5.0 mm is not "adverse" (fetch_weather uses >)
+        snow = _parse_conditions(mi, forecast={"precipMm": 1.0, "tempC": -2.0})
+        assert snow["weather_code"] == "snow"
+
+    def test_manager_tenure_from_membersince(self):
+        ko = 1_792_339_200  # 2026-10-18
+        prof = _parse_team_profile(_cap("stats_team_info_1925.json"), ko)
+        assert prof["manager"] == "Borbely, Balazs"
+        assert prof["manager_since"] == 1_780_272_000  # 2026-06-01
+        assert prof["manager_days"] == (ko - 1_780_272_000) // 86400 == 139
+        prof2 = _parse_team_profile(_cap("stats_team_info_4502.json"), ko)
+        assert prof2["manager_days"] == (ko - prof2["manager_since"]) // 86400
+
+    def test_elevation_http_runs_outside_the_lock_and_trips_a_breaker(self, monkeypatch):
+        import threading
+        import urllib.request
+
+        import scrape_fixtures as sf_mod
+
+        monkeypatch.setattr(sf_mod, "_ELEVATION_CACHE", {})
+        monkeypatch.setattr(sf_mod, "_ELEVATION_FAILED", set())
+        monkeypatch.setattr(sf_mod, "_ELEVATION_STATE", {"consec_fails": 0})
+        monkeypatch.setattr(sf_mod, "_save_elevation_cache", lambda cache: None)
+        calls = []
+
+        def boom(req, timeout=None):
+            calls.append((timeout, sf_mod._ELEVATION_LOCK.locked()))
+            raise OSError("down")
+
+        monkeypatch.setattr(urllib.request, "urlopen", boom)
+        for i in range(6):
+            assert sf_mod._elevation_m((47.0 + i, 19.0)) is None
+        assert len(calls) == 3  # breaker: no more calls after 3 consecutive failures
+        assert all(timeout == 4 and not locked for timeout, locked in calls)
+        assert isinstance(sf_mod._ELEVATION_LOCK, type(threading.Lock()))
+
+
+class TestWs6D10UnderstatAdvanced:
+    """Understat advanced metrics for the six leagues only (never estimated)."""
+
+    FIX = _Path(__file__).resolve().parent / "fixtures" / "understat"
+
+    def _adv(self, tmp_path):
+        import shutil
+
+        import build_xg_table as bxt
+
+        for f in self.FIX.glob("understat_adv_*.json"):
+            shutil.copy(f, tmp_path / f.name)
+        return bxt, bxt.build_advanced(8, tmp_path)
+
+    def test_rolling_means_and_pooled_ppda(self, tmp_path):
+        bxt, adv = self._adv(tmp_path)
+        rows = _json.loads((self.FIX / "understat_adv_EPL_2026.json").read_text(encoding="utf-8"))["Arsenal"]
+        rec = adv[bxt.normalise("Arsenal")]
+        assert rec["adv_n"] == len(rows) <= 8 and rec["src"] == "understat" and rec["div"] == "E0"
+        assert rec["npxg"] == round(sum(r["npxG"] for r in rows) / len(rows), 4)
+        assert rec["npxga"] == round(sum(r["npxGA"] for r in rows) / len(rows), 4)
+        assert rec["ppda"] == round(sum(r["ppda"]["att"] for r in rows) / sum(r["ppda"]["def"] for r in rows), 4)
+        assert rec["oppda"] == round(
+            sum(r["ppda_allowed"]["att"] for r in rows) / sum(r["ppda_allowed"]["def"] for r in rows), 4
+        )
+        assert rec["deep"] == round(sum(r["deep"] for r in rows) / len(rows), 4)
+        assert rec["deep_allowed"] == round(sum(r["deep_allowed"] for r in rows) / len(rows), 4)
+
+    def test_merge_adds_to_known_teams_and_adds_rfpl_whole(self, tmp_path):
+        bxt, adv = self._adv(tmp_path)
+        key_ars, key_spa = bxt.normalise("Arsenal"), bxt.normalise("Spartak Moscow")
+        table = {key_ars: {"xgf": 2.0, "xga": 0.8, "n": 8, "div": "E0", "src": "understat"},
+                 "some fotmob team": {"xgf": 1.0, "xga": 1.0, "n": 5, "div": "", "src": "fotmob"}}
+        n = bxt.merge_advanced(table, adv)
+        assert n == 3  # Arsenal (updated) + Aston Villa and Spartak (added whole)
+        assert table[key_ars]["xgf"] == 2.0 and "npxg" in table[key_ars] and "ppda" in table[key_ars]
+        assert table[key_spa]["div"] == "RPL" and table[key_spa]["src"] == "understat"
+        # Non-Understat tiers never gain these keys.
+        assert "npxg" not in table["some fotmob team"] and "ppda" not in table["some fotmob team"]
+
+    def test_xg_for_passes_fields_through_only_when_present(self):
+        import scrape_fixtures as sf_mod
+
+        table = {"arsenal": {"xgf": 2.0, "xga": 0.8, "src": "understat", "npxg": 1.8, "npxga": 0.7,
+                             "ppda": 9.5, "oppda": 12.1, "deep": 8.0, "deep_allowed": 5.0},
+                 "plain fc": {"xgf": 1.2, "xga": 1.3, "src": "fotmob"}}
+        out = sf_mod._xg_for(table, "Arsenal")
+        assert out["npxg"] == 1.8 and out["ppda"] == 9.5 and out["deep_allowed"] == 5.0
+        plain = sf_mod._xg_for(table, "Plain FC")
+        assert not any(k in plain for k in ("npxg", "npxga", "ppda", "oppda", "deep", "deep_allowed"))
+
+    def test_trim_league_data_keeps_only_prior_fields(self):
+        import fetch_xg
+
+        payload = {"teams": {"1": {"title": "X", "history": [{"h_a": "h", "xG": 1.0, "scored": 3, "date": "2026-08-01"}]}}}
+        assert fetch_xg.trim_league_data(payload) == {"X": [{"h_a": "h", "date": "2026-08-01", "xG": 1.0}]}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# WS8 (2026-10-17.1) — lastx matches 6-30 kept for the Recent10 corner group.
+# Capture: REAL stats_team_lastxextended/1925 (Ferencvarosi, live 2026-10-17),
+# trimmed to its 17 newest matches (shape untouched). The newest 5 belong to Recent5
+# (recentMatchDetails / recentCorners); the long rows are matches 6.. only.
+# ══════════════════════════════════════════════════════════════════════════════
+class TestRecentMatchDetailsLong:
+    def _doc(self):
+        return _json.loads((_GISMO / "stats_team_lastxextended_1925.json").read_text(encoding="utf-8"))
+
+    def test_corner_counts_per_row_hand_computed(self):
+        from scrape_fixtures import _parse_recent_match_details_long
+        rows = _parse_recent_match_details_long(self._doc())
+        assert len(rows) == 12        # 17 captured matches - the newest 5
+        # Venue-keyed {home, away} corners mapped to the queried team (uid 1925), matches 6.. newest first:
+        # m5 home 5-1, m6 away (home 4, away 9), m7 away (2, 5), m8 home 9-4, m9 away (7, 5), m10 away (2, 1),
+        # m11 away (9, 6), m12 away (2, 3), m13 away (5, 2), m14 away (5, 2), m15 away (8, 2), m16 away (7, 2).
+        assert [(r["cf"], r["ca"]) for r in rows] == [
+            (5, 1), (9, 4), (5, 2), (9, 4), (5, 7), (1, 2), (6, 9), (3, 2), (2, 5), (2, 5), (2, 8), (2, 7)]
+        assert rows[0]["date"] == "06/09/26" and rows[11]["date"] == "26/07/26"
+        # Recent10 = matches 6-15 = the first 10 rows: cf 5+9+5+9+5+1+6+3+2+2 = 47, ca 1+4+2+4+7+2+9+2+5+5 = 41
+        assert sum(r["cf"] for r in rows[:10]) == 47 and sum(r["ca"] for r in rows[:10]) == 41
+
+    def test_recent5_and_recent10_share_no_match_rows(self):
+        from scrape_fixtures import (
+            _parse_recent_form_corners, _parse_recent_match_details, _parse_recent_match_details_long)
+        d = self._doc()
+        short, long_ = _parse_recent_match_details(d), _parse_recent_match_details_long(d)
+        d5, d10 = [r["date"] for r in short], [r["date"] for r in long_]
+        assert d5 == ["15/10/26", "10/10/26", "20/09/26", "17/09/26", "12/09/26"]
+        assert not set(d5) & set(d10) and len(set(d5 + d10)) == 17      # every captured match counted once
+        # Recent5's corner means come from those 5 matches only: cf (7+1+7+3+8)/5, ca (3+7+3+11+4)/5
+        assert _parse_recent_form_corners(d, "home") == 5.2
+        assert _parse_recent_form_corners(d, "home", conceded=True) == 5.6
+
+    def test_cap_and_the_short_parser_is_untouched(self):
+        from scrape_fixtures import _parse_recent_match_details, _parse_recent_match_details_long
+        d = self._doc()
+        assert len(_parse_recent_match_details_long(d, n=8)) == 3          # matches[5:8]
+        assert _parse_recent_match_details_long(d, n=5) is None            # nothing after the newest 5
+        short = _parse_recent_match_details(d)
+        assert len(short) == 5 and short[0] == {
+            "venue": "home", "gf": 2.0, "ga": 1.0, "htGf": 0, "htGa": 0, "date": "15/10/26"}
+
+    def test_rows_without_corners_postponed_or_foreign_are_skipped(self):
+        from scrape_fixtures import _parse_recent_match_details_long
+        d = self._doc()
+        m = d["matches"]
+        m[0]["corners"] = None                  # inside the newest 5: skipped by INDEX, no effect on the long rows
+        m[5]["corners"] = None
+        m[6]["postponed"] = True
+        m[7]["teams"]["home"]["uid"] = m[7]["teams"]["away"]["uid"] = 999
+        m[7]["teams"]["home"]["_id"] = m[7]["teams"]["away"]["_id"] = 998
+        rows = _parse_recent_match_details_long(d)
+        assert len(rows) == 9        # 12 - no corners - postponed - foreign teams
+        assert rows[0] == {"cf": 9.0, "ca": 4.0, "date": "27/08/26"}
+        assert _parse_recent_match_details_long({}) is None
+        assert _parse_recent_match_details_long({"team": {"_id": 1}, "matches": []}) is None
+
+
+def test_squad_parsers_run_inside_safe():
+    """A parser bug on one fixture must not null its other stats: `_parse_average_squad` and
+    `_parse_match_squads` are called through `_safe(...)` like the other WS6 parsers."""
+    import ast as _ast
+    src = (_Path(__file__).resolve().parent / "scrape_fixtures.py").read_text(encoding="utf-8")
+    tree = _ast.parse(src)
+    detail = next(n for n in _ast.walk(tree) if isinstance(n, _ast.FunctionDef) and n.name == "_fetch_fixture_detail")
+    direct, wrapped = [], []
+    for node in _ast.walk(detail):
+        if isinstance(node, _ast.Call):
+            if isinstance(node.func, _ast.Name) and node.func.id in ("_parse_average_squad", "_parse_match_squads"):
+                direct.append(node.func.id)
+            if isinstance(node.func, _ast.Name) and node.func.id == "_safe" and node.args \
+                    and isinstance(node.args[0], _ast.Name):
+                wrapped.append(node.args[0].id)
+    assert direct == [] and {"_parse_average_squad", "_parse_match_squads"} <= set(wrapped)

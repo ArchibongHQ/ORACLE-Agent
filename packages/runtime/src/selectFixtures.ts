@@ -196,6 +196,17 @@ export interface SportyBetXgEntry {
    *  xgf, not a replacement: strips penalty conversions to isolate open-play
    *  scoring threat (a team can carry a high xgf on penalty volume alone). */
   npxgf?: number | null;
+  /** [WS6 D10] Understat advanced rolling metrics — the six Understat leagues ONLY
+   *  (EPL, La Liga, Bundesliga, Serie A, Ligue 1, RFPL); absent elsewhere, never
+   *  estimated. npxg/npxga = non-penalty xG for/against; ppda/oppda = passes allowed
+   *  per defensive action (own press / how hard opponents press this team);
+   *  deep/deep_allowed = deep completions for/against. */
+  npxg?: number | null;
+  npxga?: number | null;
+  ppda?: number | null;
+  oppda?: number | null;
+  deep?: number | null;
+  deep_allowed?: number | null;
   /** Expected-assisted-goals-for (per-match rate) — FBref-only, same coverage
    *  caveat as npxgf. A team-creativity signal (chance quality created via
    *  the final pass), independent of finishing quality. */
@@ -239,6 +250,8 @@ export interface SportyBetStats {
       d?: number;
       l?: number;
       diff?: number;
+      /** [WS6 D1] home-only / away-only table rows (winHome/…/posAway). */
+      venue?: { home?: SportyBetVenueRow; away?: SportyBetVenueRow };
     } | null;
     away?: {
       pos?: number;
@@ -250,6 +263,7 @@ export interface SportyBetStats {
       d?: number;
       l?: number;
       diff?: number;
+      venue?: { home?: SportyBetVenueRow; away?: SportyBetVenueRow };
     } | null;
   } | null;
   goals?: {
@@ -291,25 +305,13 @@ export interface SportyBetStats {
    *  combined. ht_over05_pct/ht_over15_pct [2026-07-20] read the same doc's
    *  `total.p1` (first-half) lines, confirmed live alongside `total.ft`. */
   overunder?: {
-    home?: {
-      over15_pct?: number;
-      over25_pct?: number;
-      over35_pct?: number;
-      ht_over05_pct?: number;
-      ht_over15_pct?: number;
-    } | null;
-    away?: {
-      over15_pct?: number;
-      over25_pct?: number;
-      over35_pct?: number;
-      ht_over05_pct?: number;
-      ht_over15_pct?: number;
-    } | null;
+    home?: SportyBetOverUnderSide | null;
+    away?: SportyBetOverUnderSide | null;
   } | null;
   /** Rest/fixture-load context derived from stats_season_fixtures, relative to this kickoff. */
   congestion?: {
-    home?: { rest_days?: number; next_days?: number } | null;
-    away?: { rest_days?: number; next_days?: number } | null;
+    home?: SportyBetCongestionSide | null;
+    away?: SportyBetCongestionSide | null;
   } | null;
   /** Pre-match textual facts (Sportradar match_funfacts) — closest verified gismo
    *  equivalent to a "commentary" tab. Advisory/LLM context only — no engine
@@ -320,20 +322,8 @@ export interface SportyBetStats {
    *  SportyBet/Sportradar's gismo API (confirmed live-probed 2026-06-23); shots_on_target_avg
    *  + shots_off_target_avg is the closest available shot-volume proxy for xG. */
   possessionValue?: {
-    home?: {
-      shots_on_target_avg?: number;
-      shots_off_target_avg?: number;
-      shots_blocked_avg?: number;
-      corners_avg?: number;
-      possession_pct_avg?: number;
-    } | null;
-    away?: {
-      shots_on_target_avg?: number;
-      shots_off_target_avg?: number;
-      shots_blocked_avg?: number;
-      corners_avg?: number;
-      possession_pct_avg?: number;
-    } | null;
+    home?: SportyBetPossessionSide | null;
+    away?: SportyBetPossessionSide | null;
   } | null;
   /** Recency-weighted complement to possessionValue.corners_avg: average corners
    *  won across each team's last 5 matches (stats_team_lastxextended). */
@@ -349,6 +339,14 @@ export interface SportyBetStats {
   recentGoals?: {
     home?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
     away?: { scored_avg?: number; conceded_avg?: number; n?: number } | null;
+  } | null;
+  /** [2026-10-17 WS8] Matches 6-30 of the same lastx docs (the newest 5 are
+   *  `recentMatchDetails`' and are skipped, so up to 25 rows) as corner rows, newest
+   *  first: `cf` corners won, `ca` conceded, `date` dd/mm/yy. The Python Recent10
+   *  corner group reads the first 10 (matches 6-15); the TS engine does not use it. */
+  recentMatchDetails_long?: {
+    home?: Array<{ cf: number; ca: number; date?: string }> | null;
+    away?: Array<{ cf: number; ca: number; date?: string }> | null;
   } | null;
   /** [2026-08-30 W2] Per-match last-5 details (most-recent-first, venue-keyed
    *  to the team) from stats_team_lastxextended — the same docs as recentGoals.
@@ -391,20 +389,20 @@ export interface SportyBetStats {
    *  total_avg [2026-07-20] is a display-only sum (yellow_avg+red_avg),
    *  computed only when yellow_avg is present. */
   disciplinary?: {
-    home?: { yellow_avg?: number; red_avg?: number; fouls_avg?: number; total_avg?: number } | null;
-    away?: { yellow_avg?: number; red_avg?: number; fouls_avg?: number; total_avg?: number } | null;
+    home?: SportyBetDisciplinarySide | null;
+    away?: SportyBetDisciplinarySide | null;
   } | null;
   /** League-position trend (stats_season_teampositionhistory) — momentum signal.
    *  trend>0 = climbing (lower position number = better). Advisory. */
   positionHistory?: {
-    home?: { current?: number; best?: number; worst?: number; trend?: number; n?: number } | null;
-    away?: { current?: number; best?: number; worst?: number; trend?: number; n?: number } | null;
+    home?: SportyBetPositionHistorySide | null;
+    away?: SportyBetPositionHistorySide | null;
   } | null;
   /** Lead-scorer concentration (stats_season_topgoals) — key-player-absence
    *  fragility signal when paired with news intel. Advisory. */
   topGoals?: {
-    home?: { top_scorer_goals?: number; top_scorer_name?: string } | null;
-    away?: { top_scorer_goals?: number; top_scorer_name?: string } | null;
+    home?: { top_scorer_goals?: number; top_scorer_name?: string; top_scorer_id?: number } | null;
+    away?: { top_scorer_goals?: number; top_scorer_name?: string; top_scorer_id?: number } | null;
   } | null;
   /** Match-day squad availability (tools/fetch_squad_availability.py, Kaggle
    *  Transfermarkt backfill) — the team's MOST RECENT known matchday
@@ -481,7 +479,180 @@ export interface SportyBetStats {
     city?: string;
     country?: string;
     capacity?: number;
+    /** [WS6 D8] stadium coordinates (gismo `googlecoords`) and pitch size in metres. */
+    googlecoords?: { lat: number; lon: number };
+    pitchsize?: { x: number; y: number };
   } | null;
+  /** [WS6 D4] League baselines for this fixture's competition: `league.totals` of
+   *  stats_season_overunder (goals, over rates), BTTS from the finished fixtures of
+   *  the same tournament sample (`btts_matches`), per-MATCH corners/cards from
+   *  stats_season_uniqueteamstats (x2 of the per-team average), and `conversion` =
+   *  league goals / league SHOTS ON TARGET (NOT the per-team possessionValue.conversion,
+   *  which is goals / all shots). Half-time averages are absent where the league
+   *  records no half-time scores. */
+  league?: {
+    matches?: number;
+    goals_ft_avg?: number;
+    goals_p1_avg?: number;
+    goals_p2_avg?: number;
+    over?: Record<string, number>;
+    btts_rate?: number;
+    btts_matches?: number;
+    corners_avg?: number;
+    cards_avg?: number;
+    conversion?: number;
+  } | null;
+  /** [WS6 D8] Match-day conditions: referee, weather/pitch codes, travel distance
+   *  of the away side, altitudes (Open-Meteo elevation) and the optional forecast. */
+  conditions?: {
+    referee?: { name?: string; id?: number };
+    weather?: number;
+    pitchcondition?: number;
+    temperature?: number;
+    wind?: number;
+    travel_km?: number;
+    altitude_m?: number;
+    away_home_altitude_m?: number;
+    wind_kmh?: number;
+    precip_mm?: number;
+    temp_c?: number;
+    weather_code?: string;
+  } | null;
+  /** [WS6] Season first/second-half goals (scored + conceded) in each side's
+   *  sample, from stats_season_teamscoringconceding; absent where the league has
+   *  no half-time data. `matches` is the sample (that doc's last-10 window). */
+  seasonHalves?: {
+    home?: { goals_p1?: number; goals_p2?: number; matches?: number } | null;
+    away?: { goals_p1?: number; goals_p2?: number; matches?: number } | null;
+  } | null;
+  /** [WS6] Manager tenure in days (stats_team_info.manager.membersince) — the
+   *  engine's Context `new_manager` signal reads stats.teamInfo.<side>.manager_days. */
+  teamInfo?: {
+    home?: { manager_days?: number } | null;
+    away?: { manager_days?: number } | null;
+  } | null;
+  /** Team identity/kit/staff (stats_team_info); [WS6] adds manager_since/manager_days. */
+  teamProfiles?: {
+    home?: SportyBetTeamProfile | null;
+    away?: SportyBetTeamProfile | null;
+  } | null;
+}
+
+/** [WS6 D1] One home-only or away-only league-table row. */
+export interface SportyBetVenueRow {
+  played?: number;
+  w?: number;
+  d?: number;
+  l?: number;
+  gf?: number;
+  ga?: number;
+  points?: number;
+  pos?: number;
+}
+
+/** [WS6 D3] Full-time over rates (0.5-5.5 lines) plus first/second-half rates. */
+export interface SportyBetOverUnderLines {
+  over05_pct?: number;
+  over15_pct?: number;
+  over25_pct?: number;
+  over35_pct?: number;
+  over45_pct?: number;
+  over55_pct?: number;
+  /** Half-time blocks keyed over05_pct… (same line names). */
+  p1?: Record<string, number>;
+  p2?: Record<string, number>;
+  played?: number;
+}
+
+export interface SportyBetOverUnderSide {
+  over05_pct?: number;
+  over15_pct?: number;
+  over25_pct?: number;
+  over35_pct?: number;
+  over45_pct?: number;
+  over55_pct?: number;
+  ht_over05_pct?: number;
+  ht_over15_pct?: number;
+  ht_over25_pct?: number;
+  ht_over35_pct?: number;
+  ht_over45_pct?: number;
+  ht_over55_pct?: number;
+  sh_over05_pct?: number;
+  sh_over15_pct?: number;
+  sh_over25_pct?: number;
+  sh_over35_pct?: number;
+  sh_over45_pct?: number;
+  sh_over55_pct?: number;
+  matches?: number;
+  /** The side's OWN venue (home block for the home side, away block for the away side). */
+  venue?: SportyBetOverUnderLines;
+  /** Both venues combined. */
+  total?: SportyBetOverUnderLines;
+}
+
+/** [WS6 D7] Rest / next-match context. */
+export interface SportyBetCongestionSide {
+  rest_days?: number;
+  next_days?: number;
+  next_opponent?: string;
+  next_competition?: string;
+  /** next match within 3 days in a DIFFERENT competition; absent when either tournament id is unknown. */
+  rotation_risk?: boolean;
+}
+
+/** [WS6 D5] Season shot/possession/discipline averages per team. */
+export interface SportyBetPossessionSide {
+  shots_on_target_avg?: number;
+  shots_off_target_avg?: number;
+  shots_blocked_avg?: number;
+  corners_avg?: number;
+  possession_pct_avg?: number;
+  goals_scored_avg?: number;
+  goals_conceded_avg?: number;
+  offsides_avg?: number;
+  freekicks_avg?: number;
+  yellow_cards_avg?: number;
+  red_cards_avg?: number;
+  /** Real match sample behind the averages. */
+  matches?: number;
+  clean_sheets?: number;
+  /** goals / (shots on + off target + blocked), per team. */
+  conversion?: number;
+}
+
+/** One side of `stats.disciplinary` (stats_season_teamdisciplinary). `fouls_avg` is
+ *  DEPRECATED: the endpoint has no fouls key (live-checked 2026-10-17), so it is
+ *  never set; `yellowred_avg` / `penalties_against_avg` are the keys it does carry. */
+export interface SportyBetDisciplinarySide {
+  yellow_avg?: number;
+  red_avg?: number;
+  yellowred_avg?: number;
+  penalties_against_avg?: number;
+  /** @deprecated never populated; kept so older report code keeps compiling. */
+  fouls_avg?: number;
+  total_avg?: number;
+}
+
+/** [WS6 D2] League-position history. */
+export interface SportyBetPositionHistorySide {
+  current?: number;
+  best?: number;
+  worst?: number;
+  trend?: number;
+  n?: number;
+  /** position 5 rounds ago minus now (positive = climbed). */
+  trend_last5?: number;
+  rounds?: Array<[number, number]>;
+  tableSize?: number;
+}
+
+export interface SportyBetTeamProfile {
+  name?: string;
+  founded?: string;
+  manager?: string;
+  manager_since?: number;
+  manager_days?: number;
+  [k: string]: unknown;
 }
 
 /** H2H aggregate: BTTS%, Over1.5%/Over2.5% hit rate — a pure derivation from
@@ -557,11 +728,21 @@ export interface SportyBetLiveInjuriesEntry {
 }
 
 export interface SportyBetAvailabilityEntry {
-  /** matchday_squad_value / rolling_peak_squad_value, clamped to [0,1]. */
-  idx: number;
+  /** matchday_squad_value / rolling_peak_squad_value, clamped to [0,1]. Absent on a
+   *  side that only has the gismo (WS6 D6) block. */
+  idx?: number;
   /** 1 = the club's single most-valued rostered player started/was named;
-   *  0 = absent; undefined when unknown. */
+   *  0 = absent; undefined when unknown. [WS6 D6] gismo sets it only from real
+   *  evidence (a non-empty league injury list, or a confirmed XI vs the usual XI). */
   keyPlayerPresent?: 0 | 1;
+  /** [WS6 D6] players reported missing / doubtful in the league injury list. */
+  missing?: number;
+  doubtful?: number;
+  /** usual-XI starters out (injury list) or not in the confirmed XI. */
+  missing_usual_starters?: number;
+  missing_top_scorer?: boolean;
+  formation?: string;
+  confirmed_xi?: boolean;
 }
 
 /** [PR-18] One fixture's match-day weather forecast — see SportyBetStats.weather. */
@@ -581,6 +762,30 @@ export interface ScoringConcedingProfile {
   scoring_1h_rate?: number;
   goals_1h_avg?: number;
   clean_sheet_rate?: number;
+  /** [WS6 D3] half-time fields exist only for leagues that record half-time scores. */
+  goals_2h_avg?: number;
+  conceded_1h_avg?: number;
+  conceded_2h_avg?: number;
+  /** venue sub-blocks: total / home / away (each with its own `matches`). */
+  total?: ScoringConcedingBlock;
+  home?: ScoringConcedingBlock;
+  away?: ScoringConcedingBlock;
+  /** 15-minute goal bands for this side's venue (per-match averages). */
+  minutes?: { scored?: Record<string, number>; conceded?: Record<string, number> };
+}
+
+export interface ScoringConcedingBlock {
+  matches?: number;
+  scored_avg?: number;
+  conceded_avg?: number;
+  btts_rate?: number;
+  failed_to_score_rate?: number;
+  clean_sheet_rate?: number;
+  scoring_1h_rate?: number;
+  goals_1h_avg?: number;
+  goals_2h_avg?: number;
+  conceded_1h_avg?: number;
+  conceded_2h_avg?: number;
 }
 
 export interface SportyBetEventDetail {
