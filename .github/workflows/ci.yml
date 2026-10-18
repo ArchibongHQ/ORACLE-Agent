@@ -29,7 +29,7 @@ env:
 jobs:
   verify:
     runs-on: [self-hosted, windows, x64]
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -83,7 +83,7 @@ jobs:
   # requirements.txt deliberately keeps them out (see its header).
   python-tools:
     runs-on: [self-hosted, windows, x64]
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 

@@ -30,7 +30,15 @@ FORMULAS (y in {0,1}; logit(x) = ln(x/(1-x)); probabilities clipped to `recalibr
    match many times. Written as `corners_var_ratio = {phi, n}`; `tools/oracle_engine/corners_slip.py`
    reads it once n reaches the same threshold. Rows carry `corner_y` / `corner_lam` (and `corner_subject`), stamped by learning.py.
 
-OUTPUT: {version, fitted_at, n_by_class, recalibration, benter, h2h, corners_var_ratio}. `version` is the
+5. Selection backtest (WS10), paired settled fixtures: rank_R (baseline) vs
+   `selection_score.best_fixture` (challenger), over the same eligible pool. Written as
+   `selection_backtest = {approved, n, logloss_gain, roi, ...}`. `approved` is true only when
+   n >= `selection.auto_flip_min_n`, logloss_gain >= `auto_flip_min_logloss_gain`, and roi >=
+   `auto_flip_min_roi`; the engine re-checks the same floors at read time. No component means no
+   selection block at all (missing is not zero).
+
+OUTPUT: {version, fitted_at, n_by_class, recalibration, benter, h2h, corners_var_ratio,
+selection_backtest}. `version` is the
 METHOD_VERSION of `method_params.json` the fit ran under. The file is rewritten atomically and
 ONLY when the fit changed (ignoring `fitted_at`), so its sha256 - stamped by both engines - does
 not drift nightly for no reason.
@@ -52,7 +60,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.settlement import learning  # noqa: E402
+from tools.settlement import learning, selection_backtest  # noqa: E402
 
 PARAMS_PATH = ROOT / "contract" / "method_params.json"
 STATE_PATH = ROOT / "contract" / "method_state.json"
@@ -300,7 +308,8 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
     h2h = fit_h2h(use, int(hh["skill_min_n"]))
     cmin, clo, chi = _corner_cfg(params)
     corners = fit_corners_var_ratio(rows, cmin, clo, chi)
-    if not recal and benter is None and h2h is None and corners is None:
+    selection = selection_backtest.backtest(rows, params)
+    if not recal and benter is None and h2h is None and corners is None and selection is None:
         return None
     state: dict[str, Any] = {
         "version": params.get("METHOD_VERSION"),
@@ -315,6 +324,8 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
         state["h2h"] = h2h
     if corners is not None:
         state["corners_var_ratio"] = corners
+    if selection is not None:
+        state["selection_backtest"] = selection
     return state
 
 
