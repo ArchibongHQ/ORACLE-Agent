@@ -12,12 +12,24 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Self-hosted Windows runner: GitHub-hosted minutes are blocked by the account
+# spending limit, so CI runs on the local runner (labels: self-hosted, windows,
+# x64). All `run` steps use Git Bash, which is added to PATH in the first step of
+# each job. Do not switch this back to ubuntu-latest until billing is restored.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Put Git Bash on PATH
+        shell: powershell
+        run: echo "C:\Program Files\Git\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - uses: pnpm/action-setup@v4
         with:
@@ -56,13 +68,14 @@ jobs:
   # .tmp/ is tracked. numpy/pandas/xgboost are installed here explicitly because
   # requirements.txt deliberately keeps them out (see its header).
   python-tools:
-    runs-on: ubuntu-latest
-    # The tools/ suite grew past the old 15-minute cap (pytest was cancelled at
-    # 90% on PR D/E). 30 minutes matches `verify` and leaves room for the docs
-    # render + STE gates that run after pytest.
-    timeout-minutes: 30
+    runs-on: [self-hosted, windows, x64]
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Put Git Bash on PATH
+        shell: powershell
+        run: echo "C:\Program Files\Git\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
       - uses: actions/setup-python@v5
         with:
@@ -77,7 +90,9 @@ jobs:
           pip install pytest numpy pandas xgboost
 
       - name: Install Chromium (PDF render test + smoke gate)
-        run: python -m playwright install chromium --with-deps
+        # --with-deps is Linux-only (apt); the Windows runner needs only the
+        # browser bundle.
+        run: python -m playwright install chromium
 
       - name: pytest tools/
         run: python -m pytest tools/ -q
