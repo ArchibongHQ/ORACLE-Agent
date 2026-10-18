@@ -607,11 +607,13 @@ export const PYTHON_TALLY_FAMILY_BLOCKS: ReadonlySet<string> = new Set([
  *  Parity-pinned (engine names) by `tallyVocabularyParity.test.ts`. */
 export const PYTHON_TALLY_SOURCE_BLOCKS: ReadonlySet<string> = new Set([
   "Season",
+  "SeasonVenue",
   "Recent5",
   "xG(real)",
   "xG",
   "H2H",
   "Table",
+  "ShotsProxy",
   "Context",
 ]);
 

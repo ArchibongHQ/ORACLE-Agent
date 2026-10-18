@@ -82,9 +82,19 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
     if (!m) throw new Error('source_families.py: no `SEASON, ... = ".."` anchor');
     const engine = [...(m[1] ?? "").matchAll(/"([^"]+)"/g)].map((x) => x[1] as string);
     expect(engine.length).toBe(6);
-    const harness = [...PYTHON_TALLY_SOURCE_BLOCKS].filter((n) => n !== "xG");
+    const harness = [...PYTHON_TALLY_SOURCE_BLOCKS].filter(
+      (n) => n !== "xG" && n !== "SeasonVenue" && n !== "ShotsProxy"
+    );
     expect(harness.sort()).toEqual([...engine].sort());
     expect(PYTHON_TALLY_SOURCE_BLOCKS.has("xG")).toBe(true);
+  });
+
+  it("includes the auxiliary source families SeasonVenue and ShotsProxy", () => {
+    const src = readFileSync(resolve(ROOT, "tools/oracle_engine/source_families.py"), "utf8");
+    expect(src).toMatch(/^SEASON_VENUE,\s*SHOTS_PROXY\s*=\s*"SeasonVenue",\s*"ShotsProxy"/m);
+    for (const name of ["SeasonVenue", "ShotsProxy"]) {
+      expect(PYTHON_TALLY_SOURCE_BLOCKS.has(name)).toBe(true);
+    }
   });
 
   it("harness corner set == corners_slip.py GROUPS, exactly", () => {
