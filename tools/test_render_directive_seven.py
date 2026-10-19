@@ -770,6 +770,28 @@ def test_h7_the_page_is_small_has_no_ste_tags_and_the_nobet_table_is_closed(tmp_
     assert ste["skipped"] is None and ste["nodesUntagged"] == 0 and ste["errors"] == 0 and ste["warnings"] == 0
 
 
+def test_h7b_a_pick_in_no_booked_slip_gets_a_compact_card(board):
+    """WP-6.1: the 402-pick board was 4.2 MB because every shadow pick carried
+    all four audit tables. A pick in no booked slip now gets Rules + booking
+    facts only; a booked pick keeps the full card."""
+    model = copy.deepcopy(board["model"])
+    model["compact_shadow_cards"] = True
+    rec = model["picks"][0]
+    eid = rec["eventId"]
+    # a pick that is in NO booked slip's leg list (the shadow candidates)
+    for kind, legs in (model["method"].get("slips") or {}).items():
+        model["method"]["slips"][kind] = [x for x in legs if x.get("eventId") != eid]
+    compact = rd.render_card(model, rec)
+    assert "Not in a booked slip" in compact
+    assert "<h3>Rules</h3>" in compact and "<h3>Booking and data</h3>" in compact
+    assert "<h3>Do the sources agree?</h3>" not in compact
+    assert "Goal rates (lambda)" not in compact
+    # the same pick on a booked slip keeps the full audit body
+    model2 = copy.deepcopy(board["model"])
+    full = rd.render_card(model2, model2["picks"][0])
+    assert "<h3>Do the sources agree?</h3>" in full and "Not in a booked slip" not in full
+
+
 def test_h8_a_directive_slate_with_no_method_file_is_an_error_and_writes_nothing(tmp_path):
     rc, html, qc, out = _stage_run(tmp_path, slate_only=True)
     assert rc == 2 and html is None and qc is None and not out.exists()
