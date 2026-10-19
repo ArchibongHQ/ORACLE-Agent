@@ -5,6 +5,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytest.importorskip("xgboost")
+
 try:
     from gbm_residual import (
         _clubelo_key,

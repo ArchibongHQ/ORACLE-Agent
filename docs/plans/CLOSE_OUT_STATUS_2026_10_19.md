@@ -113,7 +113,12 @@
 
 - [x] **WP-9.1** `pnpm biome ci .` is green (format + lint fixes; exit 0).
 - [x] **WP-9.2** method docs updated (§23.16 + version header); this checklist.
-- [ ] **WP-9.3** test hygiene (env-only skips, manifest hashes). Pending.
+- [x] **WP-9.3** test hygiene: the three modules that failed collection when
+      an optional package is absent (`defusedxml` in the news fallback and
+      cloud-news tests, `xgboost` in the GBM residual test) now use
+      `pytest.importorskip`, so `pytest tools/ --collect-only` is clean
+      (6,512 tests, 0 errors). This was the cause of the red post-merge
+      `python-tools` job on `main`.
 - [!] **WP-9.4** delete the H12 dead path after a two-week soak. Time-gated.
 - [~] **WP-9.5** removed the four clean scratch worktrees (`wt-audit-fix`,
       `wt-audit-stack`, `wt-gate`, `wt-under`). `wt-run` is left in place: it

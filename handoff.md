@@ -31,7 +31,9 @@ WP-2.3 (corner rows read their `cor_*` family reliability block, clipped to
 fixture everywhere (the DEFENCE no-op is deleted), WP-6.3 QC tolerance (a
 missing `ev_gate_applies` no longer blocks a seven-slip board), WP-6.4 Under
 evidence lines (expected goals, league total, market-implied total, LOW_ENV),
-WP-9.1 `pnpm biome ci .` green (exit 0), WP-9.2 method docs §23.16 + version header. TypeScript
+WP-9.1 `pnpm biome ci .` green (exit 0), WP-9.2 method docs §23.16 + version
+header, WP-9.3 optional-dependency tests now skip instead of failing collection
+(the red post-merge `python-tools` job). TypeScript
 `turbo run typecheck` = 19/19. Python targeted: 485 passed, 1 skipped; 256
 passed after WP-3.6; 203 passed for the stake/selection set.
 
