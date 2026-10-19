@@ -331,12 +331,12 @@ MARKETS_APPROVED = {
     "next_goal": ("excluded", ()),
     "last_goal": ("excluded", ()),
     "ah_pivot": ("excluded", ()),
-    "tth_2h": ("excluded", ()),
-    "tta_2h": ("excluded", ()),
-    "cs_1h": ("excluded", ()),
+    "tth_2h": ("shadow", ("HALVES",)),
+    "tta_2h": ("shadow", ("HALVES",)),
+    "cs_1h": ("shadow", ("DEFENCE",)),
     "wtts": ("excluded", ()),
-    "hsh_h": ("excluded", ()),
-    "hsh_a": ("excluded", ()),
+    "hsh_home": ("shadow", ("HALVES",)),
+    "hsh_away": ("shadow", ("HALVES",)),
 }
 MARKETS_HELD = {"cards", "cards_1h", "cards_1x2", "points"}
 

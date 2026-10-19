@@ -172,28 +172,28 @@
       "excluded_reason": "Under-to-AH pivot: removed by the method (owner decision 2026-10-16); plain AH rungs (ah_h / ah_a) are shadow in RESULTS instead."
     },
     "tth_2h": {
-      "status": "excluded",
-      "excluded_reason": "2nd Half home team total: graded but not priced: grading.py has the rule, but no engine row emits this market, so nothing can be shadow-tracked; a pricer PR adds the row and flips this to shadow."
+      "status": "shadow",
+      "slip_eligible": ["HALVES"]
     },
     "tta_2h": {
-      "status": "excluded",
-      "excluded_reason": "2nd Half away team total: graded but not priced: grading.py has the rule, but no engine row emits this market, so nothing can be shadow-tracked; a pricer PR adds the row and flips this to shadow."
+      "status": "shadow",
+      "slip_eligible": ["HALVES"]
     },
     "cs_1h": {
-      "status": "excluded",
-      "excluded_reason": "1st Half clean sheet: graded but not priced: grading.py has the rule, but no engine row emits this market, so nothing can be shadow-tracked; a pricer PR adds the row and flips this to shadow."
+      "status": "shadow",
+      "slip_eligible": ["DEFENCE"]
     },
     "wtts": {
       "status": "excluded",
-      "excluded_reason": "Which team to score: graded but not priced: grading.py has the rule, but no engine row emits this market, so nothing can be shadow-tracked; a pricer PR adds the row and flips this to shadow."
+      "excluded_reason": "Which Team To Score: FOUR-way book (None / Only Home / Only Away / Both teams). The engine's de-vig only knows two- and three-way books, so pricing it would invent a fair probability. A pricer PR that adds a four-way de-vig can flip this to shadow."
     },
-    "hsh_h": {
-      "status": "excluded",
-      "excluded_reason": "Home highest scoring half: graded but not priced: grading.py has the rule, but no engine row emits this market, so nothing can be shadow-tracked; a pricer PR adds the row and flips this to shadow."
+    "hsh_home": {
+      "status": "shadow",
+      "slip_eligible": ["HALVES"]
     },
-    "hsh_a": {
-      "status": "excluded",
-      "excluded_reason": "Away highest scoring half: graded but not priced: grading.py has the rule, but no engine row emits this market, so nothing can be shadow-tracked; a pricer PR adds the row and flips this to shadow."
+    "hsh_away": {
+      "status": "shadow",
+      "slip_eligible": ["HALVES"]
     }
   },
   "markets_promotion": {

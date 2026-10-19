@@ -386,6 +386,21 @@ def grade_highest_half(h: int, a: int, want: str, line=None) -> Optional[Outcome
     (h1, a1), (h2, a2) = halves
     t1, t2 = h1 + a1, h2 + a2
     w = (want or "").lower()
+    # Close-out WP-3.2: the team-level books ("Home Highest Scoring Half") come
+    # in three outcomes; the FT branch only knew the 1H form. Map the aliases
+    # before the match-total branches so "h"/"a" cannot fall through to a 3-way
+    # match read.
+    if w in ("h", "home"):
+        w = "home_1h"
+    if w in ("a", "away"):
+        w = "away_1h"
+    if w in ("home_2h", "away_2h", "home_eq", "away_eq"):
+        side = "home" if w.startswith("home") else "away"
+        s1 = h1 if side == "home" else a1
+        s2 = (h - h1) if side == "home" else (a - a1)
+        if w.endswith("_eq"):
+            return "win" if s1 == s2 else "loss"
+        return "win" if s2 > s1 else "loss"
     if w in ("1h", "first", "first_half", "home_1h", "away_1h"):
         if "home" in w or "away" in w:
             side = "home" if "home" in w else "away"
@@ -720,6 +735,18 @@ def unsettled_reason(
             return ("half-time score absent — a both-halves / highest-scoring-half market "
                     "needs the 1H and 2H goals and cannot be graded from the FT score")
         return None
+    if mt.startswith("cs_1h_"):
+        if result.home_goals_ht is None or result.away_goals_ht is None:
+            return ("half-time score absent - a first-half clean sheet needs the HT score "
+                    "and cannot be graded from the full-time score")
+        return None
+    if mt.startswith(("team_home_2h_", "team_away_2h_")):
+        if result.home_goals_ht is None or result.away_goals_ht is None:
+            return ("half-time score absent - a 2nd-half team total needs the HT score "
+                    "and cannot be graded from the full-time score")
+        if _count_line(mt) is None:
+            return f"no parseable count line in market type {market_type!r}"
+        return None
     if base.startswith(("cs_", "clean_sheet_", "wtn_", "win_to_nil_", "wtts_", "which_team_to_score")):
         return None  # FT goals only, always present
     if base.startswith(("over", "under", "team_")):
@@ -856,6 +883,26 @@ def _grade(mt: str, result: MatchResult, line: Optional[float]) -> Optional[Outc
     if mt.startswith("fh_"):
         fh = result.first_half
         return None if fh is None else _grade_full(fh[0], fh[1], mt[3:], line)
+    # ── Close-out WP-3.2: the half-scoped markets priced this session ────────
+    # They need the HT score, which `_grade_full` never sees, so they dispatch
+    # here rather than at the bottom.
+    if mt.startswith("cs_1h_"):
+        fh = result.first_half
+        if fh is None:
+            return None
+        side = "home" if mt.endswith(("h", "home")) else ("away" if mt.endswith(("a", "away")) else None)
+        if side is None:
+            return None
+        conceded = fh[1] if side == "home" else fh[0]
+        return "win" if conceded == 0 else "loss"
+    if mt.startswith(("team_home_2h_", "team_away_2h_")):
+        sh = result.second_half
+        ln = _count_line(mt)
+        if sh is None or ln is None:
+            return None
+        side = "home" if mt.startswith("team_home_2h_") else "away"
+        direction: Literal["over", "under"] = "under" if "_under_" in mt else "over"
+        return grade_asian_total(sh[0] if side == "home" else sh[1], ln, direction)
     return _grade_full(result.home_goals, result.away_goals, mt, line)
 
 

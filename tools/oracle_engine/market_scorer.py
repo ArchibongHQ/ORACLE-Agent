@@ -837,6 +837,32 @@ def _wtn(side):
     return lambda g, F, S: (g[0, 1:].sum(), 0.0)
 
 
+def _half_team_over_2h(side, L):
+    """2nd-half team total: the same marginal read, on the S (2H) grid."""
+    ax = 1 if side == "home" else 0
+    return lambda g, F, S: (S.sum(axis=ax)[masks(S)[0] > L].sum(), 0.0)
+
+
+def _cs_half(side):
+    """First-half clean sheet: the OPPONENT's 1H goals are zero (F grid)."""
+    return (lambda g, F, S: (F[:, 0].sum(), 0.0)) if side == "home" \
+        else (lambda g, F, S: (F[0, :].sum(), 0.0))
+
+
+def _team_hsh(side, which):
+    """One team's highest-scoring half: its own 1H vs 2H marginal, not the match total."""
+    ax = 1 if side == "home" else 0
+
+    def fn(g, F, S):
+        p1, p2 = F.sum(axis=ax), S.sum(axis=ax)
+        if which == "1h":
+            return sum(p1[a] * p2[b] for a in range(len(p1)) for b in range(a)), 0.0
+        if which == "2h":
+            return sum(p1[a] * p2[b] for b in range(len(p2)) for a in range(b)), 0.0
+        return sum(p1[k] * p2[k] for k in range(min(len(p1), len(p2)))), 0.0
+    return fn
+
+
 #: §23.13 (WS9-B/WS9-C) shadow rows: goal-grid ports of the IM pricers onto
 #: the same Dixon-Coles grid / fh_share as the allowed markets. Canonical
 #: order below is the within-fixture tie-break.
@@ -897,6 +923,33 @@ _WS9_SHADOW_ROWS: list[tuple] = [
      ("Home Team Clean Sheet", "", "Yes", "No"), _cs("home"), None),
     ("cs_a", "Clean Sheet - Away", "Yes", "G",
      ("Away Team Clean Sheet", "", "Yes", "No"), _cs("away"), None),
+    # ── Close-out WP-3.2: the six graded-but-unpriced markets ────────────────
+    # Real feed names/outcomes read from the 2026-10-18 archive:
+    # "2nd Half - Home|Away Team Total" (91/92, total=N, Over/Under),
+    # "1st Half - Home|Away Clean Sheet" (76/77, Yes/No),
+    # "Home|Away Highest Scoring Half" (53/54, 1st half/2nd half/Equal).
+    ("tth_2h_o15", "2nd Half - Home Team Total", "Over 1.5", "G",
+     ("2nd Half - Home Team Total", "total=1.5", "Over 1.5", "Under 1.5"),
+     _half_team_over_2h("home", 1.5), None),
+    ("tta_2h_o15", "2nd Half - Away Team Total", "Over 1.5", "G",
+     ("2nd Half - Away Team Total", "total=1.5", "Over 1.5", "Under 1.5"),
+     _half_team_over_2h("away", 1.5), None),
+    ("cs_1h_h", "1st Half - Home Clean Sheet", "Yes", "G",
+     ("1st Half - Home Clean Sheet", "", "Yes", "No"), _cs_half("home"), None),
+    ("cs_1h_a", "1st Half - Away Clean Sheet", "Yes", "G",
+     ("1st Half - Away Clean Sheet", "", "Yes", "No"), _cs_half("away"), None),
+    ("hsh_home_1h", "Home Highest Scoring Half - 1st half", "1st half", "R",
+     ("Home Highest Scoring Half", "", "1st half", "3WAY"), _team_hsh("home", "1h"), None),
+    ("hsh_home_2h", "Home Highest Scoring Half - 2nd half", "2nd half", "R",
+     ("Home Highest Scoring Half", "", "2nd half", "3WAY"), _team_hsh("home", "2h"), None),
+    ("hsh_home_eq", "Home Highest Scoring Half - Equal", "Equal", "R",
+     ("Home Highest Scoring Half", "", "Equal", "3WAY"), _team_hsh("home", "eq"), None),
+    ("hsh_away_1h", "Away Highest Scoring Half - 1st half", "1st half", "R",
+     ("Away Highest Scoring Half", "", "1st half", "3WAY"), _team_hsh("away", "1h"), None),
+    ("hsh_away_2h", "Away Highest Scoring Half - 2nd half", "2nd half", "R",
+     ("Away Highest Scoring Half", "", "2nd half", "3WAY"), _team_hsh("away", "2h"), None),
+    ("hsh_away_eq", "Away Highest Scoring Half - Equal", "Equal", "R",
+     ("Away Highest Scoring Half", "", "Equal", "3WAY"), _team_hsh("away", "eq"), None),
     ("wtn_h", "Win To Nil - Home", "Yes", "G",
      ("Home Team to Win to Nil", "", "Yes", "No"), _wtn("home"), None),
     ("wtn_a", "Win To Nil - Away", "Yes", "G",
