@@ -9,6 +9,7 @@ import copy
 import json
 from pathlib import Path
 
+from tools.oracle_verify import selection_score as SSel
 from tools.oracle_verify import slips7 as S7
 
 P0 = json.loads((Path(__file__).resolve().parents[2] / "contract" / "method_params.json")
@@ -52,10 +53,12 @@ def test_verifier_cap_and_priority_match_the_engine():
     slips, _meta = S7.build_seven(records, P)
     assert {leg["eventId"] for leg in slips["TOP39"]} == {"e1", "e2"}
     assert {leg["eventId"] for leg in slips["MORNING_KO"]} == {"e1", "e2"}
-    # The cap is spent on TOP39 + MORNING_KO + GOALS_ONLY, so BTTS_GG is short.
-    assert [leg["eventId"] for leg in slips["BTTS_GG"]] == []
+    # D1: GOALS_ONLY and BTTS_GG are exempt, so the cap cannot starve them.
+    assert {leg["eventId"] for leg in slips["BTTS_GG"]} == {"e1"}   # e2 has no BTTS candidate
     used: dict = {}
-    for legs in slips.values():
+    for kind, legs in slips.items():
+        if SSel.is_cap_exempt(P, kind):
+            continue
         for leg in legs:
             used[leg["eventId"]] = used.get(leg["eventId"], 0) + 1
     assert max(used.values()) <= 3
@@ -66,7 +69,7 @@ def test_verifier_shadow_mode_still_enforces_the_cap():
     P = _P()
     P["selection"]["mode"] = "shadow"
     slips, _meta = S7.build_seven([_rec("e1", "2026-10-19T11:00:00Z", extra=True)], P)
-    # e1 is in TOP39 + MORNING_KO + GOALS_ONLY, so BTTS_GG must skip it.
+    # e1 is in TOP39 + MORNING_KO; BTTS_GG is exempt, so it still takes e1.
     assert {leg["eventId"] for leg in slips["TOP39"]} == {"e1"}
     assert [leg["eventId"] for leg in slips["MORNING_KO"]] == ["e1"]
-    assert [leg["eventId"] for leg in slips["BTTS_GG"]] == []
+    assert [leg["eventId"] for leg in slips["BTTS_GG"]] == ["e1"]

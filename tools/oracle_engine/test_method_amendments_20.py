@@ -21,6 +21,7 @@ from . import corners_slip as CS
 from . import directive_audit as DA
 from . import directive_select as D
 from . import directive_slips as DS
+from . import selection_score as SS
 from .directive import METHOD_PARAMS, METHOD_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -232,7 +233,9 @@ def test_slip_on_1009(run):
     q = {r["eventId"] for r in run["records"] if any(DS.qualifies(KIND, c, r) for c in r["candidates"])}
     assert {x["eventId"] for x in legs} <= q      # the cap may leave qualifying fixtures out
     used: dict = {}
-    for slip_legs in run["slips"].values():
+    for kind, slip_legs in run["slips"].items():
+        if SS.is_cap_exempt(kind):
+            continue
         for x in slip_legs:
             used[x["eventId"]] = used.get(x["eventId"], 0) + 1
     assert max(used.values() or [0]) <= METHOD_PARAMS["slips"]["max_slips_per_fixture"]

@@ -165,7 +165,7 @@ def test_slip_caps_and_meta(norm_w1_derived, P_w1, ref_derived, P):
     assert list(s) == S["kinds"] == list(m)
     for k, legs in s.items():
         assert len(legs) <= S["max_legs"][k] and m[k]["max_legs"] == S["max_legs"][k] and m[k]["legs"] == len(legs)
-        assert m[k]["book_by_default"] is True and m[k]["label"] == S["labels"][k]
+        assert m[k]["book_by_default"] is bool(S.get("booked", {}).get(k, True)) and m[k]["label"] == S["labels"][k]
     assert m["ELITE_BANKERS"]["max_legs"] == 15 and m["TOP39"]["max_legs"] == P_w1["caps"]["max_picks"] == 39
     assert 0 < len(s["TOP39"]) <= 39 and 0 < len(s["ELITE_BANKERS"]) <= 15
     by = {r["eventId"]: r for r in norm_w1_derived["fixtures"]}
