@@ -1438,6 +1438,8 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     # §23.14 WS10: the verifier's auto-flip reads the same backtest block.
     from .selection_score import configure as _sel_configure  # noqa: PLC0415 - leaf module
     _sel_configure(state)
+    from .market_promotion import configure as _mp_configure  # noqa: PLC0415 - leaf module
+    _mp_configure(state)
     disp, h2h_drop = display_only_families(P, prof, state)
     now = parse_iso(now_iso)
     now_ts = now.timestamp()

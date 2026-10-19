@@ -2011,7 +2011,11 @@ export async function runTop39Pipeline(
     const k2 = `${teamSlugOf(c.away)}|${teamSlugOf(c.home)}`;
     return platformByFixture.has(k1) || platformByFixture.has(k2);
   }).length;
-  const webGate: WebGateResult = webGateStatus(coveredSelected, selected.length);
+  const webGate: WebGateResult = webGateStatus(
+    coveredSelected,
+    selected.length,
+    platformByFixture.size
+  );
 
   // ── [2026-09-17 E10 — v3 G-10] Validation harness (V-1/V-2/V-3) ────────────
   // Post-slate, PRE-render gate. Shadow by default (ORACLE_V3_HARNESS, same

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 
+from . import market_promotion as MPro
 from . import selection_score as SSel
 from .data import parse_iso
 
@@ -55,7 +56,7 @@ def _status_from(blk, market_id):
 def _market_status(P, market_id):
     """§23.13 rollout status of one market id (pre-WS9 ids default live)."""
     try:
-        blk = P.get("markets") or {}
+        blk = MPro.apply(P, P.get("markets") or {})   # §23.13 auto-promotion overlay (fail safe)
     except (AttributeError, TypeError):
         blk = {}
     st = _status_from(blk, market_id)

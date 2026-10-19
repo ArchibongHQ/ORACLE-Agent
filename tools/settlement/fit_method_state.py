@@ -37,8 +37,18 @@ FORMULAS (y in {0,1}; logit(x) = ln(x/(1-x)); probabilities clipped to `recalibr
    `auto_flip_min_roi`; the engine re-checks the same floors at read time. No component means no
    selection block at all (missing is not zero).
 
+6. Market-family promotion (WS9), `auto_gates.build_block`: the shadow CONTRACT families whose
+   `promotion_report` verdict qualifies (settled n >= `markets_promotion.min_n`, model log-loss below
+   the market's, ROI >= `min_roi`) are written as `market_promotion = {families, bar}`; absent when
+   none qualifies. Line-level type_keys are never families. The engine overlays them as `live` after
+   re-checking the bar.
+
+Every run also appends the selection-mode and promotion decisions (flip or not, with reason and
+numbers) to `.tmp/learning/auto_gates.jsonl` (`auto_gates.evaluate`). Kill switches:
+`ORACLE_SELECTION_AUTO_FLIP=off`, `ORACLE_MARKET_AUTO_PROMOTE=off`.
+
 OUTPUT: {version, fitted_at, n_by_class, recalibration, benter, h2h, corners_var_ratio,
-selection_backtest}. `version` is the
+selection_backtest, market_promotion}. `version` is the
 METHOD_VERSION of `method_params.json` the fit ran under. The file is rewritten atomically and
 ONLY when the fit changed (ignoring `fitted_at`), so its sha256 - stamped by both engines - does
 not drift nightly for no reason.
@@ -60,7 +70,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.settlement import learning, selection_backtest  # noqa: E402
+from tools.settlement import auto_gates, learning, selection_backtest  # noqa: E402
 
 PARAMS_PATH = ROOT / "contract" / "method_params.json"
 STATE_PATH = ROOT / "contract" / "method_state.json"
@@ -309,7 +319,9 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
     cmin, clo, chi = _corner_cfg(params)
     corners = fit_corners_var_ratio(rows, cmin, clo, chi)
     selection = selection_backtest.backtest(rows, params)
-    if not recal and benter is None and h2h is None and corners is None and selection is None:
+    promotion = auto_gates.build_block(rows, params)
+    if (not recal and benter is None and h2h is None and corners is None and selection is None
+            and promotion is None):
         return None
     state: dict[str, Any] = {
         "version": params.get("METHOD_VERSION"),
@@ -326,6 +338,8 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
         state["corners_var_ratio"] = corners
     if selection is not None:
         state["selection_backtest"] = selection
+    if promotion is not None:
+        state["market_promotion"] = promotion
     return state
 
 
@@ -348,11 +362,22 @@ def write_state(state: dict, path: Path = STATE_PATH) -> bool:
     return True
 
 
+def _read_state(path: Path) -> Optional[dict]:
+    """The state file as the engine sees it (None when absent or unreadable)."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Fit contract/method_state.json from settled outcomes")
     ap.add_argument("--outcomes", "--learning-store", default=str(learning.OUTCOMES_PATH), dest="outcomes")
     ap.add_argument("--params", default=str(PARAMS_PATH))
     ap.add_argument("--state", "--state-out", default=str(STATE_PATH), dest="state")
+    ap.add_argument("--audit-log", default=str(auto_gates.AUDIT_PATH),
+                    help="append-only JSONL of every auto-gate evaluation")
     ap.add_argument("--dry-run", action="store_true", help="fit and print, write nothing")
     args = ap.parse_args(argv)
 
@@ -362,6 +387,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     print(f"[fit] {len(rows)} outcome rows, {len(use)} usable (outcome 1/0, non-restricted); "
           f"n_by_class={n_by_class(rows)}")
     state = fit_state(rows, params)
+    old_state = _read_state(Path(args.state))
+    if not args.dry_run:      # audit the engine-visible decision (an unwritten fit leaves the old state in force)
+        for rec in auto_gates.evaluate(old_state, state if state is not None else old_state, rows, params,
+                                       path=Path(args.audit_log)):
+            print(f"[auto-gates] {rec['gate']}: {json.dumps(rec['decision'])} "
+                  f"({'TRANSITION from ' + json.dumps(rec['previous']) + ' - ' if rec['transition'] else ''}{rec['reason']})")
     if state is None:
         rc = params["recalibration"]["outcomes_min_n"]
         print(f"[fit] no component reaches its threshold (recalibration n>={rc} per class, "

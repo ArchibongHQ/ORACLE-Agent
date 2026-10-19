@@ -19,6 +19,7 @@ import sys
 
 import numpy as np
 
+from . import market_promotion as MP
 from .directive import METHOD_PARAMS
 from .source_families import RECENT, RESULTS_ONLY, SEASON, independent_sources, num, recent_rows
 from .source_families import scored_rate as _scored_rate
@@ -983,7 +984,7 @@ def market_family(market_id: str | None) -> str | None:
 def _market_status(market_id: str | None) -> str:
     """§23.13 (WS9-F) rollout status of one market id (pre-WS9 ids default live)."""
     try:
-        blk = METHOD_PARAMS.get("markets") or {}
+        blk = MP.apply(METHOD_PARAMS.get("markets") or {})   # §23.13 auto-promotion overlay
     except (AttributeError, TypeError):
         blk = {}
     st = _status_from(blk, market_id)
@@ -1014,7 +1015,7 @@ def market_track(market_id: str | None) -> str:
 def _shadow_ids() -> frozenset:
     """§23.13 (WS9-F) market ids whose contract status is shadow."""
     try:
-        blk = METHOD_PARAMS.get("markets") or {}
+        blk = MP.apply(METHOD_PARAMS.get("markets") or {})
     except (AttributeError, TypeError):
         return frozenset()
     if not isinstance(blk, dict):

@@ -8,6 +8,7 @@ already derives (``groups``, ``group_n``, ``p_vote``, ``c``, ``fair``,
 from __future__ import annotations
 
 import math
+import os
 
 _STATE: dict = {}
 
@@ -29,23 +30,51 @@ def _sel(P):
     return (P or {}).get("selection") or {}
 
 
-def mode(P):
-    m = str(_sel(P).get("mode") or "shadow").strip().lower()
-    if m == "two_objective":
-        return m
-    if m != "shadow" or not _sel(P).get("auto_flip"):
-        return "shadow"
-    blk = _STATE.get("selection_backtest")
-    if not isinstance(blk, dict) or not blk.get("approved"):
-        return "shadow"
+_OFF = frozenset(("off", "0", "false", "no", "shadow", "disabled"))
+
+
+def killed():
+    """ORACLE_SELECTION_AUTO_FLIP kill switch (same rule as the engine)."""
     try:
-        if _f(blk.get("n")) < _f(_sel(P).get("auto_flip_min_n"), 150.0):
-            return "shadow"
-        if _f(blk.get("logloss_gain")) < _f(_sel(P).get("auto_flip_min_logloss_gain"), 0.0):
-            return "shadow"
-        if _f(blk.get("roi")) < _f(_sel(P).get("auto_flip_min_roi"), 0.0):
-            return "shadow"
+        return os.environ.get("ORACLE_SELECTION_AUTO_FLIP", "").strip().lower() in _OFF
+    except Exception:  # noqa: BLE001 - fail SAFE
+        return True
+
+
+def _num(v):
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        x = float(v)
     except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def mode(P):
+    """Mirror of the engine's ``decide()``: flips only on an approved, floor-clearing block."""
+    try:
+        if killed():
+            return "shadow"
+        sel = _sel(P)
+        m = str(sel.get("mode") or "shadow").strip().lower()
+        if m == "two_objective":
+            return m
+        if m != "shadow" or not sel.get("auto_flip"):
+            return "shadow"
+        blk = _STATE.get("selection_backtest")
+        if not isinstance(blk, dict) or blk.get("approved") is not True:
+            return "shadow"
+        n, gain, roi = _num(blk.get("n")), _num(blk.get("logloss_gain")), _num(blk.get("roi"))
+        if n is None or gain is None or roi is None:
+            return "shadow"
+        if n < _f(sel.get("auto_flip_min_n"), 150.0):
+            return "shadow"
+        if gain < _f(sel.get("auto_flip_min_logloss_gain"), 0.0):
+            return "shadow"
+        if roi < _f(sel.get("auto_flip_min_roi"), 0.0):
+            return "shadow"
+    except Exception:  # noqa: BLE001 - fail SAFE
         return "shadow"
     return "two_objective"
 

@@ -19,6 +19,7 @@ import math
 from datetime import datetime, timezone
 
 from . import market_scorer as MS
+from . import market_promotion as MP
 from . import selection_score as SS
 from . import source_families as SF
 from .directive import METHOD_PARAMS
@@ -94,7 +95,7 @@ def _status_from(blk, market_id: str | None) -> str | None:
 def _market_status(market_id: str | None) -> str:
     """§23.13 rollout status of one market id (\"live\" default for pre-WS9 ids)."""
     try:
-        blk = _P.get("markets") or {}
+        blk = MP.apply(_P.get("markets") or {})   # §23.13 auto-promotion overlay (fail safe)
     except (AttributeError, TypeError):
         blk = {}
     st = _status_from(blk, market_id)
