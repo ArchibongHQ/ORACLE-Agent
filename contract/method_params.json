@@ -624,7 +624,7 @@
     "lambda_clamp": [1.5, 12],
     "fav_fair_max": 0.6,
     "slip": {
-      "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n), Recent10 (§23.12: lastx matches 6-15, the first 10 rows with corner counts of stats.recentMatchDetails_long which holds matches 6-30 so it never overlaps Recent5, both teams; weight recent10_weight, default = families.recent_weight) and SeasonTable (possessionValue.corners_avg, sample standings.played); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote.",
+      "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n), Recent10 (§23.12: lastx matches 6-15, the first 10 rows with corner counts of stats.recentMatchDetails_long which holds matches 6-30 so it never overlaps Recent5, both teams; weight recent10_weight, default = families.recent_weight) and SeasonTable (possessionValue.corners_avg, sample possessionValue.matches with standings.played as the fallback); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote. §23.16 D4: SeasonTable is required (a Recent5+Recent10-only sample is refused).",
       "total_lines": [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5],
       "team_lines": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
       "rich_min_total": 10.0,
