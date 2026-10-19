@@ -86,6 +86,21 @@ def test_reliability_matches():
     assert ES.reliability("ou_o25", state) == pytest.approx(1.0)
 
 
+def test_reliability_reads_a_corner_family_and_clips():
+    # WP-2.3: a corner row (cor_t_o95) reads the cor_t_o family block; the
+    # verifier and the engine must agree on the longest-prefix mapping.
+    state = {"market_reliability": {"cor_t_o": {"n": 200, "brier_skill": -0.2},
+                                    "btts_yes": {"n": 200, "brier_skill": 0.3}}}
+    VS.configure(state)
+    try:
+        assert VS.reliability(P, "cor_t_o95") == pytest.approx(0.8)
+        assert VS.reliability(P, "btts_yes") == pytest.approx(1.0)   # clipped high
+        assert VS.reliability(P, "ou_u45") == 1.0                   # no block
+    finally:
+        VS.configure(None)
+    assert ES.reliability("cor_t_o95", state) == pytest.approx(0.8)
+
+
 def test_push_aware_score_matches_hand_values():
     # p_sel 0.6, push 0.2, odds 1.8: p_win 0.48, p_loss 0.32, EV 0.064,
     # Kelly 0.08 -> f 0.02, G = 0.48 ln(1.016) + 0.32 ln(0.98).

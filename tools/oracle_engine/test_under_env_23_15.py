@@ -64,7 +64,7 @@ def test_contract_block_and_version():
     assert ue["family_total_max"] == {"ou_u35": 2.6, "ou_u45": 3.0}
     assert "150" in ue["_doc"] and "no rule makes Unders profitable" in ue["_doc"]
     assert METHOD_PARAMS["gates"]["under_gap_max"] == 0.10
-    assert METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.2"
+    assert METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.3"
 
 
 @pytest.mark.parametrize("mid,fair,season,recent", [

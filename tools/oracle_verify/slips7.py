@@ -393,8 +393,8 @@ def build_seven(analysed, P) -> tuple:
 
     Per fixture the best qualifying candidate by R; sort by R; stop at
     slips.max_legs[kind]; no per-type cap; no backfill. §23.13 WS9-G:
-    SPECIALS takes up to 2 legs per fixture; DEFENCE drops a conflicting
-    Over/Under leg from the same fixture (best rank wins).
+    one leg per fixture in every slip; §23.14 close-out WP-3.6 dropped the
+    DEFENCE no-op and the second SPECIALS leg (correlated same-match risk).
 
     §23.14 WS10: slips fill in ``slips.fill_priority`` order under one fixture
     exposure cap (``slips.max_slips_per_fixture``); in ``two_objective`` mode
@@ -409,43 +409,40 @@ def build_seven(analysed, P) -> tuple:
     order += [k for k in kinds(P) if k not in order]
     built: dict = {}
     for kind in order:
+        exempt = SSel.is_cap_exempt(P, kind)
         best = []
         for r in analysed:
             eid = r["eventId"]
-            if usage.get(eid, 0) >= cap:
+            if not exempt and usage.get(eid, 0) >= cap:
                 continue
             cs = [c for c in (r.get("cands") or []) if is_eligible(c, r, P)
                   and qualifies(kind, r, c, P, hms[eid])]
             if not cs:
                 continue
+            # §23.14 close-out WP-1.3 (D1): inside an exempt market slip legs
+            # rank by p_sel x r_m; the core slips keep rank_R (TOP39 == board).
+            key = (lambda c_: SSel.slip_key(P, r, c_)) if exempt else \
+                (lambda c_: rank_key(r, c_, P))
             if SSel.two_objective(P):
-                for c in _two_objective_legs(cs, r, P, kind, 2 if kind == "SPECIALS" else 1):
-                    best.append((rank_key(r, c, P), r, c))
+                for c in _two_objective_legs(cs, r, P, kind, 1):
+                    best.append((key(c), r, c))
                 continue
             if kind == "SPECIALS":
-                cs.sort(key=lambda c_: rank_key(r, c_, P))
-                for c in cs[:2]:
-                    best.append((rank_key(r, c, P), r, c))
+                cs.sort(key=key)
+                for c in cs[:1]:
+                    best.append((key(c), r, c))
                 continue
-            c = min(cs, key=lambda c_: rank_key(r, c_, P))
-            best.append((rank_key(r, c, P), r, c))
+            c = min(cs, key=key)
+            best.append((key(c), r, c))
         best.sort(key=lambda t: t[0])
-        if kind == "DEFENCE":
-            seen = {}
-            out_b = []
-            for t, r, c in best:
-                eid = r.get("eventId")
-                if eid not in seen:
-                    seen[eid] = (t, r, c)
-                    out_b.append((t, r, c))
-            best = out_b
         selected = best[:max_legs(P, kind)]
         seen_eids: set = set()
-        for _t, r, _c in selected:
-            eid = r.get("eventId")
-            if eid not in seen_eids:
-                seen_eids.add(eid)
-                usage[eid] = usage.get(eid, 0) + 1
+        if not exempt:
+            for _t, r, _c in selected:
+                eid = r.get("eventId")
+                if eid not in seen_eids:
+                    seen_eids.add(eid)
+                    usage[eid] = usage.get(eid, 0) + 1
         out = [leg_record(r, c, P) for _, r, c in selected]
         built[kind] = (out, slip_meta(kind, out, P))
     slips = {k: built.get(k, ([], slip_meta(k, [], P)))[0] for k in kinds(P)}
@@ -469,4 +466,6 @@ def slip_meta(kind, legs, P):
     return {"max_legs": max_legs(P, kind), "label": labels(P).get(kind, kind),
             "legs": len(legs), "fair_joint": fj, "p_joint": pj, "total_odds": to,
             "description": labels(P).get(kind, kind),
-            "book_by_default": bool((P.get("slips") or {}).get("book_all_by_default", True))}
+            "book_by_default": SSel.booked_by_default(P, kind),
+            "booked": SSel.booked_by_default(P, kind),
+            "cap_exempt": SSel.is_cap_exempt(P, kind)}

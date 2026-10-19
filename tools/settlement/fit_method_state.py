@@ -333,7 +333,8 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
     h2h = fit_h2h(use, int(hh["skill_min_n"]))
     cmin, clo, chi = _corner_cfg(params)
     corners = fit_corners_var_ratio(rows, cmin, clo, chi)
-    selection = selection_backtest.backtest(rows, params)
+    selection = selection_backtest.backtest(rows, params, state=prev_state,
+                                            source_sha256=selection_backtest.rows_sha256(rows))
     flip = gate_flip_backtest.backtest(rows, params, _prev_flip_approved(prev_state))
     promotion = auto_gates.build_block(rows, params)
     if (not recal and benter is None and h2h is None and corners is None and selection is None

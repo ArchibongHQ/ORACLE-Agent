@@ -14,8 +14,8 @@
       "!ORACLE_v*.js",
       "!**/dist",
       "!apps/booking/probe_*.mjs",
-      "!docs/evidence/directive/**",
-      "!tools/ste_lint/wordlists/vendor/**",
+      "!docs/evidence/directive",
+      "!tools/ste_lint/wordlists/vendor",
       "!tools/ste_lint/wordlists/approved_words.txt",
       "!tools/ste_lint/wordlists/alternatives.json"
     ]

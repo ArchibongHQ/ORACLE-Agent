@@ -17,13 +17,14 @@ import pytest
 from tools.oracle_verify import VERIFIER_METHOD_VERSION, checks
 from tools.oracle_verify import method as mt
 from tools.oracle_verify import slips18 as s18
+from tools.oracle_verify import selection_score as SSel
 from tools.oracle_verify import slips7 as s7
 from tools.oracle_verify.conftest import NOW
 from tools.oracle_verify.data import parse_iso, resolve_profile
 
 
 def test_version_and_profiles(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.3"
     n, r = resolve_profile(P, "normative"), resolve_profile(P, "reference")
     # plan §7.0: seven live -> eleven/DC12 off; the reference five-slip profile is unchanged
     assert n["seven"] and not n["eleven_slips"] and not n["dc12"] and not r["eleven_slips"] and not r["dc12"]
@@ -70,9 +71,10 @@ def test_every_leg_obeys_its_slip(norm_w1_derived, P_w1):
             assert x["g"] == c["p_vote"] - c["fair"]
             if c["market_id"] in floor:
                 assert c["odds"] > floor[c["market_id"]]
-            keys.append(s7.rank_key(r, c))
+            key = (lambda a: SSel.slip_key(P, r, a)) if SSel.is_cap_exempt(P, kind) else (lambda a: s7.rank_key(r, a))
+            keys.append(key(c))
             alts = [a for a in r["cands"] if s7.is_eligible(a, r, P) and s7.qualifies(kind, r, a, P)]
-            assert keys[-1] == min(s7.rank_key(r, a) for a in alts)
+            assert keys[-1] == min(key(a) for a in alts)
             n_legs += 1
         assert keys == sorted(keys)
     assert n_legs > 0

@@ -36,6 +36,7 @@ only an identity for diagnostics; eligibility is decided by the same
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -181,17 +182,82 @@ def fixtures(rows: list[dict]) -> dict[tuple[str, str], list[dict]]:
     return dict(out)
 
 
-def backtest(rows: list[dict], params: dict, state: Optional[dict] = None) -> Optional[dict]:
-    """Paired rank_R-vs-two-objective replay; None when no fixture is scorable."""
-    sel = params.get("selection") or {}
-    min_n = int(sel.get("auto_flip_min_n", 150))
-    min_gain = float(sel.get("auto_flip_min_logloss_gain", 0.0))
-    min_roi = float(sel.get("auto_flip_min_roi", 0.0))
+def _write_bars(sel: dict, stay_on: bool) -> dict:
+    """The bars the writer applies, with the contract hysteresis while already on.
 
-    n = n_pool = n_two_none = n_differ = n_baseline_picks = 0
-    ll_base = ll_two = pnl_two = pnl_base = 0.0
-    n_roi = 0
+    The stamped block carries THESE values, so the engine's read-time
+    consistency check can re-derive ``approved`` from the block alone.
+    """
+    b = sel.get("auto_flip_bars") if isinstance(sel.get("auto_flip_bars"), dict) else {}
+    h = b.get("hysteresis") if isinstance(b.get("hysteresis"), dict) else {}
+
+    def num(src, key, default=0.0):
+        try:
+            return float(src.get(key, default))
+        except (TypeError, ValueError):
+            return float(default)
+
+    on = bool(stay_on)
+    return {
+        "min_days": max(0, int(num(b, "min_days", 14)) - (int(num(h, "min_days")) if on else 0)),
+        "min_rows": max(0, int(num(b, "min_rows", 1500)) - (int(num(h, "min_rows")) if on else 0)),
+        "min_logloss_gain": round(num(b, "min_logloss_gain") - (num(h, "min_logloss_gain") if on else 0.0), 9),
+        "min_roi": round(num(b, "min_roi") - (num(h, "min_roi") if on else 0.0), 9),
+        "require_held_out": bool(b.get("require_held_out", True)),
+        "require_hash": bool(b.get("require_hash", True)),
+        "stay_on": on,
+    }
+
+
+def _summarise(pairs: list[dict]) -> Optional[dict]:
+    """``{n, logloss_*, roi*, ...}`` for one set of paired decisive fixtures."""
+    n = len(pairs)
+    if n == 0:
+        return None
+    ll_base = sum(p["ll_base"] for p in pairs)
+    ll_two = sum(p["ll_two"] for p in pairs)
+    pnl_two = sum(p["pnl_two"] for p in pairs)
+    pnl_base = sum(p["pnl_base"] for p in pairs)
+    return {
+        "n": n,
+        "logloss_baseline": round(ll_base / n, 6),
+        "logloss_two_objective": round(ll_two / n, 6),
+        "logloss_gain": round((ll_base - ll_two) / n, 6),
+        "roi": round(pnl_two / n, 6),
+        "roi_baseline": round(pnl_base / n, 6),
+        "n_picks_differ": sum(1 for p in pairs if p["differ"]),
+        "n_baseline_is_pick": sum(1 for p in pairs if p["baseline_pick"]),
+    }
+
+
+def rows_sha256(rows: list[dict]) -> str:
+    """Deterministic sha256 of the outcome rows (the stamped data hash)."""
+    h = hashlib.sha256()
+    for r in rows:
+        h.update(json.dumps(r, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        h.update(b"\n")
+    return h.hexdigest()
+
+
+def backtest(rows: list[dict], params: dict, state: Optional[dict] = None,
+             source_sha256: Optional[str] = None) -> Optional[dict]:
+    """Paired rank_R-vs-two-objective replay; None when no fixture is scorable.
+
+    §23.14 close-out WP-1.4 (2026-10-19.3): the block also carries the
+    chronologically held-out tail (newest 30% of graded days), the data window,
+    the outcomes-file sha256 and the exact bars it used. The engine re-checks
+    all of them; ``approved`` is false whenever a required number is missing.
+    """
+    if not isinstance(params, dict):
+        return None
+    sel = params.get("selection") or {}
+    prev = (state or {}).get("selection_backtest") if isinstance(state, dict) else None
+    stay_on = bool(isinstance(prev, dict) and prev.get("approved") is True)
+    bars = _write_bars(sel, stay_on)
+
+    n_pool = n_two_none = 0
     dates: set[str] = set()
+    pairs: list[dict] = []
     for (date, event), group in sorted(fixtures(rows).items()):
         pool = []
         for row in group:
@@ -220,38 +286,50 @@ def backtest(rows: list[dict], params: dict, state: Optional[dict] = None) -> Op
         b = grading.pnl_units(out, base.get("odds")) if out else None
         if a is None or b is None:
             continue
-        n += 1
         dates.add(date)
-        ll_base += _logloss(p_base, y)
-        ll_two += _logloss(p_two, y)
-        pnl_two += a
-        pnl_base += b
-        n_roi += 1
-        n_baseline_picks += 1 if row.get("is_pick") else 0
-        if (base.get("market_id"), base.get("type_key")) != (two.get("market_id"), two.get("type_key")):
-            n_differ += 1
+        pairs.append(dict(date=date, ll_base=_logloss(p_base, y), ll_two=_logloss(p_two, y),
+                          pnl_base=b, pnl_two=a,
+                          differ=(base.get("market_id"), base.get("type_key")) !=
+                                 (two.get("market_id"), two.get("type_key")),
+                          baseline_pick=bool(row.get("is_pick"))))
 
-    if n == 0 or n_roi == 0:
+    overall = _summarise(pairs)
+    if overall is None:
         return None
-    gain = (ll_base - ll_two) / n
-    roi = pnl_two / n_roi
-    approved = bool(n >= min_n and gain >= min_gain and roi >= min_roi)
+    rounds = sorted(dates)
+    held = None
+    if len(rounds) >= 2:
+        k = max(1, int(math.ceil(len(rounds) * 0.3)))
+        held_dates = set(rounds[-k:])
+        held = _summarise([p for p in pairs if p["date"] in held_dates])
+    approved = (overall["n"] >= bars["min_rows"] and len(rounds) >= bars["min_days"]
+                and overall["logloss_gain"] >= bars["min_logloss_gain"]
+                and overall["roi"] >= bars["min_roi"])
+    if bars["require_held_out"]:
+        approved = bool(approved and held is not None
+                        and held["logloss_gain"] >= bars["min_logloss_gain"]
+                        and held["roi"] >= bars["min_roi"])
+    if bars["require_hash"]:
+        approved = bool(approved and str(source_sha256 or "").strip())
     return {
-        "approved": approved,
-        "n": n,
-        "logloss_gain": round(gain, 6),
-        "roi": round(roi, 6),
-        "logloss_baseline": round(ll_base / n, 6),
-        "logloss_two_objective": round(ll_two / n, 6),
-        "roi_baseline": round(pnl_base / n_roi, 6),
-        "n_roi": n_roi,
+        "approved": bool(approved),
+        "n": overall["n"],
+        "logloss_gain": overall["logloss_gain"],
+        "roi": overall["roi"],
+        "logloss_baseline": overall["logloss_baseline"],
+        "logloss_two_objective": overall["logloss_two_objective"],
+        "roi_baseline": overall["roi_baseline"],
+        "n_roi": overall["n"],
         "n_fixtures_with_pool": n_pool,
         "n_two_objective_declined": n_two_none,
-        "n_picks_differ": n_differ,
-        "n_baseline_is_pick": n_baseline_picks,
-        "dates": sorted(dates),
+        "n_picks_differ": overall["n_picks_differ"],
+        "n_baseline_is_pick": overall["n_baseline_is_pick"],
+        "dates": rounds,
+        "data_window": {"start": rounds[0], "end": rounds[-1]},
+        "data_sha256": source_sha256,
+        "held_out": held,
+        "thresholds": bars,
         "version": params.get("METHOD_VERSION"),
-        "floors": {"n": min_n, "logloss_gain": min_gain, "roi": min_roi},
     }
 
 
@@ -287,8 +365,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = ap.parse_args(argv)
 
     params = json.loads(Path(args.params).read_text(encoding="utf-8"))
-    rows = learning.load_outcomes(Path(args.outcomes))
-    block = backtest(rows, params)
+    outcomes_path = Path(args.outcomes)
+    try:
+        source_sha = hashlib.sha256(outcomes_path.read_bytes()).hexdigest()
+    except OSError:
+        source_sha = None
+    prev_state = None
+    if args.state and Path(args.state).exists():
+        try:
+            prev_state = json.loads(Path(args.state).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            prev_state = None
+    rows = learning.load_outcomes(outcomes_path)
+    block = backtest(rows, params, state=prev_state, source_sha256=source_sha)
     if block is None:
         print(f"[selection-backtest] {len(rows)} rows, no paired decisive fixtures - nothing written")
         return 0

@@ -25,6 +25,7 @@ import pytest
 from . import directive_audit as DA
 from . import directive_select as D
 from . import directive_slips as DS
+from . import selection_score as SS
 from . import slate_calibration as SC
 from .directive import METHOD_PARAMS, METHOD_VERSION
 
@@ -78,7 +79,7 @@ def _cand(res, leg):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.2"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.3"
     assert DS.KINDS == SEVEN_KEYS == tuple(SL7["kinds"])
     assert CAPS["max_picks"] == 39 and all(v <= 39 for v in SL7["max_legs"].values())
     assert "low_odds_floor" not in SL7 and "dc12" not in METHOD_PARAMS      # retired keys stay deleted
@@ -113,7 +114,9 @@ def test_seven_keys_and_meta(run):
     for kind, legs in run["slips"].items():
         m = run["slips_meta"][kind]
         assert m["max_legs"] == SL7["max_legs"][kind] and m["legs"] == m["n_legs"] == len(legs)
-        assert m["label"] == SL7["labels"][kind] and m["book_by_default"] is True
+        assert m["label"] == SL7["labels"][kind]
+        # D3: the four themed slips are unbooked until promoted.
+        assert m["book_by_default"] is bool(SL7.get("booked", {}).get(kind, True))
         assert m["description"] == DS.DESCRIPTIONS[kind]
         if not legs:
             assert m["fair_joint"] is m["p_joint"] is m["total_odds"] is None
@@ -153,7 +156,9 @@ def test_slips_are_complete_and_ranked(run, early_run):
             keys = [DS.rank_key(kind, _cand(res, leg)[1], _cand(res, leg)[0], DATE) for leg in res["slips"][kind]]
             assert keys == sorted(keys)
         used: dict = {}
-        for legs in res["slips"].values():
+        for kind, legs in res["slips"].items():
+            if SS.is_cap_exempt(kind):
+                continue
             for leg in legs:
                 used[leg["eventId"]] = used.get(leg["eventId"], 0) + 1
         assert max(used.values() or [0]) <= SL7["max_slips_per_fixture"]

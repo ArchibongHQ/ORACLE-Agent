@@ -166,27 +166,52 @@ def test_tie_breaks_are_deterministic():
     assert S.fixture_key(rec, a, 0) != S.fixture_key(rec, b, 1)
 
 
+def _flip_block(**over):
+    blk = {"approved": True, "n": 1600, "logloss_gain": 0.01, "roi": 0.02,
+           "dates": [f"2026-10-{d:02d}" for d in range(1, 15)],
+           "data_window": {"start": "2026-10-01", "end": "2026-10-14"},
+           "data_sha256": "abc123",
+           "held_out": {"logloss_gain": 0.01, "roi": 0.02},
+           "thresholds": {"min_days": 14, "min_rows": 1500, "min_logloss_gain": 0.0,
+                          "min_roi": 0.0, "require_held_out": True, "require_hash": True,
+                          "stay_on": False}}
+    blk.update(over)
+    return blk
+
+
 def test_auto_flip_stays_shadow_without_a_backtest():
     S.configure(None)
     assert S.mode() == "shadow"
     S.configure({"selection_backtest": {"approved": False, "n": 500,
                                         "logloss_gain": 0.1, "roi": 0.2}})
     assert S.mode() == "shadow"
+    S.configure({})
 
 
-def test_auto_flip_turns_on_when_every_threshold_is_met():
-    S.configure({"selection_backtest": {"approved": True, "n": 150,
-                                        "logloss_gain": 0.0, "roi": 0.0}})
+def test_auto_flip_turns_on_when_every_bar_is_met():
+    S.configure({"selection_backtest": _flip_block()})
     assert S.mode() == "two_objective" and S.two_objective()
-    S.configure({"selection_backtest": {"approved": True, "n": 149,
-                                        "logloss_gain": 0.1, "roi": 0.2}})
+    S.configure({"selection_backtest": _flip_block(n=1499)})
     assert S.mode() == "shadow"
-    S.configure({"selection_backtest": {"approved": True, "n": 500,
-                                        "logloss_gain": -0.01, "roi": 0.2}})
+    S.configure({"selection_backtest": _flip_block(dates=[f"2026-10-{d:02d}" for d in range(1, 14)])})
     assert S.mode() == "shadow"
-    S.configure({"selection_backtest": {"approved": True, "n": 500,
-                                        "logloss_gain": 0.1, "roi": -0.01}})
+    S.configure({"selection_backtest": _flip_block(logloss_gain=-0.01)})
     assert S.mode() == "shadow"
+    S.configure({"selection_backtest": _flip_block(roi=-0.01)})
+    assert S.mode() == "shadow"
+    S.configure({"selection_backtest": _flip_block(data_sha256="")})
+    assert S.mode() == "shadow"
+    S.configure({"selection_backtest": _flip_block(held_out={"logloss_gain": 0.01, "roi": -0.01})})
+    assert S.mode() == "shadow"
+    S.configure(None)
+
+
+def test_reliability_reads_the_market_family_and_clips():
+    S.configure({"market_reliability": {"cor_t_o": {"n": 200, "brier_skill": 0.1},
+                                        "ou_u45": {"n": 200, "brier_skill": -0.8}}})
+    assert S.reliability("cor_t_o95") == pytest.approx(1.0)   # clipped high
+    assert S.reliability("ou_u45") == pytest.approx(0.5)      # clipped low
+    assert S.reliability("btts_yes") == 1.0                   # no block
     S.configure(None)
 
 

@@ -723,9 +723,16 @@ def _trim_eleven(result: dict, by_id: dict, DS, ev_by_id: dict | None = None) ->
 
 def fixture_cap_audit(slips: dict, cap: int) -> dict:
     """§23.14 (WS10): ``{cap, max, violations}`` counting DISTINCT slips per
-    fixture — SPECIALS may hold 2 legs of one fixture in one slip."""
+    fixture — SPECIALS may hold 2 legs of one fixture in one slip.
+
+    §23.14 close-out WP-1.1 (D1): a ``slips.cap_exempt`` slip neither counts
+    toward the cap nor is refused by it, so it is ignored here too.
+    """
     counts: dict = {}
-    for legs in slips.values():
+    from . import selection_score as SS  # noqa: PLC0415 - avoid an import cycle at load
+    for name, legs in slips.items():
+        if SS.is_cap_exempt(name):
+            continue
         for eid in {leg.get("eventId") for leg in legs}:
             counts[eid] = counts.get(eid, 0) + 1
     over = [dict(eventId=eid, slips=n) for eid, n in counts.items() if n > cap]

@@ -22,6 +22,8 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("defusedxml")
+
 try:
     import enrich_news as en
 except ImportError:  # repo root on sys.path instead of tools/

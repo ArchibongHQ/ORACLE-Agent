@@ -820,6 +820,14 @@ describe("§17.3 — optional long shots and slips_meta", () => {
     expect(shouldBookSlip("GOALRICH", { book_by_default: false }, true)).toBe(false);
   });
 
+  it("a themed slip with book_by_default=false is not booked and not delivered", () => {
+    for (const kind of ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const) {
+      expect(shouldBookSlip(kind, { book_by_default: false }, true)).toBe(false);
+      expect(shouldBookSlip(kind, { book_by_default: true }, false)).toBe(true);
+      expect(shouldBookSlip(kind, undefined, false)).toBe(true);
+    }
+  });
+
   it("slips_meta.max_legs tightens a ceiling and never loosens it", () => {
     expect(slipCeiling("BANKERS", { max_legs: 4 })).toBe(4);
     expect(slipCeiling("BANKERS", { max_legs: 9 })).toBe(6);

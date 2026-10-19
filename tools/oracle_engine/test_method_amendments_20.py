@@ -21,6 +21,7 @@ from . import corners_slip as CS
 from . import directive_audit as DA
 from . import directive_select as D
 from . import directive_slips as DS
+from . import selection_score as SS
 from .directive import METHOD_PARAMS, METHOD_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,7 +67,7 @@ OLD_SLIPS = ("ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVE
 
 
 def test_version_params_and_kinds():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.2"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.3"
     assert DS.KINDS == tuple(METHOD_PARAMS["slips"]["kinds"]) and DS.KINDS[4] == "CORNERS_OVER" and len(DS.KINDS) == 11
     assert not set(OLD_SLIPS) & set(DS.KINDS) and "CORNERS" not in DS.ELEVEN_KINDS
     assert CSP["total_lines"] == [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5]
@@ -232,7 +233,9 @@ def test_slip_on_1009(run):
     q = {r["eventId"] for r in run["records"] if any(DS.qualifies(KIND, c, r) for c in r["candidates"])}
     assert {x["eventId"] for x in legs} <= q      # the cap may leave qualifying fixtures out
     used: dict = {}
-    for slip_legs in run["slips"].values():
+    for kind, slip_legs in run["slips"].items():
+        if SS.is_cap_exempt(kind):
+            continue
         for x in slip_legs:
             used[x["eventId"]] = used.get(x["eventId"], 0) + 1
     assert max(used.values() or [0]) <= METHOD_PARAMS["slips"]["max_slips_per_fixture"]

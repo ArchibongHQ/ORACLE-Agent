@@ -1,0 +1,134 @@
+# ORACLE close-out — live status checklist (2026-10-19)
+
+> **Plain English:** this file is the owner-facing scoreboard for the 11 work
+> packages in `CLOSE_OUT_PLAN_2026_10_19.md`. It is updated as each phase lands.
+> Legend: `[x]` done and verified, `[~]` in progress, `[ ]` pending,
+> `[!]` blocked by a named precondition (data, login, soak or deployment).
+
+## Phase 0 — merge the open PR (WP-0)
+
+- [x] Merged `origin/main` (which now carries **#204**, the selection/market
+      auto-gates) into `feature/under-low-scoring-gate`.
+- [x] Resolved the four conflicts by keeping **both** mechanisms:
+      `SOURCE_MANIFEST.md`, `directive_select.py`, `oracle_verify/method.py`,
+      `settlement/fit_method_state.py` now carry the EV-gate flip **and** the
+      auto-gates/market-promotion blocks.
+- [x] `selection_score.py` keeps #204's `decide()` / `killed()` (the
+      `ORACLE_SELECTION_AUTO_FLIP` kill switch) and the branch's EV-gate work.
+- [x] Targeted Python suites after the merge: **712 passed** (EV-gate parity,
+      gate backtest, auto-gates, selection backtest, method params, golden
+      replay, Under screen, corners).
+- [ ] CI green on PR **#205**, then merge it (squash is fine).
+
+## Phase 1 — owner decisions D1-D4/D6 (WP-1)
+
+- [x] **D1** `slips.cap_exempt` = GOALS_ONLY, BTTS_GG, CORNERS_OVER. The
+      3-slip fixture cap counts only non-exempt slips; exempt slips are never
+      refused and never increment the counter. Engine + verifier + audit.
+- [x] **D1 ranking** inside an exempt slip: `p_sel x r_m` (ties growth,
+      support, rank_R tail). TOP39 keeps board order, so the 10-09 golden is
+      byte-identical.
+- [x] **D2** fill order: ELITE, TOP39, GOALS_ONLY, BTTS_GG, CORNERS_OVER,
+      HALVES, DEFENCE, RESULTS, SPECIALS, MORNING_KO, EVENING_KO.
+- [x] **D3** `slips.booked.<NAME>` (four themed slips false). The engine still
+      computes them; the booking layer skips them and the delivery caption
+      omits them. The HTML still shows them.
+- [x] **D4** `corners.slip.require_non_recent_group`: a corner pick needs a
+      `SeasonTable` group; Recent5 + Recent10 alone is refused with
+      “needs a season-level corner group” (extras: reason `f`).
+- [x] **D6** the selection auto-flip is hardened: `rank_R` is a true off
+      switch; `shadow` needs >= 14 distinct days, >= 1,500 paired rows, overall
+      and held-out ROI/log-loss bars, a data window + sha256, and an `approved`
+      flag consistent with the stamped thresholds. Hysteresis keeps it on
+      through one marginal day and the same check flips it back. The verifier
+      re-checks, never re-fits. `ORACLE_SELECTION_AUTO_FLIP=off` is preserved.
+- [x] METHOD_VERSION `2026-10-19.3`; every assertion site updated; historical
+      mentions kept.
+
+## Phase 2 — parity and evidence (WP-2)
+
+- [x] **WP-2.2** `r_m` is wired into the live selection key (the engine binds
+      `method_state`; an explicit state still wins). The verifier has the same
+      `reliability()` rule and uses it in both keys.
+- [x] **WP-2.1** verifier stake mirror (`STAKE_ARITH`): the engine stamps
+      `method.p_gate` / `method.ev_pick`; the verifier re-derives Supported 0%,
+      pivot 0.25%, banker 0.5% and half-Kelly Value (2% cap) and fails a
+      mismatched `stake_pct`.
+- [x] **WP-2.3** corner reliability: `cor_t_o95` reads the `cor_t_o` family
+      block through the longest-prefix mapping in both engines; clipped to
+      [0.5, 1.0] and only above 150 settled rows.
+
+## Phase 3 — markets and books (WP-3)
+
+- [x] **WP-3.1** themed slips are unbooked and undelivered until promoted
+      (engine meta + TS `shouldBookSlip` + caption omission).
+- [ ] **WP-3.2 / 3.3 / 3.4 / 3.8** priced market families, verifier shadow
+      pricing, booking-map coverage, settlement/grading. Pending.
+- [ ] **WP-3.5** league baseline `na` on a short league (a <20-match league is
+      currently declined by accident). Pending.
+- [x] **WP-3.6** DEFENCE no-op deleted (it never changed a leg); every slip,
+      SPECIALS included, holds one leg per fixture. Engine + verifier.
+- [ ] **WP-3.7** writeback of specials counts into the ledger. Pending.
+- [ ] **WP-3.9** booking-map verification tests. Pending.
+
+## Phase 4 — live data (WP-4)
+
+- [!] Blocked on captured gismo `match_details` documents, the real SportyBet
+      rule text (login-gated), and a live scrape. No document, no rule.
+
+## Phase 5 — data consumption (WP-5)
+
+- [x] **WP-5.1** zero `"consumer": "CANDIDATE"` entries remain in
+      `contract/data_ledger.json` (verified).
+- [x] **WP-5.2** ledger value-level tests exist (`test_data_ledger.py`).
+- [x] **WP-5.3** `conditions_under_vote` is documented as **report-only** in
+      the data ledger (it is recorded in the Under screen detail and changes
+      no verdict); the ledger no longer calls it a screen.
+- [ ] **WP-5.4 / 5.5** hard-coded thresholds and the SeasonVenue/ShotsProxy
+      vote switches. Pending.
+
+## Phase 6 — report (WP-6)
+
+- [x] **WP-6.3** QC tolerance: `noNegativeBadgeOnPassedPicks` now fails
+      only when a pick the gate explicitly tests (`ev_gate_applies is True`)
+      carries the badge. A seven-slip file that omits the key is
+      "not applicable", so it cannot block the whole board. The display keeps
+      the legacy badge; the QC is the tolerant part.
+- [x] **WP-6.4** Under evidence: every Under 3.5 / 4.5 pick card now states
+      the model's expected goals, the league's average total, the total the
+      market price implies, and whether the low-score check passed (and on
+      which input it failed). Display only.
+- [ ] **WP-6.1 / 6.2 / 6.5** page weight, mobile screenshots, small report
+      fixes. Pending.
+
+## Phase 7 — evidence tables (WP-7)
+
+- [!] Needs archived sidecars, not a fresh scrape (a fresh scrape leaks later
+      results into “recent form”). The Under evidence from #205 is present;
+      the remaining tables are time-gated.
+
+## Phase 8 — deploy the learning store (WP-8)
+
+- [ ] Promote `.tmp/learning_staging` into the live store and run the nightly
+      fit. Pending deploy.
+
+## Phase 9 — hygiene (WP-9)
+
+- [x] **WP-9.1** `pnpm biome ci .` is green (format + lint fixes; exit 0).
+- [x] **WP-9.2** method docs updated (§23.16 + version header); this checklist.
+- [x] **WP-9.3** test hygiene: the three modules that failed collection when
+      an optional package is absent (`defusedxml` in the news fallback and
+      cloud-news tests, `xgboost` in the GBM residual test) now use
+      `pytest.importorskip`, so `pytest tools/ --collect-only` is clean
+      (6,512 tests, 0 errors). This was the cause of the red post-merge
+      `python-tools` job on `main`.
+- [!] **WP-9.4** delete the H12 dead path after a two-week soak. Time-gated.
+- [~] **WP-9.5** removed the four clean scratch worktrees (`wt-audit-fix`,
+      `wt-audit-stack`, `wt-gate`, `wt-under`). `wt-run` is left in place: it
+      has uncommitted copies of the audit work, so it needs an owner decision
+      before deletion. `wt-fix`, `wt-ste100`, `wt-audit-1012` untouched.
+
+## Phase 10 — deploy and post-deploy (WP-10)
+
+- [ ] Merge -> build -> restart services -> next-morning checklist. Pending;
+      cannot be completed before the next morning.

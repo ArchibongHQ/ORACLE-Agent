@@ -588,7 +588,10 @@ def test_h1_no_negative_badge_when_the_gate_does_not_apply_or_the_pick_value_is_
     assert rd._neg_badge({"ev_gate": -0.05, "ev_pick": 0.03, "ev_gate_applies": True}) == ""
     assert rd._neg_badge({"ev_gate": -0.05, "ev_pick": 0.0, "ev_gate_applies": True}) == ""
     assert "negative value" in rd._neg_badge({"ev_gate": 0.05, "ev_pick": -0.02, "ev_gate_applies": True})
-    assert "negative value" in rd._neg_badge({"ev_gate": -0.05})            # an older file: unchanged
+    # WP-6.3: the DISPLAY keeps the legacy badge when the key is absent; the QC
+    # assertion is the tolerant one (it only fails an explicit True contradiction).
+    assert "negative value" in rd._neg_badge({"ev_gate": -0.05})
+    assert "negative value" in rd._neg_badge({"ev_gate": -0.05, "ev_gate_applies": True})
     # the page: gate off -> no badge on the rows or the cards
     model, _ = _model(mutate=_set_picks(ev_gate=-0.05, ev_gate_applies=False))
     assert "negative value at these odds" not in rd.render_page(model)
@@ -602,6 +605,40 @@ def test_h1_no_negative_badge_when_the_gate_does_not_apply_or_the_pick_value_is_
     html = rd.render_page(model)
     assert html.count("negative value at these odds") == 2 * len(model["picks"])
     assert "-2.5%" in _text(html) and "calibrated probability" in _text(html)
+
+
+def test_qc_tolerates_a_seven_board_that_omits_ev_gate_applies(tmp_path):
+    """WP-6.3: a missing key is "not applicable", not a contradiction; the QC
+    may fail other assertions on this synthetic board, but never this one."""
+    def mutate(m):
+        for r in m["records"]:
+            if r["status"] == "PICK":
+                p = r["pick"]
+                p.pop("ev_gate_applies", None)
+                p.pop("ev_pick", None)
+                p["ev_gate"] = -0.05
+
+    _rc, _html, qc, _out = _stage_run(tmp_path, mutate=mutate)
+    assert qc is not None
+    assert qc["assertions"]["noNegativeBadgeOnPassedPicks"] is True
+
+
+def test_under_evidence_line_shows_goals_league_market_and_low_env():
+    """WP-6.4: an Under 3.5 leg carries the evidence the owner judges it on."""
+    rec = {"mu_league": 1.4, "families": {"Season": {"lh": 1.3, "la": 1.1}}}
+    p = {"market_id": "ou_u35", "fair": 0.70,
+         "sop_detail": {"LOW_ENV": {"fair": 0.70, "season_total": 2.4,
+                                    "recent5_total": 2.2, "failed_on": []}}}
+    line = rd._under_evidence_line(rec, p)
+    assert "The model expects 2.40 goals." in line
+    assert "The league has an average total of 2.80 goals." in line
+    assert "The market price implies a total of" in line
+    assert "The check for a low score passed." in line
+    # a failed screen says which input failed
+    p["sop_detail"]["LOW_ENV"]["failed_on"] = ["Season"]
+    assert "The check for a low score failed on the season goals." in rd._under_evidence_line(rec, p)
+    # a non-Under pick gets no line
+    assert rd._under_evidence_line(rec, {"market_id": "ou_o25"}) == ""
 
 
 def test_h2_our_chance_minus_market_chance_is_the_edge_in_every_leg_row():

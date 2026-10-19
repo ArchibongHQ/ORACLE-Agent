@@ -42,7 +42,7 @@ def _score(P, ev, recal=lambda x: x):
 # --- version / profiles ------------------------------------------------------------------------
 
 def test_version_and_profiles(P, ref_derived):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.3"
     assert resolve_profile(P, "normative")["corners_slip"] and not resolve_profile(P, "reference")["corners_slip"]
     assert P["slips"]["kinds"][4] == "CORNERS_OVER" and "CORNERS" not in P["slips"]["kinds"]
     assert "CORNERS" not in ref_derived["slips"]  # §20: reference profile keeps CORNERS off (10-09 reproduction)
@@ -169,6 +169,7 @@ def test_one_per_fixture_most_flags_wins():
 def test_real_slip_rules_and_determinism(norm_w1_derived, P_w1):
     """Plan section 7.5 CORNERS_OVER: corner legs only, one per fixture, R-sorted, <= max_legs, never padded, and no
     corner odds floor (a corner leg may be priced anywhere above 1.0)."""
+    from tools.oracle_verify import selection_score as SSel
     from tools.oracle_verify import slips7 as s7
     legs = norm_w1_derived["slips"]["CORNERS_OVER"]
     assert 0 < len(legs) <= P_w1["slips"]["max_legs"]["CORNERS_OVER"]
@@ -181,8 +182,9 @@ def test_real_slip_rules_and_determinism(norm_w1_derived, P_w1):
         assert x["market_id"].startswith(("cor_t_o", "cor_h_o", "cor_a_o")) and x["tier"] == "STRONG"
         assert x["odds"] > 1.0 and x["g"] >= 0.03 and len(x["green_groups"]) >= 2
         assert s7.is_eligible(c, r, P_w1) and s7.qualifies("CORNERS_OVER", r, c, P_w1)
-        keys.append(s7.rank_key(r, c))
-        assert keys[-1] == min(s7.rank_key(r, a) for a in r["cands"]
+        # D1 (2026-10-19.3): the exempt CORNERS_OVER slip ranks by p_sel x r_m.
+        keys.append(SSel.slip_key(P_w1, r, c))
+        assert keys[-1] == min(SSel.slip_key(P_w1, r, a) for a in r["cands"]
                                if s7.is_eligible(a, r, P_w1) and s7.qualifies("CORNERS_OVER", r, a, P_w1))
     assert keys == sorted(keys)
     again = s7.build_seven(norm_w1_derived["fixtures"], P_w1)  # deterministic re-derivation of the whole board

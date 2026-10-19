@@ -15,6 +15,7 @@ import re
 
 from . import VERIFIER_METHOD_VERSION
 from . import method as mt
+from . import stakes as ST
 from .data import (
     ladder_keys, ladder_lookup, ladder_of, load_method_state, market_index, num, odds_num, parse_iso, resolve_profile,
 )
@@ -473,6 +474,10 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
                 reasons.append(f"TIER_FLAGS(SUPPORTED with {g} of {a} green, {op} opposing)")
         else:
             reasons.append(f"TIER_UNKNOWN({tier})")
+    # WP-2.1: re-derive the displayed stake; never trust the number on the row.
+    want, got = ST.check_row(p, G_["ev_min"])
+    if want is not None and abs(want - float(got)) > 1e-9:
+        reasons.append(f"STAKE_ARITH(stake {got:g} != {want:g} from p_gate/ev_pick)")
     return reasons
 
 

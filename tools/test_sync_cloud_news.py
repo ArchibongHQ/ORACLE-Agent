@@ -12,6 +12,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+pytest.importorskip("defusedxml")
+
 try:
     import sync_cloud_news as scn
 except ImportError:  # repo root on sys.path instead of tools/

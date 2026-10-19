@@ -366,7 +366,11 @@ def _why_not(c: dict) -> str | None:
     """Shadow qualification: the §20.7 bar with the corner "corners rich"
     precondition dropped (an Under bets on a LOW count, so a rich-fixture
     precondition would invert its own premise) and the green-group bar scaled
-    to the number of applicable groups (1H corners carry one)."""
+    to the number of applicable groups (1H corners carry one).
+
+    D4 (2026-10-19.3): a full-time corner extra also needs one season-level
+    group (``SeasonTable``); code ``f`` means only recent corner rows voted.
+    """
     need = min(_CS["min_green_groups"], len(c["groups"]))
     mid = str(c.get("market_id") or "")
     if mid.startswith("cor_") and not mid.startswith("cor_1h"):
@@ -375,6 +379,8 @@ def _why_not(c: dict) -> str | None:
         # SeasonTable must not qualify an Under the Overs call "incomplete").
         # Only 1H extras keep the scaled bar: they carry a single group.
         need = _CS["min_green_groups"]
+        if _CS.get("require_non_recent_group", True) and "SeasonTable" not in c["groups"]:
+            return "f"
     if len(c["green_groups"]) < need or len(c["opposing_groups"]) > _CS["max_opposing"]:
         return "c"
     if c["g"] < _CS["g_min"]:

@@ -19,7 +19,7 @@
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -41,13 +41,21 @@ const lastRestart = new Map();
 
 function launch(svc) {
   const prev = children.get(svc.label);
-  try { prev?.kill("SIGTERM"); } catch { /* already dead */ }
+  try {
+    prev?.kill("SIGTERM");
+  } catch {
+    /* already dead */
+  }
   process.stdout.write(`[supervise] launching ${svc.label}...\n`);
   const child = spawn("pnpm", ["--filter", svc.filter, "run", svc.script], {
-    cwd: ROOT, stdio: "inherit", shell: true,
+    cwd: ROOT,
+    stdio: "inherit",
+    shell: true,
   });
   child.on("exit", (code) => {
-    process.stderr.write(`[supervise] ${svc.label} exited with code ${code ?? "?"} — relaunching\n`);
+    process.stderr.write(
+      `[supervise] ${svc.label} exited with code ${code ?? "?"} — relaunching\n`
+    );
     children.delete(svc.label);
     setTimeout(() => launch(svc), RESTART_BACKOFF_MS);
   });
@@ -72,28 +80,48 @@ function healthPass() {
   const botChild = children.get("oracle-bot");
   const sinceRestart = Date.now() - (lastRestart.get("oracle-bot") ?? 0);
   if (botAge > BOT_STALE_MS && sinceRestart > BOT_STALE_MS && botChild) {
-    process.stderr.write(`[supervise] bot heartbeat stale (${Math.round(botAge / 60000)}m) — restarting oracle-bot\n`);
+    process.stderr.write(
+      `[supervise] bot heartbeat stale (${Math.round(botAge / 60000)}m) — restarting oracle-bot\n`
+    );
     launch(services[1]);
-    try { if (existsSync(RESTART_REQUEST)) rmSync(RESTART_REQUEST); } catch { /* best-effort */ }
+    try {
+      if (existsSync(RESTART_REQUEST)) rmSync(RESTART_REQUEST);
+    } catch {
+      /* best-effort */
+    }
     return;
   }
   // 2. Worker's explicit restart nudge (written on every stale 10-min tick).
   if (existsSync(RESTART_REQUEST) && sinceRestart > RESTART_BACKOFF_MS) {
     process.stderr.write(`[supervise] worker requested bot restart — restarting oracle-bot\n`);
     launch(services[1]);
-    try { rmSync(RESTART_REQUEST); } catch { /* best-effort */ }
+    try {
+      rmSync(RESTART_REQUEST);
+    } catch {
+      /* best-effort */
+    }
   }
 }
 
 function shutdown(signal) {
   process.stdout.write(`\n[supervise] shutting down all services...\n`);
   for (const c of children.values()) {
-    try { c.kill(signal); } catch { /* already dead */ }
+    try {
+      c.kill(signal);
+    } catch {
+      /* already dead */
+    }
   }
 }
 
-process.on("SIGINT", () => { shutdown("SIGINT"); setTimeout(() => process.exit(0), 2000); });
-process.on("SIGTERM", () => { shutdown("SIGTERM"); setTimeout(() => process.exit(0), 2000); });
+process.on("SIGINT", () => {
+  shutdown("SIGINT");
+  setTimeout(() => process.exit(0), 2000);
+});
+process.on("SIGTERM", () => {
+  shutdown("SIGTERM");
+  setTimeout(() => process.exit(0), 2000);
+});
 
 // Stagger: web → 3s → bot → 3s → worker (same as start-local.js before it).
 launch(services[0]);
@@ -101,13 +129,20 @@ setTimeout(() => launch(services[1]), 3_000);
 setTimeout(() => launch(services[2]), 6_000);
 
 if (process.env.ORACLE_SUPERVISE_ONCE === "1") {
-  setTimeout(() => { healthPass(); process.exit(0); }, 6_500);
+  setTimeout(() => {
+    healthPass();
+    process.exit(0);
+  }, 6_500);
 } else {
   setTimeout(function tick() {
-    try { healthPass(); } catch (e) {
+    try {
+      healthPass();
+    } catch (e) {
       process.stderr.write(`[supervise] health pass failed: ${String(e)}\n`);
     }
     setTimeout(tick, HEALTH_TICK_MS);
   }, 60_000);
-  process.stdout.write("[supervise] all services queued + heartbeat watch active. Press Ctrl+C to stop all.\n");
+  process.stdout.write(
+    "[supervise] all services queued + heartbeat watch active. Press Ctrl+C to stop all.\n"
+  );
 }

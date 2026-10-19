@@ -1,3 +1,52 @@
+# SESSION — 2026-10-19.4: #205 RECONCILED WITH #204 + WP-1 OWNER DECISIONS
+
+**PR #205 is not yet merged, but it is no longer stale.** `origin/main` moved to
+`ac12fa0e` (PR **#204**, the selection-mode and market-family auto-gates) after
+#205 was opened. I merged `main` into `feature/under-low-scoring-gate` and kept
+both mechanisms: #204's `selection_score.decide()` / `killed()` and
+`auto_gates.py` / `market_promotion.py`, plus #205's EV-gate probability switch,
+Under screen and audit fixes. The four text conflicts
+(`SOURCE_MANIFEST.md`, `directive_select.py`, `oracle_verify/method.py`,
+`settlement/fit_method_state.py`) now carry both blocks. Targeted Python after
+the merge: **712 passed** (EV-gate parity, gate backtest, auto-gates, selection
+backtest, method params, golden replay, Under screen, corners). PR #205 is
+waiting on its CI run; nothing is pushed to `main`.
+
+**WP-1 closed on branch `feature/closeout` (METHOD_VERSION `2026-10-19.3`).**
+D1: GOALS_ONLY / BTTS_GG / CORNERS_OVER are cap-exempt (never counted or
+refused); inside an exempt slip legs rank by `p_sel x r_m`. D2 fill order is
+ELITE, TOP39, the three market slips, the four themed slips, then the two
+kickoff slips. D3: `slips.booked.<NAME>` is false for the themed slips, so
+they are computed and shown but neither booked nor delivered. D4: a corner pick
+needs a `SeasonTable` group, so Recent5+Recent10 alone is refused. D6: the
+selection auto-flip now needs 14 distinct days, 1,500 paired rows, held-out ROI
+and log-loss bars, a data window + sha256 and a consistent stamped `approved`;
+`rank_R` is a true off switch, the `ORACLE_SELECTION_AUTO_FLIP` kill switch and
+the verifier's re-check survive.
+
+**Also done:** WP-2.1 (the verifier re-derives the displayed stake from the
+stamped `method.p_gate` / `method.ev_pick`; `STAKE_ARITH` fails a mismatch) and
+WP-2.3 (corner rows read their `cor_*` family reliability block, clipped to
+[0.5, 1.0]). WP-3.1 themed booking/delivery (engine + TS), WP-3.6 one leg per
+fixture everywhere (the DEFENCE no-op is deleted), WP-6.3 QC tolerance (a
+missing `ev_gate_applies` no longer blocks a seven-slip board), WP-6.4 Under
+evidence lines (expected goals, league total, market-implied total, LOW_ENV),
+WP-9.1 `pnpm biome ci .` green (exit 0), WP-9.2 method docs §23.16 + version
+header, WP-9.3 optional-dependency tests now skip instead of failing collection
+(the red post-merge `python-tools` job). TypeScript
+`turbo run typecheck` = 19/19. Python targeted: 485 passed, 1 skipped; 256
+passed after WP-3.6; 203 passed for the stake/selection set.
+
+**Pending and why:** WP-2.1 verifier stake mirror, WP-2.3 corner reliability,
+WP-3.2/3.3/3.4/3.5/3.7/3.8/3.9, WP-5.3-5.5, WP-6, WP-7 (archived sidecars),
+WP-8 deploy, WP-9.3/9.4 (two-week soak), WP-9.5 worktree cleanup, WP-10
+deploy + next-morning check. WP-4 is blocked on captured gismo documents and
+SportyBet's login-gated rule text. The live checklist is
+`docs/plans/CLOSE_OUT_STATUS_2026_10_19.md`.
+
+---
+
+
 # SESSION - 2026-10-18.3: AUDIT OF THE 10-16 MASTER PLAN, FIXES, AUTO GATE FLIP, UNDER SCREEN (METHOD 2026-10-19.2)
 
 **Verdict on the 10-16 plan (PRs A-E, now merged):** broad and mostly sound, NOT excellent. Nine Opus auditors found real
