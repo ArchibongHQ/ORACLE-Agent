@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 
 from . import corners_slip as CS
@@ -173,35 +174,101 @@ def _group_n(ev, side, group):
     return _sr_n(ev, side) if group == "Recent5" else (_season_val(ev, side, "matches") or 0.0)
 
 
+#: §23.13 the league baseline each stat needs, and the divisor that turns the
+#: per-MATCH league average into a per-TEAM rate (a 1H stat divides by four:
+#: half the match, split between two teams). Owner rule (close-out WP-3.5): a
+#: missing league baseline is NOT-APPLICABLE, never a silent fallback to the two
+#: teams' own recent averages.
+_LEAGUE_KEY: dict[str, str] = {
+    "corners": "corners_avg", "corners_1h": "corners_avg",
+    "cards": "cards_avg", "cards_1h": "cards_avg",
+    "offsides": "offsides_avg", "fouls": "fouls_avg",
+    "shots": "shots_avg", "sot": "sot_avg",
+    "yellow": "yellow_avg", "red": "red_avg",
+}
+_LEAGUE_DIV: dict[str, float] = {
+    "corners": 2.0, "corners_1h": 4.0, "cards": 2.0, "cards_1h": 4.0,
+    "offsides": 2.0, "fouls": 2.0, "shots": 2.0, "sot": 2.0, "yellow": 2.0, "red": 2.0,
+}
+
+#: The lake referee store is OPT-IN: without this env var the engine prices only
+#: from the sidecar's own referee block, so the same sidecar yields the same board
+#: on every machine. When set, the path and its sha256 are stamped in the method
+#: file (``referee_store_sha256``) so a run is reproducible.
+REFEREE_STORE_ENV = "ORACLE_REFEREE_STORE"
+_STORE: dict | None = None
+_STORE_SHA: str | None = None
+
+
+def referee_store_sha256() -> str | None:
+    """sha256 of the opt-in referee store last read, or None when not used."""
+    return _STORE_SHA
+
+
+def _referee_store() -> dict:
+    """The opt-in lake store, read once per process; empty when unset/unreadable."""
+    global _STORE, _STORE_SHA
+    if _STORE is not None:
+        return _STORE
+    _STORE = {}
+    raw_path = os.environ.get(REFEREE_STORE_ENV)
+    if not raw_path:
+        return _STORE
+    try:
+        import hashlib
+        raw = Path(raw_path).read_bytes()
+        loaded = json.loads(raw.decode("utf-8"))
+        if isinstance(loaded, dict):
+            _STORE = loaded
+            _STORE_SHA = hashlib.sha256(raw).hexdigest()
+    except Exception:  # noqa: BLE001 - a missing/unreadable store is not fatal
+        _STORE = {}
+    return _STORE
+
+
 def _league_mean(ev: dict, stat: str) -> float | None:
-    """Per-TEAM league mean of ``stat`` (the shrink prior).
+    """Per-TEAM league mean of ``stat`` (the shrink prior), or None.
 
     ``stats.league.corners_avg`` / ``cards_avg`` are per-MATCH, so halved for
     a per-team rate (a quarter for the 1H corner total, half of the match
-    total spread over two teams). Every other stat has no league key and falls
-    back to the mean of the four ``specialsRecent`` for/against values present
-    — the sampled matches are the only league-level evidence the sidecar
-    carries."""
-    lg = ((ev.get("stats") or {}).get("league") or {})
-    if stat in ("cards", "cards_1h"):
+    total spread over two teams). Every other count stat has its own league
+    key (``offsides_avg``, ``fouls_avg``, ``shots_avg``, ``sot_avg``,
+    ``yellow_avg``, ``red_avg``) written by the scraper. When the key is
+    absent the stat is not-applicable: the old fallback to the four
+    ``specialsRecent`` values pretended league evidence that did not exist.
+    """
+    lg = (ev.get("stats") or {}).get("league") or {}
+    if stat in ("corners", "corners_1h"):
+        v = num(lg.get("corners_avg"))
+    elif stat in ("cards", "cards_1h"):
         v = num(lg.get("cards_avg"))
-        if v:
-            # cards_avg is the per-MATCH total: /2 for a per-team rate, /4 for
-            # a per-team FIRST-HALF rate (half the match, split two teams).
-            return v / (4.0 if stat == "cards_1h" else 2.0)
-    v = num(lg.get("corners_avg"))
-    if stat == "corners" and v:
-        return v / 2.0
-    if stat == "corners_1h" and v:
-        return v / 4.0
-    keys = _STAT_SRC.get(stat, {}).get("recent", ())
-    vals = []
-    for side in ("home", "away"):
-        for which in ("for", "against"):
-            x = _sum_keys([_sr_val(ev, side, which, k) for k in keys])
-            if x is not None:
-                vals.append(x)
-    return sum(vals) / len(vals) if vals else None
+    elif stat == "offsides":
+        v = num(lg.get("offsides_avg"))
+    elif stat == "fouls":
+        v = num(lg.get("fouls_avg"))
+    elif stat == "shots":
+        v = num(lg.get("shots_avg"))
+    elif stat == "sot":
+        v = num(lg.get("sot_avg"))
+    elif stat == "yellow":
+        v = num(lg.get("yellow_avg"))
+    elif stat == "red":
+        v = num(lg.get("red_avg"))
+    else:
+        return None
+    if not v:
+        return None
+    return v / _LEAGUE_DIV.get(stat, 2.0)
+
+
+def league_reason(ev: dict, stat: str) -> str | None:
+    """Why ``stat`` is not-applicable, or None when its league baseline exists."""
+    key = _LEAGUE_KEY.get(stat)
+    if not key:
+        return f"{stat}: no league baseline key is defined for this stat"
+    if not num(((ev.get("stats") or {}).get("league") or {}).get(key)):
+        return f"{stat}: stats.league.{key} is missing from this sidecar"
+    return None
 
 
 def _referee_rate(ev: dict) -> tuple[float | None, int]:
@@ -228,11 +295,7 @@ def _referee_rate(ev: dict) -> tuple[float | None, int]:
     league = ev.get("league")
     if not name or not league:
         return None, 0
-    try:
-        with open(ROOT / ".tmp" / "oracle-store" / "referee_cards.json", encoding="utf-8") as fh:
-            store = json.load(fh)
-    except Exception:  # noqa: BLE001 - a missing/unreadable store is not fatal
-        return None, 0
+    store = _referee_store()
     entry = store.get(f"{league}|{_normalise_referee(str(name))}") if isinstance(store, dict) else None
     if not isinstance(entry, dict):
         return None, 0
@@ -624,14 +687,20 @@ def _count_x12_cands(stat: str, groups: dict, phi: float, devig, idx, am, benter
     return out
 
 
-def _specials(ev, am, idx, devig, benter) -> list[dict]:
+def _specials(ev, am, idx, devig, benter) -> tuple[list[dict], list[dict]]:
     out: list[dict] = []
+    na: list[dict] = []
     if not _specials_ready(ev):
-        return out
+        return out, [{"stat": "all", "reason": "the fixture is not specials-ready (no specialsRecent)"}]
     ab = (0.0, 1.0)   # no fitted count-market class yet: identity
     for stat in _OU_STATS:
+        why = league_reason(ev, stat)
+        if why:
+            na.append({"stat": stat, "reason": why})
+            continue
         groups = _stat_groups(ev, stat)
         if not groups:
+            na.append({"stat": stat, "reason": f"{stat}: no team-level count data in this sidecar"})
             continue
         phi = SP.phi_for("corners" if stat == "corners_1h" else stat)
         for kind in ("total", "home", "away"):
@@ -641,7 +710,11 @@ def _specials(ev, am, idx, devig, benter) -> list[dict]:
     if groups:
         out += _ou_cands("points", "total", groups, SP.phi_for("cards"), ab, None, devig,
                          idx, am, benter, {})
-    return out
+    else:
+        why = league_reason(ev, "yellow") or league_reason(ev, "red")
+        na.append({"stat": "points",
+                   "reason": why or "points: no yellow/red league baseline in this sidecar"})
+    return out, na
 
 
 def score_counts(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
@@ -661,8 +734,10 @@ def score_counts(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
     ab = (recal_c["a"], recal_c["b"]) if recal_c else (0.0, 1.0)
     cands: list[dict] = []
     cands += _corner_extras(ev, am, idx, devig, ab, w_c, benter)
-    cands += _specials(ev, am, idx, devig, benter)
-    return dict(candidates=cands)
+    specials, na = _specials(ev, am, idx, devig, benter)
+    cands += specials
+    return dict(candidates=cands, not_applicable=na)
 
 
-__all__ = ["TRACK", "GROUPS", "CORNER_GROUPS", "CORNER_ID", "score_counts"]
+__all__ = ["TRACK", "GROUPS", "CORNER_GROUPS", "CORNER_ID", "score_counts",
+           "referee_store_sha256", "league_reason"]

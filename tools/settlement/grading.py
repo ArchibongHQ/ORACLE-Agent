@@ -638,7 +638,13 @@ def unsettled_reason(
     """
     mt = (market_type or "").lower()
     base = mt[3:] if mt.startswith(("sh_", "fh_")) else mt
-    if mt.startswith(("sh_", "fh_")) and result.second_half is None and result.first_half is None:
+    # A half-scoped GOAL market needs the HT score. A half-scoped COUNT market
+    # (1H cards, 1H corners, ...) is graded from its own 1H count below, so the
+    # HT goals are irrelevant to it. [close-out WP-3.7: the old guard refused
+    # fh_cards_* before the count check could ever see cards_1h.]
+    _count_bases = ("cards", "corners", "offsides", "fouls", "sot", "shots", "booking")
+    if (mt.startswith(("sh_", "fh_")) and result.second_half is None and result.first_half is None
+            and not base.startswith(_count_bases)):
         return "half-time score absent — a half-scoped market cannot be graded from the FT score"
     # [2026-10-18 audit] *_1x2 stems first: the cards/offsides/fouls branch below
     # demands a count line, which a most-count 1X2 never has.

@@ -3159,6 +3159,28 @@ def _parse_league_baselines(
             # Same weighting as the per-match counts: yellow + red + yellow/red.
             out["cards_avg"] = round(2 * ((y or 0.0) + (r or 0.0) + (yr or 0.0)), 3)
 
+        # Close-out WP-3.5: the count markets need a league baseline per stat;
+        # a missing one is not-applicable rather than a fallback to the two
+        # teams' own recent matches. Same per-TEAM -> per-MATCH x2 as above.
+        off = weighted("offsides")
+        if off is None:
+            off = weighted("offside")
+        if off is not None:
+            out["offsides_avg"] = round(2 * off, 3)
+        fouls = weighted("freekicks")
+        if fouls is not None:
+            out["fouls_avg"] = round(2 * fouls, 3)
+        sot = weighted("shots_on_goal")
+        if sot is not None:
+            out["sot_avg"] = round(2 * sot, 3)
+        shots = [weighted(k) for k in ("shots_on_goal", "shots_off_goal", "shots_blocked")]
+        if any(s is not None for s in shots):
+            out["shots_avg"] = round(2 * sum(s or 0.0 for s in shots), 3)
+        if y is not None:
+            out["yellow_avg"] = round(2 * y, 3)
+        if r is not None or yr is not None:
+            out["red_avg"] = round(2 * ((r or 0.0) + (yr or 0.0)), 3)
+
         # League conversion = league goals ÷ league shots on target (the engine's
         # ShotsProxy multiplies a side's shots-on-target average by it). Summed
         # over every team's season totals in the same doc, so it is a pooled

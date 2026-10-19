@@ -207,6 +207,19 @@ def grade_row(
         away_goals_ht=result.away_goals_ht,
         corners=result.corners,
         shots_on_target=result.shots_on_target,
+        # Close-out WP-3.7: the specials counts were never forwarded, so every
+        # count-market row hit "count absent" and could not settle through this
+        # path even when `match_details` had supplied the numbers. `getattr`
+        # keeps older result objects (without the fields) working.
+        corners_1h=getattr(result, "corners_1h", None),
+        cards=getattr(result, "cards", None),
+        cards_1h=getattr(result, "cards_1h", None),
+        yellow=getattr(result, "yellow", None),
+        red=getattr(result, "red", None),
+        offsides=getattr(result, "offsides", None),
+        fouls=getattr(result, "fouls", None),
+        shots=getattr(result, "shots", None),
+        sot=getattr(result, "sot", None),
         source=result.source,
     )
     grade = grading.grade_leg(contract.market_type, mr,

@@ -1,0 +1,184 @@
+{
+  "_doc": "Close-out WP-3.9. Every market a WS9 shadow slip can name, with the REAL SportyBet id and a specifier seen in the captured feed. Source: .tmp/fixtures/archive/sportybet_2026-10-18.json.gz, decompressed sha256 0b6adad5e2c65f02cd3c8e2c9b3f3afd7916fda084cac38da1936e2eac359f2d (that is the hash the archive's .sha256 file carries). `bind: true` = mapMarket must return exactly this market name; `bind: false` = mapMarket must return null (refused, never guessed). A shadow family that is refused cannot be booked today, which is deliberate: a wrong ticket is worse than no ticket.",
+  "captured": "2026-10-18",
+  "source_sha256": "0b6adad5e2c65f02cd3c8e2c9b3f3afd7916fda084cac38da1936e2eac359f2d",
+  "markets": [
+    {
+      "cat": "Bookings - Over/Under",
+      "side": "Over 4.5",
+      "id": 139,
+      "specifier": "total=2.5",
+      "bind": true,
+      "name": "Bookings - Over/Under",
+      "family": "cards"
+    },
+    {
+      "cat": "Offsides Over/Under",
+      "side": "Under 9.5",
+      "id": 900396,
+      "specifier": "total=0.5",
+      "bind": true,
+      "name": "Offsides Over/Under",
+      "family": "specials"
+    },
+    {
+      "cat": "Fouls Over/Under",
+      "side": "Over 21.5",
+      "id": 900342,
+      "specifier": "total=21.5",
+      "bind": true,
+      "name": "Fouls Over/Under",
+      "family": "specials"
+    },
+    {
+      "cat": "Shots Over/Under",
+      "side": "Over 19.5",
+      "id": 900394,
+      "specifier": "total=21.5",
+      "bind": true,
+      "name": "Shots Over/Under",
+      "family": "shots"
+    },
+    {
+      "cat": "Shots on Target Over/Under",
+      "side": "Under 7.5",
+      "id": 900393,
+      "specifier": "total=3.5",
+      "bind": true,
+      "name": "Shots on Target Over/Under",
+      "family": "shots"
+    },
+    {
+      "cat": "Corners - Over/Under",
+      "side": "Under 9.5",
+      "id": 166,
+      "specifier": "total=7.5",
+      "bind": true,
+      "name": "Corners Over/Under",
+      "family": "corners"
+    },
+    {
+      "cat": "Home Team Total Corners",
+      "side": "Over 3.5",
+      "id": 900300,
+      "specifier": "total=3.5",
+      "bind": true,
+      "name": "Home Team Total Corners",
+      "family": "corners"
+    },
+    {
+      "cat": "Away Team Total Corners",
+      "side": "Under 4.5",
+      "id": 900301,
+      "specifier": "total=2.5",
+      "bind": true,
+      "name": "Away Team Total Corners",
+      "family": "corners"
+    },
+
+    {
+      "cat": "Home Offsides Over/Under",
+      "side": "Over 5.5",
+      "id": 900568,
+      "specifier": "total=0.5",
+      "bind": false,
+      "why": "no team-level branch yet"
+    },
+    {
+      "cat": "Away Offsides Over/Under",
+      "side": "Over 5.5",
+      "id": 900569,
+      "specifier": "total=0.5",
+      "bind": false,
+      "why": "no team-level branch yet"
+    },
+    {
+      "cat": "Home Team Fouls Over/Under",
+      "side": "Over 10.5",
+      "id": 900544,
+      "specifier": "total=10.5",
+      "bind": false,
+      "why": "no team-level branch yet"
+    },
+    {
+      "cat": "Away Team Fouls Over/Under",
+      "side": "Under 9.5",
+      "id": 900545,
+      "specifier": "total=9.5",
+      "bind": false,
+      "why": "no team-level branch yet"
+    },
+    {
+      "cat": "1st Half - Total Bookings",
+      "side": "Over 1.5",
+      "id": 152,
+      "specifier": "total=0.5",
+      "bind": false,
+      "why": "1H count branch not written; the goals 1H branch must never take it"
+    },
+    {
+      "cat": "1st Half - Home Total Bookings",
+      "side": "Over 1.5",
+      "id": 900306,
+      "specifier": "total=0.5",
+      "bind": false,
+      "why": "1H count branch not written"
+    },
+    {
+      "cat": "1st Half - Away Total Bookings",
+      "side": "Under 1.5",
+      "id": 900307,
+      "specifier": "total=0.5",
+      "bind": false,
+      "why": "1H count branch not written"
+    },
+    {
+      "cat": "1st Half - Total Corners",
+      "side": "Over 3.5",
+      "id": 177,
+      "specifier": "total=3.5",
+      "bind": false,
+      "why": "the corner gate refuses every 1H corner label"
+    },
+    {
+      "cat": "1st Half - Home Total Corners",
+      "side": "Over 1.5",
+      "id": 900302,
+      "specifier": "total=1.5",
+      "bind": false,
+      "why": "the corner gate refuses every 1H corner label"
+    },
+    {
+      "cat": "1st Half - Away Total Corners",
+      "side": "Under 1.5",
+      "id": 900303,
+      "specifier": "total=0.5",
+      "bind": false,
+      "why": "the corner gate refuses every 1H corner label"
+    },
+    {
+      "cat": "Corner Handicap",
+      "side": "Home -1.5",
+      "id": 165,
+      "specifier": "hcp=-2.5",
+      "bind": false,
+      "why": "handicap side encoding is not proven against the feed"
+    },
+    {
+      "cat": "Corners 1X2",
+      "side": "Home",
+      "id": 162,
+      "specifier": null,
+      "bind": false,
+      "why": "2-way corner 1X2 side encoding is not proven against the feed"
+    },
+    {
+      "cat": "Bookings 1X2",
+      "side": "Home",
+      "id": 136,
+      "specifier": null,
+      "bind": false,
+      "why": "count 1X2 is refused by the count guard"
+    }
+  ]
+}
