@@ -18,7 +18,7 @@
 | Candidates run of 2026-10-18 | Delivered to the owner (top-39 + an ex-Unders version) from a frozen snapshot worktree. Nothing else to do for it. |
 | Scratch worktrees (safe to delete once the PR merges) | `wt-audit-fix`, `wt-audit-stack`, `wt-gate`, `wt-run`, plus `wt-under` after merge. Report-only old WIP (do not touch): `wt-fix`, `wt-ste100`, `wt-audit-1012`, 3 stashes on the live checkout. |
 
-**First 10 minutes:** `git -C "C:\Users\HP PC\Documents\ORACLE\ORACLE Agent" fetch origin`, `git worktree list`, check the PR for `feature/under-low-scoring-gate` (opened 2026-10-19; `gh pr list --head feature/under-low-scoring-gate`), read this file top to bottom, then start WP-0.
+**First 10 minutes:** `git -C "C:\Users\HP PC\Documents\ORACLE\ORACLE Agent" fetch origin`, `git worktree list`, check the PR for `feature/under-low-scoring-gate` (PR #205, opened 2026-10-19; `gh pr view 205`), read this file top to bottom, then start WP-0.
 
 ---
 
@@ -46,7 +46,7 @@ Order: WP-0 → WP-1 → WP-2 → WP-3 → … → WP-10 (the PR plan is in §3)
 ### WP-0 — Land what is already done (≈ 1 h)
 - **Issue:** the audit fixes, gate flip and Under screen exist only on one branch.
 - **Solution:**
-  1. Confirm the PR for `feature/under-low-scoring-gate` is open against `main` (opened 2026-10-19; if not, `gh pr create --base main`). PR body must carry **What / Why / How to test** and the line `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+  1. Confirm PR #205 (`feature/under-low-scoring-gate` -> `main`) is open; if it was closed, reopen or recreate it with `gh pr create --base main`. PR body must carry **What / Why / How to test** and the line `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
   2. Run `/gstack-review` (diff is > 50 lines), then `/gstack-cso` is **not** required.
   3. CI must be green except the 8 pre-existing `biome ci` format errors (fixed in WP-9).
   4. Merge (squash is fine; no `--delete-branch`).
