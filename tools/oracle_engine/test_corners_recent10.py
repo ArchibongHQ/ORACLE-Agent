@@ -150,17 +150,23 @@ def _recent5_only(mkts):
     return ev
 
 
-def test_recent5_alone_is_corner_data_incomplete_until_a_second_independent_group_exists():
+def test_recent5_plus_recent10_is_not_enough_until_a_season_level_group_exists():
     mkts = [_mk("Corners - Over/Under", 8.5, 1.9, 1.9)]
     alone = CS.score_corners(_recent5_only(mkts), "shin", None, None)
     assert list(alone["groups"]) == ["Recent5"] and alone["eligible"] is False
     assert alone["reason"] == "corner data incomplete"
-    # Recent10 (lastx matches 6-15, never Recent5's matches) is the second group: lh = (7+4)/2, la = (6+5)/2
+    # Recent10 (lastx matches 6-15, never Recent5's matches) is the second group:
+    # lh = (7+4)/2, la = (6+5)/2 -> E 11. D4 (2026-10-19.3) still refuses it:
+    # two recent groups are not a season-level sample.
     two = CS.score_corners(_with_long(_recent5_only(mkts), _rows(7, 5), _rows(6, 4)), "shin", None, None)
     assert list(two["groups"]) == ["Recent5", "Recent10"] and two["groups"]["Recent10"]["lt"] == 11.0
-    assert two["expected_total"] == 11.0 and two["eligible"] is True and two["reason"] is None
-    # Recent10 + SeasonTable without a usable Recent5 is also two groups
+    assert two["expected_total"] == 11.0 and two["eligible"] is False
+    assert two["reason"] == "needs a season-level corner group"
+    # Adding the season block makes the same fixture eligible.
+    three = CS.score_corners(_with_long(_ev(mkts), _rows(7, 5), _rows(6, 4)), "shin", None, None)
+    assert "SeasonTable" in three["groups"] and three["eligible"] is True and three["reason"] is None
+    # Recent10 + SeasonTable without a usable Recent5 is also two groups.
     no5 = _ev(mkts)
     del no5["stats"]["recentCorners"]
-    three = CS.corner_groups(_with_long(no5, _rows(7, 5), _rows(6, 4)))
-    assert list(three) == ["Recent10", "SeasonTable"]
+    got = CS.corner_groups(_with_long(no5, _rows(7, 5), _rows(6, 4)))
+    assert list(got) == ["Recent10", "SeasonTable"]

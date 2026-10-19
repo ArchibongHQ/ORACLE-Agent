@@ -28,7 +28,7 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-19.2",
+    "METHOD_VERSION": "2026-10-19.3",
     # §23.15 (2026-10-19.2): Under 3.5 / 4.5 LOW_ENV screen + rank gap cap
     # (8 days of evidence; re-check after >= 150 more settled Under legs).
     "sop.under_env.enabled": True,
@@ -38,12 +38,21 @@ APPROVED = {
     "sop.under_env.family_total_max.ou_u45": 3.0,
     "gates.under_gap_max": 0.10,
     # §23.14 (2026-10-19.1, PR E WS10): the two-objective selection score and
-    # the fixture exposure cap.
+    # the fixture exposure cap. 2026-10-19.3 (close-out WP-1): hardened
+    # auto-flip (14 days, 1,500 rows, held-out bars, hash) and D1/D2/D3.
     "selection.mode": "shadow",
     "selection.auto_flip": True,
     "selection.auto_flip_min_n": 150,
     "selection.auto_flip_min_logloss_gain": 0.0,
     "selection.auto_flip_min_roi": 0.0,
+    "selection.auto_flip_bars.min_days": 14,
+    "selection.auto_flip_bars.min_rows": 1500,
+    "selection.auto_flip_bars.min_logloss_gain": 0.0,
+    "selection.auto_flip_bars.min_roi": 0.0,
+    "selection.auto_flip_bars.require_held_out": True,
+    "selection.auto_flip_bars.require_hash": True,
+    "selection.auto_flip_bars.hysteresis.min_logloss_gain": 0.005,
+    "selection.auto_flip_bars.hysteresis.min_roi": 0.01,
     "selection.n_k": 4,
     "selection.default_n": 10,
     "selection.anchor_alpha": 0.5,
@@ -53,8 +62,14 @@ APPROVED = {
     "selection.reliability_min_n": 150,
     "selection.reliability_clip": [0.5, 1.0],
     "slips.max_slips_per_fixture": 3,
-    "slips.fill_priority": ["ELITE_BANKERS", "TOP39", "HALVES", "DEFENCE", "RESULTS", "SPECIALS",
-                            "MORNING_KO", "EVENING_KO", "GOALS_ONLY", "BTTS_GG", "CORNERS_OVER"],
+    "slips.cap_exempt": ["GOALS_ONLY", "BTTS_GG", "CORNERS_OVER"],
+    "slips.fill_priority": ["ELITE_BANKERS", "TOP39", "GOALS_ONLY", "BTTS_GG", "CORNERS_OVER",
+                            "HALVES", "DEFENCE", "RESULTS", "SPECIALS", "MORNING_KO", "EVENING_KO"],
+    "slips.booked.HALVES": False,
+    "slips.booked.DEFENCE": False,
+    "slips.booked.RESULTS": False,
+    "slips.booked.SPECIALS": False,
+    "corners.slip.require_non_recent_group": True,
     # §23.13 (2026-10-18.1, PR D WS9-F/WS9-C): the promotion bar and the
     # specials NB pricer thresholds.
     # §23.12 (2026-10-17.1, PR C WS7): SeasonVenue / ShotsProxy families, the

@@ -215,6 +215,9 @@ def score_fixture(r, P, devig, recal, w_c, phi=None, seven=False):
         reason = "no corner data" + suffix
     elif len(app) < S["min_groups"]:
         reason = "corner data incomplete" + suffix
+    elif S.get("require_non_recent_group", True) and "SeasonTable" not in app:
+        # D4 (2026-10-19.3): a Recent5/Recent10-only sample cannot carry a pick.
+        reason = "needs a season-level corner group" + suffix
     elif not eligible:
         reason = "not corners rich" + suffix
     else:

@@ -17,6 +17,7 @@ import math
 import pytest
 
 from tools.oracle_verify import VERIFIER_METHOD_VERSION, checks, checks7, slips7, sop
+from tools.oracle_verify import selection_score as SSel
 from tools.oracle_verify import grid as gr
 from tools.oracle_verify import method as mt
 from tools.oracle_verify import slips20 as s20
@@ -83,7 +84,7 @@ FIVE_AWAY = rows([(1, 2)] * 5, "away")
 # --- version / contract shape --------------------------------------------------------------------
 
 def test_version_and_contract_shape(P):
-    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.2"
+    assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.3"
     assert "slips7" not in P  # renamed to `slips` in the contract
     assert P["slips"]["kinds"] == ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER",
                                    "MORNING_KO", "EVENING_KO", "HALVES", "DEFENCE", "RESULTS", "SPECIALS"]
@@ -681,7 +682,11 @@ def test_market_sets_cup_rules_and_one_leg_per_fixture_per_slip(P):
     assert sorted(ids_of(slips, "BTTS_GG")) == ["both", "cup2"]           # btts_yes only; cup NOT excluded (btts_gg false)
     assert ids_of(slips, "GOALS_ONLY") == ["both"]                      # goal_ids only (no btts, no corners); cup excluded
     assert ids_of(slips, "CORNERS_OVER") == ["cor"]
-    assert slips["CORNERS_OVER"][0]["market_id"] == "cor_h_o35"         # best corner by R (bigger edge) - one leg per fixture
+    assert slips["CORNERS_OVER"][0]["market_id"] == min(
+        (c for c in corner["cands"] if slips7.is_eligible(c, corner, P)
+         and slips7.qualifies("CORNERS_OVER", corner, c, P)),
+        key=lambda c: SSel.slip_key(P, corner, c),
+    )["market_id"]   # D1: best corner by p_sel x r_m - one leg per fixture
     assert slips["TOP39"][[x["eventId"] for x in slips["TOP39"]].index("both")]["market_id"] == "btts_yes"  # larger g
     assert len({x["eventId"] for x in slips["TOP39"]}) == len(slips["TOP39"])
     Q = copy.deepcopy(P)

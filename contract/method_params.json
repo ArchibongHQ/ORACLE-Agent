@@ -1,6 +1,6 @@
 {
   "_doc": "Single source of ORACLE method parameters, read by BOTH independent Python engines (tools/oracle_engine and tools/oracle_verify). Method specification: docs/method/ORACLE_METHOD.md. Values are the approved 2026-10-09 reference method (session_scripts/myindep.py + myslips.py) and owner decisions D1-D24. Change a value here ONLY with a METHOD_VERSION bump; a version mismatch between engines downgrades the verifier to safety-checks-only (D20e).",
-  "METHOD_VERSION": "2026-10-19.2",
+  "METHOD_VERSION": "2026-10-19.3",
   "seven": true,
   "markets": {
     "_doc": "§23.13 (2026-10-18.1, PR D WS9-F): every priced market's rollout status. shadow = priced, screened, logged and settled from day one with stake 0, never enters real slips, shown in the Shadow picks section; live = the 17 pre-WS9 markets plus any market promoted by PR once it meets markets_promotion (n >= min_n, model log-loss below the market's, ROI >= min_roi). Promotion is a PR flipping status, never automatic. slip_eligible = the slips a leg may join once live (shadow legs never join any). excluded = never priced on the normative path: banned / no-edge families, or a market grading.py can settle but no engine row prices yet (its excluded_reason says which). promotion_hold = a shadow market the promotion report must not pass until the stated rule is confirmed (audit 2026-10-18).",
@@ -248,12 +248,27 @@
     "pick_odds_floor_exclusive": { "ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25 }
   },
   "selection": {
-    "_doc": "§23.14 (2026-10-19.1, PR E WS10): how a market is chosen. mode = shadow keeps rank_R driving picks while the two-objective choice is logged next to it; mode = two_objective uses weighted support (quality x n/(n+n_k)), a market-anchored p_sel, expected log-growth G x r_m for singles/board, and p_sel for accumulator legs. reliability_* reads method_state.market_reliability (written by promotion_report.py); a market without n >= reliability_min_n is 1.0.",
+    "_doc": "§23.14 (2026-10-19.3, close-out WP-1.4): how a market is chosen. mode = shadow keeps rank_R driving picks while the two-objective choice is logged next to it; mode = two_objective uses weighted support (quality x n/(n+n_k)), a market-anchored p_sel, expected log-growth G x r_m for singles/board, and p_sel for accumulator legs; mode = rank_R is a TRUE off switch (no auto-flip and no shadow choice). reliability_* reads method_state.market_reliability (written by promotion_report.py); a market without n >= reliability_min_n is 1.0.",
     "mode": "shadow",
     "auto_flip": true,
     "auto_flip_min_n": 150,
     "auto_flip_min_logloss_gain": 0.0,
     "auto_flip_min_roi": 0.0,
+    "auto_flip_bars": {
+      "_doc": "2026-10-19.3 (close-out WP-1.4): the auto-flip reads the block written by tools/settlement/selection_backtest.py and re-checks it at read time. It needs >= min_days distinct graded days and >= min_rows paired decisive fixtures; the held-out (chronologically newest 30%) part must not be worse than rank_R on ROI and log-loss; the block must carry its data_window and a sha256 of the outcomes file. A missing or inconsistent block fails safe to shadow. hysteresis_* relaxes a bar while the flip is already on, so one marginal day cannot flip it back and forth.",
+      "min_days": 14,
+      "min_rows": 1500,
+      "min_logloss_gain": 0.0,
+      "min_roi": 0.0,
+      "require_held_out": true,
+      "require_hash": true,
+      "hysteresis": {
+        "min_days": 0,
+        "min_rows": 0,
+        "min_logloss_gain": 0.005,
+        "min_roi": 0.01
+      }
+    },
     "n_k": 4,
     "default_n": 10,
     "anchor_alpha": 0.5,
@@ -278,20 +293,21 @@
     }
   },
   "slips": {
-    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market. §23.14 (2026-10-19.1, PR E WS10): a fixture may be booked in at most max_slips_per_fixture slips; slips fill in fill_priority order and take their next-ranked fixture when the cap is reached (never padded).",
+    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market. §23.14 (2026-10-19.1, PR E WS10): a fixture may be booked in at most max_slips_per_fixture slips; slips fill in fill_priority order and take their next-ranked fixture when the cap is reached (never padded). §23.14 (2026-10-19.3, close-out WP-1): owner decisions D1/D2/D3 — cap_exempt slips are never counted or refused by the cap, legs rank by p_sel x r_m inside every slip, fill_priority is ELITE, TOP39, the three market slips, the four themed slips, then the two kickoff slips, and a themed slip books/delivers only while its own `booked` flag is true (promoted automatically by the nightly report).",
     "max_slips_per_fixture": 3,
+    "cap_exempt": ["GOALS_ONLY", "BTTS_GG", "CORNERS_OVER"],
     "fill_priority": [
       "ELITE_BANKERS",
       "TOP39",
+      "GOALS_ONLY",
+      "BTTS_GG",
+      "CORNERS_OVER",
       "HALVES",
       "DEFENCE",
       "RESULTS",
       "SPECIALS",
       "MORNING_KO",
-      "EVENING_KO",
-      "GOALS_ONLY",
-      "BTTS_GG",
-      "CORNERS_OVER"
+      "EVENING_KO"
     ],
     "kinds": [
       "ELITE_BANKERS",
@@ -333,6 +349,20 @@
       "SPECIALS": 15
     },
     "book_all_by_default": true,
+    "booked": {
+      "_doc": "2026-10-19.3 (close-out WP-3.1, owner decision D3): a themed slip is computed and shown but NOT booked and NOT delivered until its own flag is true. The flag flips automatically in promotion_report.py when every member market clears the 150-row/log-loss/ROI bar with no promotion_hold; the work check can also set it false again. The seven core slips are always booked (true).",
+      "ELITE_BANKERS": true,
+      "TOP39": true,
+      "GOALS_ONLY": true,
+      "BTTS_GG": true,
+      "CORNERS_OVER": true,
+      "MORNING_KO": true,
+      "EVENING_KO": true,
+      "HALVES": false,
+      "DEFENCE": false,
+      "RESULTS": false,
+      "SPECIALS": false
+    },
     "elite": {
       "p_vote_min": 0.7,
       "g_min": 0.05,
@@ -609,7 +639,8 @@
       "var_ratio_fit_min_n": 200,
       "var_ratio_clamp": [1.0, 2.0],
       "season_shrink_min_played": 2,
-      "recent10_weight": 0.7
+      "recent10_weight": 0.7,
+      "require_non_recent_group": true
     }
   },
   "disagreement": {

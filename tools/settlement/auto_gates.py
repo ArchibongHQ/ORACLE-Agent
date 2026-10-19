@@ -66,9 +66,10 @@ def selection_record(old_state: Any, new_state: Any, params: dict, *, ts: str) -
         "decision": mode, "previous": prev, "transition": mode != prev,
         "reason": reason,
         "numbers": {"approved": blk.get("approved"), **{k: blk.get(k) for k in _NUM_KEYS},
-                    "floors": {"n": sel.get("auto_flip_min_n"),
-                               "logloss_gain": sel.get("auto_flip_min_logloss_gain"),
-                               "roi": sel.get("auto_flip_min_roi")}},
+                    "floors": SS.bars(sel),
+                    "data_window": blk.get("data_window"),
+                    "held_out": blk.get("held_out"),
+                    "data_sha256": blk.get("data_sha256")},
         "kill_switch": SS.killed(),
     }
 

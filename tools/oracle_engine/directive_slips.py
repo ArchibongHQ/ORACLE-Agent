@@ -511,11 +511,13 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
 def rank_key(kind: str, c: dict, rec: dict, date: str | None = None, idx: int = 0) -> tuple:
     """Ascending sort key (smaller = better) of a qualifying leg (§23.4, A3).
 
-    ``rank_R`` drives the live key in ``shadow`` / ``rank_R`` modes. §23.14
-    (WS10): in ``two_objective`` mode a leg is ranked by ``p_sel × r_m``
-    (``selection_score.slip_key``), with today's rank tail as the tie-break.
+    §23.14 close-out WP-1.3 (owner decision D1, 2026-10-19): inside an exempt
+    market slip (GOALS_ONLY / BTTS_GG / CORNERS_OVER) the highest-quality legs
+    rank first by ``p_sel × r_m`` (ties: growth, weighted support, then today's
+    deterministic rank tail). The core slips keep ``rank_R``: TOP39 must remain
+    the board in board order, and the frozen 10-09 golden pins their order.
     """
-    if SS.two_objective():
+    if SS.is_cap_exempt(kind):
         return SS.slip_key(rec, c, idx)
     from .directive_select import rank_R  # noqa: PLC0415 - import cycle
     return rank_R(rec, c, idx)
@@ -570,16 +572,21 @@ def build_slip(kind: str, records: list[dict], date: str | None = None,
     fixture exposure cap: a fixture already in ``cap`` booked slips is skipped
     and the slip takes its next-ranked fixture. A short slip is reported, never
     padded.
+
+    §23.14 close-out WP-1.1 (owner decision D1): a ``slips.cap_exempt`` slip
+    (GOALS_ONLY / BTTS_GG / CORNERS_OVER) neither counts toward the cap nor is
+    refused by it, so no leg is dropped because another slip used the fixture.
     """
     from .directive_select import rank_R  # noqa: PLC0415 - import cycle
     # §23.14 WS10: the fixture exposure cap is live in every mode (owner
     # decision 2026-10-19). The score stays shadow-gated; the cap is a risk rule.
     cap = SS.max_slips_per_fixture() if cap is None else int(cap)
+    exempt = SS.is_cap_exempt(kind)
     usage = usage if usage is not None else {}
     best = []
     for rec in records:
         eid = rec.get("eventId")
-        if usage.get(eid, 0) >= cap:
+        if not exempt and usage.get(eid, 0) >= cap:
             continue
         qs = []
         for i, c in enumerate(rec.get("candidates") or []):
@@ -604,12 +611,14 @@ def build_slip(kind: str, records: list[dict], date: str | None = None,
     max_legs = (_S7.get("max_legs") or {}).get(kind, _CAPS["max_picks"])
     selected = best[:max_legs]
     # The cap counts a fixture once per slip, even when SPECIALS books two legs.
+    # D1: an exempt slip never counts toward the cap.
     seen_eids: set = set()
-    for _, rec, _c in selected:
-        eid = rec.get("eventId")
-        if eid not in seen_eids:
-            seen_eids.add(eid)
-            usage[eid] = usage.get(eid, 0) + 1
+    if not exempt:
+        for _, rec, _c in selected:
+            eid = rec.get("eventId")
+            if eid not in seen_eids:
+                seen_eids.add(eid)
+                usage[eid] = usage.get(eid, 0) + 1
     return [_leg(rec, c) for _, rec, c in selected]
 
 
@@ -649,7 +658,9 @@ def slips_meta(slips: dict) -> dict:
                          label=(_S7.get("labels") or {}).get(kind, kind),
                          legs=len(legs), n_legs=len(legs), fair_joint=fj, p_joint=pj,
                          total_odds=ot, description=DESCRIPTIONS.get(kind, ""),
-                         book_by_default=bool(_S7.get("book_all_by_default", True)))
+                         book_by_default=SS.booked_by_default(kind),
+                         booked=SS.booked_by_default(kind),
+                         cap_exempt=SS.is_cap_exempt(kind))
     return out
 
 

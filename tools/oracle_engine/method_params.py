@@ -92,6 +92,8 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "corners.slip.season_shrink_min_played": int,
     # §23.12 (2026-10-17.1): weight of the Recent10 corner group (default = families.recent_weight).
     "corners.slip.recent10_weight": (int, float),
+    # D4 (2026-10-19.3): a corner pick needs one season-level group.
+    "corners.slip.require_non_recent_group": bool,
     "kickoff.analysis_min_minutes": (int, float),
     "kickoff.booking_min_minutes": (int, float),
     "booking.max_rounds": int,
@@ -161,6 +163,16 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "selection.auto_flip_min_n": int,
     "selection.auto_flip_min_logloss_gain": (int, float),
     "selection.auto_flip_min_roi": (int, float),
+    # §23.14 close-out WP-1.4 (2026-10-19.3): the hardened auto-flip bars.
+    "selection.auto_flip_bars": dict,
+    "selection.auto_flip_bars.min_days": int,
+    "selection.auto_flip_bars.min_rows": int,
+    "selection.auto_flip_bars.min_logloss_gain": (int, float),
+    "selection.auto_flip_bars.min_roi": (int, float),
+    "selection.auto_flip_bars.require_held_out": bool,
+    "selection.auto_flip_bars.require_hash": bool,
+    "selection.auto_flip_bars.hysteresis.min_logloss_gain": (int, float),
+    "selection.auto_flip_bars.hysteresis.min_roi": (int, float),
     "selection.n_k": (int, float),
     "selection.default_n": (int, float),
     "selection.anchor_alpha": (int, float),
@@ -171,6 +183,9 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "selection.reliability_clip": list,
     "selection.quality": dict,
     "slips.max_slips_per_fixture": int,
+    # §23.14 close-out WP-1 (2026-10-19.3, D1/D2/D3).
+    "slips.cap_exempt": list,
+    "slips.booked": dict,
     "slips.fill_priority": list,
     # §23.15 (2026-10-19.2): the Under 3.5 / 4.5 low-scoring-environment screen
     # (LOW_ENV) and the Under rank gap cap.

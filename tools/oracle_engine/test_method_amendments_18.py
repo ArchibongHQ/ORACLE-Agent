@@ -78,7 +78,7 @@ def _cand(res, leg):
 
 # ── versions / params / reference ────────────────────────────────────────────
 def test_version_and_params():
-    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.2"
+    assert METHOD_VERSION == METHOD_PARAMS["METHOD_VERSION"] == "2026-10-19.3"
     assert DS.KINDS == SEVEN_KEYS == tuple(SL7["kinds"])
     assert CAPS["max_picks"] == 39 and all(v <= 39 for v in SL7["max_legs"].values())
     assert "low_odds_floor" not in SL7 and "dc12" not in METHOD_PARAMS      # retired keys stay deleted

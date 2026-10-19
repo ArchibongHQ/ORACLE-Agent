@@ -20,9 +20,25 @@ PARAMS = json.loads((Path(__file__).resolve().parents[2] / "contract" / "method_
 SEL = PARAMS["selection"]
 TS1, TS2, TS3 = "2026-10-18T10:20:00Z", "2026-10-19T10:20:00Z", "2026-10-20T10:20:00Z"
 
+def _blk(**over):
+    """A stamped block that clears every 2026-10-19.3 bar unless overridden."""
+    blk = {"approved": True, "n": 1600, "logloss_gain": 0.004, "roi": 0.011,
+           "dates": [f"2026-10-{d:02d}" for d in range(1, 15)],
+           "data_window": {"start": "2026-10-01", "end": "2026-10-14"},
+           "data_sha256": "abc123",
+           "held_out": {"logloss_gain": 0.004, "roi": 0.011},
+           "thresholds": {"min_days": 14, "min_rows": 1500, "min_logloss_gain": 0.0,
+                          "min_roi": 0.0, "require_held_out": True, "require_hash": True,
+                          "stay_on": False}}
+    blk.update(over)
+    return {"selection_backtest": blk}
+
+
 #: The 2026-10-18 WS2d replay (docs/evidence/ws2d_backfill_2026-10-18.md): must NOT flip.
-TODAY = {"selection_backtest": {"approved": False, "n": 101, "logloss_gain": 0.007379, "roi": -0.022574}}
-GOOD = {"selection_backtest": {"approved": True, "n": 160, "logloss_gain": 0.004, "roi": 0.011}}
+TODAY = _blk(approved=False, n=101, logloss_gain=0.007379, roi=-0.022574,
+             dates=[f"2026-10-{d:02d}" for d in range(11, 16)],
+             held_out={"logloss_gain": 0.007379, "roi": -0.022574})
+GOOD = _blk()
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +72,8 @@ def test_today_n101_negative_roi_does_not_flip(tmp_path):
     # even a (wrongly) approved block with today's numbers cannot flip: floors re-checked
     forged = {"selection_backtest": {**TODAY["selection_backtest"], "approved": True}}
     mode, reason = AG.selection_decision(forged, PARAMS)
-    assert mode == "shadow" and "n=101" in reason
+    # A forged approved flag is caught by the block's own numbers (fail safe).
+    assert mode == "shadow" and ("n=101" in reason or "inconsistent" in reason)
     log = tmp_path / "a.jsonl"
     rec = AG.evaluate(None, TODAY, [], PARAMS, path=log, ts=TS1)[0]
     assert rec["decision"] == "shadow" and rec["transition"] is False
@@ -79,9 +96,11 @@ def test_synthetic_n150_roi_ok_flips_then_reverts(tmp_path):
 
 
 def test_exact_floor_flips_and_one_below_does_not():
-    ok = {"selection_backtest": {"approved": True, "n": 150, "logloss_gain": 0.0, "roi": 0.0}}
+    ok = _blk(n=1500, logloss_gain=0.0, roi=0.0,
+              held_out={"logloss_gain": 0.0, "roi": 0.0})
     assert AG.selection_decision(ok, PARAMS)[0] == "two_objective"
-    for k, v in (("n", 149), ("logloss_gain", -1e-9), ("roi", -1e-9)):
+    for k, v in (("n", 1499), ("logloss_gain", -1e-9), ("roi", -1e-9),
+                 ("dates", [f"2026-10-{d:02d}" for d in range(1, 14)])):
         blk = {"selection_backtest": {**ok["selection_backtest"], k: v}}
         assert AG.selection_decision(blk, PARAMS)[0] == "shadow", k
 
@@ -113,7 +132,8 @@ def test_kill_switch_forces_shadow_even_when_approved(monkeypatch):
 
 
 def test_engine_and_verifier_agree_on_every_case():
-    for st in (None, TODAY, GOOD, {"selection_backtest": {"approved": True, "n": 150, "logloss_gain": 0, "roi": 0}}):
+    for st in (None, TODAY, GOOD, _blk(n=1500, logloss_gain=0, roi=0,
+                                       held_out={"logloss_gain": 0, "roi": 0})):
         SS.configure(st)
         VSS.configure(st)
         assert SS.mode() == VSS.mode(PARAMS)

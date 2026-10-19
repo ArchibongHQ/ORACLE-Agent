@@ -349,6 +349,10 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
         reason = "no corner data" + suffix
     elif len(grp) < _CS["min_groups"]:
         reason = "corner data incomplete" + suffix
+    elif _CS.get("require_non_recent_group", True) and "SeasonTable" not in grp:
+        # Owner decision 2026-10-19 (D4): a Recent5/Recent10-only sample is not
+        # enough; the pick needs one season-level group.
+        reason = "needs a season-level corner group" + suffix
     elif E < _CS["rich_min_total"]:
         reason = "not corners rich" + suffix
     else:

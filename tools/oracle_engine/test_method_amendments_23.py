@@ -112,7 +112,7 @@ def _leg_ids(legs):
 # 0. contract + version
 # ═════════════════════════════════════════════════════════════════════════════
 def test_version_and_live_switch():
-    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.2"
+    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.3"
     assert P["seven"] is True
     assert P["reference_profile"]["seven"] is False
     assert D._profile_cfg("normative")["seven"] is True
@@ -1103,7 +1103,7 @@ def test_run_has_exactly_seven_slip_keys_and_the_seven_flag(run):
     assert list(run["slips"]) == SEVEN and not (set(run["slips"]) & OLD_KEYS)
     assert list(run["slips_meta"]) == SEVEN
     assert run["seven"] is True and run["method"]["seven"] is True
-    assert run["METHOD_VERSION"] == "2026-10-19.2"
+    assert run["METHOD_VERSION"] == "2026-10-19.3"
     assert run["allowed_markets"]["ids"] == ALLOWED_IDS
 
 
@@ -1190,13 +1190,17 @@ def test_run_every_leg_is_eligible_and_sits_in_its_slips_rules(run):
 
 
 def test_run_slips_are_sorted_by_R_and_never_padded(run):
+    from . import selection_score as SS
     by = {r["eventId"]: r for r in run["records"]}
     for kind, legs in run["slips"].items():
         keys = []
         for x in legs:
             rec = by[x["eventId"]]
             idx = next(i for i, c in enumerate(rec["candidates"]) if c["type_key"] == x["type_key"])
-            keys.append(D.rank_R(rec, rec["candidates"][idx], idx))
+            c = rec["candidates"][idx]
+            # D1 (2026-10-19.3): a cap-exempt market slip ranks by p_sel x r_m;
+            # the core slips stay on rank_R (TOP39 == board).
+            keys.append(SS.slip_key(rec, c, idx) if SS.is_cap_exempt(kind) else D.rank_R(rec, c, idx))
         assert keys == sorted(keys), kind
     # no padding: a slip never holds a leg that the pool rules would not qualify
     top = run["slips"]["TOP39"]
