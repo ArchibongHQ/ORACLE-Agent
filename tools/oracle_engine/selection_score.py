@@ -447,12 +447,41 @@ def is_cap_exempt(kind: str) -> bool:
     return isinstance(ex, list) and str(kind) in {str(k) for k in ex}
 
 
+def slip_promotion_ready(kind: str) -> bool:
+    """D3 automation: true only when the nightly stamp says this slip is ready.
+
+    Fail-safe: a missing, unreadable or internally inconsistent block leaves the
+    slip unbooked. The stamp is written by ``tools/settlement/promotion_report.py``
+    (``--write-slip-promotion``) and carries a data window and a sha256; the
+    verifier re-checks the same shape.
+    """
+    blk = _STATE.get("slip_promotion") if isinstance(_STATE, dict) else None
+    if not isinstance(blk, dict) or not blk.get("sha256") or not blk.get("data_window"):
+        return False
+    rows = blk.get("slips")
+    row = rows.get(kind) if isinstance(rows, dict) else None
+    if not isinstance(row, dict):
+        return False
+    try:
+        n_members = int(row.get("n_members") or 0)
+        n_ready = int(row.get("n_ready") or 0)
+    except (TypeError, ValueError):
+        return False
+    return row.get("ready") is True and n_members > 0 and n_ready == n_members
+
+
 def booked_by_default(kind: str) -> bool:
-    """Owner decision 2026-10-19 (D3): themed slips book only while ``slips.booked`` says so."""
+    """Owner decision 2026-10-19 (D3): themed slips book only while ``slips.booked`` says so.
+
+    A contract ``true`` is the owner's standing choice. A contract ``false`` is the
+    declared default; the nightly ``method_state.slip_promotion`` stamp may then
+    promote the slip on its own evidence (D9: every human flag is automated).
+    """
     flags = _SLIPS.get("booked") if isinstance(_SLIPS.get("booked"), dict) else {}
-    if kind in flags:
-        return bool(flags[kind])
-    return bool(_SLIPS.get("book_all_by_default", True))
+    declared = bool(flags[kind]) if kind in flags else bool(_SLIPS.get("book_all_by_default", True))
+    if declared:
+        return True
+    return slip_promotion_ready(kind)
 
 
 def fill_priority() -> list[str]:

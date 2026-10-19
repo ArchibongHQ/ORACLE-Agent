@@ -381,13 +381,34 @@ def is_cap_exempt(P, kind):
     return isinstance(ex, list) and str(kind) in {str(k) for k in ex}
 
 
+def slip_promotion_ready(P, kind):
+    """D3 automation: true only when the nightly stamp says this slip is ready.
+
+    Fail-safe: missing, unreadable or inconsistent blocks leave the slip unbooked.
+    """
+    blk = _STATE.get("slip_promotion") if isinstance(_STATE, dict) else None
+    if not isinstance(blk, dict) or not blk.get("sha256") or not blk.get("data_window"):
+        return False
+    rows = blk.get("slips")
+    row = rows.get(kind) if isinstance(rows, dict) else None
+    if not isinstance(row, dict):
+        return False
+    try:
+        n_members = int(row.get("n_members") or 0)
+        n_ready = int(row.get("n_ready") or 0)
+    except (TypeError, ValueError):
+        return False
+    return row.get("ready") is True and n_members > 0 and n_ready == n_members
+
+
 def booked_by_default(P, kind):
-    """D3: themed slips book only while ``slips.booked`` says so."""
+    """D3: a contract ``true`` always books; a ``false`` may be promoted by the stamp."""
     S = (P or {}).get("slips") or {}
     flags = S.get("booked") if isinstance(S.get("booked"), dict) else {}
-    if kind in flags:
-        return bool(flags[kind])
-    return bool(S.get("book_all_by_default", True))
+    declared = bool(flags[kind]) if kind in flags else bool(S.get("book_all_by_default", True))
+    if declared:
+        return True
+    return slip_promotion_ready(P, kind)
 
 
 def fill_priority(P):

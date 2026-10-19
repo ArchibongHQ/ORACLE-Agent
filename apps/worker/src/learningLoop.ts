@@ -202,7 +202,13 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
     const promo = await deps.runPython(
       deps.python,
       join(deps.root, "tools", "settlement", "promotion_report.py"),
-      ["--store", store],
+      [
+        "--store",
+        store,
+        "--write-state",
+        join(deps.root, "contract", "method_state.json"),
+        "--write-slip-promotion",
+      ],
       { cwd: deps.root, timeoutMs: TIMEOUT_MS }
     );
     if (promo.stderr) process.stderr.write(promo.stderr);
