@@ -84,3 +84,51 @@ def test_reliability_matches():
                                     "ou_o25": {"n": 10, "brier_skill": 0.9}}}
     assert ES.reliability("ou_u45", state) == pytest.approx(0.8)
     assert ES.reliability("ou_o25", state) == pytest.approx(1.0)
+
+
+def test_push_aware_score_matches_hand_values():
+    # p_sel 0.6, push 0.2, odds 1.8: p_win 0.48, p_loss 0.32, EV 0.064,
+    # Kelly 0.08 -> f 0.02, G = 0.48 ln(1.016) + 0.32 ln(0.98).
+    import math
+    want = 0.48 * math.log(1.016) + 0.32 * math.log(0.98)
+    for p, push, odds in ((0.6, 0.2, 1.8), (0.55, 0.2, 1.8), (0.7, 0.1, 1.6), (0.5, 0.0, 2.1)):
+        assert ES.kelly(p, push, odds) == pytest.approx(VS.kelly(p, push, odds), abs=1e-12)
+        assert ES.growth(p, push, odds) == pytest.approx(VS.growth(P, p, push, odds), abs=1e-12)
+        assert ES.ev(p, push, odds) == pytest.approx(VS.ev(p, push, odds), abs=1e-12)
+        # The engine's own EV formula (directive_select ~1704).
+        assert VS.ev(p, push, odds) == pytest.approx(p * (1 - push) * odds + push - 1, abs=1e-12)
+    assert VS.growth(P, 0.6, 0.2, 1.8) == pytest.approx(want, abs=1e-12)
+    assert VS.ev(0.55, 0.2, 1.8) < 0 and VS.growth(P, 0.55, 0.2, 1.8) <= 0
+
+
+def test_celje_v_omonia_choice_matches():
+    # U3.5 (p_sel 0.749 @ 1.42, G 0.002128) wins the single; U4.5
+    # (p_sel 0.899 @ 1.12, EV 0.00688 >= 0) is the accumulator leg.
+    rec = {"eventId": "e1", "labels": {}, "dq": {"score": 0.9}}
+    vr = {"eventId": "e1", "priority": 0, "dq": {"score": 0.9}}
+    u35 = _cand(market_id="ou_u35", p_vote=0.828, p=0.828, fair=0.67, odds=1.42, order=0)
+    u45 = _cand(market_id="ou_u45", p_vote=0.928, p=0.928, fair=0.87, odds=1.12, order=1)
+    ES.configure(None)
+    VS.configure(None)
+    assert ES.best_fixture([u35, u45], rec)["market_id"] ==         VS.best_fixture(P, [u35, u45], vr)["market_id"] == "ou_u35"
+    assert ES.slip_leg([u35, u45], rec)["market_id"] ==         VS.slip_leg(P, [u35, u45], vr)["market_id"] == "ou_u45"
+
+
+def test_calibration_gate_needs_flag_and_fit_in_both(monkeypatch):
+    import copy
+    c = _cand(p_vote=0.70, p=0.70, fair=0.50, c=0.60)
+    anchored = 0.50 + ES._f(P["selection"].get("anchor_alpha"), 0.5) * 0.20
+    n_min = P["benter"]["outcomes_min_n"]
+    for flag in (False, True):
+        monkeypatch.setitem(ES.METHOD_PARAMS["benter"], "ev_gate_flip_approved", flag)
+        PV = copy.deepcopy(P)
+        PV["benter"]["ev_gate_flip_approved"] = flag
+        for n in (10, n_min):
+            state = {"benter": {"alpha": 0.9, "beta": 0.4, "n": n}}
+            ES.configure(state, SEL.benter_params(state))   # the directive_select call site
+            VS.configure(state)
+            want = 0.60 if (flag and n >= n_min) else anchored
+            assert ES.p_sel(c) == pytest.approx(want), (flag, n)
+            assert VS.p_sel(PV, c) == pytest.approx(want), (flag, n)
+    ES.configure(None)
+    VS.configure(None)

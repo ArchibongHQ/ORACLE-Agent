@@ -77,6 +77,18 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     # the thin-season corner table shrinks toward the league mean instead of
     # being dropped.
     "benter.ev_gate_flip_approved": bool,
+    # §23.14a (2026-10-18): automatic, evidence-based p_vote -> c flip + emergency override.
+    "benter.ev_gate_flip_mode": str,
+    "benter.ev_gate_flip_auto.enabled": bool,
+    "benter.ev_gate_flip_auto.eval_fraction": (int, float),
+    "benter.ev_gate_flip_auto.min_eval_rows": int,
+    "benter.ev_gate_flip_auto.min_eval_picks": int,
+    "benter.ev_gate_flip_auto.min_logloss_gain": (int, float),
+    "benter.ev_gate_flip_auto.min_pass_fraction": (int, float),
+    "benter.ev_gate_flip_auto.min_roi_delta": (int, float),
+    "benter.ev_gate_flip_auto.hysteresis.logloss_gain": (int, float),
+    "benter.ev_gate_flip_auto.hysteresis.pass_fraction": (int, float),
+    "benter.ev_gate_flip_auto.hysteresis.roi_delta": (int, float),
     "corners.slip.season_shrink_min_played": int,
     # §23.12 (2026-10-17.1): weight of the Recent10 corner group (default = families.recent_weight).
     "corners.slip.recent10_weight": (int, float),
@@ -160,6 +172,12 @@ REQUIRED_PATHS: dict[str, type | tuple[type, ...]] = {
     "selection.quality": dict,
     "slips.max_slips_per_fixture": int,
     "slips.fill_priority": list,
+    # §23.15 (2026-10-19.2): the Under 3.5 / 4.5 low-scoring-environment screen
+    # (LOW_ENV) and the Under rank gap cap.
+    "sop.under_env.enabled": bool,
+    "sop.under_env.fair_min": dict,
+    "sop.under_env.family_total_max": dict,
+    "gates.under_gap_max": (int, float),
 }
 
 

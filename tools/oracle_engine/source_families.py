@@ -337,8 +337,9 @@ def fam_season_venue(ev: dict, mu, ratings: dict | None = None) -> dict | None:
     """§23.12 (2026-10-17.1, E1) the home/away league-table family.
 
     The home side's HOME GF/GA against the away side's AWAY GF/GA — the venue
-    halves of the table that D1 keeps — each shrunk to ``mu`` with
-    ``season_shrink_k``. Venue rates already CONTAIN home advantage, so the
+    halves of the table that D1 keeps — each shrunk with ``season_shrink_k`` to
+    its venue-adjusted mean (home-team goals: A_h, D_a to ``mu*hfa_home``;
+    away-team goals: A_a, D_h to ``mu*hfa_away``). Venue rates already CONTAIN home advantage, so the
     product is normalised by the venue-adjusted league means instead of
     applying ``season_hfa`` again:
     ``lh = A_h(home) * D_a(away) / (mu * hfa_home)`` and
@@ -360,11 +361,17 @@ def fam_season_venue(ev: dict, mu, ratings: dict | None = None) -> dict | None:
         return None
     if None in (num(bh.get("gf")), num(bh.get("ga")), num(ba.get("gf")), num(ba.get("ga"))):
         return None
-    k = _FAM["season_shrink_k"]
-    ah, dh = shrink(num(bh["gf"]) / nh, nh, mu, k), shrink(num(bh["ga"]) / nh, nh, mu, k)
-    aa, da = shrink(num(ba["gf"]) / na, na, mu, k), shrink(num(ba["ga"]) / na, na, mu, k)
+    k, hfa, floor = _FAM["season_shrink_k"], _FAM["season_hfa"], _FAM["lambda_floor"]
+    # Each venue rate shrinks to ITS venue-adjusted mean, not to ``mu``: the
+    # home side's home GF and the away side's away GA are home-team goals
+    # (prior mu*hfa_home); the away side's away GF and the home side's home GA
+    # are away-team goals (prior mu*hfa_away). Shrinking all four to ``mu`` and
+    # then dividing by mu*hfa reversed home advantage on small samples (audit
+    # 2026-10-18: league-average sides at 3 games gave lh 1.337 < la 1.366).
+    mh, ma = mu * hfa[0], mu * hfa[1]
+    ah, dh = shrink(num(bh["gf"]) / nh, nh, mh, k), shrink(num(bh["ga"]) / nh, nh, ma, k)
+    aa, da = shrink(num(ba["gf"]) / na, na, ma, k), shrink(num(ba["ga"]) / na, na, mh, k)
     ah, dh, aa, da = _rated(ah, dh, aa, da, ev, ratings)
-    hfa, floor = _FAM["season_hfa"], _FAM["lambda_floor"]
     lh = max(floor, ah * da / (mu * hfa[0]))
     la = max(floor, aa * dh / (mu * hfa[1]))
     cap = _FAM["season_weight_cap_games"] / 2
@@ -375,8 +382,8 @@ def fam_season_venue(ev: dict, mu, ratings: dict | None = None) -> dict | None:
 def fam_shots_proxy(ev: dict, mu) -> dict | None:
     """§23.12 (2026-10-17.1, E6) shots on target x league conversion, a lower-league vote.
 
-    ``lh = shrink(SoT_h * conv * (GCA_a / mu) * hfa_home, n_h, mu, k)`` and
-    ``la = shrink(SoT_a * conv * (GCA_h / mu) * hfa_away, n_a, mu, k)`` (floor
+    ``lh = shrink(SoT_h * conv * (GCA_a / mu) * hfa_home, n_h, mu*hfa_home, k)`` and
+    ``la = shrink(SoT_a * conv * (GCA_h / mu) * hfa_away, n_a, mu*hfa_away, k)`` (floor
     ``lambda_floor``), where ``SoT`` = ``possessionValue.<side>.shots_on_target_avg``,
     ``GCA`` = the OPPONENT's ``possessionValue.<side>.goals_conceded_avg`` (its
     defence relative to the league mean), ``conv`` = ``stats.league.conversion``
@@ -406,8 +413,10 @@ def fam_shots_proxy(ev: dict, mu) -> dict | None:
     k, floor, hfa = _FAM["season_shrink_k"], _FAM["lambda_floor"], _FAM["season_hfa"]
     raw_h = rows["home"][0] * conv * (rows["away"][1] / mu) * hfa[0]
     raw_a = rows["away"][0] * conv * (rows["home"][1] / mu) * hfa[1]
-    lh = max(floor, shrink(raw_h, rows["home"][2], mu, k))
-    la = max(floor, shrink(raw_a, rows["away"][2], mu, k))
+    # Shrink to the venue-adjusted mean mu*hfa (not mu), so a thin sample keeps
+    # its home advantage instead of being squashed toward mu (audit 2026-10-18).
+    lh = max(floor, shrink(raw_h, rows["home"][2], mu * hfa[0], k))
+    la = max(floor, shrink(raw_a, rows["away"][2], mu * hfa[1], k))
     return dict(lh=lh, la=la, w=_FAM["shots_proxy_weight"],
                 n=min(rows["home"][2], rows["away"][2]), conversion=conv)
 
@@ -781,10 +790,11 @@ def conditions_under_vote(ev: dict) -> bool:
     ``True`` when D8's conditions block reports wind at/above
     ``families.context_wind_kmh`` (40 km/h) or heavy rain / snow / storm.
     This is a totals-direction vote only — it never casts a side vote. It is
-    consumed by the Under screen (``market_sop._rule_under``) as a SUPPORTING
-    vote: it can turn a screen that is otherwise ``na`` into ``pass`` and it can
-    never override a ``fail`` (§23.12). There is no BTTS-No market among the
-    allowed ids, so the BTTS-No half of the vote has no consumer today."""
+    recorded in the Under screen's detail (``market_sop.screen``,
+    ``detail["conditions_under_vote"]``) as a SUPPORTING vote for the analyst
+    and the report: it NEVER changes a verdict (na stays na, fail stays fail;
+    §23.12). WS9 (§23.13) added a shadow ``btts_no`` market, but its screen
+    does not read this vote, so the BTTS-No half still has no consumer."""
     cn = stats_of(ev).get("conditions") or {}
     wind = num(cn.get("wind_kmh"))
     if wind is not None and wind >= _famf("context_wind_kmh", 40):

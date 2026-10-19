@@ -352,3 +352,17 @@ def test_write_reliability_preserves_existing_state_and_never_touches_status(tmp
     assert doc["selection_backtest"] == {"approved": False}
     assert pr.write_reliability(path, {}, params()) is False
 
+
+def test_promotion_hold_blocks_a_market_whose_numbers_qualify():
+    """[2026-10-18 audit] `markets.<id>.promotion_hold` (booking points / cards: the
+    SportyBet rule text is not confirmed verbatim) keeps the verdict 'does not qualify'."""
+    from tools.settlement import promotion_report as PR
+    stats = {"n": 500, "logloss_model": 0.5, "logloss_market": 0.6, "roi": 0.05}
+    cfg = dict(PR.DEFAULT_PROMOTION)
+    free = PR.promotion_verdict("points", stats, {"status": "shadow"}, cfg)
+    assert free["qualifies"]
+    held = PR.promotion_verdict("points", stats, {"status": "shadow", "promotion_hold": "confirm rule"}, cfg)
+    assert not held["qualifies"] and "promotion hold: confirm rule" in held["verdict"]
+    states = PR.market_status(PR.json.loads(PR.PARAMS_PATH.read_text(encoding="utf-8")))
+    for mid in ("points", "cards", "cards_1h", "cards_1x2"):
+        assert states[mid]["status"] == "shadow" and states[mid]["promotion_hold"], mid

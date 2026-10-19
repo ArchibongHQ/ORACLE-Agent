@@ -281,8 +281,9 @@ def _stat_groups(ev: dict, stat: str) -> dict:
         if fh is None and ah is None:
             continue
         if cards and rn:
-            lh = SP.cards_lambda(fh, ah, mu, _group_n(ev, "home", g), rr, rn)
-            la = SP.cards_lambda(fa, aa, mu, _group_n(ev, "away", g), rr, rn)
+            half = stat == "cards_1h"  # [2026-10-18 audit] 1H: referee full-match rate /4
+            lh = SP.cards_lambda(fh, ah, mu, _group_n(ev, "home", g), rr, rn, half=half)
+            la = SP.cards_lambda(fa, aa, mu, _group_n(ev, "away", g), rr, rn, half=half)
         else:
             lh = SP.count_lambda(fh, ah, mu, _group_n(ev, "home", g))
             la = SP.count_lambda(fa, aa, mu, _group_n(ev, "away", g))
@@ -367,6 +368,13 @@ def _why_not(c: dict) -> str | None:
     precondition would invert its own premise) and the green-group bar scaled
     to the number of applicable groups (1H corners carry one)."""
     need = min(_CS["min_green_groups"], len(c["groups"]))
+    mid = str(c.get("market_id") or "")
+    if mid.startswith("cor_") and not mid.startswith("cor_1h"):
+        # [2026-10-18 audit] full-time corner extras read the SAME groups as the
+        # live corner Overs, so they need the same green-group bar (a lone shrunk
+        # SeasonTable must not qualify an Under the Overs call "incomplete").
+        # Only 1H extras keep the scaled bar: they carry a single group.
+        need = _CS["min_green_groups"]
     if len(c["green_groups"]) < need or len(c["opposing_groups"]) > _CS["max_opposing"]:
         return "c"
     if c["g"] < _CS["g_min"]:

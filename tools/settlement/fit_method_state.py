@@ -37,7 +37,14 @@ FORMULAS (y in {0,1}; logit(x) = ln(x/(1-x)); probabilities clipped to `recalibr
    `auto_flip_min_roi`; the engine re-checks the same floors at read time. No component means no
    selection block at all (missing is not zero).
 
-6. Market-family promotion (WS9), `auto_gates.build_block`: the shadow CONTRACT families whose
+6. EV-gate flip evidence (§23.14a, `tools/settlement/gate_flip_backtest.py`): chronological split of the
+   same settled rows (fit Benter on the earlier part, judge on the later part), out-of-sample log-loss
+   / Brier of p_vote vs c vs fair, the share of p_vote-gated picks that still pass EV>=0 on c, and the
+   ROI of both gated sets. Written as `ev_gate_flip = {approved, reasons, ..., thresholds, data}`;
+   `approved` uses `benter.ev_gate_flip_auto` (stricter to switch ON than to stay ON: the previous
+   state's `ev_gate_flip.approved` selects the bars). Both engines re-check it at read time.
+
+7. Market-family promotion (WS9), `auto_gates.build_block`: the shadow CONTRACT families whose
    `promotion_report` verdict qualifies (settled n >= `markets_promotion.min_n`, model log-loss below
    the market's, ROI >= `min_roi`) are written as `market_promotion = {families, bar}`; absent when
    none qualifies. Line-level type_keys are never families. The engine overlays them as `live` after
@@ -48,7 +55,7 @@ numbers) to `.tmp/learning/auto_gates.jsonl` (`auto_gates.evaluate`). Kill switc
 `ORACLE_SELECTION_AUTO_FLIP=off`, `ORACLE_MARKET_AUTO_PROMOTE=off`.
 
 OUTPUT: {version, fitted_at, n_by_class, recalibration, benter, h2h, corners_var_ratio,
-selection_backtest, market_promotion}. `version` is the
+selection_backtest, ev_gate_flip, market_promotion}. `version` is the
 METHOD_VERSION of `method_params.json` the fit ran under. The file is rewritten atomically and
 ONLY when the fit changed (ignoring `fitted_at`), so its sha256 - stamped by both engines - does
 not drift nightly for no reason.
@@ -70,7 +77,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.settlement import auto_gates, learning, selection_backtest  # noqa: E402
+from tools.settlement import auto_gates, gate_flip_backtest, learning, selection_backtest  # noqa: E402
 
 PARAMS_PATH = ROOT / "contract" / "method_params.json"
 STATE_PATH = ROOT / "contract" / "method_state.json"
@@ -309,8 +316,16 @@ def fit_corners_var_ratio(rows: list[dict], min_n: int = 200, lo: float = 1.0, h
     return {"phi": round(_clip(phi, lo, hi), 6), "n": len(obs)}
 
 
-def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None) -> Optional[dict]:
-    """The `method_state.json` document, or None when no component reaches its threshold."""
+def _prev_flip_approved(prev_state: Optional[dict]) -> bool:
+    """§23.14a hysteresis input: was the previous fit's EV-gate flip approved?"""
+    blk = prev_state.get("ev_gate_flip") if isinstance(prev_state, dict) else None
+    return bool(isinstance(blk, dict) and blk.get("approved") is True)
+
+
+def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None,
+              prev_state: Optional[dict] = None) -> Optional[dict]:
+    """The `method_state.json` document, or None when no component reaches its threshold.
+    `prev_state` (the state on disk before this fit) only feeds the §23.14a hysteresis."""
     rc, bt, hh = params["recalibration"], params["benter"], params["h2h"]
     use = fit_rows(rows)
     recal = fit_recalibration(use, rc["classes"], rc["p_clip"], int(rc["outcomes_min_n"]))
@@ -319,9 +334,10 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
     cmin, clo, chi = _corner_cfg(params)
     corners = fit_corners_var_ratio(rows, cmin, clo, chi)
     selection = selection_backtest.backtest(rows, params)
+    flip = gate_flip_backtest.backtest(rows, params, _prev_flip_approved(prev_state))
     promotion = auto_gates.build_block(rows, params)
     if (not recal and benter is None and h2h is None and corners is None and selection is None
-            and promotion is None):
+            and flip is None and promotion is None):
         return None
     state: dict[str, Any] = {
         "version": params.get("METHOD_VERSION"),
@@ -338,6 +354,8 @@ def fit_state(rows: list[dict], params: dict, *, fitted_at: Optional[str] = None
         state["corners_var_ratio"] = corners
     if selection is not None:
         state["selection_backtest"] = selection
+    if flip is not None:
+        state["ev_gate_flip"] = flip
     if promotion is not None:
         state["market_promotion"] = promotion
     return state
@@ -386,8 +404,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     use = fit_rows(rows)
     print(f"[fit] {len(rows)} outcome rows, {len(use)} usable (outcome 1/0, non-restricted); "
           f"n_by_class={n_by_class(rows)}")
-    state = fit_state(rows, params)
     old_state = _read_state(Path(args.state))
+    state = fit_state(rows, params, prev_state=old_state)
     if not args.dry_run:      # audit the engine-visible decision (an unwritten fit leaves the old state in force)
         for rec in auto_gates.evaluate(old_state, state if state is not None else old_state, rows, params,
                                        path=Path(args.audit_log)):
@@ -400,7 +418,8 @@ def main(argv: Optional[list[str]] = None) -> int:
               f"corners n>={_corner_cfg(params)[0]}) "
               "- nothing written; engines stay on interim behaviour")
         return 0
-    print("[fit] " + json.dumps({k: v for k, v in state.items() if k not in ("fitted_at",)}))
+    print("[fit] " + json.dumps({k: v for k, v in state.items() if k not in ("fitted_at", "ev_gate_flip")}))
+    print(gate_flip_backtest.summary_line(state.get("ev_gate_flip")))
     if args.dry_run:
         print("[fit] dry-run: not written")
         return 0

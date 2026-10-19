@@ -33,6 +33,7 @@ import os
 import random
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -1559,7 +1560,7 @@ def _sb_url_family(url: str) -> str:
 # retries. Aggregate per-endpoint-family seconds + hit/failure counts, logged
 # once per enrichment pass; instrumentation is lock-guarded because the pool is
 # multi-threaded, and it must never affect the request itself.
-_SB_TIMING_LOCK = __import__("threading").Lock()
+_SB_TIMING_LOCK = threading.Lock()
 _SB_TIMING: dict[str, float] = {}
 _SB_TIMING_HITS: dict[str, int] = {}
 
@@ -1647,7 +1648,7 @@ def _sb_get(url: str) -> Optional[dict]:
 # first thread fetches, concurrent callers for the same query wait on it.
 # None results are memoised too (a dead season is not retried 40x). Cleared by
 # _sb_timing_reset() at the start of every enrichment pass.
-_GISMO_MEMO_LOCK = __import__("threading").Lock()
+_GISMO_MEMO_LOCK = threading.Lock()
 _GISMO_MEMO: dict = {}
 
 
@@ -2679,12 +2680,15 @@ def _parse_overunder(ou_data: dict, home_uid: Optional[int], away_uid: Optional[
         own = entry.get(own_key) or {}
 
         ft = pct_for(total.get("ft") or {}, _FT_KEYS)
-        if not ft:
+        ht = pct_for(total.get("p1") or {}, _P1_KEYS)
+        sh = pct_for(total.get("p2") or {}, _P2_KEYS)
+        if not (ft or ht or sh):
             continue
         # Flat compat keys: full-time rates (unprefixed) + half rates (ht_/sh_).
+        # Half-time keys are still emitted when the full-time lines are empty.
         side: dict = dict(ft)
-        side.update(pct_for(total.get("p1") or {}, _P1_KEYS))
-        side.update(pct_for(total.get("p2") or {}, _P2_KEYS))
+        side.update(ht)
+        side.update(sh)
         matches = _count(entry.get("matches"))
         if matches is not None:
             side["matches"] = matches
@@ -2798,6 +2802,8 @@ def _parse_rest_congestion(
         if nx:
             nx_doc, nx_uid = nx
             nx_names = nx_doc.get("tournaments") if isinstance(nx_doc, dict) else None
+            # The list is not guaranteed sorted: take the earliest future match.
+            nx_future: list[tuple[float, dict]] = []
             for m in (nx_doc or {}).get("matches") or []:
                 if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
                     continue
@@ -2806,6 +2812,9 @@ def _parse_rest_congestion(
                 uts = (m.get("time") or {}).get("uts") if isinstance(m.get("time"), dict) else None
                 if not isinstance(uts, (int, float)) or uts <= kickoff_uts:
                     continue
+                nx_future.append((uts, m))
+            nx_future.sort(key=lambda t: t[0])
+            for uts, m in nx_future[:1]:
                 if next_uts is None or uts <= next_uts:
                     teams = m.get("teams") or {}
                     if (teams.get("home") or {}).get("uid") == nx_uid:
@@ -2903,6 +2912,10 @@ def _parse_possession_value(
         matches = (entry.get("matches") or {}).get("total")
         if isinstance(matches, (int, float)) and not isinstance(matches, bool) and matches > 0:
             out["matches"] = int(matches)
+        elif isinstance(matches, (int, float)) and not isinstance(matches, bool):
+            # A team with 0 played matches has no goals average, not a 0.0 one.
+            out.pop("goals_scored_avg", None)
+            out.pop("goals_conceded_avg", None)
         # clean_sheet arrives as {"total": "<n>"} (string) — coerce, never fabricate.
         cs_total = (entry.get("clean_sheet") or {}).get("total")
         if isinstance(cs_total, str) and cs_total.strip().isdigit():
@@ -2967,8 +2980,12 @@ def _parse_league_baselines(
       while `league.totals.matches` = 36; season 145948 has two groups of 74 whose
       sum 148 = `league.totals.matches`). The tournament set whose finished count
       equals `league.totals.matches` is used (this fixture's own `current_tid` is
-      preferred when it matches); when no set aligns, or there is no league block
-      and the tournament is ambiguous, `btts_rate` is omitted rather than mixed.
+      preferred when it matches). Results can lag the league block by a match or
+      two, so when none is exact the group closest to it within
+      `max(2, 5% of league.totals.matches)` is used (this fixture's own
+      `current_tid` first; an equally close tie is not guessed). When no set
+      aligns, or there is no league block and the tournament is ambiguous,
+      `btts_rate` is omitted rather than mixed.
       `btts_matches` records the sample size used.
     - Half-time goal averages (`goals_p1_avg`/`goals_p2_avg`) are emitted only when
       the league really records half-time scores (a first-half average of 0 beside
@@ -3053,6 +3070,23 @@ def _parse_league_baselines(
                 aligned = [g for g in by_tid.values() if len(g) == want]
                 if len(aligned) == 1:
                     sample = aligned[0]
+            if sample is None:
+                # Results lag the league block by a match or two: accept the
+                # closest group within max(2, 5% of want); ties stay omitted.
+                tol = max(2, int(want * 0.05))
+                cands = list(by_tid.values())
+                if len(by_tid) > 1:
+                    cands.append([m for _, m in finished])
+                if current_tid in by_tid and abs(len(by_tid[current_tid]) - want) <= tol:
+                    sample = by_tid[current_tid]
+                else:
+                    near = [(abs(len(g) - want), i) for i, g in enumerate(cands)
+                            if g and abs(len(g) - want) <= tol]
+                    if near:
+                        best = min(d for d, _ in near)
+                        picks = [i for d, i in near if d == best]
+                        if len(picks) == 1:
+                            sample = cands[picks[0]]
         elif len(by_tid) <= 1:
             sample = [m for _, m in finished]
         elif current_tid in by_tid:
@@ -3120,8 +3154,10 @@ def _parse_league_baselines(
             out["corners_avg"] = round(2 * corners, 3)
         y = weighted("yellow_cards")
         r = weighted("red_cards")
+        yr = weighted("yellowred_cards")
         if y is not None or r is not None:
-            out["cards_avg"] = round(2 * ((y or 0.0) + (r or 0.0)), 3)
+            # Same weighting as the per-match counts: yellow + red + yellow/red.
+            out["cards_avg"] = round(2 * ((y or 0.0) + (r or 0.0) + (yr or 0.0)), 3)
 
         # League conversion = league goals ÷ league shots on target (the engine's
         # ShotsProxy multiplies a side's shots-on-target average by it). Summed
@@ -3240,6 +3276,12 @@ def _parse_match_details_counts(doc: dict) -> Optional[dict]:
         yellow = _value("40", names=("Yellow cards",))
         red = _value("50", names=("Red cards",))
         yr = _value("45", names=("Yellow/red cards",))
+        # [2026-10-18 decision, §23.13 WS9-E] type 40 counts cautions EXCLUDING a
+        # second yellow, 45 counts second-yellow dismissals, 50 straight reds
+        # (checked against match_timeline for 66887092 / 68823386 / 68823400). A
+        # yellow/red is a dismissal, so it joins `red`: a two-yellow sending-off
+        # is 1 yellow + 1 red = 2 cards and 10 + 25 = 35 booking points, the
+        # SportyBet / industry rule (sources in grading.py's booking-points rule).
         if red is not None and yr is not None:
             red = (red[0] + yr[0], red[1] + yr[1])
         if corners is not None:
@@ -3264,6 +3306,15 @@ def _parse_match_details_counts(doc: dict) -> Optional[dict]:
                 shots = (sum(p[0] for p in parts), sum(p[1] for p in parts))
         if shots is not None:
             out["shots"] = shots
+        # Coverage guard (audit 2026-10-18): Sportradar serves zeros for matches it does
+        # not cover. A (0, 0) pair for corners / fouls / shots / shots on target never
+        # happens in a covered match, so it is dropped as 'not covered', never kept as a
+        # real count (cards and offsides can legitimately be 0-0 and are left alone).
+        for _k in ("corners", "fouls", "shots", "sot"):
+            if out.get(_k) == (0, 0):
+                del out[_k]
+        if out and all(v == (0, 0) for v in out.values()):
+            return None
         return out or None
 
     corners = _find("corners", "corner")
@@ -3301,7 +3352,9 @@ def _build_specials_recent(lastx_data: dict, fetch=None) -> Optional[dict]:
     already-fetched ``stats_team_lastxextended`` doc; ``match_details/{id}``
     is fetched per match (disk-cached forever). ``for`` averages the queried
     team's own counts, ``against`` the opponents'. ``fetch`` is injectable so
-    tests run offline. None when no match yielded counts.
+    tests run offline. None when no match yielded counts. At most the 10 most
+    recent matches are attempted, and uncached fetches share a per-run budget
+    (``ORACLE_SPECIALS_FETCH_BUDGET``, see ``_fetch_match_details_budgeted``).
     """
     if not isinstance(lastx_data, dict):
         return None
@@ -3310,11 +3363,13 @@ def _build_specials_recent(lastx_data: dict, fetch=None) -> Optional[dict]:
     matches = lastx_data.get("matches")
     if not isinstance(matches, list) or not team_ids:
         return None
-    do_fetch = fetch or _fetch_match_details
+    do_fetch = fetch or _fetch_match_details_budgeted
     sums_for: dict[str, float] = {}
     sums_ag: dict[str, float] = {}
     n = 0
-    for m in matches:
+    # lastx is most-recent-first: only the 10 most recent matches are ever tried,
+    # so empty match_details can never fan out to the whole 30-match doc.
+    for m in matches[:10]:
         if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
             continue
         mid = m.get("_id", m.get("id"))
@@ -3330,7 +3385,9 @@ def _build_specials_recent(lastx_data: dict, fetch=None) -> Optional[dict]:
             continue
         try:
             counts = _parse_match_details_counts(do_fetch(str(mid)) or {})
-        except Exception:  # noqa: BLE001 - one bad match never kills the average
+        except Exception as exc:  # noqa: BLE001 - one bad match never kills the average
+            print(f"[enrich] WARN specialsRecent match {mid} failed: {type(exc).__name__}: {exc}",
+                  flush=True)
             counts = None
         if not counts:
             continue
@@ -4218,13 +4275,19 @@ def _read_match_details_cache(match_id: str) -> Optional[dict]:
 
 
 def _write_match_details_cache(match_id: str, doc: dict) -> None:
+    import uuid
+    # Unique tmp name per writer: concurrent fixtures can fetch the same match.
+    tmp = _MATCH_DETAILS_DIR / f"{match_id}.{os.getpid()}.{uuid.uuid4().hex}.json.tmp"
     try:
         _MATCH_DETAILS_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = _MATCH_DETAILS_DIR / f"{match_id}.json.tmp"
         tmp.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, _MATCH_DETAILS_DIR / f"{match_id}.json")
     except OSError:
-        pass  # cache is an optimisation, never fatal
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        # cache is an optimisation, never fatal
 
 
 def _fetch_match_details(match_id: str) -> Optional[dict]:
@@ -4246,8 +4309,46 @@ def _fetch_match_details(match_id: str) -> Optional[dict]:
     _time.sleep(_SB_PACE)
     if not isinstance(doc, dict):
         return None
+    # An empty / exception / unparseable doc is never cached (it would pin a
+    # transient failure forever); the caller just sees "no data".
+    if not _parse_match_details_counts(doc):
+        return None
     _write_match_details_cache(str(match_id), doc)
     return doc
+
+
+_SPECIALS_FETCHES = 0
+_SPECIALS_LOCK = threading.Lock()
+
+
+def _specials_fetch_budget() -> float:
+    """Per-run cap on UNCACHED match_details fetches for specialsRecent.
+
+    ``ORACLE_SPECIALS_FETCH_BUDGET`` (default 300); ``<= 0`` means unbounded,
+    like ``ORACLE_ENRICH_BUDGET_SEC``. A bad value falls back to the default.
+    """
+    try:
+        raw = int(os.environ.get("ORACLE_SPECIALS_FETCH_BUDGET", "300"))
+    except ValueError:
+        raw = 300
+    return float("inf") if raw <= 0 else raw
+
+
+def _fetch_match_details_budgeted(match_id: str) -> Optional[dict]:
+    """``_fetch_match_details`` for specialsRecent: cached reads are free; an
+    uncached fetch spends one unit of the per-run budget and, once spent, is
+    skipped (None) so a cold cache cannot blow the scrape-time limit."""
+    global _SPECIALS_FETCHES
+    mid = str(match_id)
+    if mid.isdigit():
+        cached = _read_match_details_cache(mid)
+        if cached is not None:
+            return cached
+        with _SPECIALS_LOCK:
+            if _SPECIALS_FETCHES >= _specials_fetch_budget():
+                return None
+            _SPECIALS_FETCHES += 1
+    return _fetch_match_details(mid)
 
 
 def _num_or_none(v) -> Optional[float]:
@@ -4451,8 +4552,10 @@ def _parse_availability(
       only when the league publishes an injury list at all (non-empty); a team
       with no rows then reads 0 / 0 / 0.
     - When a confirmed XI of >= 11 players AND the usual XI both exist, the
-      lineup is authoritative: `missing_usual_starters` = usual starters not in
-      the confirmed XI, and the top scorer is missing when he is not in it.
+      lineup is authoritative for the top scorer (missing when not in it), and
+      `missing_usual_starters` = usual starters absent from the confirmed XI AND
+      on the injury/suspension list (`missing`). A usual starter merely rotated
+      out is NOT missing; without an injury feed the count is not emitted.
     - `keyPlayerPresent` (the flag `source_families.context_signals` reads) is
       set ONLY when one of those two evidence bases exists: 0 when the top
       scorer is out or >= 2 usual starters are, else 1. A formation or
@@ -4494,7 +4597,10 @@ def _parse_availability(
             elif isinstance(scorer, str) and scorer:
                 top_out = scorer in (inj["missing_names"] or [])
         if len(confirmed_ids) >= 11 and xi_ids:
-            entry["missing_usual_starters"] = len(xi_ids - confirmed_ids)
+            # Rotation (a usual starter simply not in the XI) is NOT "missing":
+            # count only absent starters the injury feed flags missing/doubtful.
+            if inj is not None:
+                entry["missing_usual_starters"] = len((xi_ids - confirmed_ids) & set(inj["missing_ids"]))
             basis = True
             if isinstance(scorer_id, int):
                 top_out = scorer_id not in confirmed_ids
@@ -4639,7 +4745,7 @@ _ADVERSE_PRECIP_MM = 5.0
 _ELEVATION_PATH = ROOT / ".tmp" / "cache" / "elevation.json"
 _ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
 _ELEVATION_CACHE: Optional[dict] = None
-_ELEVATION_LOCK = __import__("threading").Lock()
+_ELEVATION_LOCK = threading.Lock()
 
 
 def _elevation_key(coords: tuple[float, float]) -> str:
@@ -5234,14 +5340,9 @@ def _fetch_fixture_detail(
     # any failure degrades to no specialsRecent (never fatal).
     specials_recent: dict[str, dict] = {}
     if os.environ.get("ORACLE_FETCH_SPECIALS", "on").strip().lower() == "on":
-        try:
-            h_sr = _build_specials_recent(home_lastx or {})
-        except Exception:  # noqa: BLE001 - additive, never fatal
-            h_sr = None
-        try:
-            a_sr = _build_specials_recent(away_lastx or {})
-        except Exception:  # noqa: BLE001
-            a_sr = None
+        # _safe: additive, never fatal, and a failure prints a WARN line.
+        h_sr = _safe(_build_specials_recent, home_lastx or {})
+        a_sr = _safe(_build_specials_recent, away_lastx or {})
         if h_sr:
             specials_recent["home"] = h_sr
         if a_sr:

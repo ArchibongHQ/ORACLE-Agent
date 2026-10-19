@@ -66,11 +66,77 @@ def test_growth_excludes_a_candidate_with_no_edge():
 
 
 def test_push_is_not_a_loss_in_growth_or_ev():
-    p, odds, push = 0.45, 1.9, 0.20
-    no_push = S.growth(p, 0.0, odds)
-    with_push = S.growth(p, push, odds)
-    assert with_push > no_push
-    assert S.ev(p, push, odds) == pytest.approx(p * (odds - 1) - (1 - p - push))
+    # p is P(win | no push): a refund scales both outcomes by (1 - push).
+    p, odds, push = 0.60, 1.9, 0.20
+    assert S.ev(p, push, odds) == pytest.approx(p * (1 - push) * odds + push - 1)
+    assert S.ev(p, push, odds) == pytest.approx((1 - push) * S.ev(p, 0.0, odds))
+
+
+def test_push_growth_and_ev_are_hand_computed():
+    # p_sel 0.6, odds 1.8, push 0.2: p_win = 0.48, p_loss = 0.32.
+    # EV = 0.48*0.8 - 0.32 = 0.064 (== 0.6*0.8*1.8 + 0.2 - 1).
+    # Kelly = (0.48*0.8 - 0.32)/0.8 = 0.08 -> f = min(0.05, 0.25*0.08) = 0.02.
+    # G = 0.48*ln(1.016) + 0.32*ln(0.98) = 0.0076192 - 0.0064649 = 0.0011543.
+    p, odds, push = 0.60, 1.80, 0.20
+    assert S.ev(p, push, odds) == pytest.approx(0.064, abs=1e-12)
+    assert S.kelly(p, push, odds) == pytest.approx(0.08, abs=1e-12)
+    assert S.stake_fraction(p, push, odds) == pytest.approx(0.02, abs=1e-12)
+    want = 0.48 * math.log(1.016) + 0.32 * math.log(0.98)
+    assert S.growth(p, push, odds) == pytest.approx(want, abs=1e-12)
+    assert S.growth(p, push, odds) == pytest.approx(0.0011543, abs=1e-6)
+    # Same helper as directive_select's stake (push_aware_kelly on p(1-push)).
+    from tools.oracle_engine.staking import push_aware_kelly
+    assert S.kelly(p, push, odds) == pytest.approx(push_aware_kelly(p * (1 - push), push, odds))
+
+
+def test_negative_push_ev_is_excluded():
+    # p_sel 0.55, odds 1.8, push 0.2: EV = 0.8*(0.55*1.8 - 1) = -0.008 < 0.
+    # (The old outright form gave 0.55*0.8 - 0.25 = +0.19 and G > 0.)
+    rec = {"eventId": "e1", "dq": {"score": 0.9}, "labels": {}}
+    c = _cand(p_vote=0.55, fair=0.55, odds=1.8, push=0.2)
+    assert S.p_sel(c, approved=False) == pytest.approx(0.55)
+    assert S.ev(0.55, 0.2, 1.8) == pytest.approx(-0.008, abs=1e-12)
+    assert S.growth(0.55, 0.2, 1.8) <= 0
+    assert S.fixture_key(rec, c, approved=False)[0] == 1
+    assert S.best_fixture([c], rec, approved=False) is None
+    assert S.slip_leg([c], rec, approved=False) is None
+
+
+def test_celje_v_omonia_singles_by_growth_legs_by_p_sel():
+    # Plan WS10: two passing candidates for one fixture (half lines, push 0).
+    # U3.5: p_vote 0.828, fair 0.67, odds 1.42 -> p_sel = 0.67 + 0.5*0.158 = 0.749
+    #   EV = 0.749*1.42 - 1 = 0.06358; kelly = 0.06358/0.42 = 0.15138
+    #   f = 0.25*0.15138 = 0.037845; G = 0.749*ln(1.015895) + 0.251*ln(0.962155)
+    #     = 0.011812 - 0.009683 = 0.002128
+    # U4.5: p_vote 0.928, fair 0.87, odds 1.12 -> p_sel = 0.87 + 0.5*0.058 = 0.899
+    #   EV = 0.899*1.12 - 1 = 0.00688; kelly = 0.00688/0.12 = 0.05733
+    #   f = 0.014333; G = 0.899*ln(1.00172) + 0.101*ln(0.985667)
+    #     = 0.001545 - 0.001458 = 0.0000868
+    # Singles: max G -> U3.5. Accumulator leg: max p_sel with EV >= 0 -> U4.5.
+    rec = {"eventId": "celje-omonia", "dq": {"score": 0.9}, "labels": {}}
+    u35 = _cand(mid="ou_u35", p_vote=0.828, fair=0.67, odds=1.42)
+    u45 = _cand(mid="ou_u45", p_vote=0.928, fair=0.87, odds=1.12)
+    assert S.p_sel(u35, approved=False) == pytest.approx(0.749)
+    assert S.p_sel(u45, approved=False) == pytest.approx(0.899)
+    assert S.ev(0.749, 0.0, 1.42) == pytest.approx(0.06358, abs=1e-9)
+    assert S.ev(0.899, 0.0, 1.12) == pytest.approx(0.00688, abs=1e-9)
+    assert S.growth(0.749, 0.0, 1.42) == pytest.approx(0.002128, abs=2e-6)
+    assert S.growth(0.899, 0.0, 1.12) == pytest.approx(0.0000868, abs=2e-7)
+    for order in ([u35, u45], [u45, u35]):
+        assert S.best_fixture(order, rec, approved=False) is u35
+        assert S.slip_leg(order, rec, approved=False) is u45
+
+
+def test_calibration_needs_flag_and_fit(monkeypatch):
+    c = _cand(p_vote=0.70, fair=0.50, c=0.60)
+    anchored = 0.50 + 0.5 * (0.70 - 0.50)
+    for flag in (False, True):
+        monkeypatch.setitem(S.METHOD_PARAMS["benter"], "ev_gate_flip_approved", flag)
+        for src in ("default", "outcomes"):
+            S.configure(None, {"source": src})
+            want = 0.60 if (flag and src == "outcomes") else anchored
+            assert S.p_sel(c) == pytest.approx(want), (flag, src)
+    S.configure(None)
 
 
 def test_r_m_reliability_scales_the_choice():

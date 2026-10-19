@@ -840,11 +840,10 @@ def _wtn(side):
 #: §23.13 (WS9-B/WS9-C) shadow rows: goal-grid ports of the IM pricers onto
 #: the same Dixon-Coles grid / fh_share as the allowed markets. Canonical
 #: order below is the within-fixture tie-break.
+#: [2026-10-18 audit] ``tth_o25`` / ``tta_o25`` are NOT repeated here: they are
+#: already built by the ``_EXTRA_ROWS`` team-total loop, and a second row doubled
+#: each fixture's candidate (and settled n).
 _WS9_SHADOW_ROWS: list[tuple] = [
-    ("tth_o25", "Home O/U", "Over 2.5", "G",
-     ("Home O/U", "total=2.5", "Over 2.5", "Under 2.5"), _team_over("home", 2.5), None),
-    ("tta_o25", "Away O/U", "Over 2.5", "G",
-     ("Away O/U", "total=2.5", "Over 2.5", "Under 2.5"), _team_over("away", 2.5), None),
     ("ou_1h_o15", "1st Half - Over/Under", "Over 1.5", "G",
      ("1st Half - Over/Under", "total=1.5", "Over 1.5", "Under 1.5"), _half_over(1.5), None),
     ("ou_1h_u15", "1st Half - Over/Under", "Under 1.5", "G",
@@ -1077,11 +1076,27 @@ def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict
     return rows
 
 
+#: [2026-10-18 audit] Real SportyBet ``name`` of a shadow book whose engine name
+#: never matched the feed (confirmed against the live sidecar
+#: ``.tmp/fixtures/sportybet_today.json``: e.g. id 58 name "Both Halves Over X.5",
+#: desc "Both Halves Over 1.5"). Used only when the engine name is absent from
+#: the book, so the old names keep working.
+_BOOK_ALIASES: dict[tuple[str, str], str] = {
+    ("Both Halves Over 1.5", "total=1.5"): "Both Halves Over X.5",
+    ("Both Halves Under 1.5", "total=1.5"): "Both Halves Under X.5",
+    ("2nd Half - Over/Under", "total=1.5"): "2nd Half - Total",
+    ("Home Team to Win to Nil", ""): "Home Team Win To Nil",
+    ("Away Team to Win to Nil", ""): "Away Team Win To Nil",
+}
+
+
 def price_row(am: dict, r: dict, devig: str = "proportional") -> dict | None:
     """Fair, booked odds and booking triple for one universe row, or None when
     fair is undefined / zero or the selection is unpriced (spec §4.9(1), §5,
     §16.5). ``fair_prop`` is the proportional fair (display only)."""
     name, spec, sel, partner = r["src"]
+    if (name, spec) not in am and (name, spec) in _BOOK_ALIASES:
+        name = _BOOK_ALIASES[(name, spec)]
     if name == "ahLadder":
         rung = r.get("rung") or {}
         o, oo = num(rung.get(sel)) or None, num(rung.get(partner)) or None
@@ -1287,7 +1302,7 @@ def score_fixture(ev: dict, fams: dict, grids: dict, *, reference: bool, devig: 
                 _res = _SOP.screen(
                     {"market_id": r["id"], "fair": price.get("fair"), "p_raw": p_raw,
                      "odds": price.get("odds")},
-                    ev, fairs, now)
+                    ev, fairs, now, families=fams)
             except Exception as exc:  # noqa: BLE001 - pass-through, but counted + logged (E7)
                 SOP_ERRORS += 1
                 print(f"[market_sop] screen error on {ev.get('eventId')} {r['id']}: "

@@ -48,6 +48,11 @@ result}` only: no `corners` key anywhere, and no team-level stats block. Small l
 `players` at all. So it cannot fill missing corners; lastx stays the only corner source. Real
 captures: tools/fixtures/gismo_probes/stats_match_stats_{74172980,72523980,69854900}.json (probe evidence, not parser fixtures).
 
+RERUNS MAKE PROGRESS (2026-10-18 audit): records with no `candidates` are skipped (never analysed,
+so nothing to learn from); event ids already resolved in the existing output file are carried over
+without a fetch; ids a run could not attempt (deadline / gismo outage) are listed in
+`header.deferred` and tried first on the next run.
+
 MANUAL FALLBACK when gismo is unreachable for days: `tools/scrape_match_results.py` (not called
 automatically).
 """
@@ -68,6 +73,15 @@ SOURCE = "gismo-lastx"
 #: exceptions, not "no such match"), or this many seconds in total (below the worker's 10 min timeout).
 MAX_CONSECUTIVE_ERRORS = 8
 DEADLINE_SEC = 480
+#: Real Sportradar match ids are 7-8 digits. Anything shorter, or starting "1111", is a
+#: synthetic/test id gismo has never heard of: an unknown match_info for it is NOT an outage.
+_REAL_ID_MIN_DIGITS = 7
+#: Substrings of a lastx `status` that mean the match was not played to a result.
+_NOT_PLAYED_STATUS = ("abandon", "cancel", "postpone", "walkover", "walk over")
+
+
+def _is_synthetic_id(n: str) -> bool:
+    return len(n) < _REAL_ID_MIN_DIGITS or n.startswith("1111")
 
 
 def _sf():
@@ -131,13 +145,20 @@ def _find_match(doc: Optional[dict], n: str) -> Optional[dict]:
 
 def _result_from_match(m: dict) -> Optional[dict]:
     """Full/half-time scores + corners (+ shots on target) from one lastx `matches[]` entry,
-    or None when the entry carries no played result."""
+    or None when the entry carries no played result (walkover / cancelled / postponed /
+    abandoned entries carry a placeholder score that must never be graded)."""
+    if any(m.get(k) for k in ("canceled", "cancelled", "postponed", "walkover")):
+        return None
+    status = m.get("status")
+    status = status.get("name") if isinstance(status, dict) else status
+    if isinstance(status, str) and any(w in status.lower() for w in _NOT_PLAYED_STATUS):
+        return None
     ft = _pair((m.get("periods") or {}).get("ft"))
     if ft is None:
         # `result` is the final score: it includes extra time / penalties (period "ot"/"ap"),
         # which 90-minute markets must not settle on. Only a normal-time result is a fallback.
         res = m.get("result")
-        if isinstance(res, dict) and res.get("period") in (None, "nt"):
+        if isinstance(res, dict) and res.get("period") == "nt":
             ft = _pair(res)
     if ft is None:
         return None
@@ -241,9 +262,25 @@ def _kickoff_in_future(iso: Any, now: datetime) -> bool:
     return dt > now
 
 
-def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tuple[dict, dict]:
-    """`(recorded_blob, counts)` for every record in `method`."""
+def fetch_results(
+    method: dict, date: str, now: Optional[datetime] = None, prior: Optional[dict] = None,
+) -> tuple[dict, dict]:
+    """`(recorded_blob, counts)` for every ANALYSED record in `method`.
+
+    Records with no `candidates` are skipped (they only burn time; `learning.build_rows` ignores
+    them too). `prior` is the previously written blob for this date: event ids already resolved
+    there are carried over without a fetch, and ids a previous run deferred (deadline / gismo
+    outage) are tried first, so a rerun makes progress instead of repeating the same prefix.
+    """
     now = now or datetime.now(timezone.utc)
+    prior = prior if isinstance(prior, dict) else {}
+    have = {str(r["event_id"]): r for r in prior.get("results") or []
+            if isinstance(r, dict) and r.get("event_id")}
+    first = {str(e) for e in ((prior.get("header") or {}).get("deferred") or [])}
+    records = [r for r in method.get("records") or []
+               if isinstance(r, dict) and r.get("eventId") and r.get("candidates")]
+    records.sort(key=lambda r: str(r["eventId"]) not in first)      # stable: deferred first
+    deferred: list[str] = []
     cache: dict[Any, Optional[dict]] = {}
 
     def team_doc(uid: Optional[int], tid: Optional[int]) -> Optional[dict]:
@@ -260,14 +297,17 @@ def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tu
     counts = {"fixtures": 0, "resolved": 0, "unplayed": 0, "errors": 0}
     consecutive_errors = 0
     deadline = time.monotonic() + DEADLINE_SEC
-    for rec in method.get("records") or []:
-        if not isinstance(rec, dict) or not rec.get("eventId"):
-            continue
+    for rec in records:
         counts["fixtures"] += 1
+        eid = str(rec["eventId"])
+        if eid in have:                    # resolved by an earlier run: keep it, no fetch
+            results.append(have[eid])
+            counts["resolved"] += 1
+            continue
         if consecutive_errors >= MAX_CONSECUTIVE_ERRORS or time.monotonic() > deadline:
             counts["errors"] += 1          # gismo is down/slow: stop spending the worker's timeout
+            deferred.append(eid)           # not attempted: first in line next run
             continue
-        eid = str(rec["eventId"])
         n = eid.rsplit(":", 1)[-1]
         if not n.isdigit():
             counts["errors"] += 1
@@ -282,8 +322,12 @@ def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tu
             counts["errors"] += 1
             consecutive_errors += 1
             continue
-        if not ids:                  # e.g. a synthetic id gismo has never heard of: not an outage
+        if not ids:
+            # `_sb_get` swallows network errors, so an outage surfaces here as None, not as an
+            # exception: count it toward the stop unless the id is synthetic (never a real match).
             counts["errors"] += 1
+            if not _is_synthetic_id(n):
+                consecutive_errors += 1
             continue
         match = None
         docs_ok = 0
@@ -319,6 +363,8 @@ def fetch_results(method: dict, date: str, now: Optional[datetime] = None) -> tu
         },
         "results": results,
     }
+    if deferred:
+        blob["header"]["deferred"] = deferred
     return blob, counts
 
 
@@ -340,13 +386,16 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 2
     method = json.loads(mpath.read_text(encoding="utf-8"))
     out = Path(args.out) if args.out else ROOT / ".tmp" / "results" / f"results_{args.date}.json"
-    blob, c = fetch_results(method, args.date)
-    # Never lose earlier good results: keep already-resolved fixtures this run did not resolve.
+    prior = None
     if out.exists():
         try:
-            old = json.loads(out.read_text(encoding="utf-8")).get("results") or []
+            prior = json.loads(out.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            old = []
+            prior = None
+    blob, c = fetch_results(method, args.date, prior=prior)
+    # Never lose earlier good results: keep already-resolved fixtures this run did not resolve.
+    if isinstance(prior, dict):
+        old = prior.get("results") or []
         have = {r.get("event_id") for r in blob["results"]}
         blob["results"].extend(r for r in old if isinstance(r, dict) and r.get("event_id") not in have)
     if blob["results"] or not out.exists():

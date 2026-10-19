@@ -146,9 +146,22 @@ def support_ok(P, cand):
     return weighted_support(P, cand) >= _f(_sel(P).get("min_support"), 0.6)
 
 
+def calibration_approved(P):
+    """True only when the EV pick gate reads c (§23.14a, the same rule as ev_gate_on_vote)."""
+    from . import ev_gate_flip as EFV  # noqa: PLC0415 - leaf module
+
+    B = (P or {}).get("benter") or {}
+    is_fitted = EFV.fitted(_STATE, B.get("outcomes_min_n"))
+    if str(B.get("ev_gate_source") or "c") != "auto":       # pre-§23.14a rule
+        return is_fitted and bool(B.get("ev_gate_flip_approved"))
+    prof = {"ev_gate_flip_mode": B.get("ev_gate_flip_mode"), "ev_gate_flip_auto": B.get("ev_gate_flip_auto"),
+            "ev_gate_flip_approved": bool(B.get("ev_gate_flip_approved"))}
+    return EFV.flip_wanted(prof, is_fitted, EFV.check_block(P, _STATE)["ok"] if _STATE else False)
+
+
 def p_sel(P, cand, approved=None):
     if approved is None:
-        approved = bool(((P or {}).get("benter") or {}).get("ev_gate_flip_approved"))
+        approved = calibration_approved(P)
     c = cand.get("c")
     if approved and c is not None:
         p = _f(c)
@@ -159,11 +172,20 @@ def p_sel(P, cand, approved=None):
     return min(0.999, max(0.001, p))
 
 
+def _push(push):
+    return min(1.0, max(0.0, _f(push)))
+
+
 def kelly(p, push=0.0, odds=None):
+    """Push-aware Kelly; p = P(win | no push): (p_win(o-1) - p_loss)/(o-1)."""
     o = _f(odds)
     if o <= 1.0:
         return 0.0
-    return max(0.0, (p * o - 1.0 + max(0.0, push)) / (o - 1.0))
+    q = _push(push)
+    p_win, p_loss = p * (1.0 - q), (1.0 - p) * (1.0 - q)
+    if p_win <= 0.0:
+        return 0.0
+    return max(0.0, (p_win * (o - 1.0) - p_loss) / (o - 1.0))
 
 
 def growth(P, p, push=0.0, odds=None):
@@ -176,12 +198,28 @@ def growth(P, p, push=0.0, odds=None):
         return 0.0
     if f >= 1.0:
         return float("-inf")
-    p_loss = max(0.0, 1.0 - p - max(0.0, push))
-    return p * math.log(1.0 + f * (o - 1.0)) + p_loss * math.log(1.0 - f)
+    q = _push(push)
+    p_win, p_loss = p * (1.0 - q), (1.0 - p) * (1.0 - q)
+    return p_win * math.log(1.0 + f * (o - 1.0)) + p_loss * math.log(1.0 - f)
 
 
 def ev(p, push=0.0, odds=None):
-    return p * (_f(odds) - 1.0) - max(0.0, 1.0 - p - max(0.0, push))
+    q = _push(push)
+    return p * (1.0 - q) * (_f(odds) - 1.0) - (1.0 - p) * (1.0 - q)
+
+
+#: §23.15 (2026-10-19.2): Under 3.5 / 4.5 legs get no goal-rich priority.
+UNDER_RANK_IDS = frozenset(("ou_u35", "ou_u45"))
+
+
+def leg_priority(r, c):
+    """Fixture priority as seen by one leg: §9.6 (2 goal-rich, 1 senior, 0),
+    except that a goal-rich fixture's Under 3.5 / 4.5 leg drops to the senior
+    level (§23.15 rule 3)."""
+    pr = r.get("priority", 0)
+    if pr == 2 and (c or {}).get("market_id") in UNDER_RANK_IDS:
+        return 1 if r.get("senior", True) else 0
+    return pr
 
 
 def _tail(r, c):
@@ -193,7 +231,7 @@ def _tail(r, c):
         dqv = float(dqv)
     except (TypeError, ValueError):
         dqv = 0.0
-    return (-r.get("priority", 0), -dqv, str(r.get("eventId")), c.get("order", 0))
+    return (-leg_priority(r, c), -dqv, str(r.get("eventId")), c.get("order", 0))
 
 
 def fixture_key(P, r, c):

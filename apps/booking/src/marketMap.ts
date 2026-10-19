@@ -584,6 +584,13 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
     return null;
   }
 
+  // ── Count-market refusal guard [2026-10-18 audit] ─────────────────────────
+  // Bookings / cards / offsides / fouls / shots labels that were not bound
+  // exactly above (count ladders, Shots on Target, corners) must NEVER fall
+  // through to the match 1X2 or goals Over/Under branches below: "Bookings 1X2"
+  // would book the match result and "1st Half - Total Bookings" would book goals.
+  if (/\b(bookings?|cards?|offsides?|fouls?|shots?)\b/.test(c)) return null;
+
   // ── 1x2 / Match Result ───────────────────────────────────────────────────
   if (
     !c.includes("2nd half") &&

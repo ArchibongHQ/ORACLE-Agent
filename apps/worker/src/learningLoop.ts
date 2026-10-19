@@ -167,7 +167,13 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
       settled++;
       if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
       const sum = parseSettleSummary(r.stdout);
-      if (sum && sum.graded === 0 && sum.candidates > 0) {
+      if (!sum) {
+        // --quiet always prints the `[settle] ... graded= candidates=` line; its absence means the
+        // run's outcome is unknown, so the night must not report a clean "ok".
+        empty++;
+        log(`[learning] ${date}: settle printed no parseable summary line — partial
+`);
+      } else if (sum.graded === 0 && sum.candidates > 0) {
         empty++;
         log(
           `[learning] ${date}: 0 graded of ${sum.candidates} candidates — results source empty\n`

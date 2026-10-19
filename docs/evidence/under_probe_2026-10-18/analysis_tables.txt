@@ -1,0 +1,180 @@
+
+## Live Unders by day x market
+  (11, 'ou_u35')                         {'n': 185, 'hit': 0.616, 'fair': 0.646, 'p': 0.65, 'roi': -0.098, 'odds': 1.5, 'll_model': 0.6774, 'll_fair': 0.6502, 'brier_model': 0.2396, 'brier_fair': 0.2291}
+  (11, 'ou_u45')                         {'n': 0}
+  (12, 'ou_u35')                         {'n': 30, 'hit': 0.633, 'fair': 0.701, 'p': 0.696, 'roi': -0.139, 'odds': 1.4, 'll_model': 0.6578, 'll_fair': 0.6249, 'brier_model': 0.2364, 'brier_fair': 0.2209}
+  (12, 'ou_u45')                         {'n': 0}
+  (13, 'ou_u35')                         {'n': 68, 'hit': 0.5, 'fair': 0.629, 'p': 0.617, 'roi': -0.251, 'odds': 1.53, 'll_model': 0.7791, 'll_fair': 0.7125, 'brier_model': 0.2886, 'brier_fair': 0.2594}
+  (13, 'ou_u45')                         {'n': 36, 'hit': 0.667, 'fair': 0.762, 'p': 0.75, 'roi': -0.154, 'odds': 1.26, 'll_model': 0.7147, 'll_fair': 0.6618, 'brier_model': 0.2501, 'brier_fair': 0.2337}
+  (14, 'ou_u35')                         {'n': 74, 'hit': 0.635, 'fair': 0.621, 'p': 0.639, 'roi': -0.002, 'odds': 1.59, 'll_model': 0.6657, 'll_fair': 0.666, 'brier_model': 0.2357, 'brier_fair': 0.2372}
+  (14, 'ou_u45')                         {'n': 54, 'hit': 0.704, 'fair': 0.76, 'p': 0.763, 'roi': -0.104, 'odds': 1.29, 'll_model': 0.6479, 'll_fair': 0.6245, 'brier_model': 0.2171, 'brier_fair': 0.2134}
+  (15, 'ou_u35')                         {'n': 71, 'hit': 0.69, 'fair': 0.661, 'p': 0.653, 'roi': -0.01, 'odds': 1.48, 'll_model': 0.5786, 'll_fair': 0.5893, 'brier_model': 0.1976, 'brier_fair': 0.2006}
+  (15, 'ou_u45')                         {'n': 47, 'hit': 0.809, 'fair': 0.789, 'p': 0.769, 'roi': -0.007, 'odds': 1.24, 'll_model': 0.4801, 'll_fair': 0.4784, 'brier_model': 0.1549, 'brier_fair': 0.1531}
+  (16, 'ou_u35')                         {'n': 20, 'hit': 0.9, 'fair': 0.692, 'p': 0.687, 'roi': 0.263, 'odds': 1.39, 'll_model': 0.5389, 'll_fair': 0.4864, 'brier_model': 0.1822, 'brier_fair': 0.152}
+  (16, 'ou_u45')                         {'n': 10, 'hit': 0.9, 'fair': 0.817, 'p': 0.791, 'roi': 0.071, 'odds': 1.18, 'll_model': 0.4935, 'll_fair': 0.4062, 'brier_model': 0.1548, 'brier_fair': 0.1142}
+  (17, 'ou_u35')                         {'n': 782, 'hit': 0.621, 'fair': 0.636, 'p': 0.624, 'roi': -0.09, 'odds': 1.53, 'll_model': 0.6323, 'll_fair': 0.6261, 'brier_model': 0.2211, 'brier_fair': 0.2179}
+  (17, 'ou_u45')                         {'n': 457, 'hit': 0.764, 'fair': 0.779, 'p': 0.759, 'roi': -0.065, 'odds': 1.25, 'll_model': 0.533, 'll_fair': 0.521, 'brier_model': 0.1754, 'brier_fair': 0.1704}
+
+## Live Unders: picks vs not
+  ('u35', 'pick')                        {'n': 147, 'hit': 0.687, 'fair': 0.67, 'p': 0.758, 'roi': -0.02, 'odds': 1.44, 'll_model': 0.6287, 'll_fair': 0.6122, 'brier_model': 0.2176, 'brier_fair': 0.2116}
+  ('u35', 'nonpick')                     {'n': 1083, 'hit': 0.615, 'fair': 0.636, 'p': 0.616, 'roi': -0.094, 'odds': 1.53, 'll_model': 0.6475, 'll_fair': 0.6352, 'brier_model': 0.2282, 'brier_fair': 0.2224}
+  ('u45', 'pick')                        {'n': 34, 'hit': 0.824, 'fair': 0.75, 'p': 0.853, 'roi': 0.034, 'odds': 1.3, 'll_model': 0.4089, 'll_fair': 0.4213, 'brier_model': 0.1286, 'brier_fair': 0.129}
+  ('u45', 'nonpick')                     {'n': 570, 'hit': 0.754, 'fair': 0.779, 'p': 0.755, 'roi': -0.073, 'odds': 1.25, 'll_model': 0.5577, 'll_fair': 0.5401, 'brier_model': 0.1848, 'brier_fair': 0.1785}
+  ('any', 'on_board')                    {'n': 36, 'hit': 0.806, 'fair': 0.693, 'p': 0.799, 'roi': 0.112, 'odds': 1.39, 'll_model': 0.4832, 'll_fair': 0.5101, 'brier_model': 0.1558, 'brier_fair': 0.1649}
+  ('any', 'in_slip')                     {'n': 76, 'hit': 0.711, 'fair': 0.672, 'p': 0.773, 'roi': 0.025, 'odds': 1.45, 'll_model': 0.6286, 'll_fair': 0.6131, 'brier_model': 0.2162, 'brier_fair': 0.2121}
+
+## ou_u35: p_vote decile (reliability)
+  pv [0,0.5)                             {'n': 245, 'hit': 0.449, 'fair': 0.532, 'p': 0.408, 'roi': -0.224, 'odds': 1.81, 'll_model': 0.6982, 'll_fair': 0.678, 'brier_model': 0.2522, 'brier_fair': 0.2425}
+  pv [0.5,0.6)                           {'n': 223, 'hit': 0.592, 'fair': 0.597, 'p': 0.552, 'roi': -0.064, 'odds': 1.6, 'll_model': 0.6833, 'll_fair': 0.6695, 'brier_model': 0.2451, 'brier_fair': 0.2381}
+  pv [0.6,0.7)                           {'n': 314, 'hit': 0.659, 'fair': 0.644, 'p': 0.651, 'roi': -0.026, 'odds': 1.49, 'll_model': 0.6396, 'll_fair': 0.6427, 'brier_model': 0.2238, 'brier_fair': 0.2246}
+  pv [0.7,0.75)                          {'n': 153, 'hit': 0.654, 'fair': 0.695, 'p': 0.725, 'roi': -0.104, 'odds': 1.38, 'll_model': 0.6567, 'll_fair': 0.6423, 'brier_model': 0.2312, 'brier_fair': 0.2248}
+  pv [0.75,0.8)                          {'n': 144, 'hit': 0.674, 'fair': 0.71, 'p': 0.775, 'roi': -0.099, 'odds': 1.35, 'll_model': 0.6635, 'll_fair': 0.6173, 'brier_model': 0.2318, 'brier_fair': 0.2145}
+  pv [0.8,0.85)                          {'n': 84, 'hit': 0.75, 'fair': 0.736, 'p': 0.822, 'roi': -0.031, 'odds': 1.3, 'll_model': 0.574, 'll_fair': 0.5432, 'brier_model': 0.1913, 'brier_fair': 0.1806}
+  pv [0.85,0.9)                          {'n': 52, 'hit': 0.846, 'fair': 0.764, 'p': 0.872, 'roi': 0.064, 'odds': 1.26, 'll_model': 0.4197, 'll_fair': 0.4403, 'brier_model': 0.1281, 'brier_fair': 0.1358}
+  pv [0.9,0.95)                          {'n': 12, 'hit': 0.917, 'fair': 0.829, 'p': 0.922, 'roi': 0.061, 'odds': 1.16, 'll_model': 0.2659, 'll_fair': 0.3293, 'brier_model': 0.0732, 'brier_fair': 0.0877}
+  pv [0.95,1.01)                         {'n': 3, 'hit': 1.0, 'fair': 0.71, 'p': 0.963, 'roi': 0.41, 'odds': 1.41, 'll_model': 0.0373, 'll_fair': 0.3683, 'brier_model': 0.0014, 'brier_fair': 0.1072}
+
+## ou_u35: fair (market) bucket
+  fair [0,0.5)                           {'n': 117, 'hit': 0.385, 'fair': 0.438, 'p': 0.438, 'roi': -0.199, 'odds': 2.13, 'll_model': 0.6644, 'll_fair': 0.6627, 'brier_model': 0.2362, 'brier_fair': 0.2351}
+  fair [0.5,0.6)                         {'n': 284, 'hit': 0.535, 'fair': 0.557, 'p': 0.536, 'roi': -0.101, 'odds': 1.69, 'll_model': 0.6889, 'll_fair': 0.6853, 'brier_model': 0.2482, 'brier_fair': 0.2461}
+  fair [0.6,0.7)                         {'n': 453, 'hit': 0.653, 'fair': 0.65, 'p': 0.647, 'roi': -0.049, 'odds': 1.46, 'll_model': 0.6754, 'll_fair': 0.6417, 'brier_model': 0.2394, 'brier_fair': 0.2248}
+  fair [0.7,0.75)                        {'n': 202, 'hit': 0.668, 'fair': 0.725, 'p': 0.717, 'roi': -0.124, 'odds': 1.31, 'll_model': 0.6514, 'll_fair': 0.6401, 'brier_model': 0.2274, 'brier_fair': 0.2236}
+  fair [0.75,0.8)                        {'n': 119, 'hit': 0.773, 'fair': 0.771, 'p': 0.766, 'roi': -0.044, 'odds': 1.24, 'll_model': 0.5337, 'll_fair': 0.5312, 'brier_model': 0.1761, 'brier_fair': 0.1739}
+  fair [0.8,0.85)                        {'n': 43, 'hit': 0.814, 'fair': 0.821, 'p': 0.813, 'roi': -0.049, 'odds': 1.17, 'll_model': 0.4119, 'll_fair': 0.4849, 'brier_model': 0.1269, 'brier_fair': 0.1528}
+  fair [0.85,0.9)                        {'n': 12, 'hit': 1.0, 'fair': 0.866, 'p': 0.886, 'roi': 0.11, 'odds': 1.11, 'll_model': 0.122, 'll_fair': 0.144, 'brier_model': 0.0141, 'brier_fair': 0.018}
+  fair [0.9,0.95)                        {'n': 0}
+  fair [0.95,1.01)                       {'n': 0}
+
+## ou_u35: gap g = p_vote - fair
+  g [-1,-0.05)                           {'n': 389, 'hit': 0.594, 'fair': 0.626, 'p': 0.498, 'roi': -0.107, 'odds': 1.54, 'll_model': 0.6813, 'll_fair': 0.6651, 'brier_model': 0.2439, 'brier_fair': 0.2353}
+  g [-0.05,0)                            {'n': 214, 'hit': 0.65, 'fair': 0.645, 'p': 0.622, 'roi': -0.066, 'odds': 1.51, 'll_model': 0.5952, 'll_fair': 0.5946, 'brier_model': 0.2035, 'brier_fair': 0.2035}
+  g [0,0.03)                             {'n': 178, 'hit': 0.612, 'fair': 0.66, 'p': 0.677, 'roi': -0.141, 'odds': 1.47, 'll_model': 0.6149, 'll_fair': 0.61, 'brier_model': 0.2142, 'brier_fair': 0.2118}
+  g [0.03,0.06)                          {'n': 131, 'hit': 0.618, 'fair': 0.66, 'p': 0.705, 'roi': -0.121, 'odds': 1.48, 'll_model': 0.6513, 'll_fair': 0.6341, 'brier_model': 0.2286, 'brier_fair': 0.2217}
+  g [0.06,0.1)                           {'n': 162, 'hit': 0.673, 'fair': 0.659, 'p': 0.738, 'roi': -0.03, 'odds': 1.48, 'll_model': 0.6207, 'll_fair': 0.6113, 'brier_model': 0.2157, 'brier_fair': 0.2118}
+  g [0.1,0.15)                           {'n': 96, 'hit': 0.583, 'fair': 0.623, 'p': 0.747, 'roi': -0.115, 'odds': 1.56, 'll_model': 0.7203, 'll_fair': 0.6606, 'brier_model': 0.2593, 'brier_fair': 0.2347}
+  g [0.15,1)                             {'n': 60, 'hit': 0.7, 'fair': 0.594, 'p': 0.787, 'roi': 0.126, 'odds': 1.62, 'll_model': 0.6127, 'll_fair': 0.6315, 'brier_model': 0.2123, 'brier_fair': 0.2208}
+
+## ou_u35: market-implied total (Poisson mean from O2.5 fair)
+  mkt_mean [0,2.2)                       {'n': 41, 'hit': 0.878, 'fair': 0.839, 'p': 0.858, 'roi': 0.004, 'odds': 1.15, 'll_model': 0.3384, 'll_fair': 0.3719, 'brier_model': 0.0987, 'brier_fair': 0.1075}
+  mkt_mean [2.2,2.5)                     {'n': 127, 'hit': 0.764, 'fair': 0.776, 'p': 0.767, 'roi': -0.061, 'odds': 1.23, 'll_model': 0.5255, 'll_fair': 0.5419, 'brier_model': 0.1731, 'brier_fair': 0.1787}
+  mkt_mean [2.5,2.8)                     {'n': 272, 'hit': 0.684, 'fair': 0.718, 'p': 0.713, 'roi': -0.094, 'odds': 1.33, 'll_model': 0.6441, 'll_fair': 0.6247, 'brier_model': 0.2244, 'brier_fair': 0.2165}
+  mkt_mean [2.8,3.1)                     {'n': 293, 'hit': 0.659, 'fair': 0.654, 'p': 0.649, 'roi': -0.046, 'odds': 1.45, 'll_model': 0.6752, 'll_fair': 0.6399, 'brier_model': 0.2396, 'brier_fair': 0.2239}
+  mkt_mean [3.1,3.5)                     {'n': 317, 'hit': 0.571, 'fair': 0.581, 'p': 0.562, 'roi': -0.076, 'odds': 1.62, 'll_model': 0.6874, 'll_fair': 0.6788, 'brier_model': 0.2463, 'brier_fair': 0.2429}
+  mkt_mean [3.5,9)                       {'n': 169, 'hit': 0.408, 'fair': 0.47, 'p': 0.466, 'roi': -0.199, 'odds': 2.0, 'll_model': 0.6853, 'll_fair': 0.6765, 'brier_model': 0.2464, 'brier_fair': 0.2418}
+
+## ou_u35: engine lambda_total
+  lam_tot [0,2.0)                        {'n': 50, 'hit': 0.92, 'fair': 0.799, 'p': 0.885, 'roi': 0.111, 'odds': 1.21, 'll_model': 0.2767, 'll_fair': 0.3385, 'brier_model': 0.0738, 'brier_fair': 0.0924}
+  lam_tot [2.0,2.4)                      {'n': 134, 'hit': 0.709, 'fair': 0.734, 'p': 0.801, 'roi': -0.084, 'odds': 1.31, 'll_model': 0.628, 'll_fair': 0.5829, 'brier_model': 0.215, 'brier_fair': 0.1983}
+  lam_tot [2.4,2.8)                      {'n': 214, 'hit': 0.687, 'fair': 0.689, 'p': 0.724, 'roi': -0.048, 'odds': 1.39, 'll_model': 0.6317, 'll_fair': 0.6246, 'brier_model': 0.2191, 'brier_fair': 0.2165}
+  lam_tot [2.8,3.2)                      {'n': 202, 'hit': 0.599, 'fair': 0.635, 'p': 0.635, 'roi': -0.104, 'odds': 1.51, 'll_model': 0.677, 'll_fair': 0.6787, 'brier_model': 0.2418, 'brier_fair': 0.2419}
+  lam_tot [3.2,9)                        {'n': 374, 'hit': 0.521, 'fair': 0.554, 'p': 0.472, 'roi': -0.132, 'odds': 1.73, 'll_model': 0.688, 'll_fair': 0.6685, 'brier_model': 0.2473, 'brier_fair': 0.2377}
+
+## ou_u35: mu_league (per-team league mean)
+  mu_league [0,1.2)                      {'n': 47, 'hit': 0.83, 'fair': 0.814, 'p': 0.829, 'roi': -0.027, 'odds': 1.18, 'll_model': 0.3878, 'll_fair': 0.4348, 'brier_model': 0.1184, 'brier_fair': 0.1349}
+  mu_league [1.2,1.35)                   {'n': 245, 'hit': 0.718, 'fair': 0.711, 'p': 0.732, 'roi': -0.035, 'odds': 1.36, 'll_model': 0.5907, 'll_fair': 0.5859, 'brier_model': 0.2017, 'brier_fair': 0.1988}
+  mu_league [1.35,1.5)                   {'n': 429, 'hit': 0.664, 'fair': 0.665, 'p': 0.675, 'roi': -0.049, 'odds': 1.45, 'll_model': 0.6689, 'll_fair': 0.631, 'brier_model': 0.2362, 'brier_fair': 0.2202}
+  mu_league [1.5,1.65)                   {'n': 303, 'hit': 0.561, 'fair': 0.599, 'p': 0.567, 'roi': -0.12, 'odds': 1.6, 'll_model': 0.6793, 'll_fair': 0.6777, 'brier_model': 0.2433, 'brier_fair': 0.2418}
+  mu_league [1.65,9)                     {'n': 206, 'hit': 0.471, 'fair': 0.526, 'p': 0.479, 'roi': -0.183, 'odds': 1.82, 'll_model': 0.6694, 'll_fair': 0.6696, 'brier_model': 0.2383, 'brier_fair': 0.2385}
+
+## ou_u35: Season family total
+  fam_Season_tot [0,2.2)                 {'n': 164, 'hit': 0.811, 'fair': 0.75, 'p': 0.814, 'roi': 0.032, 'odds': 1.28, 'll_model': 0.4822, 'll_fair': 0.4794, 'brier_model': 0.1537, 'brier_fair': 0.152}
+  fam_Season_tot [2.2,2.6)               {'n': 198, 'hit': 0.646, 'fair': 0.699, 'p': 0.733, 'roi': -0.123, 'odds': 1.37, 'll_model': 0.6709, 'll_fair': 0.6452, 'brier_model': 0.2365, 'brier_fair': 0.2267}
+  fam_Season_tot [2.6,3.0)               {'n': 234, 'hit': 0.65, 'fair': 0.658, 'p': 0.667, 'roi': -0.06, 'odds': 1.45, 'll_model': 0.6677, 'll_fair': 0.6495, 'brier_model': 0.2358, 'brier_fair': 0.2283}
+  fam_Season_tot [3.0,3.4)               {'n': 214, 'hit': 0.612, 'fair': 0.617, 'p': 0.596, 'roi': -0.063, 'odds': 1.55, 'll_model': 0.6659, 'll_fair': 0.6593, 'brier_model': 0.2366, 'brier_fair': 0.2334}
+  fam_Season_tot [3.4,9)                 {'n': 303, 'hit': 0.495, 'fair': 0.533, 'p': 0.464, 'roi': -0.149, 'odds': 1.8, 'll_model': 0.6924, 'll_fair': 0.6674, 'brier_model': 0.2494, 'brier_fair': 0.2372}
+
+## ou_u35: Recent5 family total
+  fam_Recent5_tot [0,2.2)                {'n': 174, 'hit': 0.713, 'fair': 0.726, 'p': 0.823, 'roi': -0.07, 'odds': 1.33, 'll_model': 0.5983, 'll_fair': 0.5682, 'brier_model': 0.2053, 'brier_fair': 0.1933}
+  fam_Recent5_tot [2.2,2.6)              {'n': 184, 'hit': 0.679, 'fair': 0.688, 'p': 0.744, 'roi': -0.062, 'odds': 1.4, 'll_model': 0.63, 'll_fair': 0.6131, 'brier_model': 0.2187, 'brier_fair': 0.2123}
+  fam_Recent5_tot [2.6,3.0)              {'n': 199, 'hit': 0.618, 'fair': 0.653, 'p': 0.681, 'roi': -0.101, 'odds': 1.47, 'll_model': 0.658, 'll_fair': 0.6648, 'brier_model': 0.2326, 'brier_fair': 0.2348}
+  fam_Recent5_tot [3.0,3.4)              {'n': 199, 'hit': 0.653, 'fair': 0.639, 'p': 0.626, 'roi': -0.027, 'odds': 1.51, 'll_model': 0.637, 'll_fair': 0.6376, 'brier_model': 0.2229, 'brier_fair': 0.2232}
+  fam_Recent5_tot [3.4,9)                {'n': 402, 'hit': 0.535, 'fair': 0.573, 'p': 0.476, 'roi': -0.139, 'odds': 1.69, 'll_model': 0.6808, 'll_fair': 0.6584, 'brier_model': 0.2437, 'brier_fair': 0.2329}
+
+## ou_u35: goal_rich label
+  False                                  {'n': 797, 'hit': 0.665, 'fair': 0.673, 'p': 0.677, 'roi': -0.064, 'odds': 1.44, 'll_model': 0.6287, 'll_fair': 0.6158, 'brier_model': 0.2193, 'brier_fair': 0.2133}
+  True                                   {'n': 433, 'hit': 0.547, 'fair': 0.581, 'p': 0.551, 'roi': -0.125, 'odds': 1.66, 'll_model': 0.6757, 'll_fair': 0.6632, 'brier_model': 0.2408, 'brier_fair': 0.2353}
+
+## ou_u35: eligible picks by g
+  g [-1,0.03)                            {'n': 0}
+  g [0.03,0.06)                          {'n': 24, 'hit': 0.75, 'fair': 0.703, 'p': 0.75, 'roi': 0.06, 'odds': 1.39, 'll_model': 0.6314, 'll_fair': 0.6253, 'brier_model': 0.213, 'brier_fair': 0.2153}
+  g [0.06,0.1)                           {'n': 78, 'hit': 0.692, 'fair': 0.675, 'p': 0.755, 'roi': -0.021, 'odds': 1.43, 'll_model': 0.6099, 'll_fair': 0.6013, 'brier_model': 0.2107, 'brier_fair': 0.2073}
+  g [0.1,0.15)                           {'n': 45, 'hit': 0.644, 'fair': 0.645, 'p': 0.768, 'roi': -0.062, 'odds': 1.5, 'll_model': 0.66, 'll_fair': 0.624, 'brier_model': 0.2319, 'brier_fair': 0.2172}
+  g [0.15,1)                             {'n': 0}
+
+## ou_u45: p_vote decile (reliability)
+  pv [0,0.5)                             {'n': 29, 'hit': 0.483, 'fair': 0.623, 'p': 0.405, 'roi': -0.286, 'odds': 1.53, 'll_model': 0.7204, 'll_fair': 0.7075, 'brier_model': 0.2631, 'brier_fair': 0.255}
+  pv [0.5,0.6)                           {'n': 53, 'hit': 0.792, 'fair': 0.691, 'p': 0.557, 'roi': 0.088, 'odds': 1.39, 'll_model': 0.6315, 'll_fair': 0.5167, 'brier_model': 0.2194, 'brier_fair': 0.1679}
+  pv [0.6,0.7)                           {'n': 98, 'hit': 0.684, 'fair': 0.733, 'p': 0.656, 'roi': -0.111, 'odds': 1.31, 'll_model': 0.6154, 'll_fair': 0.6278, 'brier_model': 0.2123, 'brier_fair': 0.2159}
+  pv [0.7,0.75)                          {'n': 70, 'hit': 0.671, 'fair': 0.746, 'p': 0.723, 'roi': -0.143, 'odds': 1.29, 'll_model': 0.6325, 'll_fair': 0.6383, 'brier_model': 0.2204, 'brier_fair': 0.2207}
+  pv [0.75,0.8)                          {'n': 74, 'hit': 0.757, 'fair': 0.774, 'p': 0.776, 'roi': -0.062, 'odds': 1.24, 'll_model': 0.5514, 'll_fair': 0.5469, 'brier_model': 0.1829, 'brier_fair': 0.1811}
+  pv [0.8,0.85)                          {'n': 97, 'hit': 0.814, 'fair': 0.801, 'p': 0.827, 'roi': -0.019, 'odds': 1.2, 'll_model': 0.4854, 'll_fair': 0.4884, 'brier_model': 0.1527, 'brier_fair': 0.1542}
+  pv [0.85,0.9)                          {'n': 94, 'hit': 0.84, 'fair': 0.831, 'p': 0.875, 'roi': -0.021, 'odds': 1.16, 'll_model': 0.4484, 'll_fair': 0.4459, 'brier_model': 0.1363, 'brier_fair': 0.1364}
+  pv [0.9,0.95)                          {'n': 64, 'hit': 0.766, 'fair': 0.858, 'p': 0.922, 'roi': -0.14, 'odds': 1.13, 'll_model': 0.6567, 'll_fair': 0.5639, 'brier_model': 0.2034, 'brier_fair': 0.1847}
+  pv [0.95,1.01)                         {'n': 25, 'hit': 1.0, 'fair': 0.915, 'p': 0.968, 'roi': 0.058, 'odds': 1.06, 'll_model': 0.0325, 'll_fair': 0.0902, 'brier_model': 0.0011, 'brier_fair': 0.0098}
+
+## ou_u45: fair (market) bucket
+  fair [0,0.5)                           {'n': 6, 'hit': 0.167, 'fair': 0.48, 'p': 0.477, 'roi': -0.693, 'odds': 1.93, 'll_model': 0.64, 'll_fair': 0.6551, 'brier_model': 0.2227, 'brier_fair': 0.231}
+  fair [0.5,0.6)                         {'n': 24, 'hit': 0.625, 'fair': 0.566, 'p': 0.51, 'roi': 0.023, 'odds': 1.65, 'll_model': 0.6337, 'll_fair': 0.6614, 'brier_model': 0.2219, 'brier_fair': 0.2342}
+  fair [0.6,0.7)                         {'n': 73, 'hit': 0.644, 'fair': 0.664, 'p': 0.647, 'roi': -0.081, 'odds': 1.43, 'll_model': 0.689, 'll_fair': 0.6455, 'brier_model': 0.2478, 'brier_fair': 0.2266}
+  fair [0.7,0.75)                        {'n': 104, 'hit': 0.683, 'fair': 0.729, 'p': 0.691, 'roi': -0.108, 'odds': 1.31, 'll_model': 0.6454, 'll_fair': 0.6325, 'brier_model': 0.2257, 'brier_fair': 0.2197}
+  fair [0.75,0.8)                        {'n': 151, 'hit': 0.808, 'fair': 0.776, 'p': 0.763, 'roi': -0.002, 'odds': 1.23, 'll_model': 0.5057, 'll_fair': 0.4939, 'brier_model': 0.1606, 'brier_fair': 0.1568}
+  fair [0.8,0.85)                        {'n': 111, 'hit': 0.793, 'fair': 0.825, 'p': 0.82, 'roi': -0.071, 'odds': 1.17, 'll_model': 0.5574, 'll_fair': 0.5201, 'brier_model': 0.1766, 'brier_fair': 0.1671}
+  fair [0.85,0.9)                        {'n': 88, 'hit': 0.784, 'fair': 0.873, 'p': 0.856, 'roi': -0.133, 'odds': 1.11, 'll_model': 0.5711, 'll_fair': 0.5495, 'brier_model': 0.1823, 'brier_fair': 0.1764}
+  fair [0.9,0.95)                        {'n': 47, 'hit': 0.957, 'fair': 0.921, 'p': 0.926, 'roi': 0.003, 'odds': 1.05, 'll_model': 0.1459, 'll_fair': 0.188, 'brier_model': 0.034, 'brier_fair': 0.0424}
+  fair [0.95,1.01)                       {'n': 0}
+
+## ou_u45: gap g = p_vote - fair
+  g [-1,-0.05)                           {'n': 182, 'hit': 0.714, 'fair': 0.753, 'p': 0.617, 'roi': -0.099, 'odds': 1.29, 'll_model': 0.6076, 'll_fair': 0.5821, 'brier_model': 0.2096, 'brier_fair': 0.1963}
+  g [-0.05,0)                            {'n': 116, 'hit': 0.741, 'fair': 0.782, 'p': 0.758, 'roi': -0.087, 'odds': 1.24, 'll_model': 0.5679, 'll_fair': 0.5736, 'brier_model': 0.189, 'brier_fair': 0.1904}
+  g [0,0.03)                             {'n': 100, 'hit': 0.8, 'fair': 0.81, 'p': 0.827, 'roi': -0.057, 'odds': 1.2, 'll_model': 0.4669, 'll_fair': 0.4615, 'brier_model': 0.1486, 'brier_fair': 0.1469}
+  g [0.03,0.06)                          {'n': 103, 'hit': 0.825, 'fair': 0.816, 'p': 0.861, 'roi': -0.026, 'odds': 1.19, 'll_model': 0.4447, 'll_fair': 0.4423, 'brier_model': 0.1403, 'brier_fair': 0.1393}
+  g [0.06,0.1)                           {'n': 56, 'hit': 0.786, 'fair': 0.781, 'p': 0.86, 'roi': -0.023, 'odds': 1.24, 'll_model': 0.5754, 'll_fair': 0.5341, 'brier_model': 0.1807, 'brier_fair': 0.1744}
+  g [0.1,0.15)                           {'n': 39, 'hit': 0.667, 'fair': 0.721, 'p': 0.84, 'roi': -0.125, 'odds': 1.34, 'll_model': 0.7271, 'll_fair': 0.6293, 'brier_model': 0.2438, 'brier_fair': 0.2174}
+  g [0.15,1)                             {'n': 8, 'hit': 0.875, 'fair': 0.643, 'p': 0.853, 'roi': 0.265, 'odds': 1.5, 'll_model': 0.2857, 'll_fair': 0.4466, 'brier_model': 0.0876, 'brier_fair': 0.1333}
+
+## ou_u45: market-implied total (Poisson mean from O2.5 fair)
+  mkt_mean [0,2.2)                       {'n': 25, 'hit': 0.96, 'fair': 0.933, 'p': 0.955, 'roi': -0.008, 'odds': 1.03, 'll_model': 0.1437, 'll_fair': 0.1714, 'brier_model': 0.0366, 'brier_fair': 0.0388}
+  mkt_mean [2.2,2.5)                     {'n': 42, 'hit': 0.905, 'fair': 0.9, 'p': 0.873, 'roi': -0.03, 'odds': 1.07, 'll_model': 0.31, 'll_fair': 0.3166, 'brier_model': 0.0878, 'brier_fair': 0.0865}
+  mkt_mean [2.5,2.8)                     {'n': 83, 'hit': 0.759, 'fair': 0.864, 'p': 0.86, 'roi': -0.151, 'odds': 1.12, 'll_model': 0.6082, 'll_fair': 0.59, 'brier_model': 0.1955, 'brier_fair': 0.1934}
+  mkt_mean [2.8,3.1)                     {'n': 110, 'hit': 0.8, 'fair': 0.818, 'p': 0.81, 'roi': -0.056, 'odds': 1.18, 'll_model': 0.5487, 'll_fair': 0.5061, 'brier_model': 0.1746, 'brier_fair': 0.1617}
+  mkt_mean [3.1,3.5)                     {'n': 214, 'hit': 0.766, 'fair': 0.76, 'p': 0.738, 'roi': -0.037, 'odds': 1.26, 'll_model': 0.5496, 'll_fair': 0.5405, 'brier_model': 0.1811, 'brier_fair': 0.1779}
+  mkt_mean [3.5,9)                       {'n': 125, 'hit': 0.632, 'fair': 0.653, 'p': 0.619, 'roi': -0.086, 'odds': 1.46, 'll_model': 0.6718, 'll_fair': 0.6498, 'brier_model': 0.2398, 'brier_fair': 0.2286}
+
+## ou_u45: engine lambda_total
+  lam_tot [0,2.0)                        {'n': 31, 'hit': 1.0, 'fair': 0.909, 'p': 0.963, 'roi': 0.065, 'odds': 1.06, 'll_model': 0.0378, 'll_fair': 0.0971, 'brier_model': 0.0016, 'brier_fair': 0.0112}
+  lam_tot [2.0,2.4)                      {'n': 59, 'hit': 0.746, 'fair': 0.863, 'p': 0.914, 'roi': -0.168, 'odds': 1.12, 'll_model': 0.6987, 'll_fair': 0.5992, 'brier_model': 0.2188, 'brier_fair': 0.1983}
+  lam_tot [2.4,2.8)                      {'n': 97, 'hit': 0.814, 'fair': 0.83, 'p': 0.865, 'roi': -0.053, 'odds': 1.16, 'll_model': 0.5038, 'll_fair': 0.4816, 'brier_model': 0.1569, 'brier_fair': 0.1516}
+  lam_tot [2.8,3.2)                      {'n': 114, 'hit': 0.798, 'fair': 0.787, 'p': 0.802, 'roi': -0.02, 'odds': 1.23, 'll_model': 0.4988, 'll_fair': 0.521, 'brier_model': 0.1595, 'brier_fair': 0.1668}
+  lam_tot [3.2,9)                        {'n': 256, 'hit': 0.684, 'fair': 0.716, 'p': 0.641, 'roi': -0.097, 'odds': 1.35, 'll_model': 0.6293, 'll_fair': 0.6065, 'brier_model': 0.219, 'brier_fair': 0.2078}
+
+## ou_u45: mu_league (per-team league mean)
+  mu_league [0,1.2)                      {'n': 29, 'hit': 0.966, 'fair': 0.924, 'p': 0.937, 'roi': 0.007, 'odds': 1.04, 'll_model': 0.1497, 'll_fair': 0.167, 'brier_model': 0.0346, 'brier_fair': 0.0356}
+  mu_league [1.2,1.35)                   {'n': 92, 'hit': 0.815, 'fair': 0.833, 'p': 0.831, 'roi': -0.053, 'odds': 1.17, 'll_model': 0.4749, 'll_fair': 0.4764, 'brier_model': 0.1501, 'brier_fair': 0.1499}
+  mu_league [1.35,1.5)                   {'n': 190, 'hit': 0.747, 'fair': 0.812, 'p': 0.813, 'roi': -0.112, 'odds': 1.19, 'll_model': 0.6293, 'll_fair': 0.5811, 'brier_model': 0.206, 'brier_fair': 0.1932}
+  mu_league [1.5,1.65)                   {'n': 180, 'hit': 0.767, 'fair': 0.755, 'p': 0.728, 'roi': -0.032, 'odds': 1.27, 'll_model': 0.5133, 'll_fair': 0.5234, 'brier_model': 0.1702, 'brier_fair': 0.1715}
+  mu_league [1.65,9)                     {'n': 113, 'hit': 0.664, 'fair': 0.674, 'p': 0.62, 'roi': -0.078, 'odds': 1.43, 'll_model': 0.6356, 'll_fair': 0.6098, 'brier_model': 0.2222, 'brier_fair': 0.2101}
+
+## ou_u45: Season family total
+  fam_Season_tot [0,2.2)                 {'n': 63, 'hit': 0.889, 'fair': 0.886, 'p': 0.92, 'roi': -0.035, 'odds': 1.09, 'll_model': 0.3349, 'll_fair': 0.3171, 'brier_model': 0.0972, 'brier_fair': 0.0924}
+  fam_Season_tot [2.2,2.6)               {'n': 79, 'hit': 0.734, 'fair': 0.841, 'p': 0.862, 'roi': -0.159, 'odds': 1.15, 'll_model': 0.6808, 'll_fair': 0.6123, 'brier_model': 0.2219, 'brier_fair': 0.2044}
+  fam_Season_tot [2.6,3.0)               {'n': 94, 'hit': 0.787, 'fair': 0.802, 'p': 0.823, 'roi': -0.054, 'odds': 1.2, 'll_model': 0.5246, 'll_fair': 0.523, 'brier_model': 0.168, 'brier_fair': 0.1691}
+  fam_Season_tot [3.0,3.4)               {'n': 107, 'hit': 0.785, 'fair': 0.772, 'p': 0.76, 'roi': -0.025, 'odds': 1.25, 'll_model': 0.5076, 'll_fair': 0.5133, 'brier_model': 0.1659, 'brier_fair': 0.1666}
+  fam_Season_tot [3.4,9)                 {'n': 186, 'hit': 0.683, 'fair': 0.696, 'p': 0.627, 'roi': -0.076, 'odds': 1.38, 'll_model': 0.6171, 'll_fair': 0.5996, 'brier_model': 0.2138, 'brier_fair': 0.2044}
+
+## ou_u45: Recent5 family total
+  fam_Recent5_tot [0,2.2)                {'n': 76, 'hit': 0.829, 'fair': 0.864, 'p': 0.927, 'roi': -0.073, 'odds': 1.12, 'll_model': 0.4813, 'll_fair': 0.4479, 'brier_model': 0.1481, 'brier_fair': 0.142}
+  fam_Recent5_tot [2.2,2.6)              {'n': 68, 'hit': 0.882, 'fair': 0.817, 'p': 0.875, 'roi': 0.043, 'odds': 1.18, 'll_model': 0.3768, 'll_fair': 0.3749, 'brier_model': 0.1067, 'brier_fair': 0.1091}
+  fam_Recent5_tot [2.6,3.0)              {'n': 90, 'hit': 0.722, 'fair': 0.798, 'p': 0.83, 'roi': -0.122, 'odds': 1.21, 'll_model': 0.6471, 'll_fair': 0.6371, 'brier_model': 0.217, 'brier_fair': 0.2142}
+  fam_Recent5_tot [3.0,3.4)              {'n': 82, 'hit': 0.805, 'fair': 0.781, 'p': 0.79, 'roi': -0.019, 'odds': 1.24, 'll_model': 0.4755, 'll_fair': 0.4563, 'brier_model': 0.1509, 'brier_fair': 0.1436}
+  fam_Recent5_tot [3.4,9)                {'n': 240, 'hit': 0.688, 'fair': 0.728, 'p': 0.638, 'roi': -0.105, 'odds': 1.33, 'll_model': 0.6208, 'll_fair': 0.6048, 'brier_model': 0.2154, 'brier_fair': 0.2068}
+
+## ou_u45: goal_rich label
+  False                                  {'n': 360, 'hit': 0.778, 'fair': 0.804, 'p': 0.794, 'roi': -0.068, 'odds': 1.21, 'll_model': 0.5491, 'll_fair': 0.5195, 'brier_model': 0.1806, 'brier_fair': 0.1698}
+  True                                   {'n': 244, 'hit': 0.73, 'fair': 0.739, 'p': 0.711, 'roi': -0.065, 'odds': 1.31, 'll_model': 0.5498, 'll_fair': 0.554, 'brier_model': 0.1831, 'brier_fair': 0.1845}
+
+## ou_u45: eligible picks by g
+  g [-1,0.03)                            {'n': 0}
+  g [0.03,0.06)                          {'n': 5, 'hit': 1.0, 'fair': 0.835, 'p': 0.885, 'roi': 0.158, 'odds': 1.16, 'll_model': 0.1275, 'll_fair': 0.1875, 'brier_model': 0.0212, 'brier_fair': 0.0368}
+  g [0.06,0.1)                           {'n': 8, 'hit': 1.0, 'fair': 0.794, 'p': 0.877, 'roi': 0.212, 'odds': 1.21, 'll_model': 0.1324, 'll_fair': 0.2323, 'brier_model': 0.0173, 'brier_fair': 0.0446}
+  g [0.1,0.15)                           {'n': 21, 'hit': 0.714, 'fair': 0.714, 'p': 0.836, 'roi': -0.063, 'odds': 1.36, 'll_model': 0.5813, 'll_fair': 0.549, 'brier_model': 0.1966, 'brier_fair': 0.1831}
+  g [0.15,1)                             {'n': 0}

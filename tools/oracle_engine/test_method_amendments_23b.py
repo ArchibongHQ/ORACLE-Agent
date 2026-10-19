@@ -38,7 +38,7 @@ DATE = "2026-10-09"
 
 
 def test_version_and_contract_keys():
-    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.1"
+    assert METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.2"
     assert P["minimums"]["season_games_min"] == 5 and P["minimums"]["season_required"] is False
     assert P["gates"]["supported_min_green"] == 2
     assert P["benter"]["ev_gate_picks"] is True
@@ -358,6 +358,9 @@ def test_replay_d3_every_shipped_leg_clears_ev_on_c(replay):
             assert r["pick"]["ev_gate_applies"] is True and r["pick"]["ev_pick"] >= ev_min
             assert r["pick"]["ev_gate_source"] == "p_vote"          # auto, no fitted Benter state
     assert res["census"]["ev_gate_source_used"] == res["method"]["ev_gate_source_used"] == "p_vote"
+    # §23.14a: the census says why (no fitted Benter state in this replay).
+    assert res["census"]["ev_gate_source_reasons"] == res["method"]["ev_gate_source_reasons"]
+    assert any("not fitted" in r for r in res["census"]["ev_gate_source_reasons"])
     for legs in res["slips"].values():
         for leg in legs:
             assert by[leg["eventId"]]["pick"] is not None

@@ -330,8 +330,17 @@ def count_market_type(cand: dict) -> Optional[str]:
             continue
         if mt.endswith(("1x2", "handicap_home")):
             if mt.endswith("1x2"):
-                side = str(cand.get("side") or "").lower()
-                return mt + ("_home" if side.startswith("home") else "_away")
+                # [2026-10-18 audit] Home -> _home, Away -> _away, Draw/X -> _draw
+                # (the grader's tie outcome); anything else is unsettleable (None),
+                # never silently graded as the away side.
+                side = str(cand.get("side") or "").strip().lower()
+                if side.startswith("home") or side == "1":
+                    return mt + "_home"
+                if side.startswith("away") or side == "2":
+                    return mt + "_away"
+                if side.startswith("draw") or side in ("x", "tie", "equal"):
+                    return mt + "_draw"
+                return None
             return mt
         ln = _count_line(cand, mid, stem)
         if ln is None:

@@ -18,6 +18,7 @@ from .data import (
     ladder_keys, ladder_lookup, ladder_of, load_method_state, load_params, market_index, num, odds_num, parse_iso,
     resolve_profile,
 )
+from . import ev_gate_flip as _EFV
 from .devig import fair_sum2, fair_three_way, fair_two_way, shin_book, shin_two_way  # noqa: F401
 
 #: §23.12 (2026-10-17.1, PR C WS7): SeasonVenue (own-venue GF/GA, E1) and
@@ -906,7 +907,7 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
                 rates[L] = shrink(rates[L], n_s, prior, F["season_shrink_k"])
     aux["rates"] = rates
 
-    # SeasonVenue (§23.12 E1): own-venue GF/GA shrunk to mu; venue rates already
+    # SeasonVenue (§23.12 E1): own-venue GF/GA shrunk to mu*hfa; venue rates already
     # contain home advantage, so normalise by the venue-adjusted means mu*hfa
     # (lh = Ah*Da/(mu*hfa_h), la = Aa*Dh/(mu*hfa_a)) instead of applying hfa again.
     bh = _g(sh_, "venue", "home") or {}
@@ -915,12 +916,14 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
     if (wiring and nph is not None and npa is not None
             and nph >= F["venue_min_played"] and npa >= F["venue_min_played"]
             and None not in (num(bh.get("gf")), num(bh.get("ga")), num(ba.get("gf")), num(ba.get("ga")))):
-        k = F["season_shrink_k"]
-        Ah = shrink(num(bh["gf"]) / nph, nph, mu, k)
-        Dh = shrink(num(bh["ga"]) / nph, nph, mu, k)
-        Aa = shrink(num(ba["gf"]) / npa, npa, mu, k)
-        Da = shrink(num(ba["ga"]) / npa, npa, mu, k)
-        hfa = F["season_hfa"]
+        k, hfa = F["season_shrink_k"], F["season_hfa"]
+        # Shrink each venue rate to its venue-adjusted mean: home-team goals
+        # (Ah, Da) to mu*hfa_h, away-team goals (Aa, Dh) to mu*hfa_a. Shrinking
+        # to mu reversed home advantage on small samples (audit 2026-10-18).
+        Ah = shrink(num(bh["gf"]) / nph, nph, mu * hfa[0], k)
+        Dh = shrink(num(bh["ga"]) / nph, nph, mu * hfa[1], k)
+        Aa = shrink(num(ba["gf"]) / npa, npa, mu * hfa[1], k)
+        Da = shrink(num(ba["ga"]) / npa, npa, mu * hfa[0], k)
         lh, la = max(floor, Ah * Da / (mu * hfa[0])), max(floor, Aa * Dh / (mu * hfa[1]))
         vcap = F["season_weight_cap_games"] / 2
         fams["SeasonVenue"] = {"lh": lh, "la": la,
@@ -1027,7 +1030,7 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
             fams["Table"] = {"lh": max(tf, (T + sup) / 2), "la": max(tf, (T - sup) / 2),
                              "w": F["table_weight"], "n": fams["Season"]["n"]}
 
-    # ShotsProxy (§23.12 E6): lh = shrink(SoT_h*conv*(GCA_a/mu)*hfa_h, n_h, mu, k),
+    # ShotsProxy (§23.12 E6): lh = shrink(SoT_h*conv*(GCA_a/mu)*hfa_h, n_h, mu*hfa_h, k),
     # la mirrored; conv = stats.league.conversion (league goals / league SoT);
     # GCA = the opponent's goals_conceded_avg. Never xG; not applicable with xG(real).
     lconv = num(_g(ev, "stats", "league", "conversion"))
@@ -1046,8 +1049,9 @@ def build_families(ev, mu, P, now_ts, h2h_fix=False, season_min=None, wiring=Tru
             k, hfa = F["season_shrink_k"], F["season_hfa"]
             rh_ = rows["home"][0] * lconv * (rows["away"][1] / mu) * hfa[0]
             ra_ = rows["away"][0] * lconv * (rows["home"][1] / mu) * hfa[1]
-            fams["ShotsProxy"] = {"lh": max(floor, shrink(rh_, rows["home"][2], mu, k)),
-                                  "la": max(floor, shrink(ra_, rows["away"][2], mu, k)),
+            # shrink target mu*hfa (not mu) keeps a thin sample's home edge (audit 2026-10-18)
+            fams["ShotsProxy"] = {"lh": max(floor, shrink(rh_, rows["home"][2], mu * hfa[0], k)),
+                                  "la": max(floor, shrink(ra_, rows["away"][2], mu * hfa[1], k)),
                                   "w": F["shots_proxy_weight"], "n": min(rows["home"][2], rows["away"][2])}
 
     # §23.12 (WS8): the data-quality reason for each absent family, from the
@@ -1234,14 +1238,17 @@ def ev_gate_on_vote(prof, bent) -> bool:
     """§23.10 D3 (2026-10-15.2): True when the EV gate reads p_vote instead of c.
     "auto": p_vote until the Benter calibration is fitted from method_state
     (benter_params source "outcomes", i.e. n >= outcomes_min_n) AND the owner has
-    approved the flip (ev_gate_flip_approved, §23.11 D2); "p_vote": always;
+    approved the flip (§23.14a: the stamped ev_gate_flip evidence, or the manual
+    override ev_gate_flip_mode on / ev_gate_flip_approved; mode off = never); "p_vote": always;
     anything else ("c"): never."""
     src = (prof or {}).get("ev_gate_source", "c")
     if src == "p_vote":
         return True
     if src == "auto":
         fitted = isinstance(bent, dict) and bent.get("source") == "outcomes"
-        return not (fitted and bool((prof or {}).get("ev_gate_flip_approved")))
+        # §23.14a: evidence (derive() stamps prof["ev_gate_flip_evidence"] from the state block)
+        # or the manual override (ev_gate_flip_mode on / legacy ev_gate_flip_approved); off = p_vote.
+        return not _EFV.flip_wanted(prof, fitted, bool((prof or {}).get("ev_gate_flip_evidence")))
     return False
 
 
@@ -1437,9 +1444,12 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
     # §23.14 WS10: the verifier's auto-flip reads the same backtest block.
     from .selection_score import configure as _sel_configure  # noqa: PLC0415 - leaf module
-    _sel_configure(state)
+    _sel_configure(state if prof.get("method_state") else None)
+    # §23.14a: read (never re-fit) the stamped auto-flip block; recompute its approval.
+    flip_check = _EFV.check_block(P, state) if prof.get("method_state") else None
+    prof = dict(prof, ev_gate_flip_evidence=bool(flip_check and flip_check.get("ok")))
     from .market_promotion import configure as _mp_configure  # noqa: PLC0415 - leaf module
-    _mp_configure(state)
+    _mp_configure(state if prof.get("method_state") else None)
     disp, h2h_drop = display_only_families(P, prof, state)
     now = parse_iso(now_iso)
     now_ts = now.timestamp()
@@ -1669,7 +1679,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         from . import sop as _sop2
         for r in analysed:
             for c in r["cands"]:
-                s = _sop2.screen(c, r["ev"], P, now_ts)
+                s = _sop2.screen(c, r["ev"], P, now_ts, families=r.get("fams") or {})
                 c["sop_ok"] = s["ok"]
                 c["sop_reasons"] = s["reasons"]
                 c["sop_detail"] = s["detail"]
@@ -1821,6 +1831,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         "display_only_families": sorted(disp),
         "h2h_auto_drop": h2h_drop,
         "method_state_sha256": state_sha,
+        "ev_gate_flip": flip_check,
         "census": census,
         "fixtures": fx,
         "ranked": ranked,

@@ -200,6 +200,23 @@ def test_kelly_stake_is_quarter_kelly_capped_and_min_dropped():
     assert pl["skipped"][0]["reason"] == "BELOW_MIN_STAKE"
 
 
+def test_kelly_uses_p_gate_when_present_and_falls_back_to_c():
+    """Kelly runs on `p_gate` (the probability the gate used), else on the calibrated `c`.
+    Cap and daily cap are lifted so the raw quarter-Kelly shows through."""
+    wide = params(kelly_cap_pct=1.0, max_daily_pct=1.0)
+    pl = sp.build_plan(
+        method(rec(1, league="A", c=0.5, odds=2.0, p_gate=0.7),    # c alone has no edge (f*=0)
+               rec(2, league="B", c=0.6, odds=2.0)),               # no p_gate -> falls back to c
+        wide, 100.0, state=STATE_OK, outcome_rows=outcome_rows(300))
+    assert pl["mode"] == "kelly"
+    gated, fallback = pl["stakes"]
+    assert gated["kelly_full"] == pytest.approx(sp.kelly_full(0.7, 2.0)) == pytest.approx(0.4)
+    assert gated["stake_pct"] == pytest.approx(0.25 * 0.4)
+    assert fallback["p_gate"] is None
+    assert fallback["kelly_full"] == pytest.approx(sp.kelly_full(0.6, 2.0)) == pytest.approx(0.2)
+    assert fallback["stake_pct"] == pytest.approx(0.25 * 0.2)
+
+
 def test_kelly_expected_value_uses_ev_gate_so_push_counts():
     pl = sp.build_plan(method(rec(1, c=0.52, odds=2.0, ev_gate=0.0312, push=0.2)), params(), 100.0,
                        state=STATE_OK, outcome_rows=outcome_rows(300))

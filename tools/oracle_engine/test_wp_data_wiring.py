@@ -51,12 +51,13 @@ def test_season_venue_below_min_played_is_absent():
 
 def test_season_venue_does_not_double_count_home_advantage():
     # Average teams: home side scores 1.5 / concedes 1.2 at home, away side
-    # scores 1.2 / concedes 1.5 away, mu 1.35. shrink(1.5, 20, 1.35, 4) = 1.475,
-    # shrink(1.2, 20, 1.35, 4) = 1.225; lh = 1.475*1.475/(1.35*1.08) = 1.492198,
-    # la = 1.225*1.225/(1.35*0.93) = 1.195241. (Applying hfa again would give 1.7405.)
+    # scores 1.2 / concedes 1.5 away, mu 1.35 (mu*hfa = 1.458 / 1.2555).
+    # Home-team goals shrink to 1.458: (1.5*20 + 1.458*4)/24 = 1.493; away-team
+    # goals to 1.2555: (1.2*20 + 1.2555*4)/24 = 1.20925. lh = 1.493^2/1.458 =
+    # 1.528840, la = 1.20925^2/1.2555 = 1.164704. (Applying hfa again would give 1.7405.)
     sv = SF.build_families(_venue_ev(), 1.35, NOW)[0][SF.SEASON_VENUE]
-    assert sv["lh"] == pytest.approx(1.492198, abs=1e-6)
-    assert sv["la"] == pytest.approx(1.195241, abs=1e-6)
+    assert sv["lh"] == pytest.approx(1.528840, abs=1e-6)
+    assert sv["la"] == pytest.approx(1.164704, abs=1e-6)
     assert sv["w"] == pytest.approx(0.45)          # venue_weight * min(20, 20, 7.5)/7.5
     assert sv["n"] == 20
 
@@ -66,6 +67,35 @@ def test_season_venue_large_sample_recovers_the_truth():
     sv = SF.build_families(_venue_ev(10000, 15000, 12000, 10000, 12000, 15000), 1.35, NOW)[0][SF.SEASON_VENUE]
     assert sv["lh"] == pytest.approx(1.5432, abs=2e-3) and sv["la"] == pytest.approx(1.1470, abs=2e-3)
     assert "rates" not in sv                        # no unused venue rates (fix 10)
+
+
+def _avg_venue_ev(n, mu=1.35):
+    # League-average sides WITH the contract home edge: the home side's home
+    # GF and the away side's away GA = mu*1.08 = 1.458 per game; the away
+    # side's away GF and the home side's home GA = mu*0.93 = 1.2555 per game.
+    return _venue_ev(n, 1.458 * n, 1.2555 * n, n, 1.2555 * n, 1.458 * n)
+
+
+@pytest.mark.parametrize("n", [3, 8])
+def test_season_venue_keeps_home_advantage_on_small_samples(n):
+    # Audit 2026-10-18: shrinking to mu then dividing by mu*hfa gave
+    # lh 1.337 < la 1.366 at n=3 (and 1.387 / 1.319 at n=8). Each rate already
+    # equals its venue-adjusted prior, so shrink leaves it unchanged:
+    # lh = 1.458*1.458/1.458 = 1.458, la = 1.2555*1.2555/1.2555 = 1.2555.
+    sv = SF.fam_season_venue(_avg_venue_ev(n), 1.35)
+    assert sv["lh"] == pytest.approx(1.458, abs=1e-9)
+    assert sv["la"] == pytest.approx(1.2555, abs=1e-9)
+    assert sv["lh"] > sv["la"]
+
+
+@pytest.mark.parametrize("n", [3, 8, 20])
+def test_season_venue_engine_matches_verifier(n):
+    from tools.oracle_verify import method as VM
+    from tools.oracle_verify.data import load_params
+    for ev in (_avg_venue_ev(n), _venue_ev(n, 2 * n, n, n, n, 2 * n)):
+        e = SF.fam_season_venue(ev, 1.35)
+        v = VM.build_families(ev, 1.35, load_params(), NOW.timestamp(), wiring=True)[0]["SeasonVenue"]
+        assert (e["lh"], e["la"], e["w"], e["n"]) == pytest.approx((v["lh"], v["la"], v["w"], v["n"]), abs=1e-12)
 
 
 def test_season_venue_counts_as_one_source_with_season():
@@ -222,10 +252,10 @@ def _shots_ev(gca_h=0.6, gca_a=2.4):
 
 def test_shots_proxy_uses_opponent_defence_and_home_advantage():
     # Equal SoT 4.0, conv 0.3, mu 1.35. raw_h = 4*0.3*(2.4/1.35)*1.08 = 2.304,
-    # raw_a = 4*0.3*(0.6/1.35)*0.93 = 0.496; shrink n=10, k=4 to 1.35:
-    # lh = (23.04+5.4)/14 = 2.031429, la = (4.96+5.4)/14 = 0.74.
+    # raw_a = 4*0.3*(0.6/1.35)*0.93 = 0.496; shrink n=10, k=4 to mu*hfa
+    # (1.458 / 1.2555): lh = (23.04+5.832)/14 = 2.062286, la = (4.96+5.022)/14 = 0.713.
     sp = SF.build_families(_shots_ev(), 1.35, NOW)[0][SF.SHOTS_PROXY]
-    assert sp["lh"] == pytest.approx(2.031429, abs=1e-6) and sp["la"] == pytest.approx(0.74, abs=1e-9)
+    assert sp["lh"] == pytest.approx(2.062286, abs=1e-6) and sp["la"] == pytest.approx(0.713, abs=1e-9)
     assert sp["w"] == FAM["shots_proxy_weight"] and sp["n"] == 10
 
 
@@ -234,6 +264,22 @@ def test_shots_proxy_is_asymmetric_on_equal_shots():
     assert sp["lh"] > 2 * sp["la"]
     flipped = SF.fam_shots_proxy(_shots_ev(gca_h=2.4, gca_a=0.6), 1.35)
     assert flipped["la"] > flipped["lh"] * 0.95      # the away side now faces the leaky defence
+
+
+def test_shots_proxy_keeps_home_advantage_for_average_sides():
+    # League-average sides: SoT 4.5 x conv 0.3 = 1.35 = mu, GCA = mu. raw_h =
+    # 1.35*1.08 = 1.458 and raw_a = 1.35*0.93 = 1.2555 already equal their
+    # mu*hfa priors, so the shrink (n = 5) leaves them unchanged (the old mu
+    # target squashed them to 1.4211 / 1.2896).
+    ev = _ev(league={"conversion": 0.3},
+             possessionValue={s: {"shots_on_target_avg": 4.5, "goals_conceded_avg": 1.35, "matches": 5}
+                              for s in ("home", "away")})
+    sp = SF.fam_shots_proxy(ev, 1.35)
+    assert sp["lh"] == pytest.approx(1.458, abs=1e-9) and sp["la"] == pytest.approx(1.2555, abs=1e-9)
+    from tools.oracle_verify import method as VM
+    from tools.oracle_verify.data import load_params
+    v = VM.build_families(ev, 1.35, load_params(), NOW.timestamp(), wiring=True)[0]["ShotsProxy"]
+    assert (sp["lh"], sp["la"]) == pytest.approx((v["lh"], v["la"]), abs=1e-12)
 
 
 def test_shots_proxy_not_applicable_without_league_conversion():
@@ -469,6 +515,20 @@ def test_soft_context_carries_the_fields_and_respects_the_cap():
     many = _rich_ev()
     many["stats"]["commentary"] = ["x" * 400] * 5
     assert len(json.dumps(AN.soft_context(many), separators=(",", ":"))) <= AN.CONTEXT_MAX_CHARS
+
+
+def test_soft_context_passes_availability_booleans_through():
+    # Audit 2026-10-18: both booleans were dropped (only {"missing": 2} came back).
+    ev = {"stats": {"availability": {"home": {"missing": 2, "confirmed_xi": True, "missing_top_scorer": False},
+                                     "away": {"confirmed_xi": False, "missing_top_scorer": True}}}}
+    ctx = AN.soft_context(ev)
+    assert ctx["availability"] == {"home": {"missing": 2, "confirmed_xi": True, "missing_top_scorer": False},
+                                   "away": {"confirmed_xi": False, "missing_top_scorer": True}}
+    blob = json.dumps(ctx, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    assert '"confirmed_xi":true' in blob and '"missing_top_scorer":false' in blob
+    assert len(blob) <= AN.CONTEXT_MAX_CHARS
+    pkt = AN.build_leg_packet({"eventId": "e1"}, {"type_key": "Over/Under Over 2.5"}, ev)
+    assert "context.availability.home.confirmed_xi" in AN.flatten_keys(pkt)
 
 
 def test_leg_prompt_contains_the_context_block():

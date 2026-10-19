@@ -118,8 +118,33 @@ def rank_key(r, c, P=None) -> tuple:
         dqv = 0.0
     g = c.get("edge_vote", c.get("edge", 0.0))
     pv = c.get("p_vote", c.get("p", 0.0))
-    return (-_tier_rank(c), -vg, -(vg / va), -g, -pv, -r.get("priority", 0),
+    # §23.15: an Under 3.5 / 4.5 leg ranks at gates.under_gap_max (g = cap,
+    # p_vote = fair + cap) when its gap exceeds the cap; no goal-rich priority.
+    if c.get("market_id") in SSel.UNDER_RANK_IDS:
+        cap = _under_gap_max(P)
+        if cap is not None and g is not None and g > cap and c.get("fair") is not None:
+            g = cap
+            pv = float(c["fair"]) + cap
+    return (-_tier_rank(c), -vg, -(vg / va), -g, -pv, -SSel.leg_priority(r, c),
             -dqv, str(r.get("eventId")), c.get("order", 0))
+
+
+_DEFAULT_P = None
+
+
+def _under_gap_max(P):
+    """gates.under_gap_max of ``P`` (the contract file when P is None), or None."""
+    global _DEFAULT_P
+    if P is None:
+        if _DEFAULT_P is None:
+            from .data import load_params
+            _DEFAULT_P = load_params()
+        P = _DEFAULT_P
+    v = (P.get("gates") or {}).get("under_gap_max")
+    try:
+        return None if v is None else float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def km_seven(c) -> tuple:

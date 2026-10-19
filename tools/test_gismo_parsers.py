@@ -409,6 +409,13 @@ class TestParseOverunder:
         assert out["home"]["ht_over05_pct"] == round(13 / 16, 3)
         assert out["home"]["ht_over15_pct"] == round(5 / 16, 3)
 
+    def test_half_time_keys_survive_empty_full_time_lines(self):
+        data = {"stats": {str(HOME_UID): {"team": {"_id": HOME_UID}, "matches": 16,
+                                          "total": {"ft": {}, "p1": {"0.5": {"over": 13, "under": 3}}}}}}
+        out = _parse_overunder(data, HOME_UID, AWAY_UID)
+        assert out["home"]["ht_over05_pct"] == round(13 / 16, 3)
+        assert "over05_pct" not in out["home"]
+
     def test_no_p1_block_contributes_no_ht_keys(self):
         # self.DATA has no `p1` — must not fabricate ht_over*_pct keys.
         out = _parse_overunder(self.DATA, HOME_UID, AWAY_UID)
@@ -1142,6 +1149,17 @@ class TestWs6D4LeagueBaselines:
         assert out["corners_avg"] == round(2 * tot / mm, 3)
         assert out["corners_avg"] > 9  # ~10.2 per match (both teams), not ~5.1 per team
 
+    # LIMITATION: the saved uniqueteamstats capture holds only 2 teams, so the
+    # league corners/cards/conversion checks here prove the formula and per-match
+    # doubling on that tiny sample, not league-wide behaviour. No data is invented.
+    def test_cards_avg_includes_yellow_red_cards(self):
+        uts = {"stats": {"uniqueteams": {
+            "1": {"yellow_cards": {"total": 20, "matches": 10},
+                  "red_cards": {"total": 1, "matches": 10},
+                  "yellowred_cards": {"total": 2, "matches": 10}}}}}
+        out = _parse_league_baselines(None, None, uts)
+        assert out["cards_avg"] == round(2 * (2.0 + 0.1 + 0.2), 3)
+
     def test_league_conversion_is_goals_per_shot_on_target(self):
         out = self._es()
         teams = _cap("stats_season_uniqueteamstats_145948.json")["stats"]["uniqueteams"]
@@ -1170,8 +1188,17 @@ class TestWs6D4LeagueBaselines:
 
     def test_btts_omitted_when_sample_cannot_be_aligned(self):
         ou, fx = _cap("stats_season_overunder_142776.json"), _cap("stats_season_fixtures_142776.json")
-        ou["league"]["totals"]["matches"] = 37  # no tournament has 37 finished matches
+        ou["league"]["totals"]["matches"] = 45  # no tournament is within tolerance of 45
         assert "btts_rate" not in _parse_league_baselines(ou, fx, None, None)
+
+    def test_btts_tolerates_a_small_results_lag(self):
+        # Finished groups are 56 / 24 / 36: a league block claiming 35 / 37 / 38 is
+        # a small results lag against the 36-match league phase -> btts_rate stays.
+        for want in (35, 37, 38):
+            ou, fx = _cap("stats_season_overunder_142776.json"), _cap("stats_season_fixtures_142776.json")
+            ou["league"]["totals"]["matches"] = want
+            out = _parse_league_baselines(ou, fx, None, None)
+            assert out["btts_rate"] == 0.528 and out["btts_matches"] == 36, want
 
     def test_unfinished_and_voided_matches_are_not_finished(self):
         base = {"result": {"home": 1, "away": 0}, "time": {"uts": 1_000}}
@@ -1192,6 +1219,18 @@ class TestWs6D5PossessionValue:
         assert abs(out["away"]["conversion"] - 0.1319) < 0.0005
         assert out["home"]["matches"] == 5 and out["away"]["matches"] == 6
         assert out["home"]["goals_scored_avg"] == 0.6 and out["away"]["clean_sheets"] == 2
+
+
+class TestWs6D5ZeroMatches:
+    def test_team_with_zero_matches_emits_no_goal_averages(self):
+        doc = _cap("stats_season_uniqueteamstats_145948.json")
+        entry = doc["stats"]["uniqueteams"][str(NEO_UID)]
+        entry["matches"]["total"] = 0
+        entry["goals_scored"]["average"] = 0.0
+        entry["goals_conceded"]["average"] = 0.0
+        out = _parse_possession_value(doc, NEO_ID, SAL_ID, NEO_UID, SAL_UID)
+        assert "goals_scored_avg" not in out["home"] and "goals_conceded_avg" not in out["home"]
+        assert "goals_scored_avg" in out["away"]
 
 
 class TestWs6D6Availability:
@@ -1231,13 +1270,35 @@ class TestWs6D6Availability:
         sq = _parse_match_squads(_cap("match_squads_74172968.json"))
         tg = {"home": {"top_scorer_name": "Lopes Cruz, Carlos Eduardo", "top_scorer_id": 2044853}}
         out = _parse_availability(inj, sq, {"home": aqs}, tg, FTC_UID, PLZ_UID)
-        # Real data: 8 of the usual XI start, so 3 usual starters are not in the XI.
-        assert out["home"]["missing_usual_starters"] == 3
-        assert out["home"]["keyPlayerPresent"] == 0
+        # Real data: 8 of the usual XI start, so 3 usual starters are not in the XI
+        # - but the injury feed lists none of them, so that is ROTATION, not
+        # "missing": no missing starters, and the top scorer starting keeps the
+        # key-player flag at 1.
+        xi, confirmed = set(aqs["starting_xi_ids"]), set(sq["home"]["player_ids"])
+        assert len(xi - confirmed) == 3
+        assert out["home"]["missing_usual_starters"] == 0
+        assert out["home"]["keyPlayerPresent"] == 1
         assert out["home"]["confirmed_xi"] is True and out["home"]["formation"] == "3-5-2"
         assert "missing_top_scorer" not in out["home"]  # the top scorer IS in the XI
         # Plzen: league list exists, no rows, no usual XI -> zero missing, flag 1.
         assert out["away"]["missing"] == 0 and out["away"]["keyPlayerPresent"] == 1
+
+    def test_only_injured_absent_starters_count_as_missing(self):
+        inj = _cap("stats_season_injuries_142776.json")
+        aqs = _parse_average_squad(_cap("stats_team_averagesquad_1925.json"))
+        sq = _parse_match_squads(_cap("match_squads_74172968.json"))
+        tg = {"home": {"top_scorer_name": "Lopes Cruz, Carlos Eduardo", "top_scorer_id": 2044853}}
+        rotated = sorted(set(aqs["starting_xi_ids"]) - set(sq["home"]["player_ids"]))
+        rows = []
+        for pid in rotated[:2]:  # two usual starters out injured AND absent from the XI
+            row = _json.loads(_json.dumps(inj[0]))
+            row["uniqueteam"]["_id"] = FTC_UID
+            row["player"]["_id"] = pid
+            row["status"]["missing"], row["status"]["doubtful"] = True, False
+            rows.append(row)
+        out = _parse_availability(inj + rows, sq, {"home": aqs}, tg, FTC_UID, PLZ_UID)
+        assert out["home"]["missing_usual_starters"] == 2  # the 3rd rotated starter is not counted
+        assert out["home"]["keyPlayerPresent"] == 0
 
     def test_formation_alone_never_sets_key_player_present(self):
         aqs = _parse_average_squad(_cap("stats_team_averagesquad_1925.json"))
@@ -1280,6 +1341,15 @@ class TestWs6D7NextMatch:
         # Unknown own tournament id -> the key is not written at all.
         unk = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, None, FTC_MATCH, {"home": (nx, FTC_UID)})
         assert "rotation_risk" not in unk["home"]
+
+    def test_unsorted_next_list_uses_the_earliest_future_match(self):
+        fx, nx = self._args()
+        ko = nx["matches"][0]["time"]["uts"] - 2 * 86400
+        shuffled = {**nx, "matches": list(reversed(nx["matches"]))}
+        base = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, 151681, FTC_MATCH, {"home": (nx, FTC_UID)})
+        out = _parse_rest_congestion(fx, FTC_ID, PLZ_ID, ko, 151681, FTC_MATCH, {"home": (shuffled, FTC_UID)})
+        assert out["home"]["next_days"] == base["home"]["next_days"] == 2.0
+        assert out["home"]["next_opponent"] == base["home"]["next_opponent"]
 
     def test_far_next_match_is_not_rotation(self):
         fx, nx = self._args()

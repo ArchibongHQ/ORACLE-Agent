@@ -74,3 +74,15 @@ def test_build_slip_honours_an_explicit_usage_map():
     usage = {"e1": 2}
     assert len(DS.build_slip("TOP39", records, "2026-10-19", usage=usage, cap=3)) == 1
     assert usage == {"e1": 3}
+
+
+def test_audit_counts_slips_not_legs_per_fixture():
+    # SPECIALS may hold 2 legs of one fixture: e1 sits in 3 slips (4 legs) -> no violation.
+    from tools.oracle_engine.directive_audit import fixture_cap_audit
+    slips = {"TOP39": [{"eventId": "e1"}], "GOALS_ONLY": [{"eventId": "e1"}],
+             "SPECIALS": [{"eventId": "e1"}, {"eventId": "e1"}, {"eventId": "e2"}]}
+    out = fixture_cap_audit(slips, 3)
+    assert out == dict(cap=3, max=3, violations=[])
+    slips["BTTS_GG"] = [{"eventId": "e1"}]
+    out = fixture_cap_audit(slips, 3)
+    assert out["max"] == 4 and out["violations"] == [dict(eventId="e1", slips=4)]

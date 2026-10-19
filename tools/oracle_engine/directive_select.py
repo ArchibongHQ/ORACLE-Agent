@@ -39,6 +39,7 @@ from . import market_scorer as MS
 from . import corners_slip as CS
 from . import count_slip as _COUNTS
 from . import directive_slips as DS
+from . import ev_gate_flip as EF
 from . import market_promotion as MP
 from . import selection_score as SS
 from . import slate_calibration as SC
@@ -199,6 +200,9 @@ def _profile_cfg(profile: str) -> dict:
         ev_gate_source=None if ref else str(_BENTER.get("ev_gate_source") or "c"),
         # §23.11 D2: "auto" reads c only once the owner has approved the flip.
         ev_gate_flip_approved=(not ref) and bool(_BENTER.get("ev_gate_flip_approved")),
+        # §23.14a (2026-10-18): automatic evidence-based flip + emergency override (live only).
+        ev_gate_flip_mode="off" if ref else str(_BENTER.get("ev_gate_flip_mode") or "auto"),
+        ev_gate_flip_auto=None if ref else _BENTER.get("ev_gate_flip_auto"),
         # §17 switches: p_val shrunk toward the market, class A for AH rungs,
         # the §17.3 slip caps + slips_meta (normative only; reference unchanged).
         shrink=not ref or bool(_REF["shrink_to_market"]),
@@ -478,6 +482,10 @@ def _tier_rank_of(c: dict) -> int:
     return 2 if is_strong(c) else (1 if is_supported(c) else 0)
 
 
+#: §23.15: the Under ids whose rank key drops the goal-rich bonus and caps g.
+_UNDER_RANK_IDS = frozenset(("ou_u35", "ou_u45"))
+
+
 def rank_R(rec: dict, c: dict, idx: int = 0) -> tuple:
     """§23 (2026-10-15.1, §7.3, A3) the single ascending rank key for the
     within-fixture choice, the board and every slip::
@@ -486,6 +494,12 @@ def rank_R(rec: dict, c: dict, idx: int = 0) -> tuple:
              -priority, -DQ, eventId, canonical_index)
 
     Odds appear in no live key.
+
+    §23.15 (2026-10-19.2), Under 3.5 / Under 4.5 only (``_UNDER_RANK_IDS``):
+    a goal-rich fixture gives the leg no extra priority, and when the vote gap
+    ``g`` exceeds ``gates.under_gap_max`` the leg ranks at the cap: ``g`` is
+    replaced by the cap and ``p_vote`` by the market-anchored ``fair + cap``,
+    so a big disagreement with the market is not rewarded.
     """
     rec = rec or {}
     gg = c.get("green_groups") or []
@@ -493,7 +507,13 @@ def rank_R(rec: dict, c: dict, idx: int = 0) -> tuple:
     g = c.get("edge_vote", c.get("edge"))
     pv = c.get("p_vote", c.get("p"))
     lab = rec.get("labels") or {}
-    prio = 2 if lab.get("goal_rich") else (1 if lab.get("senior", True) and not lab.get("thin") else 0)
+    under = c.get("market_id") in _UNDER_RANK_IDS
+    prio = 2 if (lab.get("goal_rich") and not under) else (
+        1 if lab.get("senior", True) and not lab.get("thin") else 0)
+    cap = _G.get("under_gap_max") if under else None
+    if cap is not None and g is not None and g > float(cap) and c.get("fair") is not None:
+        g = float(cap)
+        pv = float(c["fair"]) + g
     dq = rec.get("dq")
     dq_score = dq.get("score") if isinstance(dq, dict) else dq
     try:
@@ -1410,19 +1430,30 @@ def _entity_mismatch(ev: dict, rule: str | None = None) -> bool:
     return any(SF.real_entity_mismatch(ev.get(s), (prof.get(s) or {}).get("name")) for s in sides)
 
 
-def ev_gate_source_used(cfg: dict, benter: dict | None) -> str | None:
-    """§23.10 (D3 amended): ``"p_vote"`` / ``"c"`` for the EV pick gate. ``auto`` = c only
-    once the Benter calibration is fitted (``benter.source == "outcomes"``, i.e.
-    n >= outcomes_min_n) **and** the owner has approved the flip
-    (``benter.ev_gate_flip_approved``, §23.11 D2), else p_vote. None when no EV gate
-    (reference profile)."""
+def ev_gate_decision(cfg: dict, benter: dict | None,
+                     state: dict | None = None) -> tuple[str | None, list[str]]:
+    """§23.10 (D3 amended) + §23.14a: ``(source, reasons)`` for the EV pick gate.
+    ``auto`` = c only once the Benter calibration is fitted (``benter.source ==
+    "outcomes"``, i.e. n >= outcomes_min_n) **and** the flip is approved - by the
+    stamped ``method_state.ev_gate_flip`` evidence (``ev_gate_flip.decide``), or by
+    the manual override (``ev_gate_flip_mode = on`` / legacy
+    ``ev_gate_flip_approved``); ``ev_gate_flip_mode = off`` forces p_vote. None when
+    no EV gate (reference profile)."""
     src = cfg.get("ev_gate_source")
     if src is None or not cfg.get("ev_gate"):
-        return None
+        return None, []
     if src == "auto":
         fitted = (benter or {}).get("source") == "outcomes"
-        return "c" if fitted and cfg.get("ev_gate_flip_approved") else "p_vote"
-    return "p_vote" if src == "p_vote" else "c"
+        return EF.decide(dict(ev_gate_flip_mode=cfg.get("ev_gate_flip_mode"),
+                              ev_gate_flip_approved=bool(cfg.get("ev_gate_flip_approved")),
+                              ev_gate_flip_auto=cfg.get("ev_gate_flip_auto"),
+                              outcomes_min_n=_BENTER["outcomes_min_n"]), fitted, state)
+    return ("p_vote" if src == "p_vote" else "c"), [f"benter.ev_gate_source = {src}"]
+
+
+def ev_gate_source_used(cfg: dict, benter: dict | None, state: dict | None = None) -> str | None:
+    """The source half of ``ev_gate_decision``."""
+    return ev_gate_decision(cfg, benter, state)[0]
 
 
 def _ev_pick(c: dict, source: str | None) -> None:
@@ -1470,7 +1501,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         state, state_sha = method_state, method_state_sha256
     # §23.14 WS10: the auto-flip reads method_state.selection_backtest. The
     # reference profile keeps the pre-plan behaviour and never binds it.
-    SS.configure(None if cfg["reference"] else state)
+    SS.configure(None if cfg["reference"] else state, benter_params(state) if cfg["benter"] else None)
     MP.configure(None if cfg["reference"] else state, _P)   # §23.13 auto-promotion overlay
     display_only = set(cfg["display_only"])
     if not cfg["reference"] and h2h_dropped(state):
@@ -1668,7 +1699,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     recal = (SC.fit_recalibration(all_cands, state, interim="identity" if cfg["identity_votes"] else "slate")
              if cfg["recal"] == "logit" else None)
     benter = benter_params(state) if cfg["benter"] else None
-    ev_src = ev_gate_source_used(cfg, benter)        # §23.10 (D3 amended)
+    ev_src, ev_why = ev_gate_decision(cfg, benter, state)   # §23.10 (D3 amended) + §23.14a
     shrink = shrink_weights(state) if cfg["shrink"] else None
     # §18.1 slip-pool-only candidates: a type is selectable when the whole scored
     # set (single-pick pool + slip pool) holds >= debias_min_n of it.
@@ -1880,6 +1911,20 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         # §23 (E7): SOP screens that raised (pass-through, counted per run).
         census["sop_errors"] = sum(1 for rec in records for c in rec.get("_cands") or []
                                    if c.get("sop_error"))
+        # §23.15: the Under 3.5 / 4.5 low-scoring-environment screen (LOW_ENV).
+        _ue = dict(checked=0, failed=0, failed_fair=0, failed_season=0, failed_recent5=0)
+        for rec in records:
+            for c in rec.get("_cands") or []:
+                info = (c.get("sop_detail") or {}).get("LOW_ENV")
+                if not isinstance(info, dict):
+                    continue
+                why = info.get("failed_on") or []
+                _ue["checked"] += 1
+                _ue["failed"] += int(bool(why))
+                _ue["failed_fair"] += int("fair" in why)
+                _ue["failed_season"] += int("Season" in why)
+                _ue["failed_recent5"] += int("Recent5" in why)
+        census["under_env"] = _ue
         # §23.12 (WS8): fixtures per consumer that received data (counts; detail per record).
         reach: dict[str, int] = {}
         for rec, _, _ in pre:
@@ -1905,6 +1950,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         census["ev_gate_killed_candidates"] = ev_cands
         census["ev_gate_killed_fixtures"] = ev_fx
         census["ev_gate_source_used"] = ev_src
+        census["ev_gate_source_reasons"] = list(ev_why)    # §23.14a: why that source is live
         census["data_hygiene"] = dict(recent_max_age_days=cfg["recent_max_age"],
                                       recent_rows_dropped_age=hygiene["recent_rows_dropped_age"],
                                       recent_undated=hygiene["recent_undated"],
@@ -2022,7 +2068,8 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                              supported_min_green=_G.get("supported_min_green"),
                              recent_max_age_days=cfg["recent_max_age"], block_entity_mismatch=cfg["block_entity"],
                              entity_mismatch_rule=cfg["entity_rule"], ev_gate_source=cfg["ev_gate_source"],
-                             ev_gate_source_used=ev_src)
+                             ev_gate_source_used=ev_src, ev_gate_source_reasons=list(ev_why),
+                             ev_gate_flip_mode=cfg["ev_gate_flip_mode"])
         out["method"].update(identity_votes=cfg["identity_votes"], ev_gate_picks=cfg["ev_gate_picks"],
                              strength_gap=cfg["strength_gap"], odds_floor_goalrich_over=cfg["odds_floor_goalrich_over"],
                              km_lowest_odds=cfg["km_lowest_odds"], kf_market_chance=cfg["kf_market_chance"],

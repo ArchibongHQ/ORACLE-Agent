@@ -79,7 +79,9 @@ def count_lambda(for_side, against_opp, league_mean, n) -> float:
     return shrink(raw, n, mu)
 
 
-def cards_lambda(P, team_for, opp_against, league_mean, n, referee_rate=None, referee_n: int = 0) -> float:
+def cards_lambda(P, team_for, opp_against, league_mean, n, referee_rate=None, referee_n: int = 0,
+                 half: bool = False) -> float:
+    """Referee blend; ``half`` = 1H cards (full-match referee rate /4, not /2)."""
     base = count_lambda(team_for, opp_against, league_mean, n)
     try:
         w = float(((P or {}).get("specials") or {}).get("cards_referee_weight", 0.35))
@@ -96,7 +98,7 @@ def cards_lambda(P, team_for, opp_against, league_mean, n, referee_rate=None, re
     if referee_rate is None or rn < need:
         return base
     try:
-        rr = float(referee_rate) / 2.0
+        rr = float(referee_rate) / (4.0 if half else 2.0)
     except (TypeError, ValueError):
         return base
     return (1 - w) * base + w * rr

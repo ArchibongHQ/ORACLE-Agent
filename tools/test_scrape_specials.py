@@ -97,3 +97,157 @@ def test_builder_caps_at_ten_and_skips_bad():
     assert out["n"] == 10
     assert SF._build_specials_recent(_lastx(), fetch=lambda _: None) is None
     assert SF._build_specials_recent({}, fetch=docs.get) is None
+
+
+# ── cost bounds (audit P1): attempt cap + per-run uncached-fetch budget ───────
+
+def _lastx_n(n, base=3000):
+    return {"team": {"_id": 1, "uid": 11},
+            "matches": [{"_id": base + i, "teams": {"home": {"_id": 1}, "away": {"_id": 2}}}
+                        for i in range(n)]}
+
+
+def test_empty_match_details_never_fan_out_past_ten_attempts():
+    calls = []
+
+    def empty(mid):
+        calls.append(mid)
+        return None
+
+    assert SF._build_specials_recent(_lastx_n(30), fetch=empty) is None
+    assert calls == [str(3000 + i) for i in range(10)]  # the 10 most recent only
+
+
+def _budget_env(monkeypatch, tmp_path, budget):
+    monkeypatch.setattr(SF, "_MATCH_DETAILS_DIR", tmp_path)
+    monkeypatch.setattr(SF, "_SPECIALS_FETCHES", 0)
+    monkeypatch.setattr(SF.time, "sleep", lambda _s: None)
+    monkeypatch.setenv("ORACLE_SPECIALS_FETCH_BUDGET", str(budget))
+    fetched = []
+
+    def fake_gismo(q):
+        fetched.append(q)
+        return _doc()
+
+    monkeypatch.setattr(SF, "_gismo_doc", fake_gismo)
+    return fetched
+
+
+def test_uncached_fetch_budget_caps_network_calls(monkeypatch, tmp_path):
+    fetched = _budget_env(monkeypatch, tmp_path, 4)
+    out = SF._build_specials_recent(_lastx_n(10, 4000))
+    assert len(fetched) == 4 and out["n"] == 4
+    # Budget spent: further uncached matches are skipped, no network call.
+    assert SF._build_specials_recent(_lastx_n(10, 5000)) is None
+    assert len(fetched) == 4
+
+
+def test_cached_reads_never_spend_the_budget(monkeypatch, tmp_path):
+    fetched = _budget_env(monkeypatch, tmp_path, 3)
+    SF._build_specials_recent(_lastx_n(3, 6000))  # spends the whole budget of 3
+    assert len(fetched) == 3
+    out = SF._build_specials_recent(_lastx_n(3, 6000))  # all cached now
+    assert len(fetched) == 3 and out["n"] == 3
+
+
+def test_zero_budget_is_unbounded(monkeypatch, tmp_path):
+    fetched = _budget_env(monkeypatch, tmp_path, 0)
+    SF._build_specials_recent(_lastx_n(10, 7000))
+    assert len(fetched) == 10 and SF._specials_fetch_budget() == float("inf")
+
+
+def test_empty_doc_is_not_cached_and_tmp_names_are_unique(monkeypatch, tmp_path):
+    monkeypatch.setattr(SF, "_MATCH_DETAILS_DIR", tmp_path)
+    monkeypatch.setattr(SF.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(SF, "_gismo_doc", lambda q: {})
+    assert SF._fetch_match_details("8001") is None
+    assert not list(tmp_path.iterdir())  # nothing cached for an empty/unparseable doc
+    monkeypatch.setattr(SF, "_gismo_doc", lambda q: {"_doc": "exception"})
+    assert SF._fetch_match_details("8001") is None and not list(tmp_path.iterdir())
+    monkeypatch.setattr(SF, "_gismo_doc", lambda q: _doc())
+    assert SF._fetch_match_details("8001") is not None
+    assert [p.name for p in tmp_path.iterdir()] == ["8001.json"]  # tmp renamed away
+    names = []
+    real_replace = SF.os.replace
+    monkeypatch.setattr(SF.os, "replace", lambda a, b: (names.append(Path(a).name), real_replace(a, b)))
+    SF._write_match_details_cache("8002", _doc())
+    SF._write_match_details_cache("8002", _doc())
+    assert len(names) == 2 and names[0] != names[1]
+
+
+import pytest
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "TODO: no real captured match_details sample with a half split exists in the repo "
+    "(tools/fixtures/gismo has none), so the real shape of first-half values is unknown "
+    "and corners_1h / cards_1h are never produced from the real feed; 1H corner/card "
+    "markets stay unsettleable. Capture one live match_details doc, save it under "
+    "tools/fixtures/gismo/, then parse it and drop this xfail. Do NOT invent a shape."))
+def test_real_feed_first_half_counts_todo():
+    real = {"values": {"124": {"name": "Corner kicks", "value": {"home": 5, "away": 6}}}}
+    c = SF._parse_match_details_counts(real)
+    assert c and "corners_1h" in c
+
+
+def test_real_shape_uncovered_match_zeros_are_dropped_not_kept():
+    """Audit 2026-10-18: Sportradar serves zeros for matches it does not cover.
+
+    A (0, 0) corners / fouls / shots / shots-on-target pair never happens in a covered
+    match, so it must be dropped (not averaged into specialsRecent or graded as a real
+    0). An all-zero document is 'not covered' and returns None. Cards and offsides can
+    legitimately be 0-0 and are kept when the rest of the document is real.
+    """
+    uncovered = {"values": {
+        "124": {"name": "Corner kicks", "value": {"home": 0, "away": 0}},
+        "40": {"name": "Yellow cards", "value": {"home": 0, "away": 0}},
+        "50": {"name": "Red cards", "value": {"home": 0, "away": 0}},
+        "123": {"name": "Offsides", "value": {"home": 0, "away": 0}},
+        "129": {"name": "Fouls", "value": {"home": 0, "away": 0}},
+        "125": {"name": "Shots on target", "value": {"home": 0, "away": 0}},
+    }}
+    assert SF._parse_match_details_counts(uncovered) is None
+
+    partly = {"values": {
+        "124": {"name": "Corner kicks", "value": {"home": 0, "away": 0}},
+        "40": {"name": "Yellow cards", "value": {"home": 2, "away": 1}},
+        "50": {"name": "Red cards", "value": {"home": 0, "away": 0}},
+        "123": {"name": "Offsides", "value": {"home": 0, "away": 0}},
+        "129": {"name": "Fouls", "value": {"home": 11, "away": 9}},
+    }}
+    c = SF._parse_match_details_counts(partly)
+    assert "corners" not in c            # 0-0 corners is a coverage artefact
+    assert c["fouls"] == (11, 9)
+    assert c["offsides"] == (0, 0)       # plausible in a covered match: kept
+    assert c["cards"] == (2, 1)
+
+
+def test_second_yellow_is_one_yellow_plus_one_red_and_35_points():
+    """[2026-10-18 decision] Real numbers of sr:match 66887092 (Paranaense):
+    match_timeline shows away yellows Pereira 22', Piquerez 35' and Pereira's
+    yellow/red 43'; match_details reports type 40 = 2 (the 2nd yellow is NOT in
+    it), 45 = 1, 50 = 0. Parsed: away yellow 2, away red 1 (the yellow/red is a
+    dismissal), away cards 3, so booking points 2*10 + 1*25 = 45 = Piquerez 10 +
+    Pereira 35 (capped at 35 per player, never 10 + 10 + 25 = 45 for him alone)."""
+    real = {"values": {
+        "40": {"name": "Yellow cards", "value": {"home": 2, "away": 2}},
+        "45": {"name": "Yellow/red cards", "value": {"home": 0, "away": 1}},
+        "50": {"name": "Red cards", "value": {"home": 0, "away": 0}},
+    }}
+    c = SF._parse_match_details_counts(real)
+    assert c["yellow"] == (2, 2)
+    assert c["red"] == (0, 1)
+    assert c["cards"] == (2, 3)
+    pts = tuple(10 * y + 25 * r for y, r in zip(c["yellow"], c["red"]))
+    assert pts == (20, 45)
+
+
+def test_straight_red_and_yellow_red_both_count_as_red():
+    real = {"values": {
+        "40": {"name": "Yellow cards", "value": {"home": 1, "away": 0}},
+        "45": {"name": "Yellow/red cards", "value": {"home": 1, "away": 0}},
+        "50": {"name": "Red cards", "value": {"home": 1, "away": 1}},
+    }}
+    c = SF._parse_match_details_counts(real)
+    assert c["red"] == (2, 1)
+    assert c["cards"] == (3, 1)

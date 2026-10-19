@@ -39,6 +39,9 @@ GAME_STATE = "GAME_STATE"
 EMPIRICAL = "EMPIRICAL"
 # §23.13 WS9-D: the specials short-data gate (not a fail, a pass-through).
 SPECIALS_SHORT = "SPECIALS_SHORT"
+# §23.15 (2026-10-19.2): Under 3.5 / 4.5 need a low-scoring environment.
+LOW_ENV = "LOW_ENV"
+UNDER_ENV_IDS = ("ou_u35", "ou_u45")
 
 
 def _sop() -> dict:
@@ -309,6 +312,58 @@ def _rule_under(ev: dict) -> str:
     return "fail" if gap > cfg["slump_gap"] else "pass"
 
 
+def _under_env_cfg() -> tuple[bool, dict, dict]:
+    """§23.15 ``(enabled, fair_min, family_total_max)`` from ``sop.under_env``."""
+    cfg = _sop().get("under_env") or {}
+    if not isinstance(cfg, dict):
+        return False, {}, {}
+    fmin = cfg.get("fair_min") if isinstance(cfg.get("fair_min"), dict) else {}
+    tmax = cfg.get("family_total_max") if isinstance(cfg.get("family_total_max"), dict) else {}
+    return bool(cfg.get("enabled", False)), fmin, tmax
+
+
+def family_total(families: dict | None, name: str) -> float | None:
+    """Expected match total ``lh + la`` of one built family, or None when absent."""
+    f = (families or {}).get(name)
+    if not isinstance(f, dict):
+        return None
+    lh, la = num(f.get("lh")), num(f.get("la"))
+    return None if lh is None or la is None else lh + la
+
+
+def _rule_under_env(c: dict, families: dict | None) -> tuple[str, dict | None]:
+    """``ou_u35`` / ``ou_u45`` (§23.15): the game must look low-scoring.
+
+    Fail when the market's de-vigged fair for the leg is below
+    ``sop.under_env.fair_min[id]`` (the bookmaker does not see a low-scoring
+    game), OR when the Season or the Recent5 family's expected total
+    (``lh + la``) is above ``sop.under_env.family_total_max[id]``, OR when either
+    family is missing (no evidence of a low-scoring game = no Under). Boundaries
+    pass. na when the switch is off, the id has no threshold, or the caller
+    passed no family view at all (``families is None``: direct unit callers; the
+    live scorer always passes the fixture's families). Not gated on short data."""
+    mid = (c or {}).get("market_id")
+    enabled, fmin, tmax = _under_env_cfg()
+    if not enabled or mid not in UNDER_ENV_IDS or mid not in fmin or mid not in tmax or families is None:
+        return "na", None
+    try:
+        f_min, t_max = float(fmin[mid]), float(tmax[mid])
+    except (TypeError, ValueError):
+        return "na", None
+    fair = num((c or {}).get("fair"))
+    s_tot, r_tot = family_total(families, "Season"), family_total(families, "Recent5")
+    why = []
+    if fair is None or fair < f_min:
+        why.append("fair")
+    if s_tot is None or s_tot > t_max:
+        why.append("Season")
+    if r_tot is None or r_tot > t_max:
+        why.append("Recent5")
+    info = {"fair": fair, "fair_min": f_min, "season_total": s_tot, "recent5_total": r_tot,
+            "family_total_max": t_max, "failed_on": why}
+    return ("fail" if why else "pass"), info
+
+
 def _rule_team_over05(ev: dict, market_id: str) -> str:
     """``tth_o05`` / ``tta_o05``: backed scored ≥4/5 AND opp clean ≤2/5.
 
@@ -445,6 +500,40 @@ def _rule_btts(ev: dict) -> str:
         if sr < smin or cr < cmin:
             return "fail"
     return "pass"
+
+
+def _rule_btts_no(ev: dict) -> str:
+    """``btts_no``: the mirror image of ``_rule_btts`` (audit 2026-10-18).
+
+    The docs (§23.6 / §23.13 WS9-D) define no separate BTTS-No bar, so this is
+    the exact complement of the Yes screen with every rate replaced by
+    ``1 - rate`` and the Yes bars kept: BTTS-No wins when EITHER side blanks,
+    and a side blanks on evidence that it fails to score (``1 - scored_rate``
+    >= ``scored_rate_min``) AND its opponent keeps clean sheets
+    (``1 - conceded_rate`` >= ``conceded_rate_min``). Pass when either blank
+    route clears both bars, fail otherwise; na on short data. No season pooling
+    (§23.12 E2 pools the season block into BTTS-Yes and team Over 0.5 only);
+    the verifier mirror is ``tools/oracle_verify/sop.py``."""
+    if _short(ev):
+        return "na"
+    cfg = (_sop().get("btts") or {})
+    try:
+        smin = float(cfg.get("scored_rate_min", 0.6))
+    except (TypeError, ValueError):
+        smin = 0.6
+    try:
+        cmin = float(cfg.get("conceded_rate_min", 0.6))
+    except (TypeError, ValueError):
+        cmin = 0.6
+    rh, ra = _home_away(ev)
+    if not rh or not ra:
+        return "na"
+    sh, sa, ch, ca = _scored_rate(rh), _scored_rate(ra), _concede_rate(rh), _concede_rate(ra)
+    if None in (sh, sa, ch, ca):
+        return "na"
+    home_blanks = (1 - sh) >= smin and (1 - ca) >= cmin
+    away_blanks = (1 - sa) >= smin and (1 - ch) >= cmin
+    return "pass" if (home_blanks or away_blanks) else "fail"
 
 
 # ── empirical rule ────────────────────────────────────────────────────────────
@@ -742,7 +831,8 @@ def _rule_results_game_state(ev: dict, fairs: dict | None) -> str:
 
 # ── entry point ───────────────────────────────────────────────────────────────
 
-def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
+def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None,
+           families: dict | None = None) -> dict:
     """``{"ok", "reasons", "detail"}`` for one live goal/BTTS candidate.
 
     Each applicable rule returns pass | fail | na; na passes through.
@@ -750,6 +840,8 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
     lives in ``corners_slip.score_corners`` as ``game_state_ok``).
     Unknown ids pass through. ``now`` = the run clock (datetime / UNIX ts /
     None = wall clock) anchoring the H2H window of the empirical rule.
+    ``families`` = the fixture's built (calibrated) families ``{name: {lh, la,
+    ...}}``, read by the §23.15 ``LOW_ENV`` Under rule (None = not supplied).
     """
     mid = (c or {}).get("market_id") or ""
     try:
@@ -775,6 +867,8 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
         _apply(_rule_match_over(ev), CONSISTENCY)
     elif mid in ("ou_u35", "ou_u45"):
         _apply(_rule_under(ev), SLUMP)
+        _v, _info = _rule_under_env(c or {}, families)    # §23.15 low-scoring environment
+        _apply(_v, LOW_ENV, _info)
         if conditions_under_vote(ev):          # §23.12 (E9) supporting vote, shown
             detail["conditions_under_vote"] = True
     elif mid in ("tth_o05", "tta_o05"):
@@ -794,11 +888,11 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
         else:
             _apply(_rule_match_over(ev), CONSISTENCY)
     elif mid in ("btts_no", "cs_h", "cs_a", "wtn_h", "wtn_a"):
-        # §23.13 WS9-D defence: the BTTS form screen for BTTS-No, the
-        # match-over consistency for CS/WTN (a favourite that ships goals
-        # cannot keep a clean sheet).
+        # §23.13 WS9-D defence: the mirrored BTTS form screen for BTTS-No
+        # (``_rule_btts_no``), the match-over consistency for CS/WTN (a
+        # favourite that ships goals cannot keep a clean sheet).
         if mid == "btts_no":
-            _apply(_rule_btts(ev), BTTS_FORM)
+            _apply(_rule_btts_no(ev), BTTS_FORM)
         else:
             _apply(_rule_match_over(ev), CONSISTENCY)
     elif mid in ("x12_h", "x12_a", "dnb_h", "dnb_a", "dc_1x", "dc_x2", "dc_12") or mid.startswith("ah_"):
@@ -825,4 +919,4 @@ def screen(c: dict, ev: dict, fairs: dict | None, now: Any = None) -> dict:
 
 __all__ = ["screen", "empirical_counts", "LOW_SCORING", "CONSISTENCY", "SLUMP",
            "TEAM_BLANKS", "AWAY_FORM", "ROUTE_WEAK", "BTTS_FORM", "GAME_STATE",
-           "EMPIRICAL", "SPECIALS_SHORT", "specials_ready"]
+           "EMPIRICAL", "SPECIALS_SHORT", "specials_ready", "LOW_ENV", "UNDER_ENV_IDS", "family_total"]

@@ -103,7 +103,7 @@ def corner_groups(ev, P) -> dict:
             lh, la, w, shr = clamp(ch), clamp(ca), S["season_weight"], False
         elif n >= S["season_shrink_min_played"]:
             lg = league_corners_avg(ev)                         # §23.12 (E4) shrink target
-            mu = (lg if lg is not None else CORNER_MU) / 2      # per-team league mean
+            mu = (lg if lg is not None and lg > 0 else CORNER_MU) / 2   # per-team mean; lg <= 0 = missing
             lh, la = clamp(mt.shrink(ch, ph, mu, SMALL_SAMPLE_K)), clamp(mt.shrink(ca, pa, mu, SMALL_SAMPLE_K))
             w, shr = S["season_weight"] * n / ms, True
         else:

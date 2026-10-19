@@ -266,7 +266,13 @@ FACT_MAX_CHARS = 110
 
 
 def _side_vals(blk: Any, keys: tuple[str, ...], num_only: bool = True) -> dict:
-    """``{side: {key: value}}`` for both sides of a per-side block (absent -> omitted)."""
+    """``{side: {key: value}}`` for both sides of a per-side block (absent -> omitted).
+
+    With ``num_only=False`` a real boolean passes through as ``True``/``False``
+    (compact JSON ``true``/``false``): ``availability.confirmed_xi`` and
+    ``missing_top_scorer`` are ledgered to the analyst and were silently dropped
+    (audit 2026-10-18). The ``CONTEXT_MAX_CHARS`` cap still holds by
+    construction (``soft_context`` drops any item that would exceed it)."""
     out: dict = {}
     if not isinstance(blk, dict):
         return out
@@ -279,7 +285,7 @@ def _side_vals(blk: Any, keys: tuple[str, ...], num_only: bool = True) -> dict:
             v = row.get(k)
             if num_only:
                 v = _num(v)
-            elif not isinstance(v, (str, int, float)) or isinstance(v, bool):
+            elif not isinstance(v, (str, int, float)):     # bool is an int: kept
                 v = None
             if v is not None:
                 vals[k] = v
@@ -365,7 +371,8 @@ def soft_context(ev: dict) -> dict:
                                              num_only=False)))
     lg = st.get("league") if isinstance(st.get("league"), dict) else {}
     # btts_matches is the sample behind btts_rate (a rate over 8 matches is not a rate over 200).
-    items.append(("league", {k: _num(lg.get(k)) for k in ("cards_avg", "btts_rate", "btts_matches")
+    items.append(("league", {k: _num(lg.get(k)) for k in ("cards_avg", "btts_rate", "btts_matches",
+                                                     "goals_p1_avg", "goals_p2_avg")
                              if _num(lg.get(k)) is not None}))
     facts = st.get("commentary")
     if isinstance(facts, list):

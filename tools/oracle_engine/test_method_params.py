@@ -28,7 +28,15 @@ def _get(path: str):
 
 
 APPROVED = {
-    "METHOD_VERSION": "2026-10-19.1",
+    "METHOD_VERSION": "2026-10-19.2",
+    # §23.15 (2026-10-19.2): Under 3.5 / 4.5 LOW_ENV screen + rank gap cap
+    # (8 days of evidence; re-check after >= 150 more settled Under legs).
+    "sop.under_env.enabled": True,
+    "sop.under_env.fair_min.ou_u35": 0.69,
+    "sop.under_env.fair_min.ou_u45": 0.76,
+    "sop.under_env.family_total_max.ou_u35": 2.6,
+    "sop.under_env.family_total_max.ou_u45": 3.0,
+    "gates.under_gap_max": 0.10,
     # §23.14 (2026-10-19.1, PR E WS10): the two-objective selection score and
     # the fixture exposure cap.
     "selection.mode": "shadow",
@@ -146,6 +154,18 @@ APPROVED = {
     "benter.ev_gate_source": "auto",
     # §23.11 (2026-10-16.1): the p_vote -> c flip needs owner approval.
     "benter.ev_gate_flip_approved": False,
+    # §23.14a (2026-10-18): the flip is automatic (evidence block), with an emergency override.
+    "benter.ev_gate_flip_mode": "auto",
+    "benter.ev_gate_flip_auto.enabled": True,
+    "benter.ev_gate_flip_auto.eval_fraction": 0.3,
+    "benter.ev_gate_flip_auto.min_eval_rows": 1000,
+    "benter.ev_gate_flip_auto.min_eval_picks": 30,
+    "benter.ev_gate_flip_auto.min_logloss_gain": 0.002,
+    "benter.ev_gate_flip_auto.min_pass_fraction": 0.35,
+    "benter.ev_gate_flip_auto.min_roi_delta": -0.02,
+    "benter.ev_gate_flip_auto.hysteresis.logloss_gain": 0.002,
+    "benter.ev_gate_flip_auto.hysteresis.pass_fraction": 0.1,
+    "benter.ev_gate_flip_auto.hysteresis.roi_delta": 0.03,
     "minimums.recent_records_min": 4,
     "kickoff.analysis_min_minutes": 25,
     "kickoff.booking_min_minutes": 10,
@@ -168,7 +188,142 @@ APPROVED = {
     "specials.cards_referee_weight": 0.35,
     "specials.cards_referee_min_matches": 8,
     "specials.min_matches": 5,
+    # [2026-10-18 audit] the leaves of the dict-typed keys `specials.phi_default`
+    # and `selection.quality` (REQUIRED_PATHS only checks that the dicts exist).
+    "specials.phi_default.cards": 1.3,
+    "specials.phi_default.fouls": 1.15,
+    "specials.phi_default.offsides": 1.25,
+    "specials.phi_default.shots": 1.1,
+    "specials.phi_default.sot": 1.1,
+    "selection.quality.SeasonTable": 1.0,
+    "selection.quality.Season": 1.0,
+    "selection.quality.SeasonVenue": 1.0,
+    "selection.quality.Recent5": 0.8,
+    "selection.quality.Recent10": 0.8,
+    "selection.quality.xG": 1.0,
+    "selection.quality.xG(real)": 1.0,
+    "selection.quality.ShotsProxy": 0.6,
+    "selection.quality.H2H": 0.5,
+    "selection.quality.Table": 0.5,
+    "selection.quality.specialsRecent": 0.8,
+    "selection.quality.Context": 0.0,
 }
+
+#: [2026-10-18 audit] every leaf of the dict-typed `markets` block: id -> (status,
+#: slip_eligible). Excluded ids must carry an excluded_reason; the held ids carry a
+#: promotion_hold (booking points / cards: SportyBet rule text not read verbatim).
+MARKETS_APPROVED = {
+    "ou_o15": ("live", ()),
+    "ou_o2": ("live", ()),
+    "ou_o25": ("live", ()),
+    "ou_o3": ("live", ()),
+    "ou_u35": ("live", ()),
+    "ou_u45": ("live", ()),
+    "tth_o05": ("live", ()),
+    "tta_o05": ("live", ()),
+    "tth_o15": ("live", ()),
+    "tta_o15": ("live", ()),
+    "orh25": ("live", ()),
+    "ora25": ("live", ()),
+    "bhu15_no": ("live", ()),
+    "btts_yes": ("live", ()),
+    "cor_t_o": ("live", ()),
+    "cor_h_o": ("live", ()),
+    "cor_a_o": ("live", ()),
+    "ou_o05": ("shadow", ("TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO")),
+    "ou_o35": ("shadow", ("TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO")),
+    "fh_o05": ("shadow", ("TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO", "HALVES")),
+    "ou_u15": ("shadow", ("DEFENCE",)),
+    "ou_u25": ("shadow", ("DEFENCE",)),
+    "ou_1h_o15": ("shadow", ("HALVES",)),
+    "ou_1h_u15": ("shadow", ("HALVES",)),
+    "ou_2h_o15": ("shadow", ("HALVES",)),
+    "ou_2h_u15": ("shadow", ("HALVES",)),
+    "tth_o25": ("shadow", ("TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO")),
+    "tta_o25": ("shadow", ("TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO")),
+    "tth_1h_o05": ("shadow", ("HALVES",)),
+    "tta_1h_o05": ("shadow", ("HALVES",)),
+    "x12_h": ("shadow", ("RESULTS",)),
+    "x12_a": ("shadow", ("RESULTS",)),
+    "dnb_h": ("shadow", ("RESULTS",)),
+    "dnb_a": ("shadow", ("RESULTS",)),
+    "dc_1x": ("shadow", ("RESULTS",)),
+    "dc_x2": ("shadow", ("RESULTS",)),
+    "dc_12": ("shadow", ("RESULTS",)),
+    "weh_h": ("shadow", ("HALVES",)),
+    "weh_a": ("shadow", ("HALVES",)),
+    "bh_o05": ("shadow", ("HALVES",)),
+    "bh_o15": ("shadow", ("HALVES",)),
+    "wtn_both_h": ("shadow", ("HALVES",)),
+    "wtn_both_a": ("shadow", ("HALVES",)),
+    "wbh_h": ("shadow", ("HALVES",)),
+    "wbh_a": ("shadow", ("HALVES",)),
+    "hsh_1h": ("shadow", ("HALVES",)),
+    "hsh_2h": ("shadow", ("HALVES",)),
+    "hsh_eq": ("shadow", ("HALVES",)),
+    "btts_1h": ("shadow", ("HALVES",)),
+    "btts_2h": ("shadow", ("HALVES",)),
+    "cs_h": ("shadow", ("DEFENCE",)),
+    "cs_a": ("shadow", ("DEFENCE",)),
+    "wtn_h": ("shadow", ("DEFENCE",)),
+    "wtn_a": ("shadow", ("DEFENCE",)),
+    "btts_no": ("shadow", ("DEFENCE",)),
+    "bh_u15": ("shadow", ("HALVES",)),
+    "cor_t_u": ("shadow", ("SPECIALS",)),
+    "cor_h_u": ("shadow", ("SPECIALS",)),
+    "cor_a_u": ("shadow", ("SPECIALS",)),
+    "cor_hcp": ("shadow", ("SPECIALS",)),
+    "cor_1x2": ("shadow", ("SPECIALS",)),
+    "cor_1h_t_o": ("shadow", ("SPECIALS",)),
+    "cor_1h_t_u": ("shadow", ("SPECIALS",)),
+    "cor_1h_h": ("shadow", ("SPECIALS",)),
+    "cor_1h_a": ("shadow", ("SPECIALS",)),
+    "cor_1h_hcp": ("shadow", ("SPECIALS",)),
+    "cor_1h_1x2": ("shadow", ("SPECIALS",)),
+    "cards": ("shadow", ("SPECIALS",)),
+    "cards_1h": ("shadow", ("SPECIALS",)),
+    "cards_1x2": ("shadow", ("SPECIALS",)),
+    "points": ("shadow", ("SPECIALS",)),
+    "offsides": ("shadow", ("SPECIALS",)),
+    "fouls": ("shadow", ("SPECIALS",)),
+    "shots": ("shadow", ("SPECIALS",)),
+    "sot": ("shadow", ("SPECIALS",)),
+    "offsides_1x2": ("shadow", ("SPECIALS",)),
+    "fouls_1x2": ("shadow", ("SPECIALS",)),
+    "shots_1x2": ("shadow", ("SPECIALS",)),
+    "sot_1x2": ("shadow", ("SPECIALS",)),
+    "tth_o35": ("shadow", ("TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO")),
+    "tta_o35": ("shadow", ("TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO")),
+    "shdc_12": ("shadow", ("HALVES",)),
+    "shdc_1x": ("shadow", ("HALVES",)),
+    "shdc_x2": ("shadow", ("HALVES",)),
+    "ah_h": ("shadow", ("RESULTS",)),
+    "ah_a": ("shadow", ("RESULTS",)),
+    "ou_u2": ("shadow", ("DEFENCE",)),
+    "ou_u3": ("shadow", ("DEFENCE",)),
+    "tth_u": ("shadow", ("DEFENCE",)),
+    "tta_u": ("shadow", ("DEFENCE",)),
+    "orh25_no": ("shadow", ()),
+    "ora25_no": ("shadow", ()),
+    "ord25_no": ("shadow", ()),
+    "x12_d": ("excluded", ()),
+    "odd_even": ("excluded", ()),
+    "correct_score": ("excluded", ()),
+    "exact_goals": ("excluded", ()),
+    "multigoals": ("excluded", ()),
+    "htft": ("excluded", ()),
+    "xth_corner": ("excluded", ()),
+    "next_goal": ("excluded", ()),
+    "last_goal": ("excluded", ()),
+    "ah_pivot": ("excluded", ()),
+    "tth_2h": ("excluded", ()),
+    "tta_2h": ("excluded", ()),
+    "cs_1h": ("excluded", ()),
+    "wtts": ("excluded", ()),
+    "hsh_h": ("excluded", ()),
+    "hsh_a": ("excluded", ()),
+}
+MARKETS_HELD = {"cards", "cards_1h", "cards_1x2", "points"}
 
 
 def test_json_loads_and_has_doc_and_version():
@@ -180,6 +335,27 @@ def test_json_loads_and_has_doc_and_version():
 @pytest.mark.parametrize("path,expected", sorted(APPROVED.items()))
 def test_approved_value(path: str, expected):
     assert _get(path) == expected, f"{path} drifted from the approved value"
+
+
+def test_dict_leaves_are_all_pinned():
+    for blk in ("specials.phi_default", "selection.quality", "sop.under_env.fair_min",
+                "sop.under_env.family_total_max"):
+        assert set(_get(blk)) == {k[len(blk) + 1:] for k in APPROVED if k.startswith(blk + ".")}, blk
+
+
+def test_markets_block_pinned_leaf_by_leaf():
+    mk = {k: v for k, v in _get("markets").items() if not k.startswith("_")}
+    assert set(mk) == set(MARKETS_APPROVED), set(mk) ^ set(MARKETS_APPROVED)
+    for mid, (status, slips) in MARKETS_APPROVED.items():
+        v = mk[mid]
+        assert v["status"] == status, mid
+        assert tuple(v.get("slip_eligible") or ()) == slips, mid
+        allowed = {"status", "slip_eligible", "excluded_reason", "promotion_hold"}
+        assert set(v) <= allowed, (mid, set(v) - allowed)
+        assert bool(v.get("excluded_reason")) == (status == "excluded"), mid
+        assert bool(v.get("promotion_hold")) == (mid in MARKETS_HELD), mid
+    assert not any(v["status"] == "live" for k, v in mk.items()
+                   if k not in _get("allowed_markets.ids") and k not in ("cor_t_o", "cor_h_o", "cor_a_o"))
 
 
 def test_goal_rich_and_restricted_structure():

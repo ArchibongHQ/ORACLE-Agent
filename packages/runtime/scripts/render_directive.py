@@ -1968,6 +1968,7 @@ SEVEN_WHY_PLAIN = {
     "LOW_SCORING": "the recent matches have too few goals for this Over",
     "CONSISTENCY": "the recent matches do not show the goals that this Over needs",
     "SLUMP": "the recent matches show too many goals for this Under",
+    "LOW_ENV": "the bookmaker and the season and recent form do not show a low-scoring match for this Under",
     "TEAM_BLANKS": "the team often fails to score",
     "AWAY_FORM": "the form of the away team is weak",
     "ROUTE_WEAK": "one of the two ways to win is weak",
@@ -2251,7 +2252,10 @@ def render_book_now(m: dict) -> str:
     for s in m["slip_rows"]:
         k = s["key"]
         if not s["legs"]:
-            empty.append(f"{esc(s['label'])}: no qualifying legs today")
+            # §23.13 (WS9-G): a themed slip that waits on a promotion shows its evidence bar
+            prom = slip_promotion(m, k) if not s["code"] else None
+            what = awaiting_promotion_text(prom) if prom is not None else "no qualifying legs today"
+            empty.append(f"{esc(s['label'])}: {esc(what)}")
             continue
         ids = set((m["codes"].get(k) or {}).get("event_ids") or [])
         legs = [l for l in (m["slips"].get(k) or []) if not (s["code"] and ids) or str(l.get("eventId")) in ids]
@@ -2273,12 +2277,11 @@ def render_book_now(m: dict) -> str:
         # §23.14 (WS10): p_joint and the joint odds on every slip, not just the
         # two slips whose detail block happened to show a chance.
         chance = ""
-        if _is_num(s.get("p_model")):
-            one_in = f" (1 in {_one_in(s['one_in_model'])})" if _is_num(s.get("one_in_model")) else ""
-            chance = f'<span>p_joint {s["p_model"]:.3g}{one_in}</span>'
+        if _is_num(s.get("p_model")) and s["p_model"] > 0:
+            chance = f'<span>chance all legs win: 1 in {round(1 / s["p_model"]):,}</span>'
         lines.append(
             f'<div class="book-line cell" data-bookslip="{esc(k)}"><b class="cell">{esc(s["label"])}</b> {code} '
-            f"<span>{esc(n)} legs</span><span>total odds {_total(total)}</span>{chance}{ko}</div>"
+            f"<span>{esc(plural(n, 'leg')) if isinstance(n, int) else esc(n) + ' legs'}</span><span>total odds {_total(total)}</span>{chance}{ko}</div>"
         )
     if empty:
         lines.append(f'<div class="book-line cell mut">{" · ".join(empty)}</div>')
@@ -2703,31 +2706,34 @@ def _units(v, dp=2) -> str:
     return f"{v:,.{dp}f}" if _is_num(v) else "—"
 
 
-#: Why `tools/staking/plan.py` left a selection without a stake, in plain words.
+#: Why `tools/staking/plan.py` left a selection without a stake: the words after the count,
+#: in the singular ("1 has ...") and the plural ("3 have ...") form. Each reason is 1 active sentence.
+#: Staking reads the calibrated probability (`c`), so the value test is at the calibrated price.
 SKIP_PLAIN = {
-    "EV_GATE_NEGATIVE": "the value of the pick is below the minimum at the real odds",
-    "NOT_STRONG": "the selection is supported, not strong",
-    "NO_ODDS": "no odds for the selection",
-    "NO_EV_GATE": "no gate value for the selection",
-    "NO_C": "no gate probability for the selection",
-    "BELOW_MIN_STAKE": "the stake is smaller than the smallest allowed stake",
-    "DAILY_CAP": "the daily limit of the balance is reached",
+    "EV_GATE_NEGATIVE": ("has a value below 0 at the calibrated price", "have a value below 0 at the calibrated price"),
+    "NOT_STRONG": ("has the supported grade, not the strong grade", "have the supported grade, not the strong grade"),
+    "NO_ODDS": ("has no odds", "have no odds"),
+    "NO_EV_GATE": ("has no gate value", "have no gate value"),
+    "NO_C": ("has no gate probability", "have no gate probability"),
+    "BELOW_MIN_STAKE": ("has a stake below the smallest stake that we allow", "have a stake below the smallest stake that we allow"),
+    "DAILY_CAP": ("reaches the daily limit of the balance", "reach the daily limit of the balance"),
 }
 
 
 def _skip_summary(plan: dict) -> str:
-    """`<n> skipped: <reason> (<k>), ...` from the plan's `skipped` list, grouped by reason; "" when none."""
+    """`<n> selections have no stake.` then 1 sentence for each reason, from the plan's `skipped` list,
+    grouped by reason; "" when none. No semicolon, no passive voice: the language gate reads it."""
     skipped = [x for x in (plan.get("skipped") or []) if isinstance(x, dict)]
     if not skipped:
         return ""
     counts: dict = {}
     for x in skipped:
         counts[x.get("reason")] = counts.get(x.get("reason"), 0) + 1
-    parts = [
-        f"{SKIP_PLAIN.get(str(r), 'no stake')} ({n})"
-        for r, n in sorted(counts.items(), key=lambda kv: (-kv[1], str(kv[0])))
-    ]
-    return f"<p>{len(skipped)} skipped: {esc('; '.join(parts))}.</p>"
+    parts = []
+    for r, n in sorted(counts.items(), key=lambda kv: (-kv[1], str(kv[0]))):
+        one, many = SKIP_PLAIN.get(str(r), ("has no stake", "have no stake"))
+        parts.append(f"{n} {one if n == 1 else many}.")
+    return f"<p>{plural(len(skipped), 'selection')} {'has' if len(skipped) == 1 else 'have'} no stake. {esc(' '.join(parts))}</p>"
 
 
 def render_stakes(m: dict) -> str:
@@ -3473,10 +3479,10 @@ def render_card(m: dict, rec: dict) -> str:
     if _is_num(p.get("p_vote")) and p.get("gate_on") == "p_vote":
         # §19.7: the edge and the probability test run on the vote probability
         kp_items.append((pct(p.get("p_vote")), f"our {_badge('vote')} probability (sets the green flags, the edge, the probability test and the rank)"))
-        kp_items.append((pct(p.get("p")), "our value probability (sets the value test, the stakes and the slips)"))
+        kp_items.append((pct(p.get("p")), "our value probability (sets the value edge, the expected value and the slips)"))
     elif _is_num(p.get("p_vote")):
         kp_items.append((pct(p.get("p_vote")), f"our {_badge('vote')} probability (sets the green flags and the rank)"))
-        kp_items.append((pct(p.get("p")), "our value probability (sets the edge, the value test and the slips)"))
+        kp_items.append((pct(p.get("p")), "our value probability (sets the edge, the expected value and the slips)"))
     else:
         kp_items.append((pct(p.get("p")), "our probability"))
     kp_items.append((pts(p.get("edge")) + " pts", "edge"))
@@ -3853,7 +3859,7 @@ def render_pivots(m: dict) -> str:
 
 
 #: [§23] The rule-check codes (market SOP and game state): shown as "rules failed" on a closest market.
-SOP_CODES = ("LOW_SCORING", "CONSISTENCY", "SLUMP", "TEAM_BLANKS", "AWAY_FORM", "ROUTE_WEAK", "BTTS_FORM", "EMPIRICAL", "GAME_STATE")
+SOP_CODES = ("LOW_SCORING", "CONSISTENCY", "SLUMP", "LOW_ENV", "TEAM_BLANKS", "AWAY_FORM", "ROUTE_WEAK", "BTTS_FORM", "EMPIRICAL", "GAME_STATE")
 
 
 def _closest_allowed(m: dict, rec: dict, cc: dict) -> bool:

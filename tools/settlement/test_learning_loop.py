@@ -248,7 +248,9 @@ def test_thresholds_gate_each_component_and_file_schema(tmp_path):
     assert "benter" in st and st["benter"]["n"] == 3099
     assert "h2h" not in st                                         # no H2H rows at all
     assert st["n_by_class"] == {"G": 1600, "R": 1499}
-    assert set(st) == {"version", "fitted_at", "n_by_class", "recalibration", "benter"}
+    # §23.14a: the EV-gate flip evidence rides along once the Benter fit is live (n >= 1500).
+    assert set(st) == {"version", "fitted_at", "n_by_class", "recalibration", "benter", "ev_gate_flip"}
+    assert isinstance(st["ev_gate_flip"]["approved"], bool)
     assert st["version"] == PARAMS["METHOD_VERSION"]
     assert set(st["recalibration"]["G"]) == {"a", "b", "n"} and set(st["benter"]) == {"alpha", "beta", "n"}
     # too little data -> no document at all
@@ -351,7 +353,7 @@ def test_quiet_prints_one_summary_line_and_store_aliases(tmp_path, capsys):
     assert settle_daily.main(argv) == 0
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.strip()]
     assert len(lines) == 1
-    assert lines[0].startswith("[settle] 2026-10-09 graded=3 candidates=") and lines[0].endswith("no_result=1")
+    assert lines[0].startswith("[settle] 2026-10-09 graded=3 candidates=") and lines[0].endswith("no_result=1 usable=3")
     assert len(learning.load_outcomes(out)) == 3
     st = tmp_path / "stage" / "method_state.json"
     assert fit.main(["--learning-store", str(out), "--state-out", str(st)]) == 0

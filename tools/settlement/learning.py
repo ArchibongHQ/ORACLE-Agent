@@ -159,6 +159,8 @@ def _cand_row(rec: dict, cand: dict, date: str, method: dict, picks: dict[str, s
         "p_raw": _num(cand.get("p_raw")),
         "p_raw_by_family": {k: _num(v.get("p_raw")) for k, v in pf.items() if isinstance(v, dict)},
         "p": _num(cand.get("p")),
+        # §23.14a: the vote probability the EV pick gate reads (gate_flip_backtest judges p_vote vs c).
+        "p_vote": _num(cand.get("p_vote")),
         "fair": _num(cand.get("fair")),
         "fair_prop": _num(cand.get("fair_prop")),
         "c": _num(cand.get("c")),

@@ -1498,5 +1498,45 @@
     "source_query": "derived (understat / fbref xG table, enrichment pass)",
     "consumer": "family:xG(real)",
     "where": "tools/oracle_engine/source_families.py::xg_side_pair"
+  },
+  {
+    "key": "stats.league.goals_p1_avg",
+    "source_query": "stats_season_overunder/{seasonid} (league.totals)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.league.goals_p2_avg",
+    "source_query": "stats_season_overunder/{seasonid} (league.totals)",
+    "consumer": "analyst",
+    "where": "tools/oracle_engine/analyst.py::soft_context"
+  },
+  {
+    "key": "stats.standings.w",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::main",
+    "reason": "W/D/L record and goal difference shown in the standings box of the report; not a model input (points and GF/GA already drive the Table and Season families)."
+  },
+  {
+    "key": "stats.standings.d",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::main",
+    "reason": "W/D/L record and goal difference shown in the standings box of the report; not a model input (points and GF/GA already drive the Table and Season families)."
+  },
+  {
+    "key": "stats.standings.l",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::main",
+    "reason": "W/D/L record and goal difference shown in the standings box of the report; not a model input (points and GF/GA already drive the Table and Season families)."
+  },
+  {
+    "key": "stats.standings.diff",
+    "source_query": "stats_season_tables/{seasonid}",
+    "consumer": "report",
+    "where": "packages/runtime/scripts/render_top39_html.py::main",
+    "reason": "W/D/L record and goal difference shown in the standings box of the report; not a model input (points and GF/GA already drive the Table and Season families)."
   }
 ]

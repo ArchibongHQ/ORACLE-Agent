@@ -348,6 +348,15 @@ export interface SportyBetStats {
     home?: Array<{ cf: number; ca: number; date?: string }> | null;
     away?: Array<{ cf: number; ca: number; date?: string }> | null;
   } | null;
+  /** [2026-10-18 WS9-A D11] Per-match specials averages from each team's last
+   *  <=10 matches' `match_details` (cached forever). Per side `n` = matches that
+   *  yielded counts; `for` = the team's own per-match average, `against` = its
+   *  opponents'. Count keys present only when real: corners, cards, yellow, red,
+   *  offsides, fouls, shots, sot, corners_1h, cards_1h. Read by the Python engine. */
+  specialsRecent?: {
+    home?: { n: number; for: Record<string, number>; against: Record<string, number> } | null;
+    away?: { n: number; for: Record<string, number>; against: Record<string, number> } | null;
+  } | null;
   /** [2026-08-30 W2] Per-match last-5 details (most-recent-first, venue-keyed
    *  to the team) from stats_team_lastxextended — the same docs as recentGoals.
    *  Feeds the doc-exact DRI (clean-sheet rate last-5 home/away) and the

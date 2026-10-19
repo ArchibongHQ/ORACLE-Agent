@@ -42,6 +42,7 @@ import ast
 import copy
 import json
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -120,6 +121,32 @@ def _parser_output_keys(fn: ast.FunctionDef) -> set[str]:
                 if written:
                     # home/away/total are record structure, not data keys.
                     keys |= {x for x in lits if x and x not in {"home", "away", "total"}}
+        elif (
+            isinstance(node, ast.For)
+            and isinstance(node.target, ast.Tuple)
+            and isinstance(node.iter, (ast.Tuple, ast.List))
+        ):
+            # [audit 2026-10-18] ``for raw, out_key in (("shots_on_goal",
+            # "shots_on_target_avg"), ...): out[out_key] = …`` — a tuple-unpacking
+            # loop over literal tuples. Every target position whose name is the
+            # slice of a subscript write in the loop contributes the literal at
+            # that position of each row (adding ("big_chances", "big_chances_avg")
+            # to the possessionValue pairs used to add 0 scanned keys).
+            names = [e.id if isinstance(e, ast.Name) else None for e in node.target.elts]
+            written_pos = {
+                names.index(t.slice.id)
+                for sub in ast.walk(node)
+                if isinstance(sub, ast.Assign)
+                for t in sub.targets
+                if isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Name) and t.slice.id in names
+            }
+            for row in node.iter.elts:
+                if not isinstance(row, (ast.Tuple, ast.List)) or len(row.elts) != len(names):
+                    continue
+                for i in written_pos:
+                    x = _literal_str(row.elts[i])
+                    if x and x not in {"home", "away", "total"}:
+                        keys.add(x)
     return keys
 
 
@@ -594,6 +621,28 @@ def test_scan_sees_a_parser_passed_to_safe_and_loop_written_keys():
     keys = _parser_output_keys(fn["_parse_thing"])
     assert {"known", "alpha", "beta"} <= keys and not ({"home", "away"} & keys)
     assert "brand_new_metric" in _parser_output_keys(fn["_xg_for"])
+
+
+def test_scan_sees_tuple_unpacking_loop_writes(tmp_path, monkeypatch):
+    """[audit 2026-10-18] ``for key, out_key in (("raw", "out"), ...): out[out_key] = …``
+    was invisible: adding ``("big_chances", "big_chances_avg")`` to the
+    ``_parse_possession_value`` pairs added 0 scanned keys. Mutation proof on a
+    TEMP COPY of the real scraper (the real file is never edited)."""
+    src = SCRAPER.read_text(encoding="utf-8")
+    anchor = '("shots_on_goal", "shots_on_target_avg"),'
+    assert src.count(anchor) == 1, "possessionValue pair table moved"
+    mutant = tmp_path / "scrape_fixtures.py"
+    mutant.write_text(src.replace(anchor, anchor + ' ("big_chances", "big_chances_avg"),'),
+                      encoding="utf-8")
+    real = scan_scraped_keys()
+    assert "stats.possessionValue.shots_on_target_avg" in real   # existing pair, now scanned
+    monkeypatch.setattr(sys.modules[__name__], "SCRAPER", mutant)
+    monkeypatch.setattr(sys.modules[__name__], "_SCAN_CACHE", None)
+    grown = scan_scraped_keys()
+    monkeypatch.setattr(sys.modules[__name__], "_SCAN_CACHE", None)  # never leak the mutant scan
+    assert set(grown) - set(real) == {"stats.possessionValue.big_chances_avg"}
+    # Only the WRITTEN position counts: the raw source name is not a sidecar key.
+    assert "stats.possessionValue.big_chances" not in grown
 
 
 def test_a_new_xg_key_without_a_ledger_entry_fails():
