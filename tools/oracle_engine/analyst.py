@@ -37,6 +37,8 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -636,8 +638,47 @@ def parse_envelope(stdout: str) -> str | None:
     return str(env["result"])
 
 
+_FAILURES: list[str] = []
+_FAILURES_LOCK = threading.Lock()
+
+
+def reset_failures() -> None:
+    with _FAILURES_LOCK:
+        _FAILURES.clear()
+
+
+def _note_failure(reason: str) -> None:
+    """Remember why a model call returned nothing and echo it once to stderr.
+    2026-10-16..18: every call failed with `API Error 400 ... version 2.1.280 or
+    newer is required` and the only trace was the report's "not available"."""
+    reason = " ".join(str(reason).split())[:200]
+    with _FAILURES_LOCK:
+        if reason in _FAILURES:
+            return
+        _FAILURES.append(reason)
+    print(f"[analyst] Opus call failed: {reason}", file=sys.stderr, flush=True)
+
+
+def failure_reason() -> str | None:
+    """The first distinct reasons a call failed in this review, or None."""
+    with _FAILURES_LOCK:
+        return "; ".join(_FAILURES[:2]) or None
+
+
+def _envelope_error(stdout: str) -> str:
+    """Why a CLI envelope carries no usable result (the API's own message when it has one)."""
+    try:
+        env = json.loads(stdout)
+    except (ValueError, TypeError):
+        return "reply was not JSON"
+    if isinstance(env, dict) and env.get("is_error"):
+        return str(env.get("result") or "is_error with no message")
+    return "reply had no result"
+
+
 def call_claude_cli(prompt: str, timeout_s: float) -> str | None:
-    """Local Claude Code CLI pinned to Opus. Never raises; None on any failure."""
+    """Local Claude Code CLI pinned to Opus. Never raises; None on any failure
+    (the reason is kept for ``failure_reason``)."""
     bin_ = os.environ.get("CLAUDE_BIN") or "claude"
     exe = shutil.which(bin_) or bin_
     env = dict(os.environ)
@@ -651,23 +692,32 @@ def call_claude_cli(prompt: str, timeout_s: float) -> str | None:
             [exe, "-p", "--model", MODEL, "--output-format", "json", "--max-turns", "1"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             env=env, text=True, encoding="utf-8", errors="replace", **kw)
-    except OSError:
+    except OSError as err:
+        _note_failure(f"cannot start {exe}: {err}")
         return None
     try:
-        out, _ = proc.communicate(prompt, timeout=timeout_s)
+        out, errout = proc.communicate(prompt, timeout=timeout_s)
     except subprocess.TimeoutExpired:
         kill_tree(proc.pid)
         try:
             proc.communicate(timeout=5)
         except Exception:
             pass
+        _note_failure(f"claude CLI timed out after {timeout_s:.0f}s")
         return None
-    except Exception:
+    except Exception as err:
         kill_tree(proc.pid)
+        _note_failure(f"claude CLI failed: {type(err).__name__}: {err}")
         return None
     if proc.returncode != 0 or not (out or "").strip():
+        # a non-zero exit still carries the API's message in the JSON envelope
+        _note_failure(_envelope_error(out) if (out or "").strip()
+                      else f"claude CLI exit {proc.returncode}: {(errout or '').strip() or 'no output'}")
         return None
-    return parse_envelope(out)
+    text = parse_envelope(out)
+    if text is None:
+        _note_failure(_envelope_error(out))
+    return text
 
 
 def sdk_api_key() -> str | None:
@@ -1006,6 +1056,7 @@ def review_method_legs(result: dict, raw_events: list[dict] | None, mode: str = 
                     else ("partial" if covered else "unavailable"),
                     "reviewed": covered,
                     "verdicts": {lid: verdicts[lid] for lid in pk if lid in verdicts}}
+        reset_failures()
         fn = call_fn or default_call_fn
         deadline = clock() + total_budget_s
         todo = [(ek, [p for p in pids if p not in verdicts]) for ek, pids in by_event.items()]
@@ -1046,8 +1097,13 @@ def review_method_legs(result: dict, raw_events: list[dict] | None, mode: str = 
             status = "on"
         else:
             status = "partial" if covered else "unavailable"
-        return {"status": status, "reviewed": covered, "shortlisted": n_short,
-                "packet_errors": len(packet_errors), "packet_error_samples": packet_errors[:5],
-                "verdicts": {lid: verdicts[lid] for lid in pk if lid in verdicts}}
-    except Exception:
-        return {"status": "unavailable", "reviewed": 0, "verdicts": {}}
+        out = {"status": status, "reviewed": covered, "shortlisted": n_short,
+               "packet_errors": len(packet_errors), "packet_error_samples": packet_errors[:5],
+               "verdicts": {lid: verdicts[lid] for lid in pk if lid in verdicts}}
+        why = failure_reason()
+        if status != "on" and why:
+            out["reason"] = why
+        return out
+    except Exception as err:
+        return {"status": "unavailable", "reviewed": 0, "verdicts": {},
+                "reason": f"{type(err).__name__}: {err}"[:200]}

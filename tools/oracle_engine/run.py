@@ -522,6 +522,11 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                              _cd=(Path(out_dir) / "analyst_cache" if out_dir is not None
                                    else ROOT / analyst_mod.DEFAULT_CACHE_DIR):
                 analyst_mod.review_method_legs(res, _ev, _mode, call_fn=_cf, cache_dir=_cd))
+        _an = method_res.get("analyst") or {}
+        if _an.get("status") in ("unavailable", "partial") and analyst_mode == "on":
+            warnings.append(f"analyst {_an.get('status')}: reviewed {_an.get('reviewed', 0)} of "
+                            f"{_an.get('shortlisted', '?')} legs"
+                            + (f" ({_an['reason']})" if _an.get("reason") else ""))
         # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
         # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
         aud_m = directive_audit.audit_method(method_res, live_ev, profile)

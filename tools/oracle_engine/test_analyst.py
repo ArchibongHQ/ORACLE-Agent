@@ -399,13 +399,53 @@ def test_review_method_legs_outage_is_unavailable_never_raises(tmp_path):
     none_ret = an.review_method_legs(res, [], "on", call_fn=lambda p, t: None, cache_dir=tmp_path / "n")
     assert none_ret["status"] == "unavailable"
     bogus = an.review_method_legs(res, [], "bogus-mode", call_fn=Responder(), cache_dir=tmp_path / "m")
-    assert bogus == {"status": "unavailable", "reviewed": 0, "verdicts": {}}
+    assert bogus["status"] == "unavailable" and bogus["reviewed"] == 0 and bogus["verdicts"] == {}
+    assert "bogus-mode" in bogus["reason"]      # the outage says why, not just "unavailable"
     # hostile inputs must not raise either
     hostile = (None, {}, {"slips": None}, {"slips": {"TOP39": "junk"}},
                {"slips": {"TOP39": [_leg("e1")]}, "records": "x"})
     for bad in hostile:
         out = an.review_method_legs(bad, None, "on", call_fn=Responder(), cache_dir=tmp_path / "h")
         assert out["status"] in an.STATUSES and isinstance(out["verdicts"], dict)
+
+
+class _FakeProc:
+    """A `claude -p` process that answers with a canned envelope."""
+
+    def __init__(self, stdout, stderr="", returncode=0):
+        self._out, self._err, self.returncode, self.pid = stdout, stderr, returncode, 1
+
+    def communicate(self, *_a, **_k):
+        return self._out, self._err
+
+
+def test_the_cli_failure_reason_reaches_the_review_result(tmp_path, monkeypatch, capsys):
+    """2026-10-16..18: `claude` 2.1.207 answered every call `API Error 400 ... version 2.1.280 or
+    newer is required`; the engine returned None and the report said only 'not available'."""
+    msg = "API Error: 400 Claude Code 2.1.207 does not support this model; version 2.1.280 or newer is required."
+    env = json.dumps({"type": "result", "is_error": True, "api_error_status": 400, "result": msg})
+    monkeypatch.setattr(an.subprocess, "Popen", lambda *a, **k: _FakeProc(env, returncode=1))
+    monkeypatch.setattr(an, "call_anthropic_sdk", lambda prompt, t: None)
+    res = _method_result({"TOP39": [_leg("e1"), _leg("e2")]})
+    out = an.review_method_legs(res, [], "on", cache_dir=tmp_path / "c")
+    assert out["status"] == "unavailable" and out["reviewed"] == 0 and out["shortlisted"] == 2
+    assert "version 2.1.280 or newer is required" in out["reason"]
+    assert "[analyst] Opus call failed:" in capsys.readouterr().err
+
+
+def test_the_cli_timeout_and_a_missing_binary_are_named(tmp_path, monkeypatch):
+    def no_binary(*_a, **_k):
+        raise FileNotFoundError("claude.exe")
+    monkeypatch.setattr(an.subprocess, "Popen", no_binary)
+    monkeypatch.setattr(an, "call_anthropic_sdk", lambda prompt, t: None)
+    res = _method_result({"TOP39": [_leg("e1")]})
+    assert "cannot start" in an.review_method_legs(res, [], "on", cache_dir=tmp_path / "a")["reason"]
+
+
+def test_a_complete_review_carries_no_reason(tmp_path):
+    res = _method_result({"TOP39": [_leg("e1"), _leg("e2")]})
+    out = an.review_method_legs(res, [], "on", call_fn=Responder(), cache_dir=tmp_path / "c")
+    assert out["status"] == "on" and "reason" not in out
 
 
 def test_review_method_legs_off_and_replay(tmp_path):

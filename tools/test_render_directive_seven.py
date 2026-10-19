@@ -383,6 +383,24 @@ def test_the_opus_line_says_off_and_unavailable():
     assert "Opus 5.5 review: not available." in t and "The legs it did not read shipped without the Opus check" in t
 
 
+def test_the_opus_line_names_the_reason_it_was_unavailable():
+    un, _ = _model(mutate=lambda x: x.update(analyst={
+        "status": "unavailable", "reviewed": 0, "verdicts": {},
+        "reason": "API Error 400 version 2.1.280 or newer is required <b>"}))
+    t = _text(rd.render_codes(un))
+    assert "Opus 5.5 review: not available (API Error 400 version 2.1.280 or newer is required <b>)." in t
+    assert "<b>)" not in rd.render_codes(un)          # escaped, never injected as markup
+    assert "The legs it did not read shipped without the Opus check" in t
+
+
+def test_the_opus_line_names_the_reason_for_a_partial_review():
+    p, _ = _model(mutate=lambda x: x.update(analyst={
+        "status": "partial", "reviewed": 8, "shortlisted": 9, "verdicts": {},
+        "reason": "claude CLI timed out after 90s"}))
+    t = _text(rd.render_codes(p))
+    assert "reviewed 8 of 9 legs (claude CLI timed out after 90s)." in t
+
+
 def test_the_opus_line_does_not_claim_a_review_that_reviewed_nothing():
     z, _ = _model(mutate=lambda x: x.update(analyst={"status": "on", "reviewed": 0, "shortlisted": 36, "verdicts": {}}))
     t = _text(rd.render_codes(z))

@@ -1312,6 +1312,22 @@ def test_run_analyst_veto_downgrade_and_outage(sub_run, sub_events):
     assert out["slips"] == run["slips"] and out["board"] == run["board"]      # also proves determinism
 
 
+def test_run_analyst_outage_reason_and_shortlist_reach_the_board(sub_events):
+    """2026-10-18: Opus was 'unavailable' for three days and nothing said why. The reason
+    and the shortlist size must survive into `analyst` so the report can print them."""
+    why = "API Error 400 version 2.1.280 or newer is required"
+    res = D.run_method(sub_events, EARLY, profile="normative", method_state=W1_STATE, date=DATE,
+                       review_fn=lambda prov: {"status": "unavailable", "reviewed": 0, "shortlisted": 36,
+                                               "reason": why, "verdicts": {}})
+    assert res["analyst"]["status"] == "unavailable"
+    assert res["analyst"]["reason"] == why and res["analyst"]["shortlisted"] == 36
+
+    def boom(prov):
+        raise RuntimeError("analyst down")
+    out = D.run_method(sub_events, EARLY, profile="normative", method_state=W1_STATE, date=DATE, review_fn=boom)
+    assert out["analyst"]["status"] == "unavailable" and "RuntimeError: analyst down" in out["analyst"]["reason"]
+
+
 # ── reference profile: window and structure untouched ──
 def test_reference_run_keeps_the_odds_window_and_has_no_seven_slips(sub_events):
     res = D.run_method(sub_events, datetime(2026, 10, 9, 14, 25, tzinfo=timezone.utc), profile="reference")

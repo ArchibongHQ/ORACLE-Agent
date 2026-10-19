@@ -2358,7 +2358,9 @@ def _opus_status(m: dict) -> str:
     if status == "off":
         return "<p>The Opus review is off for this board.</p>"
     if status == "unavailable":
-        return ('<p>Opus 5.5 review: not available.</p>'
+        why = str(a.get("reason") or "").strip()
+        head = f"Opus 5.5 review: not available ({esc(why)})." if why else "Opus 5.5 review: not available."
+        return (f'<p>{head}</p>'
                 '<p class="banner warn"><strong>Warning: Opus did not read every leg. The legs it did not read shipped without the Opus check.</strong></p>')
     n = a.get("reviewed")
     n = n if isinstance(n, int) and not isinstance(n, bool) else None
@@ -2374,8 +2376,9 @@ def _opus_status(m: dict) -> str:
     incomplete = status == "partial" or (
         n is not None and (n < total or (n == 0 and total > 0))
     )
+    why = str(a.get("reason") or "").strip() if incomplete else ""
     head = (
-        f"<p>Opus 5.5 review: reviewed {n} of {total} legs.</p>"
+        f"<p>Opus 5.5 review: reviewed {n} of {total} legs{f' ({esc(why)})' if why else ''}.</p>"
         if n is not None
         else f"<p>Opus 5.5 review: status {esc(status)}.</p>"
     )
