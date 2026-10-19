@@ -623,6 +623,24 @@ def test_qc_tolerates_a_seven_board_that_omits_ev_gate_applies(tmp_path):
     assert qc["assertions"]["noNegativeBadgeOnPassedPicks"] is True
 
 
+def test_under_evidence_line_shows_goals_league_market_and_low_env():
+    """WP-6.4: an Under 3.5 leg carries the evidence the owner judges it on."""
+    rec = {"mu_league": 1.4, "families": {"Season": {"lh": 1.3, "la": 1.1}}}
+    p = {"market_id": "ou_u35", "fair": 0.70,
+         "sop_detail": {"LOW_ENV": {"fair": 0.70, "season_total": 2.4,
+                                    "recent5_total": 2.2, "failed_on": []}}}
+    line = rd._under_evidence_line(rec, p)
+    assert "The model expects 2.40 goals." in line
+    assert "The league has an average total of 2.80 goals." in line
+    assert "The market price implies a total of" in line
+    assert "The check for a low score passed." in line
+    # a failed screen says which input failed
+    p["sop_detail"]["LOW_ENV"]["failed_on"] = ["Season"]
+    assert "The check for a low score failed on the season goals." in rd._under_evidence_line(rec, p)
+    # a non-Under pick gets no line
+    assert rd._under_evidence_line(rec, {"market_id": "ou_o25"}) == ""
+
+
 def test_h2_our_chance_minus_market_chance_is_the_edge_in_every_leg_row():
     def mutate(m):
         for legs in m["slips"].values():

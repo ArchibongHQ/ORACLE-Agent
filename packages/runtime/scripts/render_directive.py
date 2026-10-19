@@ -3453,6 +3453,55 @@ def _ah_proof_block(rec: dict) -> str:
     )
 
 
+def _under_evidence_line(rec: dict, p: dict) -> str:
+    """WP-6.4: for an Under 3.5 / 4.5 pick, show the numbers the owner judges it on.
+
+    Plain English: expected goals (the Season family's total), the league's
+    average total, the total the market price implies, and whether the
+    low-scoring-environment screen passed. Display only; it changes no pick.
+    """
+    mid = str(p.get("market_id") or "")
+    if mid not in ("ou_u35", "ou_u45"):
+        return ""
+    det = (p.get("sop_detail") or {}).get("LOW_ENV")
+    det = det if isinstance(det, dict) else {}
+    line = 3.5 if mid == "ou_u35" else 4.5
+    model = det.get("season_total")
+    if not _is_num(model):
+        fam = (rec.get("families") or {}).get("Season") or {}
+        if _is_num(fam.get("lh")) and _is_num(fam.get("la")):
+            model = float(fam["lh"]) + float(fam["la"])
+    league = rec.get("mu_league")
+    fair = det.get("fair", p.get("fair"))
+    market = None
+    if _is_num(fair):
+        try:
+            from tools.oracle_engine.evidence import _implied_mu  # noqa: PLC0415 - display-only helper
+            market = _implied_mu(1.0 - float(fair), line)
+        except Exception:  # noqa: BLE001 - the evidence line must never break the page
+            market = None
+    bits = []
+    if _is_num(model):
+        bits.append(f"The model expects {float(model):.2f} goals.")
+    if _is_num(league):
+        bits.append(f"The league has an average total of {float(league) * 2:.2f} goals.")
+    if _is_num(market):
+        bits.append(f"The market price implies a total of {float(market):.2f} goals.")
+    failed = det.get("failed_on")
+    _why = {"fair": "the market price", "Season": "the season goals",
+            "Recent5": "the 5-match form"}
+    if isinstance(failed, list):
+        low = ("The check for a low score passed." if not failed
+               else "The check for a low score failed on "
+                    + ", ".join(_why.get(str(x), str(x)) for x in failed) + ".")
+    else:
+        low = "The check for a low score did not run."
+    if not bits and not isinstance(failed, list):
+        return ""
+    return ('<div class="banner' + (' warn' if (isinstance(failed, list) and failed) else '') + '">'
+            f'<p>{esc(" ".join([*bits, low]))}</p></div>')
+
+
 def render_card(m: dict, rec: dict) -> str:
     P = m["P"]
     p = rec["pick"]
@@ -3535,6 +3584,7 @@ def render_card(m: dict, rec: dict) -> str:
         + summary
         + '<div class="card-body">'
         + (f'<div class="banner warn"><p>{esc(pn)}</p></div>' if pn else "")
+        + _under_evidence_line(rec, p)
         + f'<div class="kpis">{kp}</div>'
         + '<div class="cols"><div>'
         + (

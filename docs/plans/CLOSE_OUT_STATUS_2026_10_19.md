@@ -91,8 +91,12 @@
       carries the badge. A seven-slip file that omits the key is
       "not applicable", so it cannot block the whole board. The display keeps
       the legacy badge; the QC is the tolerant part.
-- [ ] **WP-6.1 / 6.2 / 6.4 / 6.5** page weight, mobile screenshots, Under
-      evidence lines, small report fixes. Pending.
+- [x] **WP-6.4** Under evidence: every Under 3.5 / 4.5 pick card now states
+      the model's expected goals, the league's average total, the total the
+      market price implies, and whether the low-score check passed (and on
+      which input it failed). Display only.
+- [ ] **WP-6.1 / 6.2 / 6.5** page weight, mobile screenshots, small report
+      fixes. Pending.
 
 ## Phase 7 — evidence tables (WP-7)
 
