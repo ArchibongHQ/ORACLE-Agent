@@ -561,8 +561,9 @@ def build_slip(kind: str, records: list[dict], date: str | None = None,
 
     §23.13 WS9-G: DEFENCE carries no conflicting Over leg from the same fixture
     (an Over leg already taken blocks a later Under from the same fixture — legs
-    are ranked so the best leg per fixture wins); SPECIALS takes up to 2 legs per
-    fixture.
+    are ranked so the best leg per fixture wins). §23.14 close-out WP-3.6: every
+    slip, SPECIALS included, holds ONE leg per fixture (two correlated specials
+    legs on one match double the settlement risk).
 
     §23.14 WS10: in ``two_objective`` mode the leg is the highest ``p_sel`` with
     ``EV >= 0`` (``selection_score.slip_leg``). ``usage``/``cap`` enforce the
@@ -588,39 +589,19 @@ def build_slip(kind: str, records: list[dict], date: str | None = None,
             continue
         qs.sort(key=lambda x: x[0])
         if SS.two_objective():
-            picked = _two_objective_legs(qs, rec, kind, 2 if kind == "SPECIALS" else 1)
+            picked = _two_objective_legs(qs, rec, kind, 1)
             for c in picked:
                 k = next((x[0] for x in qs if x[2] is c), rank_R(rec, c))
                 best.append((k, rec, c))
         elif kind == "SPECIALS":
-            for k, _, c in qs[:2]:
+            # WP-3.6: one leg per fixture (a second correlated leg is declined).
+            for k, _, c in qs[:1]:
                 best.append((k, rec, c))
         else:
             k, _, c = qs[0]
             best.append((k, rec, c))
     best.sort(key=lambda x: x[0])
     max_legs = (_S7.get("max_legs") or {}).get(kind, _CAPS["max_picks"])
-    if kind == "DEFENCE":
-        # No conflicting Over leg from the same fixture in the same slip:
-        # keep the best-ranked leg per fixture, drop a later leg whose market
-        # is an Over while an Under/BTTS-No from the same fixture stands.
-        seen: dict[str, dict] = {}
-        out: list[dict] = []
-        for _, rec, c in best:
-            eid = rec.get("eventId")
-            prev = seen.get(eid)
-            mid = c.get("market_id") or ""
-            is_over = mid.startswith(("ou_o", "tth_o", "tta_o"))
-            if prev is None:
-                seen[eid] = c
-                out.append((_, rec, c))
-                continue
-            pmid = (prev.get("market_id") or "")
-            prev_is_over = pmid.startswith(("ou_o", "tth_o", "tta_o"))
-            if is_over != prev_is_over:
-                continue  # conflicting Over/Under pair: keep the better rank
-            continue  # one leg per fixture otherwise
-        best = out
     selected = best[:max_legs]
     # The cap counts a fixture once per slip, even when SPECIALS books two legs.
     seen_eids: set = set()

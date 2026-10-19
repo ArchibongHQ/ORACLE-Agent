@@ -65,7 +65,7 @@ const storage = new MemoryAdapter(values["store-dir"] as string);
 
 try {
   const result = await ExecutionEngine.run(state, { storage, config });
-  process.stdout.write(JSON.stringify(result) + "\n");
+  process.stdout.write(`${JSON.stringify(result)}\n`);
   process.exit(0);
 } catch (e) {
   process.stderr.write(`engine-bridge: engine error: ${e}\n`);

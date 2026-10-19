@@ -116,10 +116,7 @@
   "objective": "log_loss",
   "schema": 1,
   "search": "golden_section",
-  "search_domain": [
-    0.0,
-    1.0
-  ],
+  "search_domain": [0.0, 1.0],
   "source_rows": "docs/evidence/golden/settled_rows_2026-10.json",
   "tool": "tools.oracle_engine.calibrate"
 }

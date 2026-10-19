@@ -777,6 +777,11 @@ export interface DirectiveBookedCode {
    *  `ORACLE_BOOK_LONG_SHOTS` env is off): the caption prints them as "optional
    *  long shot - not booked" with their market-fair chance, never with a code. */
   optionalLongShot?: boolean;
+  /** [2026-10-19.3 §23.14 D3] True when the slip is not booked AND not
+   *  delivered on purpose because its contract `booked` flag is still false
+   *  (the themed slips before promotion). The caption omits the line entirely;
+   *  the HTML still shows the computed slip. */
+  notDelivered?: boolean;
   /** [§17.3] Market-fair chance of winning the slip (Π fair), 0-1. [§18] For a
    *  booked slip this is computed over the BOOKED legs. */
   marketFair?: number | null;
@@ -1139,6 +1144,9 @@ export async function bookDirectiveSlips(input: {
           ? "optional long shot - not booked"
           : "the method sets book_by_default to false",
         ...(isLongShotKind(kind) ? { optionalLongShot: true } : {}),
+        // D3: a themed slip whose contract `booked` flag is still false is
+        // shown in the HTML but never delivered.
+        notDelivered: !isLongShotKind(kind) && slipMeta[kind]?.book_by_default === false,
         marketFair: fair,
         plannedLegs: first.legs.length,
         plannedFairJoint: slipMeta[kind]?.fair_joint ?? code0.hitProbFair,
@@ -3651,21 +3659,27 @@ export async function runTop39Pipeline(
   // are NOT booked, and the caption says so with their market-fair chance (no code).
   const longShotsOptional = directiveMode && !bookLongShotsEnabled();
   const captionSlips = (): CaptionSlip[] => {
-    const built: CaptionSlip[] = (captionPolicy?.codes ?? []).map((c) => ({
-      kind: c.kind,
-      label: c.label,
-      legs: c.legs.length,
-      combinedOdds: c.combinedOdds,
-      code: null,
-      reason: "not booked yet",
-      hitProbModel: c.hitProbModel,
-      ...(longShotsOptional && isLongShotKind(c.kind)
-        ? { optionalLongShot: true, marketFair: c.hitProbFair, reason: "optional long shot" }
-        : {}),
-    }));
+    const hidden = new Set(
+      (directiveBooked ?? []).filter((b) => b.notDelivered).map((b) => b.kind)
+    );
+    const built: CaptionSlip[] = (captionPolicy?.codes ?? [])
+      .filter((c) => !hidden.has(c.kind))
+      .map((c) => ({
+        kind: c.kind,
+        label: c.label,
+        legs: c.legs.length,
+        combinedOdds: c.combinedOdds,
+        code: null,
+        reason: "not booked yet",
+        hitProbModel: c.hitProbModel,
+        ...(longShotsOptional && isLongShotKind(c.kind)
+          ? { optionalLongShot: true, marketFair: c.hitProbFair, reason: "optional long shot" }
+          : {}),
+      }));
     // [W5c] Directive mode: booking ran above, so the caption carries the real codes.
     if (directiveBooked) {
       for (const b of directiveBooked) {
+        if (b.notDelivered) continue;
         const row = built.find((x) => x.kind === b.kind);
         if (!row) continue;
         if (row.optionalLongShot) {
@@ -3686,6 +3700,7 @@ export async function runTop39Pipeline(
     }
     for (const raw of captionPolicy?.omissions ?? []) {
       const [kind, ...rest] = raw.split(":");
+      if (hidden.has(String(kind).trim() as CaptionSlip["kind"])) continue;
       const why = rest.join(":").trim() || "no qualifying legs";
       built.push({
         kind: String(kind).trim() as CaptionSlip["kind"],
