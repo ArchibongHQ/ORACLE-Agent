@@ -266,7 +266,8 @@ def reliability(market_id: str | None, state: dict | None = None) -> float:
     from . import market_scorer as MS  # noqa: PLC0415 - keeps import graph acyclic
 
     fam = MS.market_family(market_id) or str(market_id or "")
-    blk = ((state or {}).get("market_reliability") or {}).get(fam)
+    st = state if state is not None else _STATE
+    blk = ((st or {}).get("market_reliability") or {}).get(fam)
     if not isinstance(blk, dict):
         return 1.0
     try:

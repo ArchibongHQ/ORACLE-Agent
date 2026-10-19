@@ -190,6 +190,15 @@ def test_auto_flip_turns_on_when_every_threshold_is_met():
     S.configure(None)
 
 
+def test_reliability_reads_the_market_family_and_clips():
+    S.configure({"market_reliability": {"cor_t_o": {"n": 200, "brier_skill": 0.1},
+                                        "ou_u45": {"n": 200, "brier_skill": -0.8}}})
+    assert S.reliability("cor_t_o95") == pytest.approx(1.0)   # clipped high
+    assert S.reliability("ou_u45") == pytest.approx(0.5)      # clipped low
+    assert S.reliability("btts_yes") == 1.0                   # no block
+    S.configure(None)
+
+
 def test_slip_leg_needs_ev_zero_or_better():
     rec = {"eventId": "e1", "dq": {"score": 0.9}}
     good = _cand(mid="ou_u45", p_vote=0.62, fair=0.55, odds=2.0)

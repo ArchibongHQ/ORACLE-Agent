@@ -50,9 +50,13 @@
 - [x] **WP-2.2** `r_m` is wired into the live selection key (the engine binds
       `method_state`; an explicit state still wins). The verifier has the same
       `reliability()` rule and uses it in both keys.
-- [ ] **WP-2.1** verifier stake mirror (`STAKE_ARITH`): re-derive the displayed
-      stake from the pick fields. Pending.
-- [ ] **WP-2.3** corner reliability block. Pending.
+- [x] **WP-2.1** verifier stake mirror (`STAKE_ARITH`): the engine stamps
+      `method.p_gate` / `method.ev_pick`; the verifier re-derives Supported 0%,
+      pivot 0.25%, banker 0.5% and half-Kelly Value (2% cap) and fails a
+      mismatched `stake_pct`.
+- [x] **WP-2.3** corner reliability: `cor_t_o95` reads the `cor_t_o` family
+      block through the longest-prefix mapping in both engines; clipped to
+      [0.5, 1.0] and only above 150 settled rows.
 
 ## Phase 3 — markets and books (WP-3)
 

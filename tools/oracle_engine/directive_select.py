@@ -2120,6 +2120,9 @@ def _contract_row(rec: dict, track: str) -> dict:
         "method": dict(type_key=pk["type_key"], green=pk["green"], opposing=pk["opposing"],
                        applicable=pk["applicable"], rank=pk["rank"], slips=pk["slips"], pivot=pk["pivot"],
                        book_as=pk["book_as"], method_version=METHOD_VERSION,
+                       # WP-2.1: the verifier re-derives the displayed stake from these
+                       # two pick-gate fields, never from the stake value itself.
+                       p_gate=p_st, ev_pick=ev_st,
                        **({"p_vote": pk["p_vote"], "p_val": pk["p"], "w": pk["w"], "shrink_class": pk["shrink_class"]}
                           if "w" in pk else {}),
                        **({"edge_val": pk["edge_val"]} if "edge_val" in pk else {})),

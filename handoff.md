@@ -24,11 +24,14 @@ and log-loss bars, a data window + sha256 and a consistent stamped `approved`;
 `rank_R` is a true off switch, the `ORACLE_SELECTION_AUTO_FLIP` kill switch and
 the verifier's re-check survive.
 
-**Also done:** WP-3.1 themed booking/delivery (engine + TS), WP-3.6 one leg per
+**Also done:** WP-2.1 (the verifier re-derives the displayed stake from the
+stamped `method.p_gate` / `method.ev_pick`; `STAKE_ARITH` fails a mismatch) and
+WP-2.3 (corner rows read their `cor_*` family reliability block, clipped to
+[0.5, 1.0]). WP-3.1 themed booking/delivery (engine + TS), WP-3.6 one leg per
 fixture everywhere (the DEFENCE no-op is deleted), WP-9.1 `pnpm biome ci .`
 green (exit 0), WP-9.2 method docs §23.16 + version header. TypeScript
 `turbo run typecheck` = 19/19. Python targeted: 485 passed, 1 skipped; 256
-passed after WP-3.6.
+passed after WP-3.6; 203 passed for the stake/selection set.
 
 **Pending and why:** WP-2.1 verifier stake mirror, WP-2.3 corner reliability,
 WP-3.2/3.3/3.4/3.5/3.7/3.8/3.9, WP-5.3-5.5, WP-6, WP-7 (archived sidecars),
