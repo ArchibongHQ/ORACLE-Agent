@@ -1,18 +1,19 @@
-# SESSION — 2026-10-19.4: #205 RECONCILED WITH #204 + WP-1 OWNER DECISIONS
+# SESSION — 2026-10-19.4: #205 + #206 MERGED; WP-1 OWNER DECISIONS + CLOSE-OUT
 
-**PR #205 is not yet merged, but it is no longer stale.** `origin/main` moved to
-`ac12fa0e` (PR **#204**, the selection-mode and market-family auto-gates) after
-#205 was opened. I merged `main` into `feature/under-low-scoring-gate` and kept
-both mechanisms: #204's `selection_score.decide()` / `killed()` and
-`auto_gates.py` / `market_promotion.py`, plus #205's EV-gate probability switch,
-Under screen and audit fixes. The four text conflicts
+**Merged:** PR **#205** (squash `532023ea`) and PR **#206** (squash `525c9c3f`,
+the close-out). `origin/main` is `525c9c3f`. Both CI jobs are green on #206:
+`verify` and `python-tools` (6,533 passed, 42 skipped, 2 xfailed). #205 had
+gone stale against **#204** (the selection-mode and market-family auto-gates),
+so I merged `main` into it first and kept both mechanisms: #204's
+`selection_score.decide()` / `killed()` and `auto_gates.py` /
+`market_promotion.py`, plus #205's EV-gate probability switch, Under screen and
+audit fixes. The four text conflicts
 (`SOURCE_MANIFEST.md`, `directive_select.py`, `oracle_verify/method.py`,
 `settlement/fit_method_state.py`) now carry both blocks. Targeted Python after
 the merge: **712 passed** (EV-gate parity, gate backtest, auto-gates, selection
-backtest, method params, golden replay, Under screen, corners). PR #205 is
-waiting on its CI run; nothing is pushed to `main`.
+backtest, method params, golden replay, Under screen, corners).
 
-**WP-1 closed on branch `feature/closeout` (METHOD_VERSION `2026-10-19.3`).**
+**WP-1 closed and merged in #206 (METHOD_VERSION `2026-10-19.3`).**
 D1: GOALS_ONLY / BTTS_GG / CORNERS_OVER are cap-exempt (never counted or
 refused); inside an exempt slip legs rank by `p_sel x r_m`. D2 fill order is
 ELITE, TOP39, the three market slips, the four themed slips, then the two
@@ -31,17 +32,20 @@ WP-2.3 (corner rows read their `cor_*` family reliability block, clipped to
 fixture everywhere (the DEFENCE no-op is deleted), WP-6.3 QC tolerance (a
 missing `ev_gate_applies` no longer blocks a seven-slip board), WP-6.4 Under
 evidence lines (expected goals, league total, market-implied total, LOW_ENV),
+WP-5.3 (the weather vote is documented report-only in the data ledger),
 WP-9.1 `pnpm biome ci .` green (exit 0), WP-9.2 method docs §23.16 + version
 header, WP-9.3 optional-dependency tests now skip instead of failing collection
 (the red post-merge `python-tools` job). TypeScript
 `turbo run typecheck` = 19/19. Python targeted: 485 passed, 1 skipped; 256
-passed after WP-3.6; 203 passed for the stake/selection set.
+passed after WP-3.6; 203 passed for the stake/selection set; the full CI suite
+passed 6,533 with 42 skipped and 2 xfailed.
 
-**Pending and why:** WP-2.1 verifier stake mirror, WP-2.3 corner reliability,
-WP-3.2/3.3/3.4/3.5/3.7/3.8/3.9, WP-5.3-5.5, WP-6, WP-7 (archived sidecars),
-WP-8 deploy, WP-9.3/9.4 (two-week soak), WP-9.5 worktree cleanup, WP-10
-deploy + next-morning check. WP-4 is blocked on captured gismo documents and
-SportyBet's login-gated rule text. The live checklist is
+**Pending and why:** WP-3.2/3.3/3.4/3.5/3.7/3.8/3.9, WP-5.4/5.5,
+WP-6.1/6.2/6.5, WP-7 (archived sidecars), WP-8 deploy, WP-9.4 (two-week soak),
+WP-10 deploy + next-morning check. WP-4 is blocked on captured gismo documents
+and SportyBet's login-gated rule text. WP-9.5 is partly done: four clean scratch
+worktrees were removed; `wt-run` still has uncommitted audit copies and needs an
+owner decision. The live checklist is
 `docs/plans/CLOSE_OUT_STATUS_2026_10_19.md`.
 
 ---
