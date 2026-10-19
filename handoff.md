@@ -1,3 +1,21 @@
+# SESSION - 2026-10-18.3: AUDIT OF THE 10-16 MASTER PLAN, FIXES, AUTO GATE FLIP, UNDER SCREEN (METHOD 2026-10-19.2)
+
+**Verdict on the 10-16 plan (PRs A-E, now merged):** broad and mostly sound, NOT excellent. Nine Opus auditors found real
+defects, skipped evidence tables, and two bent rules (the 3-slip cap and `selection.auto_flip` went live before a backtest).
+**Fixed on branch `feature/under-low-scoring-gate`:** fetch_results resumes, stops on outages and ignores walkovers; scraper caps
+and guards (rotation is not "missing", BTTS tolerance, all-zero `match_details` dropped); SeasonVenue/ShotsProxy keep the home edge;
+BTTS-No uses the No rule; push-aware selection EV/growth; settlement of win-both-halves, highest-half and specials 1X2; six shadow
+families price on the real feed; booking guard for bookings/offsides/fouls/shots labels; report wording; ledger +6 keys.
+**Automated:** the EV-gate probability switch now decides itself from out-of-sample evidence (section 23.14a); today's answer is
+"no" (the calibrated probability leaves 0 picks). **Under fix (section 23.15):** LOW_ENV screen + gap cap + no goal-rich bonus
+for Unders; evidence in `docs/evidence/under_probe_2026-10-18/` (8 days only: re-check after 150 settled Under legs).
+**Owner decisions 2026-10-19:** do not cap goals, elevate the top best; themed slips last and unbooked until promoted; Recent10
+needs a non-recent partner; push + PR approved; H12 deletion last; everything automated where a human flag existed.
+**NEXT SESSION: read `docs/plans/CLOSE_OUT_PLAN_2026_10_19.md` (copy at `~/.claude/plans/close-out-excellent-2026-10-19.md`)
+and execute WP-0..WP-10. Do not edit the live checkout (it was left on another session's branch).**
+
+---
+
 # SESSION — 2026-10-18.2: WS10 BACKTEST, WS2d STAGING, OPEN-PR CLEAN-UP
 
 **Merged:** #194 (corner-tally V-1 vocabulary), #196 (sidecar archive + `replay_board.py`,
