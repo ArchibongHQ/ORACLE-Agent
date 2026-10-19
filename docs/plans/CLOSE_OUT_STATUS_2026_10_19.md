@@ -81,8 +81,11 @@
 - [x] **WP-5.1** zero `"consumer": "CANDIDATE"` entries remain in
       `contract/data_ledger.json` (verified).
 - [x] **WP-5.2** ledger value-level tests exist (`test_data_ledger.py`).
-- [ ] **WP-5.3 / 5.4 / 5.5** raw-field triage, context signals, flag votes.
-      Pending.
+- [x] **WP-5.3** `conditions_under_vote` is documented as **report-only** in
+      the data ledger (it is recorded in the Under screen detail and changes
+      no verdict); the ledger no longer calls it a screen.
+- [ ] **WP-5.4 / 5.5** hard-coded thresholds and the SeasonVenue/ShotsProxy
+      vote switches. Pending.
 
 ## Phase 6 — report (WP-6)
 

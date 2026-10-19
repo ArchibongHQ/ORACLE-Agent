@@ -88,8 +88,9 @@
   {
     "key": "stats.conditions",
     "source_query": "match_info/{mid} (weather/pitch/referee/stadium coords)",
-    "consumer": ["context:travel", "context:altitude", "screen:conditions_under_vote"],
-    "where": "tools/oracle_engine/source_families.py::context_signals"
+    "consumer": ["context:travel", "context:altitude", "report"],
+    "where": "tools/oracle_engine/source_families.py::context_signals",
+    "reason": "Report-only (close-out WP-5.3): the bad-weather vote is recorded in the Under screen detail and changes no verdict."
   },
   {
     "key": "stats.conditions.altitude_m",
