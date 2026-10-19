@@ -1685,6 +1685,71 @@ On all 2,176 candidates (shipped or not): test baseline n=1,581 hit 0.657 ROI โ
 
 ---
 
+### 23.17 Amendment 2026-10-19.4 (close-out part 2: automation, data honesty, report weight)
+
+This section is normative and supersedes only the clauses it names. **METHOD_VERSION stays
+`2026-10-19.3`**: every change below is shadow-only or display-only, so no real-slip pick moves.
+
+**D3 automation - the themed slips promote themselves.** `promotion_report.py` computes
+`slip_promotion` for every slip whose `slips.booked.<NAME>` is false. A slip is `ready` only when
+**every** market that declares it in `markets.<id>.slip_eligible` qualifies on the ยง23.13 bar
+(>= `markets_promotion.min_n` settled rows, model log-loss below the market's de-vigged fair,
+ROI >= `min_roi`, no `promotion_hold`); a slip with **no** declared members is never ready. The
+nightly loop writes the block into `contract/method_state.json` with `data_window` and a sha256
+of the decision; the engine's `selection_score.booked_by_default` reads the stamp, and the
+verifier's `slip_promotion.check_block` re-checks its shape and internal consistency. A missing,
+hand-edited or inconsistent stamp leaves the slip **unbooked** (fail-safe). The contract flag
+`true` remains the owner's standing override.
+
+**WP-3.5 - a missing league baseline is not-applicable.** The count markets no longer fall back
+to the two teams' own recent averages. Each stat reads its own `stats.league` key
+(`corners_avg`, `cards_avg`, `offsides_avg`, `fouls_avg`, `shots_avg`, `sot_avg`, `yellow_avg`,
+`red_avg`), divided per team (1H stats by four). A missing key is recorded in
+`counts.not_applicable` with the missing key named; the stat produces no candidate. The lake
+referee store is **opt-in** via `ORACLE_REFEREE_STORE`; without it only the sidecar's own
+referee block is used, so a sidecar yields the same board on every machine. When set, the path's
+sha256 is stamped as `referee_store_sha256`.
+
+**WP-3.7 - the specials settle through writeback.** `writeback.grade_row` now forwards every
+count field (`corners_1h`, `cards`, `cards_1h`, `yellow`, `red`, `offsides`, `fouls`, `shots`,
+`sot`) into `grading.MatchResult`; before this, every specials row hit "count absent" and could
+never settle, so the SPECIALS slip could never promote. A half-scoped **count** market (1H cards,
+1H corners) is graded from its own 1H count and no longer requires the half-time goal score.
+
+**WP-3.2 - the six graded-but-unpriced markets are priced.** On the same Dixon-Coles half grids:
+`tth_2h_o15` / `tta_2h_o15` ("2nd Half - Home|Away Team Total", 1.5), `cs_1h_h` / `cs_1h_a`
+("1st Half - Home|Away Clean Sheet"), and `hsh_home_*` / `hsh_away_*` ("Home|Away Highest
+Scoring Half", 1st half / 2nd half / Equal) - each a team's OWN 1H vs 2H goals, not the match
+total. Real feed names and outcomes were read from the archived 2026-10-18 sidecar. Three
+grading rules the contract claimed but did not have were written with the pricers: first-half
+clean sheet, 2nd-half team totals, and the 2nd-half / Equal outcomes of a team's highest-scoring
+half. `wtts` stays **excluded**: "Which Team To Score" is a FOUR-way book and the engine's de-vig
+knows only two- and three-way books, so pricing it would invent a fair probability.
+
+**WP-3.9 - a shadow market binds exactly or not at all.** `apps/booking/test/fixtures/shadowMarkets.json`
+is the captured table (market -> real SportyBet id + specifier, 2026-10-18, sha256 pinned). A
+vitest asserts, per market, that `mapMarket` returns the exact real name or `null` - never a
+different market. Team-level and 1H count markets without a proven side encoding are refused,
+which is deliberate: a wrong ticket is worse than no ticket.
+
+**WP-6 - report weight and phones.** Above 60 picks, a pick that is in **no booked slip** gets a
+compact card (Rules + booking facts); a booked pick keeps the full four-table audit card. The
+402-pick board that was 4.2 MB drops to roughly a fifth. `.tblwrap` is now the scroll box on
+every viewport (`max-height: 70vh; overflow: auto`), so sticky headers work on a phone.
+`RENDERER_VERSION` is `directive-5`. `WP-6.1`'s 300 KB target is **not** met at ~35 booked picks:
+the audit tables the owner reads are the floor; the per-pick guard stays.
+
+**Still pending and why.** `3.3` (align the IM and MS half-grid pricers) needs >= 150 settled
+shadow rows before a decision is evidence-based; the two models are known to differ by up to 2.8
+pp on `hsh_eq`. `3.4` (an independent verifier that prices the shadow rows) is a dedicated module,
+not a copy of the engine. `5.4`'s E2/ShotsProxy possession-share modelling and `5.5`'s
+SeasonVenue/ShotsProxy automatic vote switches need their own PR: they change the evidence-group
+structure, and half-wiring that is worse than not wiring it. `WP-4` waits on captured `match_details`
+documents and SportyBet's login-gated rule text; `WP-7` fills forward, day by day; `WP-9.4`
+waits for the two-week soak; `WP-10.4` is tomorrow morning's board.
+
+
+
 ### 23.16 Amendment 2026-10-19.3 (close-out: owner decisions D1-D4/D6)
 
 This section is normative and supersedes only the clauses it names. METHOD_VERSION `2026-10-19.3`.

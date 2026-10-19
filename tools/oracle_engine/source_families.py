@@ -779,7 +779,7 @@ def context_signals(ev: dict) -> list[tuple[str, str]]:
         days = num((tp.get(side) or {}).get("manager_days"))
         if days is None:
             days = num((ti.get(side) or {}).get("manager_days"))
-        if days is not None and days <= 30:
+        if days is not None and days <= _famf("new_manager_days", 30):
             out.append(("new_manager", opp))
     return out
 

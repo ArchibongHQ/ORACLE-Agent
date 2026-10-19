@@ -480,7 +480,8 @@
     "context_wind_kmh": 40,
     "context_possession_gap": 10.0,
     "context_press_gap": 2.0,
-    "context_missing_gap": 2
+    "context_missing_gap": 2,
+    "new_manager_days": 30
   },
   "minimums": {
     "_doc": "D7 hard minimums per team. Owner 2026-10-14: season_games_min 5->1 (continental league-phases on MD1 and cup groups gated out despite full Recent5 + table rows); thin samples are down-weighted by shrink + w, not gated. The 2026-10-09 reference profile pins 5 (reference_profile.season_games_min).",
