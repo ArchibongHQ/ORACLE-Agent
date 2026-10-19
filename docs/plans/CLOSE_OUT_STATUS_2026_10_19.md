@@ -115,7 +115,10 @@
 - [x] **WP-9.2** method docs updated (§23.16 + version header); this checklist.
 - [ ] **WP-9.3** test hygiene (env-only skips, manifest hashes). Pending.
 - [!] **WP-9.4** delete the H12 dead path after a two-week soak. Time-gated.
-- [ ] **WP-9.5** remove the scratch worktrees after #205 merges.
+- [~] **WP-9.5** removed the four clean scratch worktrees (`wt-audit-fix`,
+      `wt-audit-stack`, `wt-gate`, `wt-under`). `wt-run` is left in place: it
+      has uncommitted copies of the audit work, so it needs an owner decision
+      before deletion. `wt-fix`, `wt-ste100`, `wt-audit-1012` untouched.
 
 ## Phase 10 — deploy and post-deploy (WP-10)
 
