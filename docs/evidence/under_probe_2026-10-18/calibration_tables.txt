@@ -1,0 +1,19 @@
+ALL live U3.5/U4.5 graded candidates {'n': 2176, 'hit': 0.656, 'fair': 0.683, 'p': 0.674, 'roi': -0.092, 'odds': 1.43, 'll_p': 0.6264, 'll_fair': 0.6088, 'br_p': 0.2176, 'br_fair': 0.2103} {'n': 2176, 'hit': 0.656, 'fair': 0.683, 'p': 0.677, 'roi': -0.092, 'odds': 1.43, 'll_p': 0.6102, 'll_fair': 0.6088, 'br_p': 0.2111, 'br_fair': 0.2103}
+pv 0 0.6 647 pv 0.483 hit 0.535 fair 0.576
+pv 0.6 0.7 509 pv 0.652 hit 0.652 fair 0.661
+pv 0.7 0.8 522 pv 0.749 hit 0.672 fair 0.721
+pv 0.8 0.9 389 pv 0.845 hit 0.787 fair 0.786
+pv 0.9 1.01 109 pv 0.934 hit 0.853 fair 0.864
+leagues with >=6 eligible:
+  Championship 17 hit 0.706 fair 0.765 roi -0.122
+  Division 2 17 hit 0.294 fair 0.62 roi -0.613
+  Premier League 15 hit 0.667 fair 0.721 roi -0.121
+  Premiership 13 hit 0.692 fair 0.74 roi -0.113
+  MLS 11 hit 0.909 fair 0.644 roi 0.387
+  UEFA Europa League 11 hit 0.909 fair 0.715 roi 0.263
+  Primera Division 9 hit 0.778 fair 0.746 roi 0.008
+  Primera Nacional 9 hit 0.889 fair 0.895 roi -0.049
+  Chinese Super League 7 hit 0.429 fair 0.639 roi -0.456
+  Ligue 3 6 hit 0.833 fair 0.739 roi 0.102
+  Primera B 6 hit 0.833 fair 0.864 roi -0.093
+  1. Liga 6 hit 1.0 fair 0.726 roi 0.333
