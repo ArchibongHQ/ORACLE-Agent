@@ -18,7 +18,9 @@
 - [x] Targeted Python suites after the merge: **712 passed** (EV-gate parity,
       gate backtest, auto-gates, selection backtest, method params, golden
       replay, Under screen, corners).
-- [ ] CI green on PR **#205**, then merge it (squash is fine).
+- [x] CI green on PR **#205** (merged as `532023ea`).
+- [x] **PR #206** (the close-out) merged as `525c9c3f`; `verify` and
+      `python-tools` both green (6,533 passed, 42 skipped, 2 xfailed).
 
 ## Phase 1 — owner decisions D1-D4/D6 (WP-1)
 
