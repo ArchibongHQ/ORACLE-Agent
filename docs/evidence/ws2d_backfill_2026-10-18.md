@@ -90,3 +90,21 @@ The reliability writer is available but its type-key ids will only line up with
   accumulate them.
 * Exact replay before 2026-10-17 is impossible: sidecar archiving starts then (PR #196);
   the replay tool refuses to pretend otherwise.
+
+## 5. Repeatability (added 2026-10-18)
+
+The producer is now in the repo: `tools/settlement/backfill_staging.py` (test:
+`test_backfill_staging.py`). It grades every `method_<date>.json` with the same
+`learning.build_rows` the nightly loop uses, upserts into `.tmp/learning_staging/outcomes.jsonl`
+(idempotent on `(date, eventId, type_key)`) and refits `.tmp/learning_staging/method_state.json`:
+
+```
+python -m tools.settlement.backfill_staging --methods-dir .tmp/oracle_engine   --recorded-results <results.json> [--sidecar-results ...] [--gismo-results ...] [--dates ...]
+```
+
+Honest limits: this **re-grades stored candidates**, it does not re-run the engine, and exact
+replay of any board before 2026-10-17 stays impossible (sidecar archiving only starts then;
+`replay_board.py` refuses). The result sources the original 14,897-row run used are not recorded
+in this note, so reproducing those exact rows needs the same results file; closing odds (CLV) are
+read only if `--closing-dir` is given. The staged `market_reliability` block is not regenerated
+(run `promotion_report --write-state ... --write-reliability` afterwards).

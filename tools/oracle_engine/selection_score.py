@@ -29,6 +29,7 @@ Pure functions, no I/O, no clock. The verifier mirrors this file op for op
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 from .directive import METHOD_PARAMS
@@ -56,32 +57,78 @@ def _f(v: Any, default: float = 0.0) -> float:
         return default
 
 
+#: Kill switch (§23.14): any of these in ``ORACLE_SELECTION_AUTO_FLIP`` forces ``shadow``.
+KILL_SWITCH_ENV = "ORACLE_SELECTION_AUTO_FLIP"
+_OFF = frozenset(("off", "0", "false", "no", "shadow", "disabled"))
+
+
+def killed() -> bool:
+    """True when the owner's kill switch forces ``shadow`` (an unreadable env also forces it)."""
+    try:
+        return os.environ.get(KILL_SWITCH_ENV, "").strip().lower() in _OFF
+    except Exception:  # noqa: BLE001 - fail SAFE
+        return True
+
+
+def _num(v: Any) -> float | None:
+    """A finite float, else None (bool / junk / NaN never count as a number)."""
+    if isinstance(v, bool) or v is None:
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def decide(sel: Any, state: Any) -> tuple[str, str]:
+    """``(mode, reason)`` — the single source of truth for the auto-flip.
+
+    Recomputed from the stored backtest every call (no memory), so it flips AND
+    reverts from data alone. Anything missing, non-numeric or not exactly
+    ``approved is True`` resolves to ``shadow`` with the reason.
+    """
+    try:
+        sel = sel if isinstance(sel, dict) else {}
+        m = str(sel.get("mode") or "shadow").strip().lower()
+        if m == "two_objective":
+            return "two_objective", "contract mode is two_objective (owner-set)"
+        if m != "shadow" or not sel.get("auto_flip"):
+            return "shadow", "contract auto_flip is off"
+        blk = state.get("selection_backtest") if isinstance(state, dict) else None
+        if not isinstance(blk, dict):
+            return "shadow", "no selection_backtest block in method_state"
+        if blk.get("approved") is not True:
+            return "shadow", "backtest not approved"
+        n, gain, roi = _num(blk.get("n")), _num(blk.get("logloss_gain")), _num(blk.get("roi"))
+        if n is None or gain is None or roi is None:
+            return "shadow", "backtest block has a missing or non-numeric n / logloss_gain / roi"
+        min_n = _f(sel.get("auto_flip_min_n"), 150.0)
+        min_gain = _f(sel.get("auto_flip_min_logloss_gain"), 0.0)
+        min_roi = _f(sel.get("auto_flip_min_roi"), 0.0)
+        if n < min_n:
+            return "shadow", f"n={n:g} < {min_n:g} paired decisive fixtures"
+        if gain < min_gain:
+            return "shadow", f"logloss_gain={gain:+.6f} < {min_gain:+.6f}"
+        if roi < min_roi:
+            return "shadow", f"roi={roi:+.6f} < {min_roi:+.6f}"
+        return "two_objective", f"approved: n={n:g}, logloss_gain={gain:+.6f}, roi={roi:+.6f}"
+    except Exception as e:  # noqa: BLE001 - fail SAFE
+        return "shadow", f"error {type(e).__name__}"
+
+
 def mode() -> str:
     """``rank_R`` | ``two_objective`` | ``shadow`` (the contract's current mode).
 
     §23.14 owner decision 2026-10-19: keep ``shadow`` but AUTO-FLIP once the
     backtest clears its thresholds. ``method_state.selection_backtest`` =
     ``{approved, n, logloss_gain, roi}``; ``approved`` is written only by the
-    backtest run, and all three numbers must clear the contract floors.
+    backtest run, and all three numbers must clear the contract floors. The
+    ``ORACLE_SELECTION_AUTO_FLIP=off`` kill switch and any error force ``shadow``.
     """
-    m = str(_SEL.get("mode") or "shadow").strip().lower()
-    if m == "two_objective":
-        return m
-    if m != "shadow" or not _SEL.get("auto_flip"):
+    if killed():
         return "shadow"
-    blk = _STATE.get("selection_backtest")
-    if not isinstance(blk, dict) or not blk.get("approved"):
-        return "shadow"
-    try:
-        if _f(blk.get("n"), 0.0) < _f(_SEL.get("auto_flip_min_n"), 150.0):
-            return "shadow"
-        if _f(blk.get("logloss_gain"), 0.0) < _f(_SEL.get("auto_flip_min_logloss_gain"), 0.0):
-            return "shadow"
-        if _f(blk.get("roi"), 0.0) < _f(_SEL.get("auto_flip_min_roi"), 0.0):
-            return "shadow"
-    except (TypeError, ValueError):
-        return "shadow"
-    return "two_objective"
+    return decide(_SEL, _STATE)[0]
 
 
 def two_objective() -> bool:

@@ -43,18 +43,28 @@ export interface WebGateResult {
   reason: string;
 }
 
+/**
+ * @param sidecarEntries fixtures in the loaded `.tmp/platform_preds/<date>.json` cache. Only used
+ *   to word a zero-coverage BLOCKED truthfully: 0 (or omitted) = nothing was loaded; >0 = a cache
+ *   exists but matched none of the selected fixtures (a key mismatch, not an empty cache).
+ */
 export function webGateStatus(
   sidecarFixturesCovered: number,
-  selectedCount: number
+  selectedCount: number,
+  sidecarEntries?: number
 ): WebGateResult {
   if (selectedCount === 0) {
     return { status: "BLOCKED", label: "BLOCKED", reason: "No selected rows need a check." };
   }
   if (sidecarFixturesCovered === 0) {
+    const reason =
+      sidecarEntries != null && sidecarEntries > 0
+        ? `The platform-prediction cache holds ${sidecarEntries} fixture(s) but none matches the ${selectedCount} selected fixtures (team-slug keys differ).`
+        : `No platform predictions were loaded: .tmp/platform_preds/<date>.json is absent or empty (only tools/scrape_platform_predictions.py writes it; this run does not query the ${WEB_GATE_PROVIDERS.length} pinned providers itself).`;
     return {
       status: "BLOCKED",
       label: "BLOCKED",
-      reason: `All ${WEB_GATE_PROVIDERS.length} sources failed or are absent. The sidecar is empty. ORACLE does not create data.`,
+      reason: `${reason} ORACLE does not create data.`,
     };
   }
   if (sidecarFixturesCovered >= selectedCount) {

@@ -1448,6 +1448,8 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     # §23.14a: read (never re-fit) the stamped auto-flip block; recompute its approval.
     flip_check = _EFV.check_block(P, state) if prof.get("method_state") else None
     prof = dict(prof, ev_gate_flip_evidence=bool(flip_check and flip_check.get("ok")))
+    from .market_promotion import configure as _mp_configure  # noqa: PLC0415 - leaf module
+    _mp_configure(state if prof.get("method_state") else None)
     disp, h2h_drop = display_only_families(P, prof, state)
     now = parse_iso(now_iso)
     now_ts = now.timestamp()
