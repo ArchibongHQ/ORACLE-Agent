@@ -138,9 +138,9 @@ def _board_model(board):
 
 
 def test_directive_board_is_stamped_and_qc_passes(board):
-    assert rd.RENDERER_VERSION == "directive-4"
-    assert '<meta name="oracle-renderer-version" content="directive-4">' in board["html"]
-    assert board["qc"]["rendererVersion"] == "directive-4"
+    assert rd.RENDERER_VERSION == "directive-5"
+    assert '<meta name="oracle-renderer-version" content="directive-5">' in board["html"]
+    assert board["qc"]["rendererVersion"] == "directive-5"
     assert board["qc"]["qcPass"] is True, board["qc"]["assertions"]
     assert "directive board" in board["stdout"]
 
@@ -150,7 +150,7 @@ def test_renderer_exposes_version_constant():
     import importlib
 
     mod = importlib.import_module("render_top39_html")
-    assert mod.RENDERER_VERSION == "directive-4"
+    assert mod.RENDERER_VERSION == "directive-5"
 
 
 def test_is_directive_slate_detection():
@@ -176,7 +176,7 @@ def test_method_flag_overrides_sibling_lookup(tmp_path):
     shutil.copy(FIXTURES / f"method_{DATE}.json", elsewhere / "m.json")
     res, out = _render(tmp_path, d, ["--method", str(elsewhere / "m.json")])
     assert res.returncode == 0, res.stdout + res.stderr
-    assert "directive-4" in out.read_text(encoding="utf-8")
+    assert "directive-5" in out.read_text(encoding="utf-8")
 
 
 def test_missing_method_records_of_a_directive_slate_stop_the_render(tmp_path, capsys):
@@ -523,7 +523,7 @@ def test_no_bet_fixtures_count_form_and_absent_form_are_fine(tmp_path):
         d = _stage(sub, slate_edit=edit)
         res, out = _render(sub, d)
         assert res.returncode == 0, res.stdout + res.stderr
-        assert "directive-4" in out.read_text(encoding="utf-8")
+        assert "directive-5" in out.read_text(encoding="utf-8")
 
 
 def test_empty_board_renders_a_no_bet_day(tmp_path):

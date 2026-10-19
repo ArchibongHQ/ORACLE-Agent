@@ -103,7 +103,8 @@ def _ev(markets, *, n=10, home_season=None, away_season=None):
             standings=dict(home=dict(played=10), away=dict(played=10)),
             possessionValue=dict(home=home_season or _season(),
                                  away=away_season or _season(yellow_cards_avg=3.0)),
-            league=dict(corners_avg=10.0, cards_avg=4.0),
+            league=dict(corners_avg=10.0, cards_avg=4.0, offsides_avg=4.0, fouls_avg=22.0,
+                        shots_avg=24.0, sot_avg=8.0, yellow_avg=4.0, red_avg=0.4),
             specialsRecent=dict(
                 home=dict(n=n, **{"for": _vals(), "against": _vals()}),
                 away=dict(n=n, **{"for": _vals(), "against": _vals()})),
@@ -146,7 +147,21 @@ def test_league_mean_is_per_team():
     assert C._league_mean(ev, "cards_1h") == pytest.approx(1.0)    # 4.0 per match / 4
     assert C._league_mean(ev, "corners") == pytest.approx(5.0)     # 10.0 per match / 2
     assert C._league_mean(ev, "corners_1h") == pytest.approx(2.5)  # / 4
-    assert C._league_mean(ev, "fouls") == pytest.approx(11.0)      # recent-only fallback
+    assert C._league_mean(ev, "fouls") == pytest.approx(11.0)      # 22.0 per match / 2
+    # Close-out WP-3.5: no league key -> not-applicable, never a team-average fallback.
+    assert C._league_mean(ev, "corners") == pytest.approx(5.0)
+    ev["stats"]["league"].pop("fouls_avg")
+    assert C._league_mean(ev, "fouls") is None
+    assert "stats.league.fouls_avg" in (C.league_reason(ev, "fouls") or "")
+
+
+def test_missing_league_baseline_is_not_applicable_not_a_fallback():
+    ev = _ev(MARKETS)
+    ev["stats"]["league"].pop("offsides_avg")
+    blk = C.score_counts(ev, "shin", None, None)
+    na = {row["stat"]: row["reason"] for row in blk["not_applicable"]}
+    assert "offsides" in na and "stats.league.offsides_avg" in na["offsides"]
+    assert not any(c["market_id"].startswith("offsides") for c in blk["candidates"])
 
 
 def test_stat_groups_use_the_opponents_against_rate():

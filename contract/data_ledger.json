@@ -401,6 +401,42 @@
     "where": "tools/oracle_engine/corners_slip.py::league_corners_avg"
   },
   {
+    "key": "stats.league.fouls_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid} (freekicks, x2 per match)",
+    "consumer": "screen:specials",
+    "where": "tools/oracle_engine/count_slip.py::_league_mean"
+  },
+  {
+    "key": "stats.league.offsides_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid} (offsides, x2 per match)",
+    "consumer": "screen:specials",
+    "where": "tools/oracle_engine/count_slip.py::_league_mean"
+  },
+  {
+    "key": "stats.league.red_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid} (red_cards + yellowred_cards, x2 per match)",
+    "consumer": "screen:specials",
+    "where": "tools/oracle_engine/count_slip.py::_league_mean"
+  },
+  {
+    "key": "stats.league.shots_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid} (on + off + blocked, x2 per match)",
+    "consumer": "screen:specials",
+    "where": "tools/oracle_engine/count_slip.py::_league_mean"
+  },
+  {
+    "key": "stats.league.sot_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid} (shots_on_goal, x2 per match)",
+    "consumer": "screen:specials",
+    "where": "tools/oracle_engine/count_slip.py::_league_mean"
+  },
+  {
+    "key": "stats.league.yellow_avg",
+    "source_query": "stats_season_uniqueteamstats/{seasonid} (yellow_cards, x2 per match)",
+    "consumer": "screen:specials",
+    "where": "tools/oracle_engine/count_slip.py::_league_mean"
+  },
+  {
     "key": "stats.league.goals_ft_avg",
     "source_query": "stats_season_overunder/{seasonid} (league.totals)",
     "consumer": "family:league_mu_direct",

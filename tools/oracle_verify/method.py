@@ -19,6 +19,7 @@ from .data import (
     resolve_profile,
 )
 from . import ev_gate_flip as _EFV
+from . import slip_promotion as _SPV
 from .devig import fair_sum2, fair_three_way, fair_two_way, shin_book, shin_two_way  # noqa: F401
 
 #: §23.12 (2026-10-17.1, PR C WS7): SeasonVenue (own-venue GF/GA, E1) and
@@ -1448,6 +1449,8 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     # §23.14a: read (never re-fit) the stamped auto-flip block; recompute its approval.
     flip_check = _EFV.check_block(P, state) if prof.get("method_state") else None
     prof = dict(prof, ev_gate_flip_evidence=bool(flip_check and flip_check.get("ok")))
+    # D3 (2026-10-19.4): re-check the slip_promotion stamp the nightly writer left.
+    slip_check = _SPV.check_block(P, state) if prof.get("method_state") else None
     from .market_promotion import configure as _mp_configure  # noqa: PLC0415 - leaf module
     _mp_configure(state if prof.get("method_state") else None)
     disp, h2h_drop = display_only_families(P, prof, state)
@@ -1832,6 +1835,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         "h2h_auto_drop": h2h_drop,
         "method_state_sha256": state_sha,
         "ev_gate_flip": flip_check,
+        "slip_promotion": slip_check,
         "census": census,
         "fixtures": fx,
         "ranked": ranked,

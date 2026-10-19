@@ -94,3 +94,68 @@ def test_both_halves_over_stays_a_product():
     F = _grid({(2, 0): 0.3, (0, 0): 0.7})        # P(1H > 1.5) = 0.3
     S = _grid({(1, 1): 0.2, (0, 0): 0.8})        # P(2H > 1.5) = 0.2
     assert _fn("bh_o15")(F, F, S)[0] == pytest.approx(0.3 * 0.2)
+
+
+# ── Close-out WP-3.2: the six newly priced markets ───────────────────────────
+def test_second_half_team_total_reads_the_second_half_grid():
+    F = _grid({(3, 0): 1.0})                     # 1H is irrelevant
+    S = _grid({(2, 0): 0.4, (0, 0): 0.6})
+    assert _fn("tth_2h_o15")(F, F, S)[0] == pytest.approx(0.4)
+    assert _fn("tta_2h_o15")(F, F, S)[0] == pytest.approx(0.0)
+
+
+def test_first_half_clean_sheet_is_the_opponent_first_half_zero():
+    F = _grid({(1, 0): 0.5, (0, 1): 0.3, (0, 0): 0.2})
+    S = _grid({(9, 9): 1.0})                     # 2H is irrelevant
+    assert _fn("cs_1h_h")(F, F, S)[0] == pytest.approx(0.7)   # away 1H 0
+    assert _fn("cs_1h_a")(F, F, S)[0] == pytest.approx(0.5)   # home 1H 0
+
+
+def test_team_highest_half_compares_that_teams_own_halves():
+    # Home scores 1 in 1H always; in 2H 0 (60%) or 1 (40%). Away scores 0 always.
+    F = _grid({(1, 0): 1.0})
+    S = _grid({(0, 0): 0.6, (1, 0): 0.4})
+    assert _fn("hsh_home_1h")(F, F, S)[0] == pytest.approx(0.6)   # 1H 1 > 2H 0
+    assert _fn("hsh_home_2h")(F, F, S)[0] == pytest.approx(0.0)   # 2H never > 1
+    assert _fn("hsh_home_eq")(F, F, S)[0] == pytest.approx(0.4)   # 1 == 1
+    assert _fn("hsh_away_eq")(F, F, S)[0] == pytest.approx(1.0)   # away 0 == 0
+
+
+def test_new_ids_have_a_grader_vocabulary():
+    from tools.oracle_engine import directive_select as SEL
+
+    want = {
+        "tth_2h_o15": "team_home_2h_over_1_5", "tta_2h_o15": "team_away_2h_over_1_5",
+        "cs_1h_h": "cs_1h_h", "cs_1h_a": "cs_1h_a",
+        "hsh_home_1h": "hsh_home_1h", "hsh_home_2h": "hsh_home_2h", "hsh_home_eq": "hsh_home_eq",
+        "hsh_away_1h": "hsh_away_1h", "hsh_away_2h": "hsh_away_2h", "hsh_away_eq": "hsh_away_eq",
+    }
+    for mid, ctype in want.items():
+        assert SEL.CONTRACT_TYPE.get(mid) == ctype, mid
+
+
+def test_the_new_markets_grade_from_the_half_time_score():
+    from tools.settlement import grading as G
+
+    def mr(h, a, ht):
+        return G.MatchResult(home_goals=h, away_goals=a,
+                             home_goals_ht=None if ht is None else ht[0],
+                             away_goals_ht=None if ht is None else ht[1])
+
+    def outcome(mt, res):
+        gr = G.grade_leg(mt, res)
+        return None if gr is None else gr.outcome
+
+    assert outcome("team_home_2h_over_1_5", mr(3, 1, (1, 0))) == "win"    # 2H 2 > 1.5
+    assert outcome("team_away_2h_over_1_5", mr(3, 1, (1, 0))) == "loss"   # 2H away 1
+    assert outcome("cs_1h_h", mr(2, 0, (0, 0))) == "win"
+    assert outcome("cs_1h_h", mr(2, 1, (1, 1))) == "loss"
+    assert outcome("hsh_home_2h", mr(2, 1, (0, 1))) == "win"              # 2H 2 > 1H 0
+    assert outcome("hsh_home_eq", mr(2, 1, (1, 0))) == "win"              # 1 == 1
+    assert outcome("hsh_away_1h", mr(0, 2, (0, 1))) == "loss"             # 1 == 1, not >
+    assert outcome("hsh_away_2h", mr(0, 3, (0, 1))) == "win"              # 2H 2 > 1H 1
+    # no HT score: the reason names the missing input, it is never guessed
+    why = G.unsettled_reason("team_home_2h_over_1_5", mr(3, 1, None))
+    assert why and "half-time score absent" in why
+    why = G.unsettled_reason("cs_1h_h", mr(2, 0, None))
+    assert why and "half-time score absent" in why

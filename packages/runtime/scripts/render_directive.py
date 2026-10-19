@@ -31,7 +31,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 #: Stamped into the page and the QC file for every directive board.
-RENDERER_VERSION = "directive-4"
+RENDERER_VERSION = "directive-5"
 
 SLIP_ORDER = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
 #: [§17.3] Reported but not booked unless ORACLE_BOOK_LONG_SHOTS is on.
@@ -1221,6 +1221,11 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "records": records,
         "by_event": by_event,
         "picks": picks,
+        # Close-out WP-6.1: a big board (402 picks) was 4.2 MB because every
+        # shadow pick carried all four audit tables. Above this many picks a
+        # pick that is in NO booked slip gets the compact body (Rules + booking
+        # facts); a booked pick keeps the full card. Small boards are untouched.
+        "compact_shadow_cards": len(picks) > 60,
         "nobets": nobets,
         "slips": slips,
         "slip_order": kinds,
@@ -2050,8 +2055,8 @@ section.panel{background:var(--card);border:1px solid var(--line);border-radius:
 .kpi{background:var(--chip);border-radius:8px;padding:8px 10px}
 .kpi b{display:block;font-size:1.25rem}
 .kpi span{color:var(--mut);font-size:.8rem}
-.tblwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
-@media (min-width:641px){.tblwrap{max-height:75vh;overflow-y:auto}}
+.tblwrap{overflow:auto;max-height:70vh;-webkit-overflow-scrolling:touch}
+@media (max-width:640px){.cols{grid-template-columns:1fr}.pick-card>summary{gap:4px}}
 .book{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:10px 0}
 .book-line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:5px 0;border-bottom:1px solid var(--line)}
 .book-line:last-child{border-bottom:0}
@@ -3518,6 +3523,22 @@ def render_card(m: dict, rec: dict) -> str:
     )
     key = (p.get("rank") or {}).get("key") or []
     keytxt = ", ".join(num(x, 3) if isinstance(x, float) else str(x) for x in key)
+    # Close-out WP-6.1: a pick that is in NO booked slip gets a compact body.
+    # Large boards (402 picks) were 4.2 MB because every shadow pick carried all
+    # four audit tables; the owner only bets a booked slip, and the full detail
+    # is still in the method file. Older files without slips_meta keep full cards.
+    meta = (m.get("method") or {}).get("slips_meta") or m.get("slips_meta") or {}
+    booked = {k for k, v in meta.items() if isinstance(v, dict) and v.get("book_by_default") is not False}
+    booked_ids = {
+        leg.get("eventId")
+        for kind in booked
+        for leg in (((m.get("method") or {}).get("slips") or {}).get(kind) or [])
+        if isinstance(leg, dict)
+    }
+    # Only a big seven-slip board compacts the shadow picks; smaller boards and
+    # the older five/eleven-slip reports keep every card full (golden-frozen).
+    full = ((not m.get("compact_shadow_cards")) or (not meta)
+            or rec.get("eventId") in booked_ids)
     pn = pivot_note(p)
     kp_items = [
         (num(p.get("odds")), "odds"),
@@ -3586,25 +3607,37 @@ def render_card(m: dict, rec: dict) -> str:
         + (f'<div class="banner warn"><p>{esc(pn)}</p></div>' if pn else "")
         + _under_evidence_line(rec, p)
         + f'<div class="kpis">{kp}</div>'
-        + '<div class="cols"><div>'
         + (
-            "<h3>Do the sources agree?</h3>"
-            '<div class="tblwrap"><table><thead><tr><th>Family</th><th class="n">Probability</th><th class="n">Fair</th>'
-            '<th class="n">Gap (points)</th><th>Rating</th><th class="n">Weight</th></tr></thead><tbody>'
-            + fam_rows
+            '<div class="cols"><div>'
+            + (
+                "<h3>Do the sources agree?</h3>"
+                '<div class="tblwrap"><table><thead><tr><th>Family</th><th class="n">Probability</th><th class="n">Fair</th>'
+                '<th class="n">Gap (points)</th><th>Rating</th><th class="n">Weight</th></tr></thead><tbody>'
+                + fam_rows
+                + "</tbody></table></div>"
+                if fam_rows
+                else ""
+            )
+            + _group_rows(rec, P)
+            + _dc12_card_rows(p)
+            + ("" if m.get("seven") else _ah_proof_block(rec))
+            + "<h3>Rules</h3>"
+            '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
+            + _gate_rows(rec, P, bool(m.get("seven")))
+            + "</tbody></table></div></div><div>"
+            + (f'<h3>Goal rates (lambda)</h3><div class="tblwrap">{lam}</div>' if lam else "")
+            + "<h3>Booking and data</h3>" + facts + dq_tbl + "</div></div>"
+            if full
+            else
+            # compact body for a pick in no booked slip (WP-6.1)
+            "<h3>Rules</h3>"
+            '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
+            + _gate_rows(rec, P, bool(m.get("seven")))
             + "</tbody></table></div>"
-            if fam_rows
-            else ""
+            + '<p class="mut cell">Not in a booked slip: the source-by-source tables are in the method file.</p>'
+            + "<h3>Booking and data</h3>" + facts
         )
-        + _group_rows(rec, P)
-        + _dc12_card_rows(p)
-        + ("" if m.get("seven") else _ah_proof_block(rec))
-        + "<h3>Rules</h3>"
-        '<div class="tblwrap"><table><thead><tr><th>Rule</th><th>Needed</th><th class="n">Value</th><th>Result</th></tr></thead><tbody>'
-        + _gate_rows(rec, P, bool(m.get("seven")))
-        + "</tbody></table></div></div><div>"
-        + (f'<h3>Goal rates (lambda)</h3><div class="tblwrap">{lam}</div>' if lam else "")
-        + "<h3>Booking and data</h3>" + facts + dq_tbl + "</div></div></div></details>"
+        + "</div></details>"
     )
 
 

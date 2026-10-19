@@ -321,6 +321,7 @@ const NON_VOTE_CONSTANTS = new Map<string, string>([
   ["count_slip.py::_X12_NAMES", "market catalogue names"],
   ["count_slip.py::_X121H_NAMES", "market catalogue names"],
   ["count_slip.py::_OU_STATS", "stat keys of the count markets"],
+  ["count_slip.py::REFEREE_STORE_ENV", "environment variable name for the opt-in referee store"],
   ["signal_families.py::WEATHER_MARKERS", "weather keywords for the context family"],
   ["signal_families.py::_REF_CARD_KEYS", "referee stat keys"],
 ]);

@@ -123,6 +123,12 @@ CONTRACT_TYPE = {
     "ou_2h_o15": "sh_over15", "ou_2h_u15": "sh_under15",
     "tth_1h_o05": "fh_team_home_over05", "tta_1h_o05": "fh_team_away_over05",
     "bh_o15": "bh_over15_yes", "bh_u15": "bh_under15_yes",
+    # Close-out WP-3.2: the six newly priced markets. The count line is spelled
+    # dot-separated ("over_1_5") so grading._count_line reads 1.5, not 15.
+    "tth_2h_o15": "team_home_2h_over_1_5", "tta_2h_o15": "team_away_2h_over_1_5",
+    "cs_1h_h": "cs_1h_h", "cs_1h_a": "cs_1h_a",
+    "hsh_home_1h": "hsh_home_1h", "hsh_home_2h": "hsh_home_2h", "hsh_home_eq": "hsh_home_eq",
+    "hsh_away_1h": "hsh_away_1h", "hsh_away_2h": "hsh_away_2h", "hsh_away_eq": "hsh_away_eq",
 }
 
 
@@ -2041,6 +2047,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                                  **({"kappa": cal["kappa"], "kappa_fit": kfit} if kfit is not None else {})),
                 offsets=offsets_out, recalibration=recal, benter=benter,
                 method_state_sha256=state_sha,
+                referee_store_sha256=_COUNTS.referee_store_sha256(),
                 method=dict(devig=cfg["devig"], halves_coherent=cfg["coherent"], evidence_groups=cfg["groups"],
                             ev_gate=cfg["ev_gate"], h2h_fix=cfg["h2h_fix"], display_only=sorted(display_only),
                             recalibration=cfg["recal"]),

@@ -1,3 +1,42 @@
+# SESSION — 2026-10-19.5: CLOSE-OUT PART 2 (D3 AUTOMATION, DATA HONESTY, SIX MARKETS, REPORT WEIGHT)
+
+**Deployed:** `main` at `a9a2011a` was pulled into the live checkout, built
+(`@oracle/worker` + `@oracle/runtime`, 9/9 tasks) and `OracleWorker` /
+`OracleBot` restarted. The staged learning store was promoted with backups:
+`.tmp/learning/outcomes.jsonl` now has **14,897 rows** (the old file was 0
+bytes and is kept as `outcomes.pre-closeout-2026-10-19.jsonl`), and
+`contract/method_state.json` was created from the staged fit (version
+`2026-10-16.1`, `selection_backtest.approved=false`, so nothing auto-flipped).
+
+**Implemented on `feature/closeout-2` (PR #208):**
+- D3 automation: `slip_promotion` stamp (all members must clear the §23.13 bar;
+  data window + sha256; fail-safe unbooked), engine read, verifier re-check,
+  nightly writer in `learningLoop.ts`.
+- WP-3.5: league baselines are required (`not_applicable` instead of the
+  team-average fallback); six new `stats.league.*` keys scraped; referee store
+  opt-in via `ORACLE_REFEREE_STORE` and sha-stamped.
+- WP-3.7: `writeback.grade_row` forwards nine specials counts; 1H count
+  markets no longer need the HT goal score.
+- WP-3.2: six markets priced (`tth_2h`, `tta_2h`, `cs_1h`, `hsh_home`,
+  `hsh_away`); three grading rules the contract claimed but lacked were written.
+  `wtts` stays excluded (four-way book, no four-way de-vig).
+- WP-3.9: captured shadow-market table (2026-10-18 archive, sha256) + a vitest
+  per market: exact bind or null.
+- WP-6: above 60 picks, a pick in no booked slip gets a compact card (the
+  402-pick 4.2 MB board -> about a fifth); `.tblwrap` scrolls on every viewport
+  (sticky headers on phones); `RENDERER_VERSION` = `directive-5`.
+- WP-5.4 partial: `new_manager_days` moved into the contract.
+
+**Still pending:** WP-3.3 (needs >= 150 settled shadow rows), WP-3.4
+(independent verifier pricer), WP-5.4's E2/ShotsProxy modelling, WP-5.5 (the two
+automatic vote switches), WP-4 (captured documents + login-gated rule text),
+WP-7 (forward-filling days), WP-9.4 (two-week soak), WP-10.4 (tomorrow's board).
+
+**METHOD_VERSION stays `2026-10-19.3`:** every change is shadow-only or
+display-only, so no real-slip pick moved.
+
+---
+
 # SESSION — 2026-10-19.4: #205 + #206 MERGED; WP-1 OWNER DECISIONS + CLOSE-OUT
 
 **Merged:** PR **#205** (squash `532023ea`) and PR **#206** (squash `525c9c3f`,

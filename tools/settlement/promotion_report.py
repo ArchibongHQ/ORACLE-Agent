@@ -430,6 +430,8 @@ def build_report(rows: list[dict], params: Optional[dict] = None, *,
     return {
         "date": date,
         "store": store,
+        "dates": sorted({str(r.get("date"))[:10] for r in rows
+                         if isinstance(r, dict) and r.get("date")}),
         "rows": sum(1 for r in rows if isinstance(r, dict)),
         "rows_unkeyed": sum(1 for r in rows if isinstance(r, dict) and market_key(r) is None),
         "settled": sum(b["n"] for b in blocks),
@@ -442,6 +444,88 @@ def build_report(rows: list[dict], params: Optional[dict] = None, *,
         "bar": _bar_line(cfg),
         "blocks": blocks,
     }
+
+
+def slip_promotion(rep: dict, params: Optional[dict]) -> dict:
+    """Owner decision D3 automation: which themed slips may be booked tonight.
+
+    A slip is ready only when **every** market that declares it slip-eligible
+    qualifies on the §23.13 bar (>= ``markets_promotion.min_n`` settled rows,
+    model log-loss below the market's, ROI >= ``min_roi``, no promotion hold).
+    An empty member list is **not** ready: a slip with no declared markets has
+    nothing to prove it with. Pure - no file I/O.
+    """
+    flags = ((params or {}).get("slips") or {}).get("booked")
+    flags = flags if isinstance(flags, dict) else {}
+    kinds = [str(k) for k in flags if not str(k).startswith("_") and not bool(flags[k])]
+    states = market_status(params)
+    blocks = {str(b.get("market")): b for b in (rep.get("blocks") or [])}
+    out: dict[str, dict] = {}
+    for kind in kinds:
+        members = sorted(mid for mid, st in states.items()
+                         if kind in [str(x) for x in (st.get("slip_eligible") or [])])
+        ready: list[str] = []
+        reasons: list[str] = []
+        for mid in members:
+            b = blocks.get(mid) or {}
+            if b.get("qualifies") is True:
+                ready.append(mid)
+                continue
+            why = b.get("reasons") or [b.get("verdict") or "no promotion verdict"]
+            reasons.append(f"{mid}: {why[0]}")
+        n_members, n_ready = len(members), len(ready)
+        if not members:
+            reasons.append("no market in contract/method_params.json declares this slip in slip_eligible")
+        out[kind] = {
+            "ready": bool(n_members) and n_ready == n_members,
+            "n_members": n_members,
+            "n_ready": n_ready,
+            "members": members,
+            "members_ready": ready,
+            "reasons": reasons[:8] + ([f"... and {len(reasons) - 8} more"] if len(reasons) > 8 else []),
+        }
+    return out
+
+
+def write_slip_promotion(path: Path | str, slips: dict[str, dict], params: dict,
+                         rep: Optional[dict] = None) -> bool:
+    """Merge ONLY ``slip_promotion`` into a state file; no market status changes.
+
+    Stamped with the data window and a sha256 of the decision block so the engine
+    and the verifier can tell a real stamp from a hand-written one. Returns False
+    when there is nothing to write (no currently-unbooked slip).
+    """
+    if not slips:
+        return False
+    import hashlib
+    from datetime import datetime, timezone
+
+    from tools.settlement import fit_method_state as F  # lazy: avoids an import cycle
+
+    rows = (rep or {}).get("dates")
+    dates = sorted({str(d)[:10] for d in rows if d}) if isinstance(rows, list) else []
+    block = {
+        "as_of": (rep or {}).get("date") or (dates[-1] if dates else None),
+        "data_window": {"from": dates[0] if dates else None, "to": dates[-1] if dates else None},
+        "rows": (rep or {}).get("rows"),
+        "slips": slips,
+    }
+    canon = json.dumps(block, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    block["sha256"] = hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+    p = Path(path)
+    state = None
+    if p.exists():
+        try:
+            state = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = None
+    if not isinstance(state, dict):
+        state = {}
+    state.setdefault("version", (params or {}).get("METHOD_VERSION"))
+    state.setdefault("fitted_at", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    state["slip_promotion"] = block
+    return F.write_state(state, p)
 
 
 def _bar_line(cfg: dict[str, Any]) -> str:
@@ -523,6 +607,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                     help="method_state.json to receive market_reliability")
     ap.add_argument("--write-reliability", action="store_true",
                     help="write market_reliability for markets past selection.reliability_min_n")
+    ap.add_argument("--write-slip-promotion", action="store_true",
+                    help="write slip_promotion (D3: which themed slips may be booked) to --write-state")
     args = ap.parse_args(argv)
 
     try:
@@ -543,6 +629,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         blocks = reliability_blocks(rep, params)
         wrote = write_reliability(args.write_state, blocks, params)
         print(f"[promotion] reliability: {len(blocks)} market(s), "
+              f"{'wrote' if wrote else 'nothing written'} {args.write_state}")
+    if args.write_slip_promotion:
+        if not args.write_state:
+            print("[promotion] --write-slip-promotion needs --write-state", file=sys.stderr)
+            return 2
+        slips = slip_promotion(rep, params)
+        wrote = write_slip_promotion(args.write_state, slips, params, rep)
+        ready = [k for k, v in slips.items() if v.get("ready")]
+        print(f"[promotion] slips: {len(slips)} unbooked, ready={ready or 'none'}, "
               f"{'wrote' if wrote else 'nothing written'} {args.write_state}")
     return 0
 
