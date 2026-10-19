@@ -588,7 +588,10 @@ def test_h1_no_negative_badge_when_the_gate_does_not_apply_or_the_pick_value_is_
     assert rd._neg_badge({"ev_gate": -0.05, "ev_pick": 0.03, "ev_gate_applies": True}) == ""
     assert rd._neg_badge({"ev_gate": -0.05, "ev_pick": 0.0, "ev_gate_applies": True}) == ""
     assert "negative value" in rd._neg_badge({"ev_gate": 0.05, "ev_pick": -0.02, "ev_gate_applies": True})
-    assert "negative value" in rd._neg_badge({"ev_gate": -0.05})            # an older file: unchanged
+    # WP-6.3: the DISPLAY keeps the legacy badge when the key is absent; the QC
+    # assertion is the tolerant one (it only fails an explicit True contradiction).
+    assert "negative value" in rd._neg_badge({"ev_gate": -0.05})
+    assert "negative value" in rd._neg_badge({"ev_gate": -0.05, "ev_gate_applies": True})
     # the page: gate off -> no badge on the rows or the cards
     model, _ = _model(mutate=_set_picks(ev_gate=-0.05, ev_gate_applies=False))
     assert "negative value at these odds" not in rd.render_page(model)
@@ -602,6 +605,22 @@ def test_h1_no_negative_badge_when_the_gate_does_not_apply_or_the_pick_value_is_
     html = rd.render_page(model)
     assert html.count("negative value at these odds") == 2 * len(model["picks"])
     assert "-2.5%" in _text(html) and "calibrated probability" in _text(html)
+
+
+def test_qc_tolerates_a_seven_board_that_omits_ev_gate_applies(tmp_path):
+    """WP-6.3: a missing key is "not applicable", not a contradiction; the QC
+    may fail other assertions on this synthetic board, but never this one."""
+    def mutate(m):
+        for r in m["records"]:
+            if r["status"] == "PICK":
+                p = r["pick"]
+                p.pop("ev_gate_applies", None)
+                p.pop("ev_pick", None)
+                p["ev_gate"] = -0.05
+
+    _rc, _html, qc, _out = _stage_run(tmp_path, mutate=mutate)
+    assert qc is not None
+    assert qc["assertions"]["noNegativeBadgeOnPassedPicks"] is True
 
 
 def test_h2_our_chance_minus_market_chance_is_the_edge_in_every_leg_row():

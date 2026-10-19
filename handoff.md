@@ -28,8 +28,9 @@ the verifier's re-check survive.
 stamped `method.p_gate` / `method.ev_pick`; `STAKE_ARITH` fails a mismatch) and
 WP-2.3 (corner rows read their `cor_*` family reliability block, clipped to
 [0.5, 1.0]). WP-3.1 themed booking/delivery (engine + TS), WP-3.6 one leg per
-fixture everywhere (the DEFENCE no-op is deleted), WP-9.1 `pnpm biome ci .`
-green (exit 0), WP-9.2 method docs §23.16 + version header. TypeScript
+fixture everywhere (the DEFENCE no-op is deleted), WP-6.3 QC tolerance (a
+missing `ev_gate_applies` no longer blocks a seven-slip board), WP-9.1
+`pnpm biome ci .` green (exit 0), WP-9.2 method docs §23.16 + version header. TypeScript
 `turbo run typecheck` = 19/19. Python targeted: 485 passed, 1 skipped; 256
 passed after WP-3.6; 203 passed for the stake/selection set.
 

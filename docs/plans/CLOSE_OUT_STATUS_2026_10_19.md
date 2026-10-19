@@ -86,8 +86,13 @@
 
 ## Phase 6 — report (WP-6)
 
-- [ ] Page weight, mobile screenshots, QC tolerance, Under evidence rows,
-      small report fixes. Pending.
+- [x] **WP-6.3** QC tolerance: `noNegativeBadgeOnPassedPicks` now fails
+      only when a pick the gate explicitly tests (`ev_gate_applies is True`)
+      carries the badge. A seven-slip file that omits the key is
+      "not applicable", so it cannot block the whole board. The display keeps
+      the legacy badge; the QC is the tolerant part.
+- [ ] **WP-6.1 / 6.2 / 6.4 / 6.5** page weight, mobile screenshots, Under
+      evidence lines, small report fixes. Pending.
 
 ## Phase 7 — evidence tables (WP-7)
 

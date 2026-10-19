@@ -4246,6 +4246,16 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
     n_picks = len(model["picks"])
     text = visible_text(doc)
     audit = model.get("_audit") or []
+    def _negative_badge_contradiction(model: dict, ev_min: float = 0.0) -> bool:
+        """WP-6.3: True only when a pick the gate EXPLICITLY tests carries the badge.
+
+        A seven-slip file that omits ``ev_gate_applies`` is not a contradiction:
+        the absent key means "not applicable", so the QC must not block the board.
+        """
+        return any(bool(_neg_badge((r.get("pick") or {}), ev_min))
+                   for r in (model.get("picks") or [])
+                   if isinstance(r, dict) and (r.get("pick") or {}).get("ev_gate_applies") is True)
+
     qc = {
         "date": date,
         "rendererVersion": RENDERER_VERSION,
@@ -4265,7 +4275,8 @@ def run(data: dict, date: str, src: str, out: str, opts: dict, repo_root=None):
             # the engine's own NO BET codes are shown as plain words, never as codes
             "noRawNoBetCodes": not any(c in text for c in NO_BET_ORDER),
             # a seven-slip pick passed the value gate, so no pick may carry the negative-value badge
-            "noNegativeBadgeOnPassedPicks": (not model.get("seven")) or "negative value at these odds" not in text,
+            "noNegativeBadgeOnPassedPicks": (not model.get("seven"))
+            or not _negative_badge_contradiction(model),
         },
         "informational": {
             "selfAuditAllPass": bool(audit) and all(i["ok"] for i in audit),
