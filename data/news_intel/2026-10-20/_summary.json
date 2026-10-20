@@ -1,0 +1,16 @@
+{
+ "date": "2026-10-20",
+ "slateSize": 9,
+ "attempted": 9,
+ "written": 9,
+ "withNews": 0,
+ "sourcesUsed": {
+  "rss": 0,
+  "transfermarkt": 0,
+  "perplexity": 0,
+  "agentic": 2
+ },
+ "startedAt": "2026-10-20T06:52:46.265026+00:00",
+ "finishedAt": "2026-10-20T06:52:46.265026+00:00",
+ "note": "ESPN/Sky returned 0 fixtures; slate built from WebSearch (partial UCL MD3 list); thin team-news results"
+}

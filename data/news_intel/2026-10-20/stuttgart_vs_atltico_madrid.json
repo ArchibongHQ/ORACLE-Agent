@@ -1,0 +1,20 @@
+{
+ "home": "Stuttgart",
+ "away": "Atlético Madrid",
+ "league": "UEFA Champions League",
+ "kickoff": "2026-10-20T20:00:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [
+  "Rotation likely: Bundesliga game 3 days after (unconfirmed, starting11 predicted page)"
+ ],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [
+  "https://www.uefa.com/uefachampionsleague/news/02a8-2174c9e9019d-f909a77bd77a-1000--2026-27-champions-league-all-the-league-phase/",
+  "https://starting11.com/fixtures/vfb-stuttgart-vs-atletico-madrid"
+ ],
+ "confidence": 0.1,
+ "model": "cloud-routine",
+ "observedAt": "2026-10-20T06:52:46.265026+00:00"
+}

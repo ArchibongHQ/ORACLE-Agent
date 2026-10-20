@@ -1,0 +1,20 @@
+{
+ "home": "Manchester City",
+ "away": "AEK Athens",
+ "league": "UEFA Champions League",
+ "kickoff": "2026-10-20T19:00:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [
+  "No injuries/suspensions reported for either side (predicted XI, unconfirmed); rotation likely after EPL game 3 days earlier"
+ ],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [
+  "https://www.uefa.com/uefachampionsleague/news/02a8-2174c9e9019d-f909a77bd77a-1000--2026-27-champions-league-all-the-league-phase/",
+  "https://starting11.com/fixtures/manchester-city-vs-aek-athens-fc"
+ ],
+ "confidence": 0.2,
+ "model": "cloud-routine",
+ "observedAt": "2026-10-20T06:52:46.265026+00:00"
+}

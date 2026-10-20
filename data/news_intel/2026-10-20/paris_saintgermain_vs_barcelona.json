@@ -1,0 +1,17 @@
+{
+ "home": "Paris Saint-Germain",
+ "away": "Barcelona",
+ "league": "UEFA Champions League",
+ "kickoff": "2026-10-20T20:00:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [
+  "https://www.uefa.com/uefachampionsleague/news/02a8-2174c9e9019d-f909a77bd77a-1000--2026-27-champions-league-all-the-league-phase/"
+ ],
+ "confidence": 0.0,
+ "model": "cloud-routine",
+ "observedAt": "2026-10-20T06:52:46.265026+00:00"
+}
