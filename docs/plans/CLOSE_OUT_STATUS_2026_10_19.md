@@ -166,6 +166,22 @@
 - [!] **WP-5.5** — SeasonVenue/ShotsProxy automatic vote switches: own PR,
       because they change the evidence-group structure.
 
+## Phase 10 — deploy and post-deploy (WP-10)
 
-- [ ] Merge -> build -> restart services -> next-morning checklist. Pending;
-      cannot be completed before the next morning.
+- [x] Merge -> build -> restart services. #208 squash-merged as `2d267080`;
+      live checkout pulled, built 9/9, `OracleWorker` and `OracleBot` restarted
+      and Running; the D3 stamp was written live (4 unbooked, ready=none).
+- [ ] Next-morning checklist (09:50 board): METHOD_VERSION, non-zero stakes,
+      analyst reviewed > 0, no `AUDIT_FAIL`, codes on top, cap respected,
+      GOALS_ONLY not cut, Under legs satisfy LOW_ENV, themed slips unbooked,
+      `[learning] ... graded=N` with N > 0. Cannot be done before tomorrow.
+
+## Known issue outside this plan
+
+- [!] **Nightly `browser-scrape`** has failed on 2026-10-18, 10-19 and 10-20.
+      The 10-20 run died in 5 s with no runner assigned and no steps — a
+      GitHub-hosted-runner problem (spending limit / hosted minutes / runner
+      policy), not a code defect. CI runs on the self-hosted Windows runner and
+      is unaffected. The xG tier has not refreshed for three nights. Fix by
+      raising the hosted budget or porting the workflow to the self-hosted
+      runner (its bash steps need a Windows rewrite).
