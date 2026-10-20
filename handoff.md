@@ -1,12 +1,26 @@
 # SESSION — 2026-10-19.5: CLOSE-OUT PART 2 (D3 AUTOMATION, DATA HONESTY, SIX MARKETS, REPORT WEIGHT)
 
-**Deployed:** `main` at `a9a2011a` was pulled into the live checkout, built
-(`@oracle/worker` + `@oracle/runtime`, 9/9 tasks) and `OracleWorker` /
-`OracleBot` restarted. The staged learning store was promoted with backups:
-`.tmp/learning/outcomes.jsonl` now has **14,897 rows** (the old file was 0
-bytes and is kept as `outcomes.pre-closeout-2026-10-19.jsonl`), and
-`contract/method_state.json` was created from the staged fit (version
-`2026-10-16.1`, `selection_backtest.approved=false`, so nothing auto-flipped).
+**Merged and deployed:** PR **#208** (`feature/closeout-2` -> `main`, squash
+`2d267080`). CI on the PR and the post-merge `main` run
+(`39307279172`) are **green on both jobs** (`python-tools`, `verify`).
+The live checkout was then pulled to `2d267080`, built (9/9 tasks) and
+`OracleWorker` / `OracleBot` restarted and **Running**.
+
+**Deployed before that:** `main` at `a9a2011a` was pulled into the live
+checkout, built and the services restarted. The staged learning store was
+promoted with backups: `.tmp/learning/outcomes.jsonl` now has **14,897 rows**
+(the old file was 0 bytes and is kept as
+`outcomes.pre-closeout-2026-10-19.jsonl`), and `contract/method_state.json` was
+created from the staged fit (version `2026-10-16.1`,
+`selection_backtest.approved=false`, so nothing auto-flipped). That file is
+generated state: it is listed in `.git/info/exclude` on the live checkout and
+must never be committed.
+
+**D3 proved live:** ran `promotion_report.py --store .tmp/learning/outcomes.jsonl
+--write-state contract/method_state.json --write-slip-promotion`. The stamp
+(sha `3991eb3e...`, window 2026-10-11..2026-10-15, 14,897 rows) says
+**4 unbooked, ready=none**: HALVES 0/28, DEFENCE 0/12, RESULTS 0/9,
+SPECIALS 0/23, each with a named reason (e.g. `bh_o05: settled n=0 < 150`).
 
 **Implemented on `feature/closeout-2` (PR #208):**
 - D3 automation: `slip_promotion` stamp (all members must clear the §23.13 bar;
@@ -34,6 +48,16 @@ WP-7 (forward-filling days), WP-9.4 (two-week soak), WP-10.4 (tomorrow's board).
 
 **METHOD_VERSION stays `2026-10-19.3`:** every change is shadow-only or
 display-only, so no real-slip pick moved.
+
+**Known issue outside this work: the nightly `browser-scrape` job is failing.**
+It has failed on 2026-10-18, 10-19 and 10-20. The 10-20 run died in **5 seconds
+with no runner assigned and no steps** (`runner_name` empty, `steps: []`), which
+is the signature of a GitHub-hosted-runner problem (spending limit / hosted
+minutes / runner policy), not of the code. The job requests `ubuntu-latest`
+while CI runs on the self-hosted Windows runner, so CI is unaffected. The xG
+tier therefore has not refreshed for three nights; the worker's sync simply sees
+no new files. Fix options: raise the hosted-runner budget, or port the workflow
+to the self-hosted Windows runner (its bash steps need a Windows rewrite).
 
 ---
 
