@@ -64,14 +64,24 @@
 
 - [x] **WP-3.1** themed slips are unbooked and undelivered until promoted
       (engine meta + TS `shouldBookSlip` + caption omission).
-- [ ] **WP-3.2 / 3.3 / 3.4 / 3.8** priced market families, verifier shadow
-      pricing, booking-map coverage, settlement/grading. Pending.
-- [ ] **WP-3.5** league baseline `na` on a short league (a <20-match league is
-      currently declined by accident). Pending.
+- [x] **WP-3.2** six shadow markets priced (`tth_2h`, `tta_2h`, `cs_1h`,
+      `hsh_home`, `hsh_away`; 10 rows) and three missing grading rules written.
+      `wtts` stays excluded (four-way book, no four-way de-vig). Phase 11.
+- [ ] **WP-3.3 / 3.4** verifier shadow pricing and the IM/MS half-grid
+      decision: gated on >= 150 settled shadow rows and a dedicated independent
+      pricer (WP-3.4).
+- [ ] **WP-3.8** booking-map coverage beyond the 2026-10-18 capture. Pending.
+- [x] **WP-3.5** every count stat needs its own `stats.league.*` key; a missing
+      one is `not_applicable` (the team-average fallback is gone). The scraper
+      writes `offsides_avg`, `fouls_avg`, `shots_avg`, `sot_avg`, `yellow_avg`,
+      `red_avg`; the referee store is opt-in and sha-stamped. Phase 11.
 - [x] **WP-3.6** DEFENCE no-op deleted (it never changed a leg); every slip,
       SPECIALS included, holds one leg per fixture. Engine + verifier.
-- [ ] **WP-3.7** writeback of specials counts into the ledger. Pending.
-- [ ] **WP-3.9** booking-map verification tests. Pending.
+- [x] **WP-3.7** `writeback.grade_row` forwards all nine specials counts; 1H
+      count markets no longer require the half-time goal score. Phase 11.
+- [x] **WP-3.9** booking-map coverage: captured shadow-market table
+      (2026-10-18 archive, sha256 pinned) + one vitest per market (exact bind or
+      `null`). Phase 11.
 
 ## Phase 4 — live data (WP-4)
 
@@ -100,8 +110,11 @@
       the model's expected goals, the league's average total, the total the
       market price implies, and whether the low-score check passed (and on
       which input it failed). Display only.
-- [ ] **WP-6.1 / 6.2 / 6.5** page weight, mobile screenshots, small report
-      fixes. Pending.
+- [x] **WP-6.1 / 6.2 / 6.5** page weight, mobile screenshots, small report
+      fixes: above 60 picks a pick in no booked slip gets a compact card
+      (4.2 MB -> ~1/5); `.tblwrap` scrolls on every viewport; the renderer is
+      `directive-5`. The 300 KB target at ~35 booked picks is not met (the audit
+      tables are the floor); the per-pick guard stays. Phase 11.
 
 ## Phase 7 — evidence tables (WP-7)
 
@@ -111,8 +124,10 @@
 
 ## Phase 8 — deploy the learning store (WP-8)
 
-- [ ] Promote `.tmp/learning_staging` into the live store and run the nightly
-      fit. Pending deploy.
+- [x] Promoted the staged learning store into the live store (14,897 rows,
+      backup kept) and created `contract/method_state.json` from the staged fit
+      (`2026-10-16.1`, `selection_backtest.approved=false`, so nothing
+      auto-flipped). The state file is generated and git-excluded.
 
 ## Phase 9 — hygiene (WP-9)
 
@@ -125,10 +140,11 @@
       (6,512 tests, 0 errors). This was the cause of the red post-merge
       `python-tools` job on `main`.
 - [!] **WP-9.4** delete the H12 dead path after a two-week soak. Time-gated.
-- [~] **WP-9.5** removed the four clean scratch worktrees (`wt-audit-fix`,
-      `wt-audit-stack`, `wt-gate`, `wt-under`). `wt-run` is left in place: it
-      has uncommitted copies of the audit work, so it needs an owner decision
-      before deletion. `wt-fix`, `wt-ste100`, `wt-audit-1012` untouched.
+- [x] **WP-9.5** removed four clean scratch worktrees, then `wt-run` after a
+      hash comparison: 3 of its 5 modified files were identical to `main` and 2
+      were stale (`directive-4`, without the WP-6.1 compact cards). Its branch
+      only carries four old integration merges (#193-#198), all re-landed in
+      #205/#208. `wt-fix`, `wt-ste100`, `wt-audit-1012` untouched (report-only).
 
 ## Phase 11 — close-out part 2 (2026-10-19.4, PR #208)
 
@@ -171,17 +187,36 @@
 - [x] Merge -> build -> restart services. #208 squash-merged as `2d267080`;
       live checkout pulled, built 9/9, `OracleWorker` and `OracleBot` restarted
       and Running; the D3 stamp was written live (4 unbooked, ready=none).
-- [ ] Next-morning checklist (09:50 board): METHOD_VERSION, non-zero stakes,
-      analyst reviewed > 0, no `AUDIT_FAIL`, codes on top, cap respected,
-      GOALS_ONLY not cut, Under legs satisfy LOW_ENV, themed slips unbooked,
-      `[learning] ... graded=N` with N > 0. Cannot be done before tomorrow.
+- [x] Next-morning checklist on the 2026-10-20 board (delivered 11:01 WAT,
+      39 picks / 1,263 viable): METHOD_VERSION `2026-10-19.3`; **HALVES and
+      DEFENCE `code=none booked=0`** (D3 fail-safe, the four themed slips are
+      unbooked); every other slip booked with a code (ELITE 15, TOP39 39,
+      BTTS_GG 7, GOALS_ONLY 35, CORNERS_OVER 12, MORNING_KO 4, EVENING_KO 33);
+      V-HARNESS PARTIAL, V-1 39/39, quarantine 1 enforced (V2-PRICE). The
+      `[learning] ... graded=N` line is written by the nightly fit, after this
+      checklist.
 
-## Known issue outside this plan
+## Phase 12 — browser-scrape port (2026-10-20)
 
-- [!] **Nightly `browser-scrape`** has failed on 2026-10-18, 10-19 and 10-20.
-      The 10-20 run died in 5 s with no runner assigned and no steps — a
-      GitHub-hosted-runner problem (spending limit / hosted minutes / runner
-      policy), not a code defect. CI runs on the self-hosted Windows runner and
-      is unaffected. The xG tier has not refreshed for three nights. Fix by
-      raising the hosted budget or porting the workflow to the self-hosted
-      runner (its bash steps need a Windows rewrite).
+- [x] The nightly workflow now runs on `[self-hosted, windows, x64]` with
+      PowerShell steps: checkout, setup-python (cache on `requirements.txt`),
+      pip + Chromium, Understat fetch, consolidated table, output check and a
+      commit of `data/xg` to the `data` branch. PR **#210**.
+- [x] Wiring run (`skip_fetch=true`):
+      `actions/runs/39393727319` — every executed step green on
+      `ORACLE-Windows`.
+- [x] Full run: `actions/runs/39404489529` — **success**, steps 1-8 green
+      including **“Commit outputs to data branch”**. `origin/data` advanced
+      `0450acca -> 3a654da2` at 10:14Z: the first successful refresh since the
+      failures began on 10-18.
+- [x] `workflow_dispatch.skip_fetch` input (default false) skips the ~17-minute
+      fetch for future wiring tests.
+- [x] Removed the stale `ci.yml` from the generated `data` branch (`0450acca`):
+      it still had `on.push.branches: ["**"]` and `runs-on: ubuntu-latest`, so
+      every data commit reddened CI on a branch that carries no code.
+
+## Previously known issue — resolved
+
+- [x] **Nightly `browser-scrape`** failed on 2026-10-18, 10-19 and 10-20 with no
+      runner assigned (hosted-runner policy). Resolved by Phase 12; no hosted
+      budget is needed.

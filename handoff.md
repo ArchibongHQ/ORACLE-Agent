@@ -1,3 +1,57 @@
+# SESSION — 2026-10-20.1: BROWSER-SCRAPE PORTED TO WINDOWS; 10-20 BOARD LIVE
+
+**Nightly `browser-scrape` is fixed (PR #210, branch
+`chore/browser-scrape-windows`).** The job had asked for `ubuntu-latest` while
+hosted minutes are blocked, so it queued with no runner and died (5 s, empty
+steps) on 10-18/19/20. It now runs on the same `ORACLE-Windows` self-hosted
+runner as CI, with every step in PowerShell.
+
+- Wiring run (skip_fetch, 2026-10-20):
+  `https://github.com/ArchibongHQ/ORACLE-Agent/actions/runs/39393727319` —
+  checkout, setup-python, pip + Chromium, output check all green; fetch and
+  commit skipped by the input.
+- Full run: `.../runs/39404489529` — **success**, steps 1-8 green including
+  **“Commit outputs to data branch”**. `origin/data` advanced
+  `0450acca -> 3a654da2` (10:14Z): the first successful xG refresh since the
+  failures began on 10-18.
+- Windows PowerShell turns native stderr into error records, so the commit step
+  sets `$ErrorActionPreference = "Continue"`, sends git output through
+  `2>&1 | Out-Null`, and checks exit codes explicitly. The commit step was also
+  exercised against a local bare-remote fixture before the live run.
+- `workflow_dispatch.skip_fetch` (default false) skips the ~17-minute fetch for
+  wiring tests.
+
+**The `data` branch had a stale CI workflow.** Its own copy of
+`.github/workflows/ci.yml` still said `on.push.branches: ["**"]` and
+`runs-on: ubuntu-latest`, so every nightly data commit reddened CI on a branch
+that has no code. Removed in `0450acca` (data); the next data push created no CI
+run.
+
+**10-20 board delivered:** `[fixture-report] DELIVERED engine top39 report for
+2026-10-20 (39 picks / 1263 viable)`. Booked slips: ELITE_BANKERS 15 (N147WM),
+TOP39 39 (H1MFWB), BTTS_GG 7 (J0NV9F), GOALS_ONLY 35 (HCMXLE), CORNERS_OVER 12
+(LJBF0N, 3 verifier drops), MORNING_KO 4 (VVAH8S), EVENING_KO 33 (GGVASH, 2
+drops). **HALVES and DEFENCE printed `code=none booked=0`**, so the D3 fail-safe
+is live on a real board: the four themed slips are computed and shown but not
+booked unless the promotion stamp says ready. **V-HARNESS PARTIAL:** V-1 39/39,
+V-PI 5/5, V-DIV 80 groups, V-NULL 0; quarantine 1 enforced (Sabah
+Masazir-Borussia Dortmund, Home Team Total Corners Over 1.5, V2-PRICE).
+
+**WP-9.5 closed:** `wt-run` was removed after a hash comparison showed 3 of its
+5 modified files identical to `main` and 2 stale (its renderer was
+`directive-4`, without WP-6.1 compact cards). Its branch `run/snapshot-1018`
+only carries four old local integration merges (#193-#198); those features were
+re-landed in #205/#208.
+
+**Still pending, unchanged:** WP-3.3 (>= 150 settled shadow rows), WP-3.4
+(independent verifier pricer), WP-3.8, WP-5.4 E2/ShotsProxy, WP-5.5 (own PR),
+WP-4 (captured gismo docs + login-gated rules), WP-7 (archived sidecars),
+WP-9.4 (two-week soak), and tonight's `[learning] ... graded=N` (N > 0).
+METHOD_VERSION stays `2026-10-19.3`.
+
+---
+
+
 # SESSION — 2026-10-19.5: CLOSE-OUT PART 2 (D3 AUTOMATION, DATA HONESTY, SIX MARKETS, REPORT WEIGHT)
 
 **Merged and deployed:** PR **#208** (`feature/closeout-2` -> `main`, squash
