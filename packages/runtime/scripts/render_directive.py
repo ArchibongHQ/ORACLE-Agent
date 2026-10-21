@@ -4183,7 +4183,13 @@ def render_shadow(m: dict) -> str:
 
     Draws nothing when the engine wrote no shadow envelope. The table is by
     CONTRACT FAMILY (``cards``, ``cor_t_o``), the same key the promotion report
-    groups on, so the reader sees one row per market, not one per line."""
+    groups on, so the reader sees one row per market, not one per line.
+
+    [2026-10-21] A shadow envelope with ``total: 0`` (the engine DID consider
+    shadow markets and priced none) still draws the section and states the
+    absence, but no table: a header with an empty ``<tbody>`` is the shape the
+    QC gate reads as "the data was not read" and exits 2 on — which deleted the
+    canonical card for 2026-10-21. Stated absence, never an empty table."""
     if not has_shadow(m):
         return ""
     rows = shadow_market_rows(m)
@@ -4200,14 +4206,20 @@ def render_shadow(m: dict) -> str:
     totals = (f"There {'is' if npick == 1 else 'are'} {npick} "
               f"{'selection' if npick == 1 else 'selections'} in {nmkt} "
               f"{'market' if nmkt == 1 else 'markets'}.")
+    table = ""
+    if body:
+        table = (
+            '<div class="tblwrap"><table class="stack" id="shadow-table"><thead><tr>'
+            '<th>Market</th><th>Slip</th><th class="n">Number</th></tr></thead><tbody>'
+            + "".join(body)
+            + "</tbody></table></div>"
+        )
     return (
         '<section class="panel" id="shadow"><h2>Shadow picks</h2>'
         "<p>These are the shadow markets: each with a stake of 0, and not in a slip.</p>"
         f"<p>{esc(totals)}</p>"
-        '<div class="tblwrap"><table class="stack" id="shadow-table"><thead><tr>'
-        '<th>Market</th><th>Slip</th><th class="n">Number</th></tr></thead><tbody>'
-        + "".join(body)
-        + "</tbody></table></div></section>"
+        + table
+        + "</section>"
     )
 
 

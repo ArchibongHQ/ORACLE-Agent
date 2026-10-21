@@ -335,7 +335,9 @@ def test_only_allowed_markets_are_shown_and_the_audit_names_the_hidden_row(board
     assert len(model["hidden_not_allowed"]) == 2          # the pick and its Top best 39 leg
     audit = {i["id"]: i for i in rd.self_audit(model)}
     assert audit["allowed_markets"]["ok"] is False and "2 failures" in audit["allowed_markets"]["detail"]
-    assert board["text"].count("Double Chance") == 0 and "Draw No Bet" not in board["text"]
+    # [2026-10-21] Double Chance and Draw No Bet went live with the 98-market contract, so
+    # their picks render; the hidden row is the stray's own market, not a family-wide ban.
+    assert "Double Chance" in board["text"] and "Draw No Bet" in board["text"]
     assert "Asian Handicap" not in board["text"].replace("Asian Handicap Away (+1.5)", "")  # only the audit names the hidden row
 
 
@@ -493,7 +495,11 @@ def test_the_calibration_tables_list_the_classes_of_the_allowed_markets_only(cle
     html = clean["html"]
     sec = re.search(r'<section class="panel" id="calibration">.*?</section>', html, re.S).group(0)
     assert "Asian Handicap lines" not in sec and "results and handicaps" not in sec
-    assert "Home win" not in sec and "Draw</td>" not in sec
+    # [2026-10-21] 1X2 / Double Chance / Draw No Bet are live markets now, so their
+    # correction rows belong in this table; the classes the contract does not carry
+    # (the Asian Handicap lines, the results grid) still do not.
+    assert "Home win" in sec or "1X2 Home" in sec or "Draw No Bet" in sec
+    assert "Away Handicap" not in sec and "Correct score" not in sec
 
 
 def test_an_older_file_renders_exactly_as_before(tmp_path):
@@ -934,6 +940,22 @@ def test_empty_shadow_block_draws_nothing():
     assert rd.render_shadow({}) == ""
 
 
+def test_zero_count_shadow_envelope_states_absence_without_an_empty_table():
+    """[2026-10-21] The engine can write a shadow envelope with total 0.
+
+    The section must still say so — but a header-only table trips the QC
+    assertion noEmptyTables, which deleted the 2026-10-21 canonical card.
+    Stated absence, never an empty table.
+    """
+    m = {"shadow": {"candidates": [], "by_market": {}, "total": 0, "markets": 0}, "P": {}}
+    assert rd.has_shadow(m)
+    html = rd.render_shadow(m)
+    assert 'id="shadow"' in html
+    assert "There are 0 selections in 0 markets." in rd.visible_text(html)
+    assert "<tbody></tbody>" not in html
+    assert 'id="shadow-table"' not in html
+
+
 def test_shadow_section_draws_the_family_table():
     m = {
         "markets": {"cards": {"status": "shadow", "slip_eligible": ["SPECIALS"]}},
@@ -957,7 +979,13 @@ def test_the_page_draws_the_shadow_section_when_the_engine_wrote_it():
     html = rd.render_page(model)
     assert 'id="shadow"' in html and "Shadow picks" in html
     assert "There is 1 selection in 1 market." in rd.visible_text(html)
-    assert 'data-slip="SPECIALS"' in html and "not yet:" in rd.visible_text(html)
+    # [2026-10-21] The cards/points/shots/sot markets are live, so the Specials slip no
+    # longer waits on a market promotion ("not yet: N of 150"): an empty themed slip
+    # states its absence instead. The row itself must still be drawn.
+    row = re.search(r'<tr data-slip="SPECIALS".*?</tr>', html, re.S)
+    assert row is not None
+    assert "no qualifying legs today" in rd.visible_text(row.group(0))
+    assert "not yet:" not in rd.visible_text(html)
 
 
 def test_slip_promotion_counts_settled_family_rows():
