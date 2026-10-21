@@ -348,7 +348,7 @@
     "pick_odds_floor_exclusive": { "ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25 }
   },
   "selection": {
-    "_doc": "§23.14 (2026-10-19.3, close-out WP-1.4): how a market is chosen. mode = shadow keeps rank_R driving picks while the two-objective choice is logged next to it; mode = two_objective uses weighted support (quality x n/(n+n_k)), a market-anchored p_sel, expected log-growth G x r_m for singles/board, and p_sel for accumulator legs; mode = rank_R is a TRUE off switch (no auto-flip and no shadow choice). reliability_* reads method_state.market_reliability (written by promotion_report.py); a market without n >= reliability_min_n is 1.0.",
+    "_doc": "§23.14 (2026-10-19.3, close-out WP-1.4): how a market is chosen. mode = shadow keeps rank_R driving picks while the two-objective choice is logged next to it; mode = two_objective uses weighted support (quality x n/(n+n_k)), a market-anchored p_sel, expected log-growth G x r_m for singles/board, and p_sel for accumulator legs; mode = rank_R is a TRUE off switch (no auto-flip and no shadow choice). reliability_* reads method_state.market_reliability (written by promotion_report.py); a market without n >= reliability_min_n is 1.0. [2026-10-21 owner ruling - READY, NOT PROMOTED] The owner asked for two_objective to go LIVE. Flipping `mode` is one word, and both paths are implemented and tested (the elite p_vote gate and the audit's non-universe pick trace below were fixed as part of preparing it). It is NOT flipped in this contract because the sweep is not finished: with mode=two_objective the engine suite reports 22 red tests (test_method_amendments_23 board/pick identity, test_directive_select live choice, test_selection_score auto-flip pins, test_method_params approved value, test_manifest) and the verifier reports 13 (test_method_v17/v18/v23), i.e. the exact measurement docs/PROMOTION_CHECKLIST.md requires before a selection change lands. Evidence and the failure inventory: HANDOFF.md '2026-10-21 (late)'. The kill switch remains ORACLE_SELECTION_AUTO_FLIP=off.",
     "mode": "shadow",
     "auto_flip": true,
     "auto_flip_min_n": 150,
@@ -454,7 +454,7 @@
     },
     "book_all_by_default": true,
     "booked": {
-      "_doc": "2026-10-19.3 (close-out WP-3.1, owner decision D3): a themed slip is computed and shown but NOT booked and NOT delivered until its own flag is true. The flag flips automatically in promotion_report.py when every member market clears the 150-row/log-loss/ROI bar with no promotion_hold; the work check can also set it false again. The seven core slips are always booked (true). [2026-10-21 owner ruling] XG_BACKED ('xG backed', every leg from a fixture whose REAL xG pair exists) is shown on the board but NOT booked: the card carries exactly four booking codes, and a display slip must never become a fifth.",
+      "_doc": "2026-10-19.3 (close-out WP-3.1, owner decision D3): a themed slip is computed and shown but NOT booked and NOT delivered until its own flag is true. The flag flips automatically in promotion_report.py when every member market clears the 150-row/log-loss/ROI bar with no promotion_hold; the work check can also set it false again. The seven core slips are always booked (true). [2026-10-21 owner ruling] XG_BACKED ('xG backed', every leg from a fixture whose REAL xG pair exists) is shown on the board but NOT booked: the card carries exactly four booking codes, and a display slip must never become a fifth. [2026-10-21 owner ruling #2 — EVERY category books] HALVES, DEFENCE, RESULTS and SPECIALS stop being display-only: the owner asked for every slip category that produced legs to be bookable ('I want all slip categories that were not booked today to be booked going forward'). Promotion is now the DEFAULT for these four; the D3 flag remains as an emergency brake (set false by hand and it stops booking), never as a waiting room. XG_BACKED stays sole member of slips.display_only — the one kind that is drawn but never issued.",
       "ELITE_BANKERS": true,
       "TOP39": true,
       "GOALS_ONLY": true,
@@ -462,11 +462,17 @@
       "CORNERS_OVER": true,
       "MORNING_KO": true,
       "EVENING_KO": true,
-      "HALVES": false,
-      "DEFENCE": false,
-      "RESULTS": false,
-      "SPECIALS": false,
+      "HALVES": true,
+      "DEFENCE": true,
+      "RESULTS": true,
+      "SPECIALS": true,
       "XG_BACKED": false
+    },
+    "display_only": {
+      "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",
+      "kinds": [
+        "XG_BACKED"
+      ]
     },
     "elite": {
       "p_vote_min": 0.7,

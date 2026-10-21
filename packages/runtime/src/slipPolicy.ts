@@ -473,6 +473,9 @@ export const isSevenKind = (kind: string): kind is SevenSlipKind =>
   (SLIP_KINDS_SEVEN as readonly string[]).includes(kind);
 export const isThemedKind = (kind: string): kind is ThemedSlipKind =>
   (SLIP_KINDS_THEMED as readonly string[]).includes(kind);
+/** [2026-10-21 owner ruling] A display slip is drawn and never booked. */
+export const isDisplayKind = (kind: string): kind is DisplaySlipKind =>
+  (SLIP_KINDS_DISPLAY as readonly string[]).includes(kind);
 export const isElevenKind = (kind: string): kind is ElevenSlipKind =>
   (SLIP_KINDS_ELEVEN as readonly string[]).includes(kind);
 

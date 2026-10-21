@@ -66,13 +66,15 @@ APPROVED = {
     "slips.fill_priority": ["ELITE_BANKERS", "TOP39", "GOALS_ONLY", "BTTS_GG", "CORNERS_OVER",
                             "XG_BACKED", "HALVES", "DEFENCE", "RESULTS", "SPECIALS",
                             "MORNING_KO", "EVENING_KO"],
-    "slips.booked.HALVES": False,
-    "slips.booked.DEFENCE": False,
-    "slips.booked.RESULTS": False,
-    "slips.booked.SPECIALS": False,
+    "slips.booked.HALVES": True,
+    "slips.booked.DEFENCE": True,
+    "slips.booked.RESULTS": True,
+    "slips.booked.SPECIALS": True,
     # [2026-10-21 owner ruling] the "xG backed" slip is drawn on the board but is
-    # never a booking code (the card keeps exactly four).
+    # never a booking code (the card keeps exactly four), and it is the sole
+    # member of slips.display_only.
     "slips.booked.XG_BACKED": False,
+    "slips.display_only.kinds": ["XG_BACKED"],
     "corners.slip.require_non_recent_group": True,
     # §23.13 (2026-10-18.1, PR D WS9-F/WS9-C): the promotion bar and the
     # specials NB pricer thresholds.

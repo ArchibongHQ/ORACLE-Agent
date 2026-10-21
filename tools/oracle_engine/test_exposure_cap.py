@@ -124,7 +124,17 @@ def test_audit_counts_slips_not_legs_and_ignores_exempt_slips():
     assert out["max"] == 4 and out["violations"] == [dict(eventId="e1", slips=4)]
 
 
-def test_themed_slips_are_unbooked_until_promoted():
+def test_themed_slips_book_by_default_after_the_20261021_ruling():
+    """[2026-10-21 owner ruling - EVERY category books] HALVES / DEFENCE /
+    RESULTS / SPECIALS are no longer display-only: the owner asked for every slip
+    category that produced legs to be booked. The D3 flag survives as an
+    emergency brake, so this asserts the CONTRACT's current choice rather than a
+    hard-coded true: set a kind's `booked` to false by hand and it stops booking.
+
+    The only kind that never books is the display-only one.
+    """
     assert SS.booked_by_default("TOP39") is True
     for kind in ("HALVES", "DEFENCE", "RESULTS", "SPECIALS"):
-        assert SS.booked_by_default(kind) is False
+        assert SS.booked_by_default(kind) is True
+    # the one kind that never issues a code is the contract's display-only kind
+    assert "XG_BACKED" in ((SS._SLIPS.get("display_only") or {}).get("kinds") or [])

@@ -21,6 +21,9 @@
  *  pushProbOf, caption-format and NO-BET-caption tests are kept (re-pointed at the
  *  five kinds where they named the old ones).
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 import {
   CAPTION_MAX_CHARS,
@@ -40,6 +43,7 @@ import {
   buildSlipPolicy,
   buildSlipTicketPicks,
   getActiveMethod,
+  isDisplayKind,
   isGoalMarketType,
   isLongShotKind,
   isPushCapableMarketType,
@@ -54,6 +58,8 @@ import {
   methodSlipsOf,
   parseBookLongShots,
   pushProbOf,
+  SLIP_KINDS,
+  SLIP_KINDS_DISPLAY,
   SLIP_KINDS_LEGACY,
   SLIP_MAX_LEGS,
   SLIP_NAMES,
@@ -826,6 +832,35 @@ describe("§17.3 — optional long shots and slips_meta", () => {
       expect(shouldBookSlip(kind, { book_by_default: true }, false)).toBe(true);
       expect(shouldBookSlip(kind, undefined, false)).toBe(true);
     }
+  });
+
+  // [2026-10-21 owner ruling — EVERY category books] The contract is the source of
+  // truth, so this reads it rather than restating it: every kind the engine can
+  // draw is bookable EXCEPT the display-only ones, and the runtime's display list
+  // is the contract's. The bug this locks: on 2026-10-21 the card carried four
+  // codes out of ten slips that produced legs — HALVES had six legs and shipped
+  // no code because `slips.booked` still said false.
+  it("every contract kind books by default except the display-only ones", () => {
+    const contract = JSON.parse(
+      readFileSync(resolve(import.meta.dirname, "../../../contract/method_params.json"), "utf8")
+    ) as {
+      slips: { booked: Record<string, boolean>; display_only: { kinds: string[] } };
+    };
+    const kinds = Object.keys(contract.slips.booked).filter((k) => !k.startsWith("_"));
+    const display = contract.slips.display_only.kinds;
+    expect(display).toEqual([...SLIP_KINDS_DISPLAY]);
+    for (const kind of kinds) {
+      if (display.includes(kind)) {
+        expect(isDisplayKind(kind)).toBe(true);
+        expect(contract.slips.booked[kind]).toBe(false); // never a fifth code
+        expect(shouldBookSlip(kind, { book_by_default: false }, true)).toBe(false);
+      } else {
+        expect(contract.slips.booked[kind]).toBe(true);
+        expect(shouldBookSlip(kind, { book_by_default: true }, false)).toBe(true);
+      }
+    }
+    for (const kind of SLIP_KINDS) expect(display).not.toContain(kind);
+    expect(kinds).toEqual(expect.arrayContaining([...SLIP_KINDS]));
   });
 
   it("slips_meta.max_legs tightens a ceiling and never loosens it", () => {
