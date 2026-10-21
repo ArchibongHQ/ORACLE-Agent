@@ -2415,24 +2415,68 @@ def test_analyst_column_badge_and_escaping(tmp_path):
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
 
 
-def test_switch_shows_the_target_market_in_the_table(tmp_path):
+def _switch_payload(to=None, note="the model prefers the rung", verdict_to=None):
+    """The analyst payload with row 0 switched. `to` is the engine row's target."""
+    payload = _supported_payload(analyst=True)
+    analyst = {"action": "SWITCH", "note": note}
+    if to is not None:
+        analyst["to"] = to
+    payload["selectedTop39"][0]["analyst"] = analyst
+    if verdict_to is not None:
+        payload["selectedTop39"][0]["analystVerdict"] = {"action": "SWITCH", "to": verdict_to}
+    return payload
+
+
+def test_switch_row_names_the_target_market(tmp_path):
     """[2026-10-21 owner ruling — Option C] A SWITCH must say where it moved to.
 
     The badge alone ("Market moved") leaves the reader asking "to what?"; the
     target is the one thing the review adds to the row's own numbers, so it goes
-    in the cell (and the raw action + target stay on hover).
+    in the cell, and the raw action + target stay on hover.
     """
-    payload = _supported_payload(analyst=True)
-    payload["selectedTop39"][0]["analyst"] = {"action": "SWITCH",
-                                              "to": "Asian Handicap Home (-0.5)",
-                                              "note": "the model prefers the rung"}
-    html = _render(tmp_path, payload)
+    html = _render(tmp_path, _switch_payload(to="Asian Handicap Home (-0.5)"))
     assert '<span class="an an-switch">Market moved: Asian Handicap Home (-0.5)</span>' in html
     assert 'title="Opus review: SWITCH -&gt; Asian Handicap Home (-0.5)"' in html
-    # no target: the badge still renders, without a dangling colon
-    payload["selectedTop39"][0]["analyst"] = {"action": "SWITCH", "note": "no target"}
-    html2 = _render(tmp_path, payload)
-    assert '<span class="an an-switch">Market moved</span>' in html2
+    # the destination-less badge never appears on a switch that names its target
+    assert '<span class="an an-switch">Market moved</span>' not in html
+    assert "the model prefers the rung" in html
+
+
+def test_switch_reads_the_target_from_the_verdict_when_the_row_has_none(tmp_path):
+    # [2026-10-21] The engine threads the target either on the row's `analyst`
+    # or on `analystVerdict`; the cell must find either one.
+    html = _render(tmp_path, _switch_payload(verdict_to="Draw No Bet"))
+    assert '<span class="an an-switch">Market moved: Draw No Bet</span>' in html
+    assert 'title="Opus review: SWITCH -&gt; Draw No Bet"' in html
+
+
+def test_switch_without_a_target_says_so_plainly(tmp_path):
+    # A move with no destination cannot be acted on, so the cell says that
+    # rather than falling back to the bare badge.
+    html = _render(tmp_path, _switch_payload(to=None))
+    assert '<span class="an an-switch">Market moved: target unavailable</span>' in html
+    assert '<span class="an an-switch">Market moved</span>' not in html
+    # the raw action is still on hover for the machine reader
+    assert 'title="Opus review: SWITCH"' in html
+    # whitespace is not a target
+    html2 = _render(tmp_path, _switch_payload(to="   "))
+    assert '<span class="an an-switch">Market moved: target unavailable</span>' in html2
+
+
+def test_switch_target_is_escaped(tmp_path):
+    html = _render(tmp_path, _switch_payload(to='<script>alert(1)</script>'))
+    assert "<script>alert(1)</script>" not in html
+    assert "Market moved: &lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_non_switch_rows_are_unchanged_by_the_switch_wording(tmp_path):
+    # KEEP / DOWNGRADE / VETO keep their single plain word — no colon, no target.
+    html = _render(tmp_path, _supported_payload(analyst=True))
+    assert '<span class="an an-keep">Kept</span>' in html
+    assert '<span class="an an-downgrade">Stake halved</span>' in html
+    assert '<span class="an an-veto">Removed</span>' in html
+    assert "Market moved" not in html
+    assert "target unavailable" not in html
 
 
 def test_analyst_absent_or_malformed_does_not_crash(tmp_path):

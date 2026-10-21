@@ -1720,6 +1720,12 @@ _ANALYST_ACTIONS = ('KEEP', 'DOWNGRADE', 'VETO', 'SWITCH')
 _ANALYST_PLAIN = {'KEEP': 'Kept', 'DOWNGRADE': 'Stake halved', 'VETO': 'Removed',
                   'SWITCH': 'Market moved'}
 
+#: [2026-10-21 owner ruling] A move that does not name its destination cannot be
+#: acted on. When the review switched the pick but carried no target market, the
+#: cell says that in words — dropping back to the bare badge would leave the
+#: reader to assume the rest.
+SWITCH_TARGET_MISSING = 'target unavailable'
+
 
 def analyst_cell(row):
     """[§4.4] Verdict + note from `row.analyst = {action, note}`. The note is
@@ -1727,8 +1733,10 @@ def analyst_cell(row):
 
     [2026-10-21 owner ruling] A SWITCH says *where* it moved to as well: the
     target market is the one thing the review adds to the row's own numbers, and
-    "Market moved" on its own leaves the reader asking "to what?". The raw action
-    and target stay in the hover title.
+    "Market moved" on its own leaves the reader asking "to what?". The target is
+    read from `analyst.to` (engine row) or `analystVerdict.to`; when neither
+    carries one the cell says so plainly. The raw action and target stay in the
+    hover title.
     """
     a = row.get('analyst')
     action = str(a.get('action') or '').strip().upper() if isinstance(a, dict) else ''
@@ -1740,7 +1748,9 @@ def analyst_cell(row):
     if action == 'SWITCH':
         v = row.get('analystVerdict') if isinstance(row.get('analystVerdict'), dict) else {}
         to = str(a.get('to') or v.get('to') or '').strip()
-    plain = f'{_ANALYST_PLAIN[action]}: {to}' if to else _ANALYST_PLAIN[action]
+        plain = f'{_ANALYST_PLAIN[action]}: {to or SWITCH_TARGET_MISSING}'
+    else:
+        plain = _ANALYST_PLAIN[action]
     title = f'{action} -> {to}' if to else action
     return (
         f'<td class="tp-analyst" title="Opus review: {esc(title)}">'
