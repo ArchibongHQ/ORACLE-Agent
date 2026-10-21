@@ -415,9 +415,9 @@ export const SLIP_KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as
  *  board, and NEVER booked. XG_BACKED ("xG backed") holds one leg per fixture
  *  whose real xG pair exists (both sides, no proxy) — the owner asked for a
  *  board of "only fixtures with xG data present". Kept OUT of SLIP_KINDS on
- *  purpose: the card carries exactly four booking codes, so a display slip must
- *  never enter the code-issuing set (see packages/notify/src/deliveryLedger
- *  and the §3b booking invariants). */
+ *  purpose: a slip that cannot book must never enter the code-issuing set, which
+ *  since the same ruling books every one of the eleven kinds that produced legs
+ *  (see packages/notify/src/deliveryLedger and the §3b booking invariants). */
 export const SLIP_KINDS_DISPLAY = ["XG_BACKED"] as const;
 /** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
  *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of

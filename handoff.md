@@ -111,10 +111,25 @@ verification inventory is at the end of this section.
   `.tmp/analysis/PARITY_2026-10-21.md`.
 - **Consequence of that fix, needs an owner ruling:** at 0.250 the report's mode
   becomes `NORMAL`, where a `METHOD_DISAGREE` pick is a `DROP` instead of
-  `SAFETY_ONLY` (`checks.py:1183-1186`). Six picks whose only fault is a 0.3-8%
-  numeric divergence on Under rows therefore go from labelled to deleted.
-  Making a method disagreement a label at every share is a §11.2 policy change;
-  it is specified, not landed (P1 in the parity report).
+  `SAFETY_ONLY` (`checks.py:1193` is `share > threshold`, so `NORMAL` applies at
+  exactly 0.250; the `DROP` branch is `:1215-1219`). Measured at the slate's own
+  clock, `.tmp/verify_ownclock_post.json`:
+
+  `mode=NORMAL PASS=24 DROP=6 SAFETY_ONLY=1`, share `0.250` of `32` fixtures.
+  The six DROPs are not one kind of thing — **four** are numeric ticks
+  (`sr:match:75133510`, `75133512`, `75133518`, `74124522`; p within 0.003,
+  edge up to 0.015 on Under 2.5) and **two** are market-level divergences where
+  the verifier picked a different market for the same fixture
+  (`sr:match:72341308` 2nd Half DC Draw-or-Away vs O/U Under 2.5;
+  `sr:match:73773738` AH Home -0.5 vs 1X2 Home). Those last two are the ones that
+  would worry me most if they are being *deleted* rather than *labelled*.
+
+  And the boundary is load-bearing: `share` sits exactly on `threshold`, so a
+  single further disagreement (9/32 = 0.281) flips the mode back to
+  `ENGINE_MISMATCH`, where all six ship labelled. The verdict on six of 31 picks
+  currently depends on `>` versus `>=`. Making a method disagreement a label at
+  every share is a §11.2 policy change; it is specified, not landed (P1 in the
+  parity report).
 - **Root cause closed** (`67a0e67e`): `tools/oracle_engine/run.py` replaced
   `method_{date}.json` unconditionally, so a same-date rerun destroyed the
   evidence behind a shipped board. A differing rewrite now archives the outgoing
