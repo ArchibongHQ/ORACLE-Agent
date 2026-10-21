@@ -1034,3 +1034,147 @@ disagreement restores `ENGINE_MISMATCH` and re-labels all six. The six DROPs, an
 them are market-level rather than numeric, are enumerated in `handoff.md` under P1.
 
 
+
+---
+
+## 18. 2026-10-22 00:05 WAT — the first live run on the new `dist`, and the three defects it exposed
+
+This section exists because the close-out could not end at "the code is committed": the
+services were restarted on the new `dist` (`OracleWorker` pid 5576 -> node pid 4356,
+`2026-10-21T23:29:23Z`) and the 00:05 WAT slot ran for the first time on this build. It did
+**not** deliver a board. The evidence below is entirely from that run, not from a replay.
+
+### 18.1 What the 00:05 run actually did
+
+`.tmp/worker_heartbeat.json` and `.tmp/servy_worker_stdout.log`, verbatim:
+
+```
+[daily-run] start 2026-10-21T23:05:00.031Z (WAT 2026-10-22)
+[stats-gapfill] start 2026-10-21T23:29:55.850Z          # (a re-trigger; see 18.4)
+[live-xg] done in 135.1s (ok)
+[sportybet-http] 3 events for 2026-10-21 (pages=3, apiTotalNum=3, dupes=6)
+[acquire_daily] lake write - fixtures:3 odds:71 stats:80
+[daily_store] refusing fixtures write for dt=2026-10-21:
+  new=3 rows would replace existing=183 rows (< 50% threshold) - keeping old partition
+fixtureReportAttempt  2026-10-21T23:10:04Z  date=2026-10-22  path=top39-pipeline
+fixtureReportPlaceholder 2026-10-21T23:10:22Z  date=2026-10-22  reason=no-fixtures
+```
+
+No `dt=2026-10-22` partition was ever created; the newest was `dt=2026-10-21` (09:56 WAT).
+No board, no booking artifact, no delivery.
+
+### 18.2 Defect 1 (fatal) — the acquisition keyed "today" off UTC, the pipeline off WAT
+
+At 00:05 WAT the UTC date is still the previous day (WAT = UTC+1, no DST). Two independent
+places keyed the scrape off UTC while every consumer keyed off WAT:
+
+| file | expression | effect at 23:05Z |
+|---|---|---|
+| `tools/acquire_daily.py:662` | `date_str = args.date or ds.utc_today()` | **this is the one that ran** — it passes an explicit `date_str` into `run_acquisition`, so the scraper's own default never applied |
+| `tools/scrape_fixtures.py:7269` | `date_str = args.date or _utc_today()` | the default for every other invocation |
+
+The shrink guard then did exactly its job and refused to replace 10-21's 183 rows with the 3
+rows left on a dying card. That refusal is the only reason the incident cost no data.
+
+**Fixed** by introducing one business-day rule and using it at both sites:
+`tools/daily_store.py::wat_today()` (canonical) and `tools/scrape_fixtures.py::_wat_today()`
+(injectable clock for tests), with `tools/test_scrape_fixtures_wat_date.py` (6 tests) pinning
+the 23:00-23:59Z boundary, the no-DST property, and the agreement of the two helpers. The
+`--date` help string said "default: UTC today"; it now says "WAT today, not UTC today".
+
+Verified live afterwards: `[sportybet-http] 16 events for 2026-10-22`.
+
+### 18.3 Defect 2 (loud) — the 00:10 fallback reported on a lake the chain had not written yet
+
+The chain is `gap-fill -> live-xG -> acquire -> catalog -> report`. Measured on this run:
+gap-fill 208s + live-xG 135s = 343s, which is **more than the 300s** between the 00:05 chain
+and the 00:10 fallback. So the fallback's `sendDailyFixtureReport()` ran at `23:10:04Z` — four
+seconds after live-xG finished and **before the acquisition had started** — and stamped
+`no-fixtures` for `2026-10-22` at `23:10:22Z`.
+
+"No fixtures" and "nobody has acquired today yet" are different states and must not share a
+placeholder: the first is legitimate (re-running is pointless), the second is an outage (the
+watchdog should re-fire). Two changes:
+
+1. `index.ts` — `dailyChainInFlight` flag, set for the duration of `runDailyChain` and read by
+the 00:10 cron, which now logs `skip - 00:05 daily chain still running (it acquires, then
+reports)` instead of racing it. "Chain first, fallback second" is now structural rather than
+a five-minute assumption.
+2. `dailyAcquisition.ts` — the `!result` branch refuses to stamp the placeholder unless
+`isLakeFreshForToday()`: no partition means the acquisition has not landed, and the report
+says so and returns. The artifact is the arbiter.
+
+Pinned by two new cases in `apps/worker/test/dailyAcquisition.test.ts` (partition absent ->
+no placeholder, no Telegram, the "not landed yet" warning; partition present and empty -> the
+placeholder still stamps exactly once). Worker suite **33/33** (was 31). The new guard fired
+for real at `23:36:22Z` when a one-shot chain was run against the still-empty lake:
+`[fixture-report] WARN no fixtures partition for 2026-10-22 - the acquisition has not landed
+yet; not stamping the no-fixtures placeholder`.
+
+### 18.4 Defect 3 (silent) — `lastAcquire` was stamped 30 minutes late, and news enrichment blocks the night
+
+`lastAcquire` was written *after* `runNewsEnrichment()` (25-min cap) and `runCloudNewsSync()`
+(5-min cap), so during the whole enrichment window the heartbeat still described yesterday's
+acquisition while today's partition was already on disk. Every reader of that stamp
+(`isLakeFreshForToday`, the coverage watchdog, the daily heartbeat verdict, and the new
+not-yet-acquired guard above) was reading a stale claim. **Fixed**: the stamp now happens the
+moment `acquireDaily()` returns a non-zero count. `onAcquired` deliberately stays where it
+was — analysis must still see an enriched news cache.
+
+Observed twice tonight (and once on 2026-10-21): `tools/enrich_news.py` runs for >14 minutes
+with no output and no exit, and because `acquireDailyJob` awaits it, the batch and the report
+wait with it. With 3 fixtures that is not volume. This is **recorded, not fixed** — bounding
+it means deciding whether analysis may start on a partial news cache, which changes board
+inputs and is an owner call. Evidence: the process tree at 00:42 WAT
+(`python.exe tools/enrich_news.py`, parent = the worker, created 00:31:04, still alive).
+
+### 18.5 What this section does not claim
+
+No board was delivered by the 00:05 slot on 2026-10-22. The fixes above are verified by
+tests and by live log lines, not by a delivered card; the acceptance for Q1 booking, a live
+`SWITCH`, and live second-delivery refusal is still the next real `00:05` run.
+
+### 18.6 Outcome — the corrected run delivered a live board
+
+After 18.2 was fixed in `acquire_daily.py` (not just the scraper default), a direct
+`python tools/acquire_daily.py --date 2026-10-22` produced:
+
+```
+[sportybet-http] 16 events for 2026-10-22 (pages=2, apiTotalNum=8, dupes=8)
+[enrich] done - 16 fixtures; 16 with odds/stats (100.0% enrich coverage)
+[daily_store] fixtures/odds/stats dt=2026-10-22 written 00:44:28Z
+acquired:16   EXIT=0
+```
+
+and the chain then delivered **`oracle-top39-bets-2026-10-22.html`, 101,428 bytes, at
+`2026-10-21T23:48:39Z` (00:48:39 WAT)** — the delivery ledger's newest record, date
+`2026-10-22`. This is the first board on the new `dist`, and the first time the 00:05 path has
+produced a card on the day it names.
+
+Booking issued **five** codes: `GOALS_ONLY KSUWX8` (3 booked), `MORNING_KO RVG4MF` (2),
+`EVENING_KO JDJ5TV` (1), `TOP39 UNB9DG` (4), `CORNERS_OVER H1N7D0` (1). `RESULTS` booked 0
+(both legs verifier-dropped, logged as `code=none booked=0`). HALVES / DEFENCE / SPECIALS
+appear on the card but issued no ticket on a 16-fixture, 3-pick slate — so **Q1's HALVES
+acceptance is still unproven**: the 10-21 artifact that showed `plannedLegs 6` remains the
+only HALVES evidence.
+
+**Open defect this exposed (recorded, not fixed): the caption's booking artifact carries only
+two of the five codes.** `withBookingCodes` (`apps/worker/src/captionCodes.ts:406-419`) reads
+`.tmp/booking_{date}.json`; that file was written at `00:48:28Z` with `codes =
+[TOP39, CORNERS_OVER]` and `tickets = [TOP39, CORNERS_OVER]`, and it was never rewritten when
+the other three kinds booked seconds later. The delivered HTML carries the same two. So
+`KSUWX8`, `RVG4MF`, `JDJ5TV` exist in the log and in SportyBet, but not in the caption the
+owner reads. Two writers describe the same booking and only one of them reaches the artifact;
+that is the next code item, and it is a visibility defect rather than a pricing one.
+
+### 18.7 The `test_golden_invariants` guard is repaired, and only the named failure remains
+
+`tools/oracle_engine/test_run.py:159` asserted Under-ness by substring over the display
+label. It now relies on the parsed side only (the assertion immediately above it:
+`is_under_goals(marketType)` and `types[marketType]["underLeg"]`), with the reasoning and the
+one-shape escape hatch recorded inline. `python -m pytest tools/oracle_engine/test_run.py -q`
+→ **1 failed, 29 passed** (`.tmp/pytest_run_invariant.log`); the single failure is
+`test_audit_price_trace_uses_the_sidecar_price_not_the_pick`, the
+`KeyError: ('sr:match:72477460', None)` that also fails at base `14c6b997`.
+`test_golden_invariants` passes.
+

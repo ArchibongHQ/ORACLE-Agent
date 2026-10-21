@@ -31,8 +31,8 @@ verification inventory is at the end of this section.
 | Q1 | **DEFENCE may hold AH rungs**, gated on an Under signal. | `directive_slips.py` (`qualifies`, `_under_signal_present`) | `_SLIP_DOC` updated; engine `test_method_amendments_*` green. |
 | Q2 | **Opus speaks plain English and can move a pick.** `SWITCH` is a legal fourth action, bounded to a priced alternative of the SAME fixture with cited evidence; the row keeps its own numbers and the target rides in `analyst.to`. | `analyst.py` (`ACTIONS`, `_switch_alternatives`, `validate_verdict(..., alternatives)`), `directive_select.py` (`apply_analyst_verdicts`), `contract/slate.schema.json:332-333`, `packages/runtime/scripts/render_directive.py`, `packages/runtime/scripts/render_top39_html.py` (`_ANALYST_PLAIN` at :1720-1721, `SWITCH_TARGET_MISSING` at :1726, `analyst_cell` at :1730-1758) | 4 tests in `test_analyst.py` (`:587`, `:602`, `:618`, `:630`) + 4 in `tools/test_render_top39_html.py`: `test_switch_row_names_the_target_market` (:2430), `test_switch_reads_the_target_from_the_verdict_when_the_row_has_none` (:2445), `test_switch_without_a_target_says_so_plainly` (:2453), `test_switch_target_is_escaped` (:2466). |
 | Q3 | **Write-once delivery.** A forced re-delivery needs a real reason (>= 12 chars, trimmed) and is recorded with `redeliveredFrom`; the worker refuses `--force-redeliver` without it. | `deliveryLedger.ts` (`redeliveryGate`, `redeliveryReasonOk`), `telegramDocument.ts`, `dailyAcquisition.ts`, `index.ts` (`--redeliver-reason`) | notify **127 passed / 8 files** (`.tmp/vitest_notify_full2.log`), worker **274 passed**. The same gate is pinned at the transport by three cases in `test/telegramDocumentDedupe.test.ts` (a re-render refused, force-without-reason refused, force-with-reason sends and records why). |
-| Q5 | **§23 selection prepared, NOT promoted.** `two_objective` is fully implemented on both sides (engine + verifier mirror, elite gate on `p_vote`, board/pick identity made mode-aware) but `selection.mode` stays `shadow`: flipping it turns 22 engine tests and 13 verifier tests red exactly as `docs/PROMOTION_CHECKLIST.md` requires, and it emptied ELITE_BANKERS until the elite gate was fixed. One word flips it; `ORACLE_SELECTION_AUTO_FLIP=off` remains the kill switch. | `contract/method_params.json` (`selection.mode`), `directive_slips.py`, `slips7.py` | `.tmp/pytest_engine_full3.log` (22 failed with the flip), `.tmp/pytest_v23*.log` |
-| Q6 | **00:05 WAT analysis, 09:00 + 09:30 heartbeats.** | `apps/worker/src/index.ts` | `dailyHeartbeat.test.ts`; live clock needs a service restart. |
+| Q5 | **RULED 2026-10-22: `selection.mode` STAYS `shadow` — the flip is dropped for this close-out, not deferred silently.** `two_objective` remains fully implemented on both sides (engine + verifier mirror, elite gate on `p_vote`, board/pick identity made mode-aware). The flip is not shippable on tonight's evidence: it turns **22 engine tests red** (`.tmp/pytest_engine_full3.log`, 2565 passed), and landing it in the same session as the P1 verdict would make two policy changes unattributable — if the board shifts, nothing in the evidence says which change moved it. `docs/PROMOTION_CHECKLIST.md` asks for a recorded red-test inventory *before* the flip; that inventory exists, so the next step is a dedicated promotion pass on its own evidence, not a rider on P1. One word still flips it; `ORACLE_SELECTION_AUTO_FLIP=off` remains the kill switch. | `contract/method_params.json` (`selection.mode`) — **unchanged**, `directive_slips.py`, `slips7.py` | `.tmp/pytest_engine_full3.log` (22 failed with the flip), `.tmp/pytest_v23*.log` |
+| Q6 | **00:05 WAT analysis, 09:00 + 09:30 heartbeats.** The first live run on the new `dist` (2026-10-22 00:05 WAT) delivered **nothing**, and the cause was not the schedule: `acquire_daily.py:662` keyed "today" off **UTC** (`ds.utc_today()`), so at 23:05Z it scraped the outgoing 10-21 card (3 events vs apiTotalNum 3) while the worker, the `dt=` partitions and the report all asked for 10-22. No `dt=2026-10-22`, `no-fixtures` placeholder, shrink guard refused the 3-row write over 10-21's 183 rows. Fixed with one WAT business day (`daily_store.wat_today()` / `scrape_fixtures._wat_today()`), a fallback that no longer races the chain (`dailyChainInFlight`), a report that refuses to call an un-acquired day empty (`isLakeFreshForToday()`), and `lastAcquire` stamped when fixtures land instead of after enrichment. Re-run: `acquired:16`, then **delivered `oracle-top39-bets-2026-10-22.html` (101,428 B) at 00:48:39 WAT**, five slip codes issued. | `apps/worker/src/index.ts`, `apps/worker/src/dailyAcquisition.ts`, `tools/acquire_daily.py`, `tools/daily_store.py`, `tools/scrape_fixtures.py` | `.tmp/servy_worker_stdout.log` (00:05 run + 00:48 delivery), `.tmp/acq_1022.log` (`acquired:16`), `.tmp/pytest_wat2.log` (6 passed), worker vitest **33/33** (`.tmp/vitest_dailyacq_full.log`), audit §18 |
 | Q7 | Out-of-scope bugs are recorded, not silently fixed. | this file | — |
 
 **two_objective side effects found and fixed (they would have cost coverage):**
@@ -127,9 +127,23 @@ verification inventory is at the end of this section.
   And the boundary is load-bearing: `share` sits exactly on `threshold`, so a
   single further disagreement (9/32 = 0.281) flips the mode back to
   `ENGINE_MISMATCH`, where all six ship labelled. The verdict on six of 31 picks
-  currently depends on `>` versus `>=`. Making a method disagreement a label at
-  every share is a §11.2 policy change; it is specified, not landed (P1 in the
-  parity report).
+  currently depended on `>` versus `>=`.
+
+  **RULED AND LANDED 2026-10-22 — a method disagreement labels, it never
+  deletes** (`checks.py`, the `elif eid in disagree_ids` branch). Reasoning, in
+  the order it actually settled the question: (a) two of the six are
+  market-level divergences, and the verifier has no standing to overrule the
+  engine's *market selection* for a fixture it prices the same way — nothing
+  about those picks is unsafe; (b) §11.3 parity already establishes the rule on
+  the other side of the same line, where `ENGINE_MISMATCH` ships its picks as
+  `SAFETY_ONLY`; (c) a delete/label boundary that turns on `>` versus `>=` is
+  not a policy anyone chose. A proven §11.2 safety failure still DROPs — that
+  branch is untouched. `test_checks.py` now pins the new verdict
+  (`test_single_disagreement_labelled_not_dropped`: `DROP == 0`,
+  `SAFETY_ONLY == 1`, alert says `LABELLED`, no `SAFETY_DROP`), 26/26 green
+  (`.tmp/pytest_checks_p1.log`). The alert text was corrected in the same edit:
+  it used to say "engine picks dropped".
+
 - **Root cause closed** (`67a0e67e`): `tools/oracle_engine/run.py` replaced
   `method_{date}.json` unconditionally, so a same-date rerun destroyed the
   evidence behind a shipped board. A differing rewrite now archives the outgoing
