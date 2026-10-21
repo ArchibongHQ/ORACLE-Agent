@@ -929,10 +929,26 @@ def main(argv: Optional[list[str]] = None) -> int:
         p.add_argument("--analyst", default="off", choices=("on", "off", "replay"))
         p.add_argument("--workers", type=int, default=None)
         p.add_argument("--profile", default="normative", choices=directive_select.PROFILES)
+        p.add_argument("--engine", default="directive", choices=("directive", "evidence"))
         a = p.parse_args(argv)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=sys.stderr)
         return 2
+    if a.engine == "evidence":
+        from .evidence_engine import main as evidence_main
+
+        return evidence_main(
+            [
+                "--date",
+                a.date,
+                "--sidecar",
+                a.sidecar,
+                "--now",
+                a.now,
+                "--out",
+                a.out,
+            ]
+        )
     try:
         res = run(a.date, a.inputs, a.sidecar, a.now, a.out, analyst=a.analyst, workers=a.workers,
                   profile=a.profile)

@@ -13,6 +13,10 @@ if __name__ == "__main__":
         from .run import main as run_main
 
         raise SystemExit(run_main(argv[1:]))
+    if argv and argv[0] == "evidence":
+        from .evidence_engine import main as evidence_main
+
+        raise SystemExit(evidence_main(argv[1:]))
     from .oracle_indep_run import main
 
     raise SystemExit(main(argv))

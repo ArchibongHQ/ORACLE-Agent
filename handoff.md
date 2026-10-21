@@ -1,3 +1,53 @@
+# SESSION — 2026-10-21: EVIDENCE-ONLY ENGINE + UNDER 3.5 / 4.5 OWNER POLICY
+
+**New first-class Python path:** `tools/oracle_engine/evidence_engine.py` and
+`tools/oracle_engine/test_evidence_engine.py`, wired through
+`python -m tools.oracle_engine evidence` and
+`python -m tools.oracle_engine run --engine evidence`.
+
+**Reference replay is exact:** `LS9Y2P` evidence-only = **9 legs @
+30.499923957991484**; `TQGQ9D` no-Unders = **8 legs @ 17.3295022488588**.
+Counts: 158 fixtures, 23 value-bet fixtures, 134 goals-candidate fixtures,
+341 admitted rows, 46 bookable rows, 23 value-board legs. Stuttgart Under 3.5
+is still the reference leg (`goalRich: true`, gap `0.312` vs UCL floor `0.30`).
+
+**Owner Under policy applied (answers from this session):**
+- The “stats project >2–3 goals → no Under” guard applies to **Under 4.5 only**.
+  Under 3.5 is not auto-banned on a goal-rich league; it must clear its noise
+  floor and pay positive EV.
+- U4.5 requires **independent two-sided non-mirrored xG**, positive EV, a gap
+  clearing the noise floor, and no opposing family. `n >= 3` is not required
+  because the sidecar xG blocks omit `n`.
+- U4.5 context: match expected `<= 2.5`, **or** league total `<= 2.6`, **or**
+  cup final; hard cap `3.0`. Cup finals only may lift the 2.5 match threshold.
+- U4.5 may appear in the value board and evidence-only when the gates pass;
+  never in `evidenceNoUnders`; rejected rows stay visible in analysis.
+- Python evidence engine only for this change. The prior TS `underBan` path is
+  untouched and uncommitted.
+
+**Al Nassr:** U4.5 fails the gate (expected `2.5223`, one-sided proxy xG;
+reasons `insufficient_independent_evidence`,
+`under45_requires_independent_xg`, `under45_not_low_scoring`). It is **not
+removed** from the candidate list: its best remaining goals market is
+**Under 3.5** (`p .7405`, `EV .1923`, support `1/1`), classification
+`GOALS_CANDIDATE_NO_VALUE`. It is not in the strict 9/8 slips because its xG is
+one-sided. The older `.tmp/analysis/book_picks.json` full slip also used Al
+Nassr Under 3.5, so this replacement is consistent.
+
+**Verification:** `compileall` clean; evidence tests **22 passed in ~28s**;
+direct CLI and `run --engine evidence` both reproduce the exact 9/8 totals.
+The full Python suite is still **not green**: 14 failures remain in older tests
+(`test_directive_select`, `test_manifest`, `test_method_amendments_17/18`,
+`test_reproduce_20261009`, `test_two_objective_choice`,
+`test_under_env_23_15`). The prior 59-file TS/Python set is **not committed**:
+its global `underBan.ts` and goal-rich U3.5/U4.5 ban in `directive_select.py`
+conflict with this policy, and `pnpm biome ci .` still has 12 errors (including
+`packages/runtime/src/top39Pipeline.ts` import order).
+
+**Audit:** `docs/audits/2026-10-21-evidence-engine.md`.
+
+---
+
 # SESSION — 2026-10-20.1: BROWSER-SCRAPE PORTED TO WINDOWS; 10-20 BOARD LIVE
 
 **Nightly `browser-scrape` is fixed (PR #210, branch

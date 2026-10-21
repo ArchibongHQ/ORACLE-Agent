@@ -42,7 +42,7 @@ manifest being updated):
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
-- run:                 18404f7f37e59867
+- run:                 f5e4686bca202d00
 
 - 2026-10-18 (analyst failure reason, METHOD_VERSION unchanged): `analyst` records
   why a model call returned nothing (API message from the CLI envelope, timeout,
@@ -56,6 +56,10 @@ manifest being updated):
   cards/offsides/fouls/shots/SOT history reaches the veto review).
 
 Changelog (post-merge edits reflected above):
+- 2026-10-21 (evidence-only engine): `run.py` hash moves for the
+  `--engine evidence` dispatch only; directive mode is unchanged. The new
+  `evidence_engine.py` and `test_evidence_engine.py` are outside the locked
+  legacy list. Hash `f5e4686bca202d00`.
 - 2026-10-16.1 (§23.11 D1): `directive_select` (stake follows the pick gate:
   `_ev_pick` stamps `p_gate`, `_contract_row` and `display_stake` read it with
   `ev_pick`; the closest candidate carries `p_gate`). `tools/staking/plan.py`
