@@ -1,4 +1,4 @@
-"""§23 (METHOD_VERSION 2026-10-15.1) in the independent verifier: unit tests built from the plan/spec text.
+"""Â§23 (METHOD_VERSION 2026-10-15.1) in the independent verifier: unit tests built from the plan/spec text.
 
 Hand-built inputs only (no engine imports, rule D20). Covers the per-market SOP screens
 (pass / fail / na for every rule), the empirical maths, the totals-direction rule, analyst
@@ -86,9 +86,14 @@ FIVE_AWAY = rows([(1, 2)] * 5, "away")
 def test_version_and_contract_shape(P):
     assert VERIFIER_METHOD_VERSION == P["METHOD_VERSION"] == "2026-10-19.3"
     assert "slips7" not in P  # renamed to `slips` in the contract
+    # [2026-10-21] The contract declares twelve kinds: the owner added slip 12
+    # `XG_BACKED`. The verifier ranks the eleven it models and reports the
+    # twelfth as unmodelled (§23 twelve-slip reality, PIPELINE_MAP §3b R2).
     assert P["slips"]["kinds"] == ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER",
-                                   "MORNING_KO", "EVENING_KO", "HALVES", "DEFENCE", "RESULTS", "SPECIALS"]
-    assert tuple(P["slips"]["kinds"]) == slips7.ORDER == slips7.kinds(P)
+                                   "MORNING_KO", "EVENING_KO", "HALVES", "DEFENCE", "RESULTS", "SPECIALS",
+                                   "XG_BACKED"]
+    assert slips7.ORDER == tuple(k for k in P["slips"]["kinds"] if k in slips7.MODELLED_KINDS)
+    assert slips7.kinds(P) == tuple(P["slips"]["kinds"])
     assert P["slips"]["goals"]["exclude_cup"] is True  # B5: Goals excludes cup fixtures
     assert resolve_profile(P, "normative")["seven"] is True
     assert resolve_profile(P, "reference")["seven"] is False
@@ -101,7 +106,12 @@ def test_seven_goal_rows_only_allowed_and_unknown_id_raises(P):
     rows_ = mt.seven_goal_rows(P)
     ids = [r["id"] for r in rows_]
     assert sorted(ids) == sorted(P["allowed_markets"]["ids"]) and "btts_yes" in ids
-    assert not any(i.startswith(("ah_", "dc_", "x12", "dnb", "weh", "sh")) for i in ids)
+    # Owner activation 2026-10-21: the formerly shadow/restricted goal rows are
+    # now in the verifier universe too; AH rungs stay dynamic (prefix-admitted).
+    for mid in ("x12_a", "dnb_h", "ou_u15", "ou_u2", "ou_u3",
+                "tth_u15", "hsh_1h", "cs_1h_h", "wtn_h", "btts_no", "orh25_no"):
+        assert mid in ids, mid
+    assert not any(i.startswith("ah_") for i in ids)
     Q = copy.deepcopy(P)
     Q["allowed_markets"]["ids"] = Q["allowed_markets"]["ids"] + ["not_a_market"]
     with pytest.raises((ValueError, KeyError)):  # V7: unknown ids must not be dropped silently
@@ -111,8 +121,12 @@ def test_seven_goal_rows_only_allowed_and_unknown_id_raises(P):
 def test_is_allowed_id(P):
     assert mt.is_allowed_id("ou_o25", P) and mt.is_allowed_id("btts_yes", P)
     assert mt.is_allowed_id("cor_t_o95", P) and mt.is_allowed_id("cor_h_o35", P) and mt.is_allowed_id("cor_a_o65", P)
-    for bad in ("dc_12", "x12_h", "ah_home_-1", "ou_o05", "ou_o35", "dnb_h", "fh_o05", "cor75", None):
-        assert not mt.is_allowed_id(bad, P)
+    for good in ("dc_12", "x12_h", "ou_o05", "ou_o35", "dnb_h", "fh_o05",
+                 "ah_h_-1", "ah_home_-1", "ah_a_1", "ou_u2", "tth_u15", "orh25_no",
+                 "cards_ou_o25", "cor_1h_hcp_m05", "cards_1x2_h", "offsides_1x2_h"):
+        assert mt.is_allowed_id(good, P), good
+    for bad in ("cor75", "cards_unknown_1x2", "cards_unknown", "nonsense_1", None):
+        assert not mt.is_allowed_id(bad, P), bad
 
 
 # --- pick-time floor (A2) -------------------------------------------------------------------------
@@ -451,7 +465,7 @@ def test_screen_reports_empirical_detail_and_failure(P):
     assert s["ok"] and s["detail"].get("na")
 
 
-# --- direction rule (B9 / §6.3) ----------------------------------------------------------------------
+# --- direction rule (B9 / Â§6.3) ----------------------------------------------------------------------
 
 def _dc(mid, order, g=0.10, pv=0.6, odds=1.8, strong=True, vg=3, va=3, elig=True):
     return {"market_id": mid, "type_key": mid, "order": order, "edge_vote": g, "p_vote": pv, "odds": odds,
@@ -506,7 +520,7 @@ def test_direction_rule_switch_off(P):
     assert _dir([_dc("ou_o25", 0, g=0.05), _dc("ou_u35", 1, g=0.10)], Q) == {"ou_o25": True, "ou_u35": True}
 
 
-# --- analyst verdict application (§7.6 step 8 / §23.7) -------------------------------------------------
+# --- analyst verdict application (Â§7.6 step 8 / Â§23.7) -------------------------------------------------
 
 def _rec_with(cands, eid="sr:1"):
     for c in cands:
@@ -590,7 +604,7 @@ def test_is_eligible_rules(P):
     ok = cand("ou_o25")
     assert slips7.is_eligible(ok, r, P)
     for name, mut in (
-        ("not allowed", {"market_id": "dc_12"}),
+        ("not allowed", {"market_id": "nonsense_1"}),
         ("floor", {"floor_ok": False}),
         ("sop", {"sop_ok": False}),
         ("team gate", {"team_gate_ok": False}),
@@ -610,10 +624,17 @@ def test_is_eligible_rules(P):
     assert not slips7.is_eligible(dict(corner, corners_eligible=False), r, P)
 
 
-def test_build_eleven_kinds_exactly_eleven_and_none_of_the_old(P):
-    slips, meta = slips7.build_seven([fixture("sr:1", [cand("ou_o25")])], P)
-    assert list(slips) == list(meta) == P["slips"]["kinds"] and len(slips) == 11
-    assert set(P["slips"]["kinds"][-4:]) == {"HALVES", "DEFENCE", "RESULTS", "SPECIALS"}
+def test_build_twelve_kinds_and_none_of_the_old(P):
+    """[2026-10-21] Twelve declared kinds and the verifier now models ALL twelve:
+    slip 12 `XG_BACKED` is ranked here too (parity with the engine's presence
+    rule), so nothing is reported as unmodelled. The synthetic fixture carries no
+    xG block, so the slip is legitimately empty for it."""
+    skipped: list = []
+    slips, meta = slips7.build_seven([fixture("sr:1", [cand("ou_o25")])], P, skipped)
+    assert list(slips) == list(meta) == P["slips"]["kinds"] and len(slips) == 12
+    assert skipped == []
+    assert slips["XG_BACKED"] == []  # no xG on this fixture -> no leg, never padded
+    assert set(P["slips"]["kinds"][-5:]) == {"HALVES", "DEFENCE", "RESULTS", "SPECIALS", "XG_BACKED"}
     assert not set(slips) & set(OLD_KINDS)
     assert {k: m["max_legs"] for k, m in meta.items()} == P["slips"]["max_legs"]
     assert {k: m["label"] for k, m in meta.items()} == P["slips"]["labels"]
@@ -891,11 +912,12 @@ def _safety(P, profile, pick):
 
 
 def test_not_allowed_market_drops_live_only(P):
-    dc = _pick(P, None, "Double Chance", "Home or Away", "Double Chance", "", "Home or Away", 1.35)
-    assert any(r.startswith("NOT_ALLOWED_MARKET") for r in _safety(P, "normative", dc))
-    assert not any(r.startswith("NOT_ALLOWED_MARKET") for r in _safety(P, "reference", dc))
-    x12 = _pick(P, None, "1X2", "Home", "1X2", "", "Home", 2.10)
-    assert any(r.startswith("NOT_ALLOWED_MARKET") for r in _safety(P, "normative", x12))
+    draw = _pick(P, None, "1X2", "Draw", "1X2", "", "Draw", 3.20)
+    assert any(r.startswith("NOT_ALLOWED_MARKET") for r in _safety(P, "normative", draw))
+    assert not any(r.startswith("NOT_ALLOWED_MARKET") for r in _safety(P, "reference", draw))
+    sh_draw = _pick(P, None, "2nd Half - 1X2", "Draw", "2nd Half - 1X2", "", "Draw", 3.50)
+    assert any(r.startswith("NOT_ALLOWED_MARKET") for r in _safety(P, "normative", sh_draw))
+    assert not any(r.startswith("NOT_ALLOWED_MARKET") for r in _safety(P, "reference", sh_draw))
     allowed = _pick(P, None, "Over/Under", "Over 2.5", "Over/Under", "total=2.5", "Over 2.5", 1.90)
     assert not any(r.startswith(("NOT_ALLOWED_MARKET", "PICK_FLOOR")) for r in _safety(P, "normative", allowed))
     corner = _pick(P, None, "Corners - Over/Under", "Over 9.5", "Corners - Over/Under", "total=9.5", "Over 9.5", 1.90)
@@ -1050,10 +1072,14 @@ def test_corner_choice_key_has_no_odds(P):
 
 # --- the eleven slips re-derived on the frozen sidecar ----------------------------------------------------
 
-def test_derive_eleven_slips_shape(norm_derived, P):
+def test_derive_twelve_slips_shape(norm_derived, P):
     d = norm_derived
-    assert list(d["slips"]) == list(P["slips"]["kinds"]) and len(d["slips"]) == 11
-    assert set(d["slips"]) >= {"HALVES", "DEFENCE", "RESULTS", "SPECIALS"}
+    # [2026-10-21] Twelve declared kinds, twelve ranked: `XG_BACKED` is modelled
+    # by the verifier now (presence rule, parity with the engine), so nothing is
+    # unmodelled. Its legs follow the same one-per-fixture/39 ceiling as the rest.
+    assert list(d["slips"]) == list(P["slips"]["kinds"]) and len(d["slips"]) == 12
+    assert d["unmodelled_slips"] == []
+    assert set(d["slips"]) >= {"HALVES", "DEFENCE", "RESULTS", "SPECIALS", "XG_BACKED"}
     assert not set(d["slips"]) & set(OLD_KINDS)
     fx = {r["eventId"]: r for r in d["fixtures"]}
     elite = d["slips"]["ELITE_BANKERS"]
@@ -1105,11 +1131,15 @@ def test_derive_applies_analyst_veto_and_downgrade(norm_w1_derived, sidecar, P_w
         k2 = f"{e['eventId']}|{e['type_key']}"
         d3 = mt.derive(sidecar, P_w1, "normative", NOW, analyst_verdicts={k2: {"action": "DOWNGRADE", "reason": "t"}})
         assert k2 not in {f"{x['eventId']}|{x['type_key']}" for x in d3["slips"]["ELITE_BANKERS"]}
-        assert k2 in {f"{x['eventId']}|{x['type_key']}" for x in d3["slips"]["TOP39"]}
+        # DOWNGRADE demotes, never removes: the leg stays in the candidate pool
+        # even when the ranking change pushes it outside the 39-leg cap.
+        candidate_keys = {f"{r['eventId']}|{c['type_key']}"
+                          for r in d3["fixtures"] for c in r.get("cands") or []}
+        assert k2 in candidate_keys
 
 
 def test_slip_leg_numbers_are_compared_when_legs_match(P):
-    """§23.7: same legs, but a self-consistent p_vote/g edit on one leg is still caught."""
+    """Â§23.7: same legs, but a self-consistent p_vote/g edit on one leg is still caught."""
     leg = {"eventId": "e1", "type_key": "ou_o25", "odds": 1.8, "fair": 0.52, "p": 0.6,
            "p_vote": 0.6, "g": 0.08, "tier": "STRONG", "green_groups": ["Recent5", "SeasonTable"]}
     d = {"slips": {k: [] for k in slips7.kinds(P)}, "slips_meta": {}}
@@ -1123,3 +1153,32 @@ def test_slip_leg_numbers_are_compared_when_legs_match(P):
     _, per = checks7.method(bad, d, P)
     reasons = per[("TOP39", 0)]
     assert any("TOP39.p_vote" in r for r in reasons) and any("TOP39.g" in r for r in reasons)
+
+# --- [2026-10-21] a contract slip this verifier has no rule for ------------------------------
+
+def test_unmodelled_slip_kind_is_reported_not_raised(P_w1):
+    """A contract slip this verifier has no rule for must be skipped, never raise.
+
+    [2026-10-21] `XG_BACKED` used to be the example; it is MODELLED now, so this
+    case injects a synthetic future kind (`FUTURE_SLIP`) to keep the guard's
+    contract pinned: a new slip in the contract can never crash `derive()` again.
+    """
+    P = copy.deepcopy(P_w1)
+    P["slips"]["kinds"] = ["ELITE_BANKERS", "TOP39", "FUTURE_SLIP"]
+    skipped: list = []
+    slips, _ = slips7.build_seven([], P, skipped)
+    assert skipped == ["FUTURE_SLIP"]
+    assert slips["FUTURE_SLIP"] == []  # never given a leg by the verifier
+
+
+def test_unmodelled_slip_legs_are_labelled_not_dropped(P_w1):
+    """Unmodelled is a knowledge gap: the engine legs are labelled, never called a mismatch
+    (an empty `ours` used to report every leg as SLIPS_MISMATCH). Uses a synthetic
+    future kind — `XG_BACKED` is modelled now."""
+    P = copy.deepcopy(P_w1)
+    P["slips"]["kinds"] = ["ELITE_BANKERS", "TOP39", "FUTURE_SLIP"]
+    slate = {"slips": {"FUTURE_SLIP": [{"eventId": "e1", "type_key": "Over/Under Over 2.5"}]}}
+    d = {"slips": {}, "unmodelled_slips": ["FUTURE_SLIP"]}
+    fails, per = checks7.method(slate, d, P)
+    assert not fails
+    assert per[("FUTURE_SLIP", 0)] == ["SLIP_UNMODELLED(FUTURE_SLIP: verifier has no rule for this slip kind)"]

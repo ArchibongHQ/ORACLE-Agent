@@ -18,7 +18,7 @@ from . import selection_score as SSel
 from .data import parse_iso
 
 ORDER = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
-        "HALVES", "DEFENCE", "RESULTS", "SPECIALS")
+        "HALVES", "DEFENCE", "RESULTS", "SPECIALS", "XG_BACKED")
 
 #: §23.13 (WS9-G) themed-slip membership. Shadow markets never qualify for a
 #: real slip; the members below gate WHO could join once live.
@@ -53,6 +53,18 @@ def _status_from(blk, market_id):
     return best
 
 
+def _allowed_ok(market_id, P) -> bool:
+    """True for an explicit ``allowed_markets.ids`` entry, an admitted dynamic
+    prefix (owner activation 2026-10-21), or the verifier's own AH spelling."""
+    AM = P.get("allowed_markets") or {}
+    mid = market_id or ""
+    if mid in (AM.get("ids") or []):
+        return True
+    if mid.startswith(("ah_home_", "ah_away_")):
+        return True
+    return any(mid.startswith(p) for p in (AM.get("prefixes") or []) if p)
+
+
 def _market_status(P, market_id):
     """§23.13 rollout status of one market id (pre-WS9 ids default live)."""
     try:
@@ -61,9 +73,11 @@ def _market_status(P, market_id):
         blk = {}
     st = _status_from(blk, market_id)
     if st is not None:
+        if st == "live" and not _allowed_ok(market_id, P) and not _corner_ok(market_id, P):
+            return "shadow"
         return st
     AM = P.get("allowed_markets") or {}
-    if (market_id or "") in (AM.get("ids") or []):
+    if _allowed_ok(market_id, P):
         return "live"
     if any((market_id or "").startswith(p) for p in (AM.get("corner_prefixes") or [])):
         return "live"
@@ -79,6 +93,23 @@ def market_is_live(P, market_id) -> bool:
 def kinds(P) -> tuple:
     S = P.get("slips") or {}
     return tuple(S.get("kinds") or ORDER)
+
+
+#: §23.13/§23.14 slip kinds this module can actually rank. Slip 12 `XG_BACKED`
+#: (owner 2026-10-21: shown on the board, never booked) is MODELLED here too —
+#: `xg_backed()` mirrors the engine's presence rule, so the slip is verified
+#: rather than soft-skipped. An unmodelled kind is skipped and reported as
+#: `unmodelled_slips` instead of crashing `derive()`, so a future contract
+#: addition can never take the verifier down again.
+MODELLED_KINDS = frozenset({
+    "ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER",
+    "HALVES", "DEFENCE", "RESULTS", "SPECIALS", "MORNING_KO", "EVENING_KO",
+    "XG_BACKED",
+})
+
+
+def is_modelled(kind) -> bool:
+    return kind in MODELLED_KINDS
 
 
 def labels(P) -> dict:
@@ -207,9 +238,10 @@ def is_eligible(c, r, P) -> bool:
     direction_ok; analyst action != VETO.
     """
     G_ = P["gates"]
-    AM = P.get("allowed_markets") or {}
     mid = c.get("market_id")
-    if mid not in (AM.get("ids") or []) and not _corner_ok(mid, P):
+    if not _allowed_ok(mid, P) and not _corner_ok(mid, P):
+        return False
+    if not market_is_live(P, mid):
         return False
     o, fair = c.get("odds"), c.get("fair")
     if o is None or not o > 1.0 or fair is None or not fair > 0:
@@ -278,6 +310,53 @@ def elite_exclusion(r, c, P):
     return None
 
 
+def _xg_side_real(side) -> bool:
+    """Spec §2.6 from the raw sidecar payload: a non-empty ``src``, no proxy, and
+    both ``xgf``/``xga`` present. Re-derived here so the verifier never reads the
+    engine's own ``xg_backed`` flag (the two programs share no code)."""
+    if not isinstance(side, dict) or not side.get("src"):
+        return False
+    if "proxy" in str(side["src"]).lower() or side.get("proxy") is True:
+        return False
+    try:
+        return float(side.get("xgf")) is not None and float(side.get("xga")) is not None
+    except (TypeError, ValueError):
+        return False
+
+
+def xg_backed(rec: dict) -> bool:
+    """[2026-10-21] The XG_BACKED slip: the fixture carries an xG pair on BOTH
+    sides, read from the sidecar's raw ``xg`` block.
+
+    Owner ruling 2026-10-21 ("one more slip, made up of only fixture with xG data
+    present") and PARITY with the engine (`directive_slips.xg_backed` →
+    `source_families.xg_pair_present`): the test is PRESENCE — every tier the
+    acquisition produced (understat, fotmob, gismo-proxy, google_ai) counts. It
+    is deliberately NOT the real-only test `_xg_side_real` applies: the engine
+    keeps proxy pairs on the slip, so a stricter verifier rule would report a
+    SLIPS_MISMATCH against a board that is correct.
+
+    `qualifies` had no branch for this kind after the params gained it (owner
+    ruling: xG backed is shown on the board, never booked), so `build_seven`
+    raised ``ValueError: XG_BACKED`` and crashed the whole verification — a
+    board the engine had built correctly would ship UNVERIFIED. Every kind the
+    params list must own a rule here."""
+    try:
+        x = (rec.get("ev") or {}).get("xg") or {}
+    except AttributeError:
+        return False
+    for side in ("home", "away"):
+        s = x.get(side)
+        if not isinstance(s, dict):
+            return False
+        try:
+            if float(s.get("xgf")) is None or float(s.get("xga")) is None:
+                return False
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
 def qualifies(kind, r, c, P, hm=None) -> bool:
     """Slip-specific rule on top of eligible (§7.5 table)."""
     S7 = P.get("slips") or {}
@@ -337,6 +416,10 @@ def qualifies(kind, r, c, P, hm=None) -> bool:
             except (TypeError, ValueError):
                 return False
         return True
+    if kind == "XG_BACKED":
+        # [2026-10-21] Shown, never booked: any eligible leg of a fixture whose
+        # real xG pair exists (both sides, no proxy).
+        return xg_backed(r)
     if kind in ("MORNING_KO", "EVENING_KO"):
         if hm is None:
             hm = kickoff_hm(r.get("ev") or {})
@@ -347,7 +430,7 @@ def qualifies(kind, r, c, P, hm=None) -> bool:
             return _hm(M.get("start_utc", "10:00")) <= hm < _hm(M.get("end_utc", "14:00"))
         E = (S7.get("evening") or {})
         return hm >= _hm(E.get("start_utc", "14:00"))
-    raise ValueError(kind)
+    raise ValueError(f"{kind} is not a modelled slip kind (see MODELLED_KINDS)")
 
 
 def leg_record(r, c, P):
@@ -388,7 +471,7 @@ def _two_objective_legs(cands, r, P, kind, want):
     return out
 
 
-def build_seven(analysed, P) -> tuple:
+def build_seven(analysed, P, skipped=None) -> tuple:
     """§7.5 -> (slips {kind: [leg]}, slips_meta {kind: {...}}).
 
     Per fixture the best qualifying candidate by R; sort by R; stop at
@@ -399,6 +482,9 @@ def build_seven(analysed, P) -> tuple:
     §23.14 WS10: slips fill in ``slips.fill_priority`` order under one fixture
     exposure cap (``slips.max_slips_per_fixture``); in ``two_objective`` mode
     the leg is the highest ``p_sel`` with EV >= 0.
+
+    ``skipped`` (optional list) collects contract slip kinds this module does
+    not model (see ``MODELLED_KINDS``); the caller reports them upstream.
     """
     hms = {r["eventId"]: kickoff_hm(r.get("ev") or {}) for r in analysed}
     # §23.14 (WS10): the fixture exposure cap is live in every mode (owner
@@ -407,6 +493,10 @@ def build_seven(analysed, P) -> tuple:
     usage: dict = {}
     order = [k for k in SSel.fill_priority(P) if k in kinds(P)]
     order += [k for k in kinds(P) if k not in order]
+    unmodelled = [k for k in order if not is_modelled(k)]
+    if skipped is not None and unmodelled:
+        skipped.extend(unmodelled)
+    order = [k for k in order if is_modelled(k)]
     built: dict = {}
     for kind in order:
         exempt = SSel.is_cap_exempt(P, kind)

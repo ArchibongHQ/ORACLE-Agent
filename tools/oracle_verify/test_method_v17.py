@@ -80,14 +80,16 @@ def test_learned_weights_cap_lift(P):
 def test_class_a_and_weights_in_derive(norm_derived, P):
     """§17.2 weights ride every live candidate. Class A (Asian Handicap) left the live universe with the AH rows
     (2026-10-15.1 §1B B1): no AH candidate exists, so every live row shrinks with its own vote class and the
-    default cap; the A weight stays in the stamp (it is still part of the contract shape)."""
+    default cap; the A weight stays in the stamp (it is still part of the contract shape). [2026-10-21, §23.3]
+    the owner activation brought the class-R result rows (Double Chance / 1X2 / Highest Scoring Half) back, so
+    R is a live shrink class again — A is still the only class with no live row."""
     seen = set()
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
             assert c["cat"] != "Asian Handicap"
             assert c["shrink_class"] == c["rcls"] and c["w"] == P["shrink"]["w_cap_default"]
             seen.add(c["shrink_class"])
-    assert {"G", "H", "C"} <= seen and not {"A", "R"} & seen
+    assert {"G", "H", "C", "R"} <= seen and "A" not in seen
     assert norm_derived["shrink"]["A"]["w_used"] == P["shrink"]["w_cap_ah"]
 
 
@@ -252,29 +254,28 @@ def test_goal_markets_exempt_from_type_cap_in_derive(P):
     assert len(mt.cap_walk(dc, 39, True, cmax, True)) == cmax  # the primitive: exempt only goal types
 
 
-def test_no_type_cap_on_seven_slips(norm_w1_output, sidecar, P_w1, norm_w1_derived, monkeypatch):
-    """§1B B3: the seven slips carry no per-type cap. The 10-09 TOP39 holds more than 12 legs of one market
-    type and the slate still verifies clean.
+def test_no_type_cap_on_seven_slips(norm_w1_output, sidecar, P_w1, norm_w1_derived):
+    """§1B B3: the seven slips carry no per-type cap.
 
-    §23.15 (2026-10-19.2): the >12-of-one-type TOP39 on 10-09 was Under 3.5 legs that the
-    LOW_ENV screen, the Under gap cap and the no-goal-rich-bonus rule now refuse or demote, so
-    the premise is rebuilt with all three switched off (pre-§23.15 lens, this test only)."""
-    from tools.oracle_verify import selection_score as _ss
-    from tools.oracle_verify import slips7 as _s7
-    P_w1 = copy.deepcopy(P_w1)
-    P_w1["sop"]["under_env"]["enabled"] = False
-    P_w1["gates"]["under_gap_max"] = None
-    monkeypatch.setattr(_s7, "_DEFAULT_P", P_w1)
-    monkeypatch.setattr(_ss, "UNDER_RANK_IDS", frozenset())
-    norm_w1_derived = mt.derive(sidecar, P_w1, "normative", NOW)
-    norm_w1_output = mt.to_output(norm_w1_derived, P_w1, include_candidates=False)
-    slate = copy.deepcopy(norm_w1_output)
+    §23.15 (2026-10-19.2) retired the >12-of-one-type (Under 3.5) TOP39 that the
+    original 10-09 premise was built on, and §23.3 (2026-10-21) rebuilt the live
+    universe again — so "find a board that breaches a cap of 12" is no longer a
+    stable premise. The invariant is proved directly instead: take this board's
+    worst repeated market type, set the caps BELOW it, and require a clean verify
+    with no SLIP_TYPE_CAP. If the seven profile consulted a per-type cap at all,
+    this board would trip it.
+    """
     counts: dict = {}
-    for leg in slate["slips"]["TOP39"]:
+    for leg in norm_w1_output["slips"]["TOP39"]:
         counts[leg["cap_type"]] = counts.get(leg["cap_type"], 0) + 1
-    assert max(counts.values()) > P_w1["reference_profile"]["type_cap"]
-    v = _vw1(slate, sidecar, P_w1, norm_w1_derived)
-    assert v["all_checks_pass"] and not any("SLIP_TYPE_CAP" in x for o in v["picks"] for x in o["reasons"])
+    worst_type, worst = max(counts.items(), key=lambda kv: kv[1])
+    assert worst >= 2, f"TOP39 must repeat a market type; got {counts}"
+    P_w1 = copy.deepcopy(P_w1)
+    P_w1["caps"]["max_same_market_per_slip"] = worst - 1
+    P_w1["reference_profile"]["type_cap"] = worst - 1
+    v = _vw1(copy.deepcopy(norm_w1_output), sidecar, P_w1, norm_w1_derived)
+    assert v["all_checks_pass"], v["alerts"]
+    assert not any("SLIP_TYPE_CAP" in x for o in v["picks"] for x in o["reasons"]), worst_type
 
 
 def test_self_slate_with_candidates_passes(norm_w1_derived, sidecar, P_w1):

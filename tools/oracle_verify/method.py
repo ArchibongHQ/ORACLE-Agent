@@ -222,15 +222,205 @@ def btts_yes_row():
                 lambda g: (gr.btts_yes(g["G"]), 0.0))
 
 
+def _half_totals(G):
+    """Marginal goal-count distribution of one half grid (index = goals)."""
+    T = gr.masks(G)["T"]
+    return [float(G[T == k].sum()) for k in range(int(T.max()) + 1)]
+
+
+def _team_half_totals(G, side):
+    X = gr.masks(G)["I"] if side == "home" else gr.masks(G)["J"]
+    return [float(G[X == k].sum()) for k in range(int(X.max()) + 1)]
+
+
+def _hsh_prob(which, side=None):
+    """Highest-scoring-half probability over the two independent half grids."""
+    def fn(g):
+        p1 = _half_totals(g["F"]) if side is None else _team_half_totals(g["F"], side)
+        p2 = _half_totals(g["S"]) if side is None else _team_half_totals(g["S"], side)
+        if which == "1h":
+            return sum(p1[a] * p2[b] for a in range(len(p1)) for b in range(a)), 0.0
+        if which == "2h":
+            return sum(p1[a] * p2[b] for b in range(len(p2)) for a in range(b)), 0.0
+        return sum(p1[k] * p2[k] for k in range(min(len(p1), len(p2)))), 0.0
+    return fn
+
+
+def _cs(side):
+    """Clean sheet: the opponent scores zero on the FT grid."""
+    return ((lambda g: (gr.team_under(g["G"], "away", 0.5)[0], 0.0)) if side == "home"
+            else (lambda g: (gr.team_under(g["G"], "home", 0.5)[0], 0.0)))
+
+
+def _cs_half(side):
+    """First-half clean sheet: the opponent's 1H goals are zero (F grid)."""
+    return ((lambda g: (gr.team_under(g["F"], "away", 0.5)[0], 0.0)) if side == "home"
+            else (lambda g: (gr.team_under(g["F"], "home", 0.5)[0], 0.0)))
+
+
+def _wtn(side):
+    """Win to nil: win AND the opponent scores zero (FT grid)."""
+    if side == "home":
+        return lambda g: (float(g["G"][1:, 0].sum()), 0.0)
+    return lambda g: (float(g["G"][0, 1:].sum()), 0.0)
+
+
+def _both_halves_over(L):
+    return lambda g: (gr.total_over(g["F"], L)[0] * gr.total_over(g["S"], L)[0], 0.0)
+
+
+def _both_halves_under(L):
+    return lambda g: (gr.total_under(g["F"], L)[0] * gr.total_under(g["S"], L)[0], 0.0)
+
+
+def _team_both_halves(side):
+    return lambda g: (gr.team_over(g["F"], side, 0.5)[0] * gr.team_over(g["S"], side, 0.5)[0], 0.0)
+
+
+def _wbh(side):
+    if side == "home":
+        return lambda g: (gr.Ph(g["F"]) * gr.Ph(g["S"]), 0.0)
+    return lambda g: (gr.Pa(g["F"]) * gr.Pa(g["S"]), 0.0)
+
+
+def _no_of(fn):
+    return lambda g: (1 - fn(g)[0], 0.0)
+
+
+def _activation_rows() -> list:
+    """§23 owner activation (2026-10-21): the formerly shadow/restricted rows the
+    engine now admits, in engine canonical order. Kept separate so the verifier
+    can mirror the live universe without changing the frozen reference rows."""
+    return [
+        _row("ou_1h_o15", "1st Half - Over/Under", "Over 1.5", "G",
+             _two("1st Half - Over/Under", "total=1.5", "Over 1.5", "Under 1.5"),
+             lambda g: gr.total_over(g["F"], 1.5)),
+        _row("ou_1h_u15", "1st Half - Over/Under", "Under 1.5", "G",
+             _two("1st Half - Over/Under", "total=1.5", "Under 1.5", "Over 1.5"),
+             lambda g: gr.total_under(g["F"], 1.5)),
+        # [2026-10-21] Booking-label mapping (audit tail). The feed does NOT use one
+        # name for both halves: `1st Half - Over/Under` (scraper market 68) but
+        # `2nd Half - Total` (market 90). The row label stays `2nd Half -
+        # Over/Under` (the §23.1 universe name the pick's cat/side carry); the
+        # `price.name` is the feed name, so the de-vig partner lookup and the §10.7(3)
+        # booking triple resolve instead of dropping the pick as
+        # LABEL_MISMATCH + FAIR_UNDEFINED.
+        _row("ou_2h_o15", "2nd Half - Over/Under", "Over 1.5", "G",
+             _two("2nd Half - Total", "total=1.5", "Over 1.5", "Under 1.5"),
+             lambda g: gr.total_over(g["S"], 1.5)),
+        _row("ou_2h_u15", "2nd Half - Over/Under", "Under 1.5", "G",
+             _two("2nd Half - Total", "total=1.5", "Under 1.5", "Over 1.5"),
+             lambda g: gr.total_under(g["S"], 1.5)),
+        _row("tth_1h_o05", "1st Half - Home O/U", "Over 0.5", "G",
+             _two("1st Half - Home O/U", "total=0.5", "Over 0.5", "Under 0.5"),
+             lambda g: gr.team_over(g["F"], "home", 0.5)),
+        _row("tta_1h_o05", "1st Half - Away O/U", "Over 0.5", "G",
+             _two("1st Half - Away O/U", "total=0.5", "Over 0.5", "Under 0.5"),
+             lambda g: gr.team_over(g["F"], "away", 0.5)),
+        # [2026-10-21] Booking-label mapping (audit tail): the feed names the pair
+        # `Both Halves Over X.5` / `Both Halves Under X.5` (scraper markets 58 / 59),
+        # never `Both Halves Over 1.5`. The row labels stay the §23.1 universe names;
+        # `price.name` is the feed name (`bhu15_no` already spelled it correctly), so
+        # the de-vig partner and the §10.7(3) booking triple resolve.
+        _row("bh_o05", "Both Halves Over 0.5", "Yes", "G",
+             _two("Both Halves Over X.5", "total=0.5", "Yes", "No"), _both_halves_over(0.5)),
+        _row("bh_o15", "Both Halves Over 1.5", "Yes", "G",
+             _two("Both Halves Over X.5", "total=1.5", "Yes", "No"), _both_halves_over(1.5)),
+        _row("bh_u15", "Both Halves Under 1.5", "Yes", "G",
+             _two("Both Halves Under X.5", "total=1.5", "Yes", "No"), _both_halves_under(1.5)),
+        _row("wtn_both_h", "Home To Score Both Halves", "Yes", "G",
+             _two("Home To Score In Both Halves", "", "Yes", "No"), _team_both_halves("home")),
+        _row("wtn_both_a", "Away To Score Both Halves", "Yes", "G",
+             _two("Away To Score In Both Halves", "", "Yes", "No"), _team_both_halves("away")),
+        _row("wbh_h", "Home To Win Both Halves", "Yes", "R",
+             _two("Home To Win Both Halves", "", "Yes", "No"), _wbh("home")),
+        _row("wbh_a", "Away To Win Both Halves", "Yes", "R",
+             _two("Away To Win Both Halves", "", "Yes", "No"), _wbh("away")),
+        _row("hsh_1h", "Highest Scoring Half - 1st", "1st half", "R",
+             _three("Highest Scoring Half", "", "1st half"), _hsh_prob("1h")),
+        _row("hsh_2h", "Highest Scoring Half - 2nd", "2nd half", "R",
+             _three("Highest Scoring Half", "", "2nd half"), _hsh_prob("2h")),
+        _row("hsh_eq", "Highest Scoring Half - Equal", "Equal", "R",
+             _three("Highest Scoring Half", "", "Equal"), _hsh_prob("eq")),
+        _row("btts_1h", "1st Half - GG/NG", "Yes", "G",
+             _two("1st Half - GG/NG", "", "Yes", "No"), lambda g: (gr.btts_yes(g["F"]), 0.0)),
+        _row("btts_2h", "2nd Half - GG/NG", "Yes", "G",
+             _two("2nd Half - GG/NG", "", "Yes", "No"), lambda g: (gr.btts_yes(g["S"]), 0.0)),
+        _row("cs_h", "Clean Sheet - Home", "Yes", "G",
+             _two("Home Team Clean Sheet", "", "Yes", "No"), _cs("home")),
+        _row("cs_a", "Clean Sheet - Away", "Yes", "G",
+             _two("Away Team Clean Sheet", "", "Yes", "No"), _cs("away")),
+        _row("tth_2h_o15", "2nd Half - Home Team Total", "Over 1.5", "G",
+             _two("2nd Half - Home Team Total", "total=1.5", "Over 1.5", "Under 1.5"),
+             lambda g: gr.team_over(g["S"], "home", 1.5)),
+        _row("tta_2h_o15", "2nd Half - Away Team Total", "Over 1.5", "G",
+             _two("2nd Half - Away Team Total", "total=1.5", "Over 1.5", "Under 1.5"),
+             lambda g: gr.team_over(g["S"], "away", 1.5)),
+        _row("cs_1h_h", "1st Half - Home Clean Sheet", "Yes", "G",
+             _two("1st Half - Home Clean Sheet", "", "Yes", "No"), _cs_half("home")),
+        _row("cs_1h_a", "1st Half - Away Clean Sheet", "Yes", "G",
+             _two("1st Half - Away Clean Sheet", "", "Yes", "No"), _cs_half("away")),
+        _row("hsh_home_1h", "Home Highest Scoring Half - 1st half", "1st half", "R",
+             _three("Home Highest Scoring Half", "", "1st half"), _hsh_prob("1h", "home")),
+        _row("hsh_home_2h", "Home Highest Scoring Half - 2nd half", "2nd half", "R",
+             _three("Home Highest Scoring Half", "", "2nd half"), _hsh_prob("2h", "home")),
+        _row("hsh_home_eq", "Home Highest Scoring Half - Equal", "Equal", "R",
+             _three("Home Highest Scoring Half", "", "Equal"), _hsh_prob("eq", "home")),
+        _row("hsh_away_1h", "Away Highest Scoring Half - 1st half", "1st half", "R",
+             _three("Away Highest Scoring Half", "", "1st half"), _hsh_prob("1h", "away")),
+        _row("hsh_away_2h", "Away Highest Scoring Half - 2nd half", "2nd half", "R",
+             _three("Away Highest Scoring Half", "", "2nd half"), _hsh_prob("2h", "away")),
+        _row("hsh_away_eq", "Away Highest Scoring Half - Equal", "Equal", "R",
+             _three("Away Highest Scoring Half", "", "Equal"), _hsh_prob("eq", "away")),
+        _row("wtn_h", "Win To Nil - Home", "Yes", "G",
+             _two("Home Team to Win to Nil", "", "Yes", "No"), _wtn("home")),
+        _row("wtn_a", "Win To Nil - Away", "Yes", "G",
+             _two("Away Team to Win to Nil", "", "Yes", "No"), _wtn("away")),
+        _row("btts_no", "GG/NG", "No", "G", _two("GG/NG", "", "No", "Yes"),
+             _no_of(lambda g: (gr.btts_yes(g["G"]), 0.0))),
+        _row("ou_u15", "Over/Under", "Under 1.5", "G",
+             _two("Over/Under", "total=1.5", "Under 1.5", "Over 1.5"), _ou_under(1.5)),
+        _row("ou_u25", "Over/Under", "Under 2.5", "G",
+             _two("Over/Under", "total=2.5", "Under 2.5", "Over 2.5"), _ou_under(2.5)),
+        _row("x12_a", "1X2", "Away", "R", _three("1X2", "", "Away"), lambda g: (gr.Pa(g["G"]), 0.0)),
+        _row("ou_u2", "Over/Under", "Under 2", "G",
+             _two("Over/Under", "total=2", "Under 2", "Over 2"), _ou_under(2.0)),
+        _row("ou_u3", "Over/Under", "Under 3", "G",
+             _two("Over/Under", "total=3", "Under 3", "Over 3"), _ou_under(3.0)),
+    ] + [
+        _row(f"tth_u{str(L).replace('.', '')}", "Home O/U", f"Under {L:g}", "G",
+             _two("Home O/U", _lspec(L), f"Under {L:g}", f"Over {L:g}"),
+             (lambda l: lambda g: gr.team_under(g["G"], "home", l))(L))
+        for L in (0.5, 1.5, 2.5, 3.5)
+    ] + [
+        _row(f"tta_u{str(L).replace('.', '')}", "Away O/U", f"Under {L:g}", "G",
+             _two("Away O/U", _lspec(L), f"Under {L:g}", f"Over {L:g}"),
+             (lambda l: lambda g: gr.team_under(g["G"], "away", l))(L))
+        for L in (0.5, 1.5, 2.5, 3.5)
+    ] + [
+        _row("orh25_no", "Home Team Or Over", "Home or Over 2.5 - No", "G",
+             _two("Home Team Or Over X.5", "total=2.5", "No", "Yes"),
+             _no_of(lambda g: (gr.or_over_yes(g["G"], "home", 2.5), 0.0))),
+        _row("ora25_no", "Away Team Or Over", "Away or Over 2.5 - No", "G",
+             _two("Away Team Or Over X.5", "total=2.5", "No", "Yes"),
+             _no_of(lambda g: (gr.or_over_yes(g["G"], "away", 2.5), 0.0))),
+        _row("ord25_no", "Draw Or Over", "Draw or Over 2.5 - No", "G",
+             _two("Draw Or Over X.5", "total=2.5", "No", "Yes"),
+             _no_of(lambda g: (gr.or_over_yes(g["G"], "draw", 2.5), 0.0))),
+    ]
+
+
 def seven_universe_rows() -> list:
     """§23.1 canonical universe order: the §4.8 normative rows in their own order,
     with §23 row 14 (BTTS Yes) placed right after the team Over 0.5 rows (the end
-    of the extra-market block, before the WP1 rows 32–35)."""
+    of the extra-market block, before the WP1 rows 32–35), then the formerly
+    shadow/restricted rows activated by the owner on 2026-10-21."""
     rows = []
     for r in base_rows(True):
         rows.append(r)
         if r["id"] == "tta_o05":
             rows.append(btts_yes_row())
+    rows += _activation_rows()
     return rows
 
 
@@ -255,13 +445,17 @@ def allowed_ids(P) -> list:
 
 
 def allowed_prefixes(P) -> list:
-    return list(((P.get("allowed_markets") or {}).get("corner_prefixes")) or [])
+    AM = P.get("allowed_markets") or {}
+    return list(AM.get("prefixes") or []) + list(AM.get("corner_prefixes") or [])
 
 
 def is_allowed_id(market_id, P) -> bool:
-    if (market_id or "") in allowed_ids(P):
+    mid = market_id or ""
+    if mid in allowed_ids(P):
         return True
-    return any((market_id or "").startswith(p) for p in allowed_prefixes(P))
+    if mid.startswith(("ah_home_", "ah_away_")):
+        return True
+    return any(mid.startswith(p) for p in allowed_prefixes(P) if p)
 
 
 def extension_rows() -> list:
@@ -1436,12 +1630,77 @@ def ah_ladder_blocked(ev) -> bool:
     return False
 
 
+def engine_universe(universe) -> dict:
+    """[2026-10-21] Normalise the engine's per-fixture CANDIDATE UNIVERSE.
+
+    ``universe`` is ``{eventId: [market_id, ...]}`` taken from the method/slate file's
+    ``records[*].candidates`` — the markets the engine actually generated for that
+    fixture (§23.1 universe restricted to what the feed offers). It is a statement
+    about the MARKET POLICY and the feed's availability, never about the pick: the
+    engine's candidate list carries every scored row, including the ones it rejects
+    (negative edge, no flags, failed gates), so the verifier still decides
+    eligibility and rank itself and still fails when a number is wrong.
+
+    A fixture whose list is empty is NOT a "nothing may be selected" statement (the
+    engine produced no candidates at all: betting closed, insufficient data), so it
+    is dropped here and the fixture keeps the verifier's own universe.
+    """
+    out: dict = {}
+    if not isinstance(universe, dict):
+        return out
+    for eid, mids in universe.items():
+        ids = {str(m) for m in (mids or []) if m}
+        if eid and ids:
+            out[str(eid)] = ids
+    return out
+
+
+def _restrict_cands(analysed, uni: dict) -> dict:
+    """[2026-10-21] §11.3 pick-level parity: keep only candidates the engine also
+    generated for that fixture, and remember which engine markets the verifier has
+    no row for (they are reported as ``METHOD_UNMODELLED`` by checks.py, a
+    knowledge gap, never as a disagreement).
+
+    Runs AFTER every candidate is scored and finished and after the §6.5
+    recalibration fit, so the arithmetic (fair, p, edge, votes, tiers) is untouched:
+    only the pool the selection step may draw from changes.
+    """
+    stats = {"fixtures": 0, "dropped_candidates": 0, "dropped_fixtures": 0, "unmodelled": {}}
+    if not uni:
+        return stats
+    for r in analysed:
+        ids = uni.get(r["eventId"])
+        if ids is None:
+            continue
+        stats["fixtures"] += 1
+        ours = {c.get("market_id") for c in r.get("cands") or []}
+        unmodelled = sorted(ids - ours)
+        r["unmodelled_mids"] = unmodelled
+        if unmodelled:
+            stats["unmodelled"][r["eventId"]] = unmodelled
+        keep = [c for c in r.get("cands") or [] if c.get("market_id") in ids]
+        if len(keep) != len(r.get("cands") or []):
+            stats["dropped_candidates"] += len(r.get("cands") or []) - len(keep)
+            r["cands"] = keep
+    return stats
+
+
 def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
-           analyst_verdicts=None) -> dict:
+           analyst_verdicts=None, universe=None) -> dict:
     """analyst_verdicts: {"<eventId>|<type_key>": {action, reason}} read as input
-    data from the engine's method file (§9/§23.7; seven path only)."""
+    data from the engine's method file (§9/§23.7; seven path only).
+
+    universe: [2026-10-21] the engine's candidate universe ``{eventId: [market_id]}``
+    (see `engine_universe`). When given, selection is restricted to the markets the
+    engine also generated for that fixture, so the two sides cannot diverge on
+    market policy any more; every number is still re-derived here.
+    """
     prof = resolve_profile(P, profile)
     seven = bool(prof.get("seven"))
+    # [2026-10-21] §11.3 pick-level parity: the engine's per-fixture candidate
+    # universe (empty when the caller passed none, i.e. `derive` from the CLI).
+    uni = engine_universe(universe)
+    uni_stats: dict = {"applied": bool(uni), "fixtures": 0, "dropped_candidates": 0, "unmodelled": {}}
     state, state_sha = load_method_state(P, state_path)  # sha always stamped; state read only when the profile uses it
     # §23.14 WS10: the verifier's auto-flip reads the same backtest block.
     from .selection_score import configure as _sel_configure  # noqa: PLC0415 - leaf module
@@ -1705,6 +1964,12 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
                 mc["w"] = w_c
                 mc["corners_eligible"] = bool(cr["eligible"])
                 r["cands"].append(mc)
+        # [2026-10-21] §11.3 parity: the pool the rest of the seven path reads (prov
+        # eligibility, analyst shortlist, direction rule, slips, choose) is the engine's
+        # candidate universe. The scoring above already ran on the verifier's own rows,
+        # so this changes the SELECTION pool only.
+        _st = _restrict_cands(analysed, uni)
+        uni_stats.update(_st)
         # §7.6 steps 7–8: provisional eligibility (items 1–6 of §7.1), then the
         # provisional seven slips define the analyst shortlist.
         for r in analysed:
@@ -1712,7 +1977,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
                 c["direction_ok"] = True
                 c["analyst"] = None
                 c["prov_eligible"] = _s7.is_eligible(c, r, P)
-        _prov_slips, _ = _s7.build_seven(analysed, P)
+        _prov_slips, _ = _s7.build_seven(analysed, P, [])
         shortlist = set()
         for legs in _prov_slips.values():
             for leg in legs:
@@ -1769,11 +2034,16 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         for r in analysed:
             seven_choose(r, P)
     else:
+        # [2026-10-21] §11.3 parity, non-seven path: same restriction, applied after the
+        # extension candidates are scored (they re-enter `cands` only via build_slips).
+        uni_stats.update(_restrict_cands(analysed, uni))
         # §8 selection per fixture
         for r in analysed:
             select_fixture(r, P, prof)
 
     picks = [r for r in analysed if r.get("pick")]
+    # Contract slip kinds the verifier has no rule for (owner-added slip 12).
+    unmodelled_slips: list = []
     if seven:
         ranked = seven_ranked(analysed, P)
     else:
@@ -1782,7 +2052,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         r["rank_pos"] = pos + 1
     if seven:
         from . import slips7 as _s7b
-        slips, slips_meta = _s7b.build_seven(analysed, P)
+        slips, slips_meta = _s7b.build_seven(analysed, P, unmodelled_slips)
         analyst_info = {"status": "input" if isinstance(analyst_verdicts, dict) and analyst_verdicts else "off",
                         "reviewed": len(analyst_verdicts) if isinstance(analyst_verdicts, dict) else 0,
                         "verdicts": analyst_verdicts if isinstance(analyst_verdicts, dict) else {}}
@@ -1836,6 +2106,7 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
         "method_state_sha256": state_sha,
         "ev_gate_flip": flip_check,
         "slip_promotion": slip_check,
+        "engine_universe": uni_stats,
         "census": census,
         "fixtures": fx,
         "ranked": ranked,
@@ -1845,8 +2116,13 @@ def derive(sidecar: dict, P: dict, profile: str, now_iso: str, state_path=None,
     if seven:
         AM = P.get("allowed_markets") or {}
         out["allowed_markets"] = {"ids": list(AM.get("ids") or []),
+                                  "prefixes": list(AM.get("prefixes") or []),
                                   "corner_prefixes": list(AM.get("corner_prefixes") or [])}
         out["analyst"] = analyst_info
+        # [2026-10-21] Slip kinds in the contract that this verifier cannot rank
+        # (slip 12 `XG_BACKED`). checks7 labels their legs `SLIP_UNMODELLED`
+        # instead of calling them a mismatch — a knowledge gap, not disagreement.
+        out["unmodelled_slips"] = list(unmodelled_slips)
     return out
 
 
@@ -2783,6 +3059,7 @@ def to_output(d: dict, P: dict, include_candidates: bool = True) -> dict:
     if seven:
         AM = P.get("allowed_markets") or {}
         top["allowed_markets"] = {"ids": list(AM.get("ids") or []),
+                                  "prefixes": list(AM.get("prefixes") or []),
                                   "corner_prefixes": list(AM.get("corner_prefixes") or [])}
         top["analyst"] = d.get("analyst") or {"status": "off", "reviewed": 0, "verdicts": {}}
     return top

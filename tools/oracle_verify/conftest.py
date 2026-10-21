@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from tools.oracle_verify import method
+from tools.oracle_verify import data, method
 from tools.oracle_verify.data import REPO_ROOT, load_json_any, load_params
 
 EVID = REPO_ROOT / "docs" / "evidence" / "directive" / "2026-10-09"
@@ -20,6 +20,28 @@ NOW = "2026-10-09T14:25:00Z"
 @pytest.fixture(scope="session")
 def P():
     return load_params()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _no_learned_method_state(tmp_path_factory):
+    """[2026-10-21] The verifier's numeric pins are CONTRACT pins, not machine pins.
+
+    ``derive()`` reads and stamps ``contract/method_state.json`` — a git-ignored,
+    continuously refit artifact (`.git/info/exclude`). Once a refit lands on a box
+    (2026-10-21 10:33Z), every suite that derives the frozen 10-09 sidecar silently
+    picks up that box's learned state — shrink ``w``, the recalibration source, the
+    Benter α/β pair, the H2H skill verdict, kappa — and pins fail locally while
+    passing in CI. That is a test-hermeticity bug, not a method change (§16.9: the
+    interim behaviour IS the missing/invalid state path).
+
+    Point the DEFAULT state path at a path that does not exist for the whole
+    session. A test that wants learned state passes ``state_path=`` explicitly
+    (``test_method_v16.test_sha_mismatch_safety_only`` writes its own file).
+    """
+    absent = tmp_path_factory.mktemp("method_state") / "absent.json"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(data, "method_state_path", lambda params: absent)
+        yield
 
 
 @pytest.fixture(scope="session")

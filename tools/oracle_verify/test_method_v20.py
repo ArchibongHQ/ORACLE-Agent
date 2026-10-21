@@ -258,6 +258,28 @@ def test_swapped_leg_order_and_missing_leg(full, sidecar, P_w1, norm_w1_derived)
     assert not v["all_checks_pass"]
 
 
+def test_method_mismatch_labels_legs_instead_of_deleting_slips(full, sidecar, P_w1, norm_w1_derived):
+    """[2026-10-21] §11.3 applies to legs too: in ENGINE_MISMATCH the engine's slip legs
+    ship labelled SAFETY_ONLY, never DROP. Before this, a verifier that ranked different
+    legs (SLIPS_MISMATCH) dropped every engine leg it did not share, which deleted whole
+    §23 slips from the card (2026-10-21: EVENING_KO and RESULTS lost every leg, so the
+    delivery carried 2 distinct booking codes instead of 5)."""
+    d = copy.deepcopy(norm_w1_derived)
+    for r in d["fixtures"]:
+        r["pick"] = None
+    d["slips"] = {k: [] for k in d["slips"]}
+    v = _v(full, sidecar, P_w1, d)
+    assert v["mode"] == "ENGINE_MISMATCH"
+    assert any(a.startswith("ENGINE_MISMATCH") for a in v["alerts"])
+    assert v["slip_legs"] and all(x["verdict"] == "SAFETY_ONLY" for x in v["slip_legs"])
+    assert not any(x["verdict"] == "DROP" for x in v["slip_legs"])
+    assert not any(a.startswith("SLIP_LEG_DROP") for a in v["alerts"])
+    # still a failing audit: the method genuinely disagrees, the card carries the warning
+    assert not v["all_checks_pass"]
+    # a labelled leg keeps the reason that labelled it (nothing is silently kept)
+    assert all(any(r.startswith("SLIPS_MISMATCH(") for r in x["reasons"]) for x in v["slip_legs"])
+
+
 def test_wrong_fixture_choice_and_duplicate(full, sidecar, P_w1, norm_w1_derived):
     s = copy.deepcopy(full)
     leg = s["slips"]["CORNERS_OVER"][0]

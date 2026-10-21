@@ -331,7 +331,16 @@ def method(slate, d, P):
     raw = slate.get("slips") if isinstance(slate.get("slips"), dict) else {}
     mine = d["slips"] or {}
     fails, per = [], {}
+    # [2026-10-21] A contract slip this verifier has no rule for (slip 12
+    # `XG_BACKED`) cannot be compared: an empty `ours` would report every engine
+    # leg as a SLIPS_MISMATCH, i.e. invent a disagreement. Label instead.
+    unmodelled = set(d.get("unmodelled_slips") or ())
     for k in s7.kinds(P):
+        if k in unmodelled:
+            for i, _ in enumerate(raw.get(k) or []):
+                per.setdefault((k, i), []).append(
+                    f"SLIP_UNMODELLED({k}: verifier has no rule for this slip kind)")
+            continue
         theirs = [((x if isinstance(x, dict) else {"eventId": x}).get("eventId"),
                    (x if isinstance(x, dict) else {}).get("type_key")) for x in raw.get(k) or []]
         ours = [(x["eventId"], x["type_key"]) for x in mine.get(k) or []]

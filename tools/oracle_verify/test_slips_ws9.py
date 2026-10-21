@@ -19,7 +19,7 @@ def _live(*ids):
 def _P(markets, kinds=None, max_legs=None):
     kinds = kinds or ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"]
     max_legs = max_legs or {"HALVES": 15, "DEFENCE": 15, "RESULTS": 12, "SPECIALS": 15}
-    return {"markets": markets, "allowed_markets": {"ids": [], "corner_prefixes": []},
+    return {"markets": markets, "allowed_markets": {"ids": list(markets), "prefixes": [], "corner_prefixes": []},
             "specials": {"min_matches": 5}, "slips": {"kinds": kinds, "max_legs": max_legs,
             "labels": {k: k for k in kinds}, "book_all_by_default": True,
             "morning": {"start_utc": "10:00", "end_utc": "14:00"}, "evening": {"start_utc": "14:00"}},

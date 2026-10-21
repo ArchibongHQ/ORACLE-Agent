@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pytest
 
-from tools.oracle_verify import VERIFIER_METHOD_VERSION, checks
+from tools.oracle_verify import VERIFIER_METHOD_VERSION, checks, slips7
 from tools.oracle_verify import grid as gr
 from tools.oracle_verify import method as mt
 from tools.oracle_verify.conftest import NOW
@@ -73,8 +73,16 @@ def test_normative_fair_is_shin_two_way(norm_derived, P):
             assert c["fair_prop"] == pytest.approx((1 / o) / (1 / o + 1 / op), abs=1e-15)
             seen += 1
     assert seen > 100
-    assert not any(c["price"]["kind"] in ("sum2", "ah") for r in norm_derived["fixtures"]
-                   for c in r.get("cands") or [])
+    # [2026-10-21 owner activation, §23.3] `allowed_markets` brings the 1X2-sum
+    # Double Chance rows (`dc_*` / `shdc_*`) and the three-way 1X2 / Highest Scoring
+    # Half families back into the live universe. They keep their own documented
+    # de-vig — `shin_1x2_sum` for a 1X2-sum, `three_way` for a three-way book — and
+    # the AH rungs stay out of it entirely (only two-way/AH-pair rows had them).
+    other = {(c["price"]["kind"], c["fair_method"])
+             for r in norm_derived["fixtures"] for c in r.get("cands") or []
+             if c["price"]["kind"] != "two"}
+    assert other <= {("sum2", "shin_1x2_sum"), ("three", "three_way")}
+    assert not any(kind == "ah" for kind, _ in other)
 
 
 # --- §16.7 coherent HT/FT -----------------------------------------------------------
@@ -159,17 +167,31 @@ def test_normative_ranks_by_green_groups(norm_derived, P):
 
 # --- §16.2 Context display-only ----------------------------------------------------
 
-def test_context_display_only(norm_derived):
-    """§16.2: Context never votes. It is a class-R family (result markets), and 2026-10-15.1 removed every
-    result row from the live universe (§2), so no live candidate even shows it any more."""
+def test_context_display_only(norm_derived, P):
+    """§16.2: Context never votes. It is a class-R family (result markets), and
+    2026-10-15.1 removed every result row from the live universe (§2). [2026-10-21
+    owner activation, §23.3] `allowed_markets` brings a named set of result rows back
+    — Double Chance (`dc_*`, `shdc_*`), 1X2 (`x12_*`), Highest Scoring Half, Win
+    Either Half and Draw No Bet — so
+    class-R candidates are live again, but Context still never appears in a vote."""
     assert norm_derived["display_only_families"] == ["Context"]
     n = 0
+    r_rows = 0
     for r in norm_derived["fixtures"]:
         for c in r.get("cands") or []:
             assert "Context" not in c["applicable"] and "Context" not in c["green"] and "Context" not in c["opposing"]
-            assert c["per_display"] == {} and c["cls"] != "R"
+            # Display-only families may be SHOWN (`per_display`) — that is the point of
+            # §16.2 — but nothing that is not display-only may sit there.
+            assert set(c["per_display"]) <= set(norm_derived["display_only_families"])
+            if c["cls"] == "R":
+                r_rows += 1
+                # [2026-10-21] The pin used to enumerate the admitted result NAMES and
+                # went stale twice in one day (Win Either Half, then Draw No Bet). The
+                # question is not "which names" but "is this id in the contract", so ask
+                # the same `slips7` admission rule the slips use (ids + dynamic prefixes).
+                assert slips7.market_is_live(P, c["market_id"]), c["market_id"]
             n += 1
-    assert n > 0
+    assert n > 0 and r_rows > 0
 
 
 # --- §16.4 recalibration -------------------------------------------------------------
@@ -351,7 +373,10 @@ def test_h2h_auto_drop_from_state(P):
 
 def test_sha_mismatch_safety_only(norm_w1_output, sidecar, P_w1, norm_w1_derived, tmp_path):
     slate = copy.deepcopy(norm_w1_output)
-    assert slate["method_state_sha256"] is None  # no contract/method_state.json in the repo yet
+    # The suite derives with no learned state (see conftest `_no_learned_method_state`):
+    # `contract/method_state.json` is git-ignored and refit daily, so a sha here would
+    # be a property of this box, not of the contract.
+    assert slate["method_state_sha256"] is None
     st = tmp_path / "method_state.json"
     st.write_text(json.dumps({"version": 1, "h2h": {"brier_skill": 0.01, "n": 10}}), encoding="utf-8")
     v = checks.verify(slate, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived, state_path=st)

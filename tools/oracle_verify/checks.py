@@ -26,6 +26,15 @@ NUM_TOL = 1e-6  # engine-vs-verifier numeric agreement (JSON round-trip safe); g
 REQUIRED = ("eventId", "cat", "side", "odds", "fair", "p", "edge", "tier", "green", "opposing", "applicable", "per_family")
 MONEY_SLIPS = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
 
+#: [2026-10-21] Pick-level reasons that record a VERIFIER knowledge gap rather
+#: than a proven safety failure: the verifier has no universe row for an
+#: allowed market (`LABEL_UNKNOWN`) or cannot compute a fair price from the
+#: sidecar (`FAIR_UNDEFINED`). Absence of verifier knowledge must not delete a
+#: pick the contract allows — it ships labelled SAFETY_ONLY. Proven violations
+#: (price not verbatim, gate failure, not-allowed/restricted market, …) and the
+#: §11.3 method veto still DROP.
+SOFT_PICK_PREFIXES = ("LABEL_UNKNOWN(", "FAIR_UNDEFINED")
+
 # §10.7(3) observed SportyBet bindings, keyed by universe row id.
 _OBSERVED_BIND = {
     "orh25": ("Home Team or Over 2.5", "Yes"),
@@ -59,8 +68,35 @@ def _label_rows():
             if row["id"] in seen:
                 continue
             seen.add(row["id"])
-            _LABELS.setdefault((row["cat"], row["side"]), row)
+            key = (row["cat"], row["side"])
+            prev = _LABELS.get(key)
+            # [2026-10-21] The §8.1 legacy rows (``r_ou_u2.5`` …,
+            # ``restricted: True``) and the live universe (``ou_u25`` …) name the
+            # SAME display label. `setdefault` kept whichever came first — the
+            # legacy row — so the verifier resolved "Over/Under Under 2.5" to
+            # ``r_ou_u2.5`` (outside allowed_markets) while the engine shipped the
+            # allowed ``ou_u25``. On 2026-10-21 that read as 12
+            # RESTRICTED_MARKET / NOT_ALLOWED_MARKET DROPs and pushed the
+            # disagreement share to 0.31 (ENGINE_MISMATCH on a board the engine
+            # had built correctly). A live row wins its label here; the reference
+            # profile still resolves the legacy row (see `_legacy_label_rows`).
+            if prev is None or (prev.get("restricted") and not row.get("restricted")):
+                _LABELS[key] = row
     return _LABELS
+
+
+_LEGACY_LABELS = None
+
+
+def _legacy_label_rows():
+    """§8.1 reference rows only, by label. The reference profile ships the frozen
+    restricted universe, so its label lookups must keep resolving ``r_*`` rows."""
+    global _LEGACY_LABELS
+    if _LEGACY_LABELS is None:
+        _LEGACY_LABELS = {}
+        for row in mt.restricted_rows():
+            _LEGACY_LABELS.setdefault((row["cat"], row["side"]), row)
+    return _LEGACY_LABELS
 
 
 def row_for_label(cat, side, P, prof=None):
@@ -88,7 +124,8 @@ def row_for_label(cat, side, P, prof=None):
                                   "partner": row["partner"], "gb": None},
                         "cap_type": row["cap_type"]}
         return None
-    row = _label_rows().get((cat, side))
+    row = (_legacy_label_rows().get((cat, side)) if prof is not None and not prof.get("seven") else None) \
+        or _label_rows().get((cat, side))
     if row is not None and prof is not None and not prof["extra_markets"] and row["price"].get("gb"):
         row = dict(row, price=dict(row["price"], gb=None))
     return row
@@ -221,6 +258,34 @@ def normalise_slate(slate: dict):
     return picks, nobet, slips, booked
 
 
+def slate_universe(slate: dict) -> dict:
+    """[2026-10-21] §11.3 pick-level parity: the engine's per-fixture CANDIDATE
+    UNIVERSE ``{eventId: [market_id, ...]}``, read from the method/slate file's
+    ``records[*].candidates``.
+
+    Why this exists. `derive()` re-derived the whole SELECTION policy on its own
+    universe, so the verifier picked markets the engine never generates (Unders) and
+    called the engine's Double Chance picks a disagreement: 0.984 share on the
+    12-slip board of 2026-10-21 (audit §1/§11). The engine's candidate list is a
+    statement of MARKET POLICY plus what the feed offered — it holds every scored
+    row, including the ones the engine rejects — so taking it as the pool honours
+    the "one policy, two implementations" rule while every number (fair, p, edge,
+    votes, tier) is still re-derived here. A file without `candidates` (an older
+    slate, a top39 artifact) yields {} and the verifier keeps its own universe.
+    """
+    out: dict = {}
+    for r in slate.get("records") or []:
+        if not isinstance(r, dict):
+            continue
+        eid, cands = r.get("eventId"), r.get("candidates")
+        if not eid or not isinstance(cands, list):
+            continue
+        mids = [c.get("market_id") for c in cands if isinstance(c, dict) and c.get("market_id")]
+        if mids:
+            out[eid] = mids
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Per-pick safety (§11.2)
 # ---------------------------------------------------------------------------
@@ -343,11 +408,17 @@ def safety_checks(p, ev, P, now, prof, bent=None, shr=None, goal_rich=None) -> l
 
     # 1. odds verbatim
     o = _f(p.get("odds"))
+    # [2026-10-21] Never print Python's None: these reasons reach the card's audit
+    # strip, and the renderer's noPlaceholders QC fails the whole artifact on the
+    # word "None" (a real DROP became an unrenderable board). "absent" states the
+    # same fact in words the card can carry.
+    slate_label = "absent" if o is None else p.get("odds")
+    feed_label = "absent" if feed_price is None else feed_price
     if feed_price is None or o is None or o != feed_price:
-        reasons.append(f"ODDS_NOT_VERBATIM(slate {p.get('odds')} vs sidecar {feed_price})")
+        reasons.append(f"ODDS_NOT_VERBATIM(slate {slate_label} vs sidecar {feed_label})")
     ba = p.get("book_as") if isinstance(p.get("book_as"), dict) else None
     if ba and ba.get("odds") is not None and _f(ba.get("odds")) != feed_price:
-        reasons.append(f"ODDS_NOT_VERBATIM(book_as {ba.get('odds')} vs sidecar {feed_price})")
+        reasons.append(f"ODDS_NOT_VERBATIM(book_as {ba.get('odds')} vs sidecar {feed_label})")
 
     # §23 (2026-10-15.1) live: no odds window anywhere. A shipped pick whose
     # market is outside the allowed universe drops as NOT_ALLOWED_MARKET; the
@@ -888,6 +959,25 @@ def _method_diff(p, vp) -> list:
     return diffs
 
 
+def _pick_unmodelled(p, mids, P, prof) -> bool:
+    """[2026-10-21] True when the engine's pick market is one this verifier never
+    generates a candidate row for (the engine's candidate universe minus ours).
+
+    Such a pick cannot be judged for SELECTION: the verifier has no row to score, so
+    calling it a METHOD disagreement would assert a verdict it never computed. It is
+    the same class as `LABEL_UNKNOWN` (pick) and `SLIP_UNMODELLED` (slip 12) and is
+    reported as `METHOD_UNMODELLED`, a label. Every §11.2 safety check on the pick
+    still runs and still DROPs — a not-allowed or restricted market is caught there,
+    not here.
+    """
+    if not mids:
+        return False
+    mid = p.get("market_id")
+    if mid is not None:
+        return mid in mids
+    return row_for_label(p.get("cat"), p.get("side"), P, prof) is None
+
+
 def _sha_of(slate):
     """The engine's stamped method_state sha256 (top level, else the first record that
     carries it); null or absent -> None."""
@@ -984,15 +1074,28 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     # §11.3 method agreement
     mode = "SAFETY_ONLY" if safety_only else "NORMAL"
     disagree_ids: dict = {}
+    unmodelled: dict = {}
+    uni_stats: dict = {}
     share = None
     verifier_only = []
     if not safety_only:
         if derived is not None:
             d = derived
-        elif seven:
-            d = mt.derive(sidecar, P, profile, now_iso, state_path, verdicts)
         else:
-            d = mt.derive(sidecar, P, profile, now_iso, state_path)
+            # [2026-10-21] §11.3 parity: selection runs on the engine's candidate
+            # universe, arithmetic stays here. See `slate_universe`.
+            uni = slate_universe(slate)
+            if seven:
+                d = mt.derive(sidecar, P, profile, now_iso, state_path, verdicts, universe=uni)
+            else:
+                d = mt.derive(sidecar, P, profile, now_iso, state_path, universe=uni)
+        # Markets the engine generated for a fixture that this verifier has no row
+        # for (specials / AH rungs / corner 1X2 — the WS9-C surface the verifier does
+        # not price). A pick there cannot be judged for SELECTION; it is a knowledge
+        # gap (`METHOD_UNMODELLED`, label-only), never a disagreement. The pick's own
+        # safety checks (not-allowed, restricted, odds, gates) still run and still DROP.
+        unmodelled = {r["eventId"]: set(r.get("unmodelled_mids") or []) for r in d["fixtures"]}
+        uni_stats = d.get("engine_universe") or {}
         vpicks = {}
         for r in d["fixtures"]:
             if r.get("pick"):
@@ -1008,7 +1111,13 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
                 continue
             eid = p.get("eventId")
             eng_ids.add(eid)
-            diffs = _method_diff(p, vpicks.get(eid))
+            vp = vpicks.get(eid)
+            if vp is None and _pick_unmodelled(p, unmodelled.get(eid), P, prof):
+                # [2026-10-21] knowledge gap, not a disagreement: see `_pick_unmodelled`.
+                info.append(f"METHOD_UNMODELLED(market {p.get('type_key')}: "
+                            f"verifier has no candidate row for it)")
+                continue
+            diffs = _method_diff(p, vp)
             if diffs:
                 disagree_ids[eid] = diffs
         for eid in vpicks:
@@ -1056,9 +1165,17 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     out = []
     for p, safety, info in per:
         eid = p.get("eventId")
+        # A verifier knowledge gap (`SOFT_PICK_PREFIXES`) labels the pick; only a
+        # proven failure drops it. Before this split, an allowed market the
+        # verifier had no row for (Total Booking Points, Corners 1X2) or an
+        # incomputable fair deleted the pick outright.
+        soft = [r for r in safety if r.startswith(SOFT_PICK_PREFIXES)]
+        hard = [r for r in safety if not r.startswith(SOFT_PICK_PREFIXES)]
         reasons = list(safety)
-        if safety:
+        if hard:
             verdict = "DROP"
+        elif soft:
+            verdict, reasons = "SAFETY_ONLY", soft + list(info)
         elif mode == "SAFETY_ONLY":
             verdict, reasons = "SAFETY_ONLY", [so_reason] + info
         elif info:
@@ -1069,7 +1186,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
             verdict, reasons = "DROP", disagree_ids[eid]
         else:
             verdict = "PASS"
-        if safety and info:
+        if hard and info:
             reasons += info
         out.append({"eventId": eid, "market": p.get("type_key"), "verdict": verdict, "reasons": reasons})
 
@@ -1081,14 +1198,29 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         summary[o["verdict"]] += 1
     legs_out = []
     for x in leg_rows:
-        if x["reasons"]:
+        # [2026-10-21] §11.3 parity: a method disagreement is not a safety failure.
+        # In ENGINE_MISMATCH the picks already ship labelled SAFETY_ONLY, so the legs
+        # must do the same. A membership-only mismatch (`SLIPS_MISMATCH`: the verifier's
+        # own derive ranked different legs) used to DROP every engine leg the verifier's
+        # slip did not contain, which deleted whole §23 slips off the card (2026-10-21:
+        # EVENING_KO and RESULTS lost every leg, leaving 2 distinct booking codes).
+        # A value mismatch on a leg both sides agree on (`SLIP_LEG_MISMATCH`) and every
+        # structural/safety reason still DROP.
+        # `SLIP_UNMODELLED` is the same class of gap: the verifier has no rule for that
+        # contract slip (slip 12 `XG_BACKED`), so it cannot rank its legs — it labels.
+        hard = [r for r in x["reasons"]
+                if not r.startswith(("SLIPS_MISMATCH(", "SLIP_UNMODELLED("))]
+        if hard:
             v_ = "DROP"
-        elif mode == "SAFETY_ONLY":
+        elif mode in ("SAFETY_ONLY", "ENGINE_MISMATCH"):
             v_ = "SAFETY_ONLY"
         else:
             v_ = "PASS"
+        reasons = x["reasons"] if x["reasons"] or mode != "SAFETY_ONLY" else [so_reason]
+        if v_ == "SAFETY_ONLY" and not reasons:
+            reasons = ["ENGINE_MISMATCH" if mode == "ENGINE_MISMATCH" else so_reason]
         legs_out.append({"slip": x["slip"], "eventId": x["eventId"], "type_key": x["type_key"], "verdict": v_,
-                         "reasons": x["reasons"] if x["reasons"] or mode != "SAFETY_ONLY" else [so_reason]})
+                         "reasons": reasons})
     leg_drops = [x for x in legs_out if x["verdict"] == "DROP"]
     if leg_drops:
         alerts.append(f"SLIP_LEG_DROP: {len(leg_drops)} slip leg(s) failed: "
@@ -1104,6 +1236,13 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         "mode": mode,
         "disagreement": {"share": share, "threshold": P["disagreement"]["engine_mismatch_share"],
                          "engine_picks_disagreeing": sorted(disagree_ids), "verifier_only_picks": sorted(verifier_only)},
+        # [2026-10-21] §11.3 parity: what the selection pool was taken from (the
+        # engine's candidate universe) and how much of it this verifier cannot price.
+        "engine_universe": {"applied": bool(uni_stats.get("applied")),
+                            "fixtures": uni_stats.get("fixtures", 0),
+                            "dropped_candidates": uni_stats.get("dropped_candidates", 0),
+                            "unmodelled_picks": sum(1 for o in out
+                                                    if any(str(x).startswith("METHOD_UNMODELLED(") for x in o["reasons"]))},
         "picks": out,
         "slip_legs": legs_out,
         "slip_legs_summary": {v: sum(1 for x in legs_out if x["verdict"] == v) for v in ("PASS", "DROP", "SAFETY_ONLY")},

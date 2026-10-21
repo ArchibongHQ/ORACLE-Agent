@@ -66,6 +66,27 @@ def test_tampered_odds_dropped(ref_slate, sidecar, P, ref_derived):
     assert v["summary"]["PASS"] == 74
 
 
+def test_verifier_reasons_never_render_python_none(ref_slate, sidecar, P, ref_derived):
+    """[2026-10-21] A DROP reason is rendered on the card, and the card's
+    noPlaceholders QC fails the whole artifact on the word "None". A pick whose
+    market is absent from the sidecar used to DROP with
+    "ODDS_NOT_VERBATIM(slate 2.2 vs sidecar None)" — six such rows withheld the
+    2026-10-21 re-analysed board. The reason must state the absence in words."""
+    slate = copy.deepcopy(ref_slate)
+    for q in slate["picks"]:
+        q["market_name"] = "Junk Market"
+        q["specifier"] = "total=99.5"
+        q["selection_desc"] = "Over 99.5"
+        if isinstance(q.get("book_as"), dict):
+            q["book_as"]["market_name"] = "Junk Market"
+            q["book_as"]["specifier"] = "total=99.5"
+            q["book_as"]["selection_desc"] = "Over 99.5"
+    v = _v(slate, sidecar, P, ref_derived)
+    text = " ".join(r for o in v["picks"] for r in o["reasons"])
+    assert "None" not in text, text[:400]
+    assert "absent" in text  # at least one missing-price DROP names the absence
+
+
 def test_restricted_market_dropped(ref_slate, sidecar, P, ref_derived):
     for p in ref_slate["picks"]:
         mk = market_index(_event(sidecar, p["eventId"]))

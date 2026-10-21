@@ -135,7 +135,13 @@ def test_team_under05_rows_stay_restricted_by_flag(P):
 
 
 def test_under35_leg_is_not_restricted_but_under25_is(P, sidecar):
+    """WP1 §8.1: `Under 3.5` is an ordinary shippable side; `Under 2.5` carries the
+    reference profile's Under rule. [2026-10-21, §23.3] The LIVE (seven) profile has
+    no restricted rows at all — every `allowed_markets` id ships, and `ou_u25` is one
+    of them — so the Under-2.5 restriction is asserted against the reference profile,
+    which is the profile that still reads `reference_profile.restricted`."""
     prof, now = resolve_profile(P, "normative"), parse_iso(NOW)
+    ref = resolve_profile(P, "reference")
     ev = dict(sidecar["events"][0])
     ev["kickoff_utc"] = "2026-10-09T18:00:00Z"
     mk = market_index(ev)
@@ -155,7 +161,9 @@ def test_under35_leg_is_not_restricted_but_under25_is(P, sidecar):
     assert not any(r.startswith("RESTRICTED_MARKET") for r in r35)
     u25 = (mk.get(("Over/Under", "total=2.5")) or {}).get("Under 2.5")
     r25 = checks.safety_checks(pick_for("Under 2.5", "total=2.5", u25), ev, P, now, prof)
-    assert any(r.startswith("RESTRICTED_MARKET") for r in r25)
+    assert not any(r.startswith("RESTRICTED_MARKET") for r in r25)  # §23.3: allowed id
+    r25_ref = checks.safety_checks(pick_for("Under 2.5", "total=2.5", u25), ev, P, now, ref)
+    assert any(r.startswith("RESTRICTED_MARKET") for r in r25_ref)
 
 
 # --- §8.1 draw bans ---------------------------------------------------------------------
