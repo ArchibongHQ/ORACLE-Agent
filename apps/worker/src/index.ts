@@ -1,14 +1,15 @@
 /** ORACLE scheduled worker — thin cron shell.
- *  node-cron, single morning sequence (WAT = UTC+1): acquire-daily + fixture
- *  report @09:30 WAT -> unified batch @09:35 WAT (the deterministic engine's
- *  all-markets slate — oracle-bet-candidates OUTPUT-A Top-39 + OUTPUT-B Top-5
- *  Bankers — delivered as the ONE daily HTML report document by the
- *  fixture-report chain, per the SINGLE-DELIVERY LAW; the legacy
- *  runDailyBatch + runGoalsBatch text-message sequence is retired) -> resolve-
- *  yesterday + punt prompt @10:00 WAT (retries @12:00/13:00 WAT). The two
- *  09:35/09:40 slots were merged 2026-07-10 so the goals pipeline's
- *  cross-batch-veto ordering dependency on the daily batch's RunManifests is
- *  structural rather than a five-minute clock assumption.
+ *  node-cron, one NIGHTLY sequence (WAT = UTC+1, owner ruling 2026-10-21):
+ *  daily-run @00:00 WAT = stats gap-fill + FotMob live-xG refresh -> acquire-daily
+ *  (scrape + lake + sidecar + enrichments) -> fixture HTML report, with the
+ *  unified batch (the deterministic engine's all-markets slate — oracle-bet-
+ *  candidates OUTPUT-A Top-39 + OUTPUT-B Top-5 Bankers, delivered as the ONE
+ *  daily HTML report document by the fixture-report chain, per the SINGLE-
+ *  DELIVERY LAW) fired the moment the scrape lands (onScrapeComplete) and
+ *  re-tried by the 00:05 fallback slot. A 09:30 WAT HEARTBEAT then confirms the
+ *  night actually produced today's card and, only if it did not (machine down,
+ *  daemon dead across midnight), re-runs the whole batch. resolve-yesterday +
+ *  punt prompt stay at 10:00 WAT (retries @12:00/13:00 WAT).
  *  All analysis/fixture/report logic lives in @oracle/runtime; this file only schedules. */
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -37,11 +38,13 @@ import {
   sendDailyFixtureReport,
 } from "./dailyAcquisition.js";
 import { runDailyBatch } from "./dailyBatch.js";
+import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
 import { LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
+import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
-import { isStatsGapFillFreshForToday, runStatsGapFill } from "./statsGapFill.js";
+import { runStatsGapFill } from "./statsGapFill.js";
 // [Audit 2026] BatchTriggerPolicy extraction (deferred item #8) — the shared
 // slot-floor/6h-repeat/crash-loop gate for both back-online triggers below.
 import { TriggerGate } from "./triggerGate.js";
@@ -58,6 +61,7 @@ import {
   WAT_TZ,
   watDateString,
   watMinutesSinceMidnight,
+  writeHeartbeat,
 } from "./workerUtils.js";
 
 // One-shot CLI mode: any of these flags runs a single job and exits, instead of
@@ -72,6 +76,18 @@ const ONE_SHOT_FLAGS = [
   "--run-acquire-now",
   "--run-acquire-and-report",
   "--run-report-now",
+  // [2026-10-21 nightly-chain smoke tests] The daily resumption moved to 00:00
+  // WAT and gained a 09:30 WAT confirm-or-re-run heartbeat. Neither path can be
+  // exercised without waiting for those clocks, so both are exposed as one-shot
+  // flags: run the whole chain on demand (same function the 00:00 cron calls),
+  // or run the heartbeat's verdict logic and see exactly what it would decide.
+  "--run-daily-chain",
+  "--run-daily-heartbeat",
+  // [2026-10-21 owner-approved re-delivery] Re-sends today's already-delivered
+  // card once, after a corrected board has been produced. Separate from
+  // --run-report-now because that path is deliberately idempotent: the
+  // daily-delivered guard would short-circuit before the pipeline ever ran.
+  "--force-redeliver",
 ] as const;
 const IS_ONE_SHOT = process.argv.some((a) => ONE_SHOT_FLAGS.includes(a as never));
 
@@ -281,10 +297,26 @@ const DAILY_BATCH_TRIGGER_REPEAT_MS = 6 * 60 * 60 * 1000; // don't retry a faili
 // WAT) always mistook "too early" for "missed" and fired the whole
 // acquire+report+goals-batch chain hours ahead of schedule, every night —
 // confirmed nightly in .tmp/servy_worker_stdout.log back to at least 2026-06-24,
-// independent of any crash-loop. Mirrors the actual cron minutes below
-// (30/35 past 9 WAT).
-const ACQUIRE_SLOT_MINUTES = 9 * 60 + 30; // 09:30 WAT
-const DAILY_BATCH_SLOT_MINUTES = 9 * 60 + 35; // 09:35 WAT
+// independent of any crash-loop.
+// [2026-10-21 owner ruling — daily resumption moved to midnight] The daily
+// chain now STARTS at 00:00 WAT (scrape + enrichments + analysis + HTML), so
+// the acquire slot floor is 0: there is no "before the slot" window left in the
+// day, and the "fired hours early" bug this constant guarded against cannot
+// recur. The unified batch keeps a 5-minute floor purely as the fallback path
+// for a scrape whose onScrapeComplete hook never fired.
+const ACQUIRE_SLOT_MINUTES = 0; // 00:00 WAT — daily-run (enrichments -> scrape -> report)
+const DAILY_BATCH_SLOT_MINUTES = 5; // 00:05 WAT — unified-batch fallback only
+// 09:30 WAT heartbeat: confirms the night produced today's card, and re-runs
+// the full chain when it did not (machine off, daemon dead across midnight,
+// or a chain that died before the report). Distinct from the hourly
+// checkHeartbeatFreshness back-online logic: that one keeps retrying all day,
+// this one is the owner-visible "did the night run?" checkpoint.
+// Schedule literal: `30 9 * * *` WAT (see the cron registration below).
+// The 00:00 chain runs the gap-fill and the ~13-minute live-xG browser pass
+// BEFORE the scrape, so the fixture partition legitimately lands later than the
+// old scrape-only slot. The coverage watchdog waits this long past the slot
+// before it declares the acquisition missing and re-fires through the gate.
+const WATCHDOG_GRACE_MINUTES = 90;
 
 // [reliability fix] Hard ceiling on resolveYesterdayFixtures — confirmed live:
 // a 2026-07-11 internet outage wedged this job 2+ hours with no ceiling at
@@ -419,6 +451,122 @@ function onScrapeComplete(count: number): void {
       // of leaving it chained behind the (possibly slow/hung) acquire job.
       runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport())
     );
+}
+
+// ── Daily chain @00:00 WAT + 09:30 WAT heartbeat (owner ruling 2026-10-21) ─────
+// Owner: "Move the daily match resumption time to start from 12:00AM WAT
+// (scrape, enrichments, analysis, HTML report, etc.) with a heartbeat check at
+// 09:30 AM WAT (this is to confirm it ran, and if didn't because the machine was
+// down, it triggers the full batch run)."
+//
+// Order is a dependency chain, not a set of clock assumptions:
+//   gap-fill      -> the analysis must see complete stats/xG/injuries tables
+//   live-xG       -> the rolling team prior the engine reads at analysis time
+//   acquire-daily -> scrape + lake + sidecar (+ injuries/availability top-ups);
+//                    onScrapeComplete fires the unified batch the moment
+//                    fixtures exist, so analysis starts without waiting for this
+//                    function to return
+//   catalog diff  -> rewrite the market-catalog overlay from the sidecar just
+//                    written (was a 09:42 cron guessing that the scrape had
+//                    landed; here it is structural)
+//   report        -> booking -> render -> Telegram (single-delivery guarded; the
+//                    batch's own afterBatch hook fires the same call)
+async function runDailyChain(): Promise<void> {
+  process.stdout.write(`[daily-run] start ${new Date().toISOString()} (WAT ${watDateString()})\n`);
+  const t0 = Date.now();
+  await runStatsGapFill();
+  await runLiveXgRefresh();
+  await acquireDailyJob(onScrapeComplete);
+  try {
+    await runCatalogDiffRefresh();
+  } catch (err) {
+    // Advisory only — a failed overlay diff must never cost the day's card.
+    process.stderr.write(`[daily-run] catalog-diff skipped: ${String(err)}\n`);
+  }
+  await sendDailyFixtureReport();
+  process.stdout.write(`[daily-run] chain done in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
+}
+
+/** 09:30 WAT heartbeat. Answers ONE question — "did the night actually produce
+ *  today's board?" — then either confirms it or re-runs the whole chain.
+ *
+ *  It is deliberately stricter than `checkHeartbeatFreshness`'s back-online
+ *  gates: those retry the moment a stale lake is seen, all day long, which is
+ *  right for a 00:00 scrape but can hide a chain that died between the scrape
+ *  and the report. This checkpoint looks at all four outputs (xG refresh, lake,
+ *  analysis, delivered report) and only escalates when one is genuinely absent.
+ *
+ *  A lake that is fresh but EMPTY is not a miss: zero fixtures is a legitimate
+ *  day, the chain already stamped the no-fixtures placeholder, and re-running
+ *  would just scrape nothing again. */
+async function runDailyHeartbeat(): Promise<void> {
+  const today = watDateString();
+  const reportState = readFixtureReportState();
+  const lakeOk = isLakeFreshForToday();
+  const lakePopulated = lakeOk ? await isLakePopulatedForToday() : false;
+  const verdict = dailyHeartbeatVerdict({
+    date: today,
+    xgOk: isLiveXgFreshForToday(),
+    lakeOk,
+    lakePopulated,
+    batchOk: isDailyBatchFreshForToday(readLastBatch()?.at),
+    reportDeliveredDate: reportState.deliveredDate,
+    reportPlaceholderDate: reportState.placeholderDate,
+    reportPlaceholderReason: reportState.placeholderReason,
+  });
+  process.stdout.write(`${verdict.line}\n`);
+  writeHeartbeat("dailyHeartbeat", {
+    date: today,
+    at: new Date().toISOString(),
+    confirmed: verdict.confirmed,
+    reason: verdict.reason || undefined,
+    reran: false,
+  });
+  if (verdict.confirmed) {
+    process.stdout.write("[daily-heartbeat] night run confirmed — nothing to re-run\n");
+    return;
+  }
+
+  // MISS: the machine was off (or the daemon died) across midnight. Page the
+  // owner, then run the same chain the cron would have run.
+  process.stderr.write(`[daily-heartbeat] MISS — ${verdict.reason}; re-running the full batch\n`);
+  const notifiers = buildNotifiers(env);
+  if (notifiers.length) {
+    const alertSummary: BatchSummary = {
+      date: today,
+      analysed: 0,
+      actionableCount: 0,
+      errors: 0,
+      actionable: [],
+      alertText:
+        `09:30 WAT heartbeat: the night run did not produce today's board (${verdict.reason}). ` +
+        `State: ${verdict.line}. ` +
+        "Re-running the full batch (enrichments -> scrape -> analysis -> HTML) now.",
+    };
+    try {
+      await notifyAll(notifiers, alertSummary);
+    } catch (err) {
+      process.stderr.write(`[daily-heartbeat] alert failed: ${String(err)}\n`);
+    }
+  }
+  await runDailyChain();
+  // The chain's own onScrapeComplete/afterBatch path renders and sends; this is
+  // the belt-and-braces call for the case where the scrape landed but the batch
+  // hook never fired (runUnifiedBatchOnce is idempotent per day).
+  await runUnifiedBatchOnce("daily-heartbeat", () => sendDailyFixtureReport());
+  writeHeartbeat("dailyHeartbeat", {
+    date: today,
+    at: new Date().toISOString(),
+    confirmed: dailyHeartbeatVerdict({
+      date: today,
+      xgOk: isLiveXgFreshForToday(),
+      lakeOk: isLakeFreshForToday(),
+      lakePopulated: await isLakePopulatedForToday(),
+      batchOk: isDailyBatchFreshForToday(readLastBatch()?.at),
+      reportDeliveredDate: readFixtureReportState().deliveredDate,
+    }).confirmed,
+    reran: true,
+  });
 }
 
 async function checkHeartbeatFreshness(): Promise<void> {
@@ -890,92 +1038,53 @@ if (!IS_ONE_SHOT) {
   // Fixed 2026-07-02 alongside the watDateString() staleness-date fix above —
   // see that comment for the related incident this schedule shift caused.
 
-  // 1. Stats gap-fill + xG refresh — 07:00 WAT (issue #3/Q3, moved from the
-  // old 02:00 fotmob-xg-refresh slot). Runs BEFORE the 09:30 acquire-daily
-  // scrape so the engine consumes COMPLETE data (including match context)
-  // during the 09:35 oracle-bet-candidates analysis. NO Playwright browser
-  // swarms (avoids the 2026-07-05 OOM/BSOD collision class) — runs the
-  // deterministic tools/gapfill_daily.py orchestrator (the per-fixture Cline
-  // gap-fill was removed 2026-10-12: nothing consumed its output).
-  // The 09:15 gate (isStatsGapFillFreshForToday) confirms completion before
-  // the 09:30/09:35 analysis; a partial/missing gap-fill proceeds with
-  // whatever data exists rather than blocking the whole day.
-  cron.schedule("0 7 * * *", () => logJob("stats-gapfill@07:00-WAT", runStatsGapFill), {
+  // 1+2. DAILY RUN — 00:00 WAT (owner ruling 2026-10-21: "move the daily match
+  // resumption time to start from 12:00AM WAT — scrape, enrichments, analysis,
+  // HTML report"). One job, dependency-ordered (see runDailyChain):
+  // stats gap-fill -> FotMob live-xG -> acquire-daily (scrape + lake + sidecar +
+  // enrichments) -> catalog diff -> fixture report; the unified batch fires the
+  // moment the scrape lands via onScrapeComplete, so the analysis overlaps the
+  // rest of this chain instead of queueing behind it.
+  //
+  // This replaces the 2026-10-12 layout (gap-fill 07:00, 09:15 gate, acquire
+  // 09:30, batch 09:35). The old order existed so the 09:30 card saw fresh
+  // morning lines; with the run at midnight the card covers the full day's
+  // slate, and the 09:30 WAT heartbeat below is what confirms it actually ran.
+  // No Playwright swarm concurrency: live-xG's browser pass finishes before the
+  // scrape starts (the 2026-07-05 OOM class this ordering avoids).
+  cron.schedule("0 0 * * *", () => logJob("daily-run@00:00-WAT", runDailyChain), {
     timezone: WAT_TZ,
   });
-  // 09:15 WAT gate — logs whether the 07:00 gap-fill completed, so a partial
-  // run is visible before the 09:30 analysis consumes the data.
-  cron.schedule(
-    "15 9 * * *",
-    () => {
-      const fresh = isStatsGapFillFreshForToday();
-      process.stdout.write(
-        `[stats-gapfill] 09:15 gate — gap-fill ${fresh ? "fresh/complete" : "missing or partial"} for today\n`
-      );
-    },
-    { timezone: WAT_TZ }
-  );
 
-  // 2. Scrape + Intel Batch — 09:30 WAT. Bookmakers finalise their morning
-  // lines and player props by ~09:00 WAT; 09:30 hits after the morning sync
-  // completes and avoids the on-the-hour server spike. Writes the Parquet lake +
-  // JSON sidecar (acquire_daily.py), runs news-intel enrichment, then sends the
-  // fixture spreadsheet report to Telegram. This is now the ONLY acquisition job —
-  // the old 00:00 scrape was removed so picks are sourced from one fresh morning
-  // odds snapshot instead of two. Back-online: if the machine was off at this slot,
-  // checkHeartbeatFreshness fires acquireDailyJob + report immediately on daemon
-  // restart (see workerUtils.ts's isLakeFreshForToday/LAKE_STALE_MS).
-  // [Phase 5, scrape-triggered batch] onScrapeComplete now fires the unified
-  // daily->goals sequence the moment THIS scrape lands (count > 0) — the
-  // 09:35 cron slot below and the daily-batch back-online trigger become the
-  // fallback path (they still exist for the "onScrapeComplete never fired,
-  // e.g. this whole job failed before acquiring anything" case), not the
-  // primary one.
+  // 3. Unified Batch FALLBACK — 00:05 WAT. On a healthy night onScrapeComplete
+  // already started (or finished) today's run, so runUnifiedBatchOnce's
+  // in-flight guard + per-day freshness check make this a fast no-op logged as
+  // "already fresh for today". It exists for the scrape-landed-but-hook-never-
+  // fired case (and for a chain that crashed after the sidecar write).
+  //
+  // The goals pipeline's cross-batch veto reads the RunManifests runDailyBatch
+  // just wrote, so daily MUST complete before goals starts — running them
+  // sequentially inside runUnifiedBatchOnce (not two adjacent cron slots) keeps
+  // that dependency structural rather than a five-minute clock assumption.
   cron.schedule(
-    "30 9 * * *",
+    "5 0 * * *",
     () =>
-      logJob("acquire-daily@09:30-WAT", async () => {
-        await acquireDailyJob(onScrapeComplete);
-        await sendDailyFixtureReport();
-      }),
-    { timezone: WAT_TZ }
-  );
-
-  // 3. Unified Batch — 09:35 WAT slot (merged 2026-07-10; previously two
-  // adjacent cron slots, main all-markets @09:35 + goals-only @09:40). The
-  // goals pipeline's cross-batch veto (goalsV3Pipeline.ts's
-  // loadTodaysCompletedLegs) reads the RunManifests runDailyBatch just wrote —
-  // daily MUST complete before goals starts. Five minutes of clock separation
-  // happened to satisfy that in practice, but was never a guarantee (a slow
-  // daily-batch chunk loop overrunning past :40 would race the goals cron
-  // tick). Running them sequentially in one job makes the dependency
-  // structural: goals literally cannot start until runDailyBatch's own await
-  // resolves, not "usually five minutes later." Heavy work still waits (up to
-  // ACQUIRE_CHAIN_TIMEOUT_MS) for the 09:30 acquire job to actually finish
-  // instead of assuming a fixed delay was enough [audit fix, P0-4].
-  // runDailyBatch's internal scrape is gap-fill-only (reuses the 09:30 lake
-  // when fresh); runGoalsBatch's discovery funnel (mechanical pre-filter ->
-  // Sonnet screen) runs over the FULL SportyBet pool independently of
-  // whatever subset runDailyBatch analyzed, using the same fresh morning
-  // odds. Delivery: runDailyBatch sends the Output-A message (EP2-2: Outputs
-  // B-D + mini-ACCA appendix retired, internal-only — see slateOutputs.ts);
-  // runGoalsBatch sends its own single consolidated "goals supplement" message (was five
-  // separate slips — see goalsAccumulator.ts's finalizeGoalsSelection).
-  // [Phase 5, scrape-triggered batch] This is now the FALLBACK slot, not the
-  // primary trigger — on a normal morning, onScrapeComplete above already
-  // started (or finished) today's run several minutes earlier via
-  // runUnifiedBatchOnce's own in-flight guard + freshness check, so this
-  // cron tick becomes a fast no-op logged as "already fresh for today."
-  cron.schedule(
-    "35 9 * * *",
-    () =>
-      logJob("unified-batch@09:35-WAT", () =>
+      logJob("unified-batch@00:05-WAT", () =>
         // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
-        // once the 09:35 analysis lands (see runUnifiedBatchOnce).
+        // once the analysis lands (see runUnifiedBatchOnce).
         runUnifiedBatchOnce("cron", () => sendDailyFixtureReport())
       ),
     { timezone: WAT_TZ }
   );
+
+  // 3b. DAILY HEARTBEAT — 09:30 WAT (owner ruling 2026-10-21: "a heartbeat check
+  // at 09:30 AM WAT — this is to confirm it ran, and if it didn't because the
+  // machine was down, it triggers the full batch run"). Logs one line covering
+  // all four night outputs; silent-but-logged when everything landed, full
+  // re-run + Telegram alert when anything is missing.
+  cron.schedule("30 9 * * *", () => logJob("daily-heartbeat@09:30-WAT", runDailyHeartbeat), {
+    timezone: WAT_TZ,
+  });
 
   // 4. Resolve yesterday's results — 10:00 WAT.
   cron.schedule(
@@ -1006,16 +1115,14 @@ if (!IS_ONE_SHOT) {
     timezone: WAT_TZ,
   });
 
-  // 6b. Daily catalog-diff refresh — 09:42 WAT ([2026-09-10 data-health];
-  //  moved from 09:50 on 2026-09-20). 09:50 ran AFTER the 09:30 report slot's
-  //  acquisition+render chain had already consumed the overlay artifact, so
-  //  the day's card always rendered on the PREVIOUS day's overlay (verified
-  //  09-20: report 08:20WAT consumed overlay 22.0h old while the 09:50 cron
-  //  wrote a fresh one minutes later). 09:42 sits after the 09:30 acquisition
-  //  lands the sidecar (--diff-only reads the sidecar already on disk) and
-  //  before the hourly enriched-followup re-render can consume it. Cheap.
-  //  Also still runs in the weekly chain.
-  cron.schedule("42 9 * * *", () => logJob("catalog-diff@09:42-WAT", runCatalogDiffRefresh), {
+  // 6b. Daily catalog-diff refresh — 00:35 WAT ([2026-09-10 data-health]).
+  //  It used to be a 09:42 slot that guessed "the 09:30 acquisition has landed
+  //  by now"; with the daily run at 00:00 the overlay is refreshed inside
+  //  runDailyChain() deterministically (right after acquire-daily returns), so
+  //  this slot is only the belt-and-braces re-run for a chain that died before
+  //  it got there. Cheap (--diff-only reads the sidecar already on disk) and
+  //  still part of the weekly chain.
+  cron.schedule("35 0 * * *", () => logJob("catalog-diff@00:35-WAT", runCatalogDiffRefresh), {
     timezone: WAT_TZ,
   });
 
@@ -1044,7 +1151,7 @@ if (!IS_ONE_SHOT) {
     "*/20 * * * *",
     () =>
       logJob("daily-coverage-watchdog", async () => {
-        if (watMinutesSinceMidnight() < ACQUIRE_SLOT_MINUTES + 30) return;
+        if (watMinutesSinceMidnight() < ACQUIRE_SLOT_MINUTES + WATCHDOG_GRACE_MINUTES) return;
         if (isLakeFreshForToday()) {
           if (await isLakePopulatedForToday()) return;
           process.stderr.write(
@@ -1147,4 +1254,27 @@ if (process.argv.includes("--run-resolve")) {
 
 if (process.argv.includes("--run-report-now")) {
   void runOnce("--run-report-now", sendDailyFixtureReport);
+}
+
+// [2026-10-21 owner-approved re-delivery] Same pipeline as --run-report-now,
+// with the daily-delivered guard bypassed exactly once. Writes its own ledger
+// record for the NEW content hash, so the override cannot leak into tomorrow.
+if (process.argv.includes("--force-redeliver")) {
+  void runOnce("--force-redeliver", () => sendDailyFixtureReport({ forceRedeliver: true }));
+}
+
+// [2026-10-21 nightly-chain smoke test] Runs exactly what the 00:00 WAT cron
+// runs — stats gap-fill, live-xG refresh, acquire-daily (+ onScrapeComplete
+// firing the unified batch), catalog diff, fixture report — so the new
+// midnight path can be exercised on demand instead of waiting for midnight.
+if (process.argv.includes("--run-daily-chain")) {
+  void runOnce("--run-daily-chain", runDailyChain);
+}
+
+// [2026-10-21 daily-heartbeat smoke test] Runs the 09:30 WAT heartbeat verbatim,
+// including the re-run when it decides the night never produced today's board.
+// Safe to run twice: the verdict is read from disk and the re-run path is the
+// same guarded chain as the cron.
+if (process.argv.includes("--run-daily-heartbeat")) {
+  void runOnce("--run-daily-heartbeat", runDailyHeartbeat);
 }

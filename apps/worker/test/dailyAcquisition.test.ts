@@ -84,7 +84,13 @@ vi.mock("../src/workerContext.js", () => ({
 // — mirrors the shape readFixtureReportState/writeHeartbeat share in
 // workerUtils.ts, so the (date, reason) suppression logic under test runs
 // unmodified against this fake store instead of the real filesystem.
-let heartbeat: { fixtureReportPlaceholder?: { date: string; reason: string } } = {};
+let heartbeat: {
+  fixtureReportPlaceholder?: { date: string; reason: string };
+  // [2026-10-21] Added for the --force-redeliver tests: the real
+  // readFixtureReportState reports fixtureReportDelivered's date, which is the
+  // daily-delivered guard those tests exercise.
+  fixtureReportDelivered?: { date: string };
+} = {};
 // [Phase 5, scrape-triggered batch] Call-order log shared with the
 // onAcquired hook tests below — proves onAcquired fires AFTER the
 // lastAcquire heartbeat write, not before (a consumer of the hook may
@@ -98,6 +104,9 @@ vi.mock("../src/workerUtils.js", () => ({
   readFixtureReportState: () => ({
     placeholderDate: heartbeat.fixtureReportPlaceholder?.date,
     placeholderReason: heartbeat.fixtureReportPlaceholder?.reason,
+    // [2026-10-21] the daily-delivered guard; absent by default so the older
+    // suites keep observing an undelivered day.
+    deliveredDate: heartbeat.fixtureReportDelivered?.date,
   }),
   writeHeartbeat: (event: string, detail: Record<string, unknown>) => {
     writeHeartbeatCallOrder.push(event);
@@ -201,11 +210,14 @@ describe("runWeeklyKaggleRefresh — per-step tally (2026-07-16 silent-failure-l
     const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const errWriteSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
-    // 9 steps, strictly sequential, in call order: odds_timeseries, spi,
-    // fbref, transfermarkt, squad-availability, xg, xg-table, travel,
-    // catalog-diff — mockResolvedValueOnce queue order lines up 1:1 with the
-    // real await order since there is no concurrency in this chain.
+    // 10 steps, strictly sequential, in call order: kaggle-download,
+    // odds_timeseries, spi, fbref, transfermarkt, squad-availability, xg,
+    // xg-table, travel, catalog-diff — mockResolvedValueOnce queue order lines
+    // up 1:1 with the real await order since there is no concurrency in this
+    // chain. (kaggle-download joined the head of the chain on 2026-10-21; see
+    // the "THE MISSING DOWNLOAD STEP" comment in dailyAcquisition.ts.)
     runPythonScriptMock
+      .mockResolvedValueOnce({ err: null, stdout: "", stderr: "" }) // kaggle-download
       .mockResolvedValueOnce({ err: null, stdout: "", stderr: "" }) // odds_timeseries
       .mockResolvedValueOnce({ err: null, stdout: "", stderr: "" }) // spi
       .mockResolvedValueOnce({ err: null, stdout: "", stderr: "" }) // fbref
@@ -230,14 +242,14 @@ describe("runWeeklyKaggleRefresh — per-step tally (2026-07-16 silent-failure-l
 
     await runWeeklyKaggleRefresh();
 
-    // All 9 steps must still have been invoked despite 2 failures mid-chain —
+    // All 10 steps must still have been invoked despite 2 failures mid-chain —
     // proves a hang/failure can no longer silently strand the rest.
-    expect(runPythonScriptMock).toHaveBeenCalledTimes(9);
+    expect(runPythonScriptMock).toHaveBeenCalledTimes(10);
 
     const summaryLine = writeSpy.mock.calls
       .map((call) => String(call[0]))
       .find((line) => line.includes("weekly refresh complete"));
-    expect(summaryLine).toContain("7/9 ok");
+    expect(summaryLine).toContain("8/10 ok");
     expect(summaryLine).toContain("FAILED: transfermarkt, squad-availability");
 
     writeSpy.mockRestore();
@@ -253,7 +265,7 @@ describe("runWeeklyKaggleRefresh — per-step tally (2026-07-16 silent-failure-l
     const summaryLine = writeSpy.mock.calls
       .map((call) => String(call[0]))
       .find((line) => line.includes("weekly refresh complete"));
-    expect(summaryLine).toContain("9/9 ok");
+    expect(summaryLine).toContain("10/10 ok");
     expect(summaryLine).not.toContain("FAILED");
 
     writeSpy.mockRestore();
@@ -655,5 +667,49 @@ describe("truncateCaption / preservedCaptionHead (Telegram 1024-char caption lim
   it("preservedCaptionHead returns the first paragraph (the note)", () => {
     expect(preservedCaptionHead("NOTE\n\nbody\nmore")).toBe("NOTE");
     expect(preservedCaptionHead("NOTE only")).toBe("NOTE only");
+  });
+});
+
+/** [2026-10-21 owner-approved re-delivery] The daily-delivered guard is what
+ *  stopped the 10x duplicate-send incident, so the override must be explicit,
+ *  once, and loud: `--force-redeliver` is the ONLY caller that passes
+ *  `{ forceRedeliver: true }`, and the cron path can never reach it. These two
+ *  tests pin both halves — a delivered day still short-circuits without the
+ *  option, and re-runs the pipeline exactly once with it. */
+describe("sendDailyFixtureReport — --force-redeliver override", () => {
+  let clockMs = Date.now();
+  beforeEach(() => {
+    clockMs += 31 * 60 * 1000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(clockMs);
+    heartbeat = { fixtureReportDelivered: { date: "2026-07-15" } };
+    writeHeartbeatCallOrder = [];
+    sendTelegramTextMock.mockClear();
+    sendTelegramDocumentMock.mockReset();
+    sendTelegramDocumentMock.mockResolvedValue(true);
+    runTop39PipelineMock.mockReset();
+    runTop39PipelineMock.mockResolvedValue({
+      htmlPath: "does-not-exist.html",
+      caption: "🎟 Full Board (12) — ABC123",
+      boardPreserved: false,
+      selectedCount: 12,
+      viableCount: 61,
+      harnessFailed: false,
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("still short-circuits a day that already delivered when the flag is absent", async () => {
+    await sendDailyFixtureReport();
+    expect(runTop39PipelineMock).not.toHaveBeenCalled();
+    expect(sendTelegramDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("re-runs the pipeline and re-delivers when the owner forces it", async () => {
+    await sendDailyFixtureReport({ forceRedeliver: true });
+    expect(runTop39PipelineMock).toHaveBeenCalledTimes(1);
+    expect(sendTelegramDocumentMock).toHaveBeenCalledTimes(1);
   });
 });

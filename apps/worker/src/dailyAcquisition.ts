@@ -58,7 +58,10 @@ import {
   runLearningLoop,
   runMethodClosingCapture,
 } from "./learningLoop.js";
-import { refreshClvLedgerFromArtifacts } from "./oracleBetCandidates.js";
+import {
+  refreshClvLedgerFromArtifacts,
+  refreshClvLedgerIfBoardChanged,
+} from "./oracleBetCandidates.js";
 import { acquireRunLock, releaseRunLock } from "./runLock.js";
 import {
   config,
@@ -726,7 +729,19 @@ export function reconcileFixtureDeliveryHeartbeat(
   }
 }
 
-export async function sendDailyFixtureReport(): Promise<void> {
+/** [2026-10-21 owner-approved re-delivery] Options for one explicit override of
+ *  the daily-delivered guard. Nothing in the cron path ever passes this — the
+ *  only caller is the `--force-redeliver` one-shot flag, which the owner runs by
+ *  hand after a corrected card has been produced (today's case: the 12-slip
+ *  board replaced a delivered 11-slip board whose evidence engine had gone
+ *  dark). The ledger still records the new content hash, so tomorrow's guards
+ *  see the re-delivery as the delivered state instead of a phantom duplicate. */
+export interface ForceRedeliverOptions {
+  /** Bypass the "already delivered for today" short-circuit, once. */
+  forceRedeliver?: boolean;
+}
+
+export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): Promise<void> {
   if (fixtureReportInFlight) {
     if (shouldReclaimFixtureReportLease(fixtureReportInFlightSince, Date.now())) {
       process.stderr.write(
@@ -787,10 +802,19 @@ export async function sendDailyFixtureReport(): Promise<void> {
     reconcileFixtureDeliveryHeartbeat(today);
     const deliveredState = readFixtureReportState();
     if (deliveredState.deliveredDate === today) {
-      process.stdout.write(
-        `[fixture-report] skip — already delivered for ${today} (${deliveredState.deliveredDate})\n`
+      if (opts.forceRedeliver !== true) {
+        process.stdout.write(
+          `[fixture-report] skip — already delivered for ${today} (${deliveredState.deliveredDate})\n`
+        );
+        return;
+      }
+      // [2026-10-21] Owner-approved override: the day WAS delivered, but the
+      // delivered card was produced while the evidence engine was dark, so the
+      // owner asked for the corrected card to go out once more. Loud, because a
+      // silent second delivery is exactly what this guard exists to prevent.
+      process.stderr.write(
+        `[fixture-report] REDELIVERY override — delivered guard bypassed for ${today} (owner-approved; the new content hash is recorded in the ledger)\n`
       );
-      return;
     }
     // [2026-08-29 W0 — delivery diagnostics + W3 unified pipeline] Every run
     // stamps an ATTEMPT heartbeat (outcome+reason on every exit path) — the
@@ -1356,6 +1380,28 @@ export async function runWeeklyKaggleRefresh(): Promise<void> {
   const wall = Date.now();
   const results: { label: string; ok: boolean }[] = [];
 
+  // [2026-10-21] THE MISSING DOWNLOAD STEP. Every tool below reads
+  // `.tmp/kaggle/…` and degrades to a named skip when the dataset is absent —
+  // and nothing in this repo ever downloaded one, so `.tmp/kaggle/` was simply
+  // missing on this box and the whole chain logged "N/N ok" over empty data
+  // (availability_features.csv sat at its 2026-06-10 file for 133 days while
+  // gapfill_daily.py printed "skipped:Kaggle player-scores not downloaded").
+  // kaggle_fetch.py fetches ONLY the files the tools read (-f per file, not the
+  // full ~800 MB dataset), exits 1 when a required file is still missing after
+  // the attempt, and skips anything still inside its own cadence window — so
+  // this step is idempotent and cheap on a healthy Saturday.
+  results.push(
+    await runKaggleTool("kaggle-download", "kaggle_fetch.py", [
+      "--datasets",
+      // [2026-10-21 owner decision] beat-the-bookie was added: the next step
+      // (odds_timeseries) already reads .tmp/kaggle/beat-the-bookie, so without
+      // the download the line-movement features were always absent. No fotmob
+      // key: FotMob is live-HTTP (/api/data/), refreshed by runFotmobXgRefresh
+      // at 02:00 WAT — it has no Kaggle slug and no download step.
+      "player-scores,xg-ppda,beat-the-bookie",
+    ])
+  );
+
   results.push(
     await runKaggleTool("odds_timeseries", "fetch_odds_timeseries.py", [
       "--btb-dir",
@@ -1738,6 +1784,11 @@ function sharpCandidatesFromSweep(candidates: SweepCandidate[]): SharpSweepCandi
 async function legacyClosingOddsSweep(): Promise<void> {
   const storage = new MemoryAdapter(STORE_PATH);
   const today = watDateString();
+
+  // [2026-10-21 CLV staleness] A re-price re-render rewrites the delivered board
+  // without a closing-odds snapshot, so the ledger's `picks` denominator went stale
+  // (6 on a 5-pick delivered board). Rebuild it whenever the board is newer.
+  await refreshClvLedgerIfBoardChanged(today);
 
   const candidates = await loadSweepCandidates(today);
   if (candidates.length === 0) {

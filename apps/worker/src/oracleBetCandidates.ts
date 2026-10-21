@@ -14,7 +14,7 @@
  *  low-variance market suite, builds Output A + Output B, and delivers via
  *  the existing notify pipeline. It does NOT invoke Claude/Cline — the
  *  ranking math is deterministic (the skill's consensus methodology). */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ClosingOddsSnapshot, OracleBetCandidate, OracleBetMarketSlate } from "@oracle/engine";
@@ -519,6 +519,38 @@ export async function refreshClvLedgerFromArtifacts(
     process.stderr.write(`[clv-ledger] WARN refresh failed: ${String(err)}\n`);
     return null;
   }
+}
+
+/**
+ * [2026-10-21 CLV staleness] Rebuild the ledger when the delivered board changed
+ * under it. A re-price re-render (`top39_final_<date>.json`) rewrites the board
+ * without producing a closing-odds snapshot, so the snapshot-triggered refresh
+ * never fired: on 2026-10-21 the ledger (and the F1 coverage clock) kept the
+ * 10:00 board's `picks: 6` while the board that actually shipped had 5 after the
+ * fresh re-price. Settlement grades today's picks off the ledger, so its
+ * denominator must always be the board that was delivered.
+ *
+ * Cheap and idempotent: compares two mtimes and only then re-reads the board.
+ * Fail-open, never throws.
+ */
+export async function refreshClvLedgerIfBoardChanged(
+  today: string,
+  opts: { tmpDir?: string; storeDir?: string } = {}
+): Promise<unknown | null> {
+  const dir = opts.tmpDir ?? join(ROOT, ".tmp");
+  try {
+    const boardMtime = statSync(top39JsonPath(today, dir)).mtimeMs;
+    let ledgerMtime = 0;
+    try {
+      ledgerMtime = statSync(join(dir, `clv_ledger_${today}.json`)).mtimeMs;
+    } catch {
+      ledgerMtime = 0; // no ledger yet: the board is the newer artifact, build it
+    }
+    if (boardMtime <= ledgerMtime) return null;
+  } catch {
+    return null; // no board artifact (pre-report): nothing to reconcile against
+  }
+  return refreshClvLedgerFromArtifacts(today, opts);
 }
 
 /** The 09:35 WAT unified-batch replacement. Runs the oracle-bet-candidates

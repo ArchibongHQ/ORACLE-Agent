@@ -4,13 +4,14 @@
  * ledger being written once, at report time (before any T-30m window opened),
  * from an in-memory slate; these pin the artifact-driven path instead.
  */
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   readTodayClvPicks,
   refreshClvLedgerFromArtifacts,
+  refreshClvLedgerIfBoardChanged,
   top39JsonPath,
 } from "../src/oracleBetCandidates.js";
 
@@ -121,6 +122,70 @@ describe("refreshClvLedgerFromArtifacts", () => {
     const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
     const storeDir = mkdtempSync(join(tmpdir(), "oracle-clv-store-"));
     const ledger = await refreshClvLedgerFromArtifacts(TODAY, { tmpDir: dir, storeDir });
+    expect(ledger).toBeNull();
+    expect(existsSync(join(dir, `clv_ledger_${TODAY}.json`))).toBe(false);
+  });
+});
+
+/**
+ * [2026-10-21] The ledger's `picks` denominator must follow the board that was
+ * DELIVERED. A re-price re-render rewrites `top39_final_<date>.json` without a
+ * closing-odds snapshot, so the snapshot-triggered refresh never fired and the
+ * ledger (plus the F1 coverage clock) kept the 10:00 board's 6 picks on a 5-pick
+ * delivered board.
+ */
+describe("refreshClvLedgerIfBoardChanged", () => {
+  const row = (home: string, market: string, odds: number) => ({
+    home,
+    away: "Away",
+    kickoffUtc: "2026-09-20T12:00:00Z",
+    market,
+    bookOdds: odds,
+  });
+
+  it("rebuilds the ledger when a re-price rewrote the board after it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
+    const storeDir = mkdtempSync(join(tmpdir(), "oracle-clv-store-"));
+    slateFixture(dir, [row("A", "Over 1.5", 1.2), row("B", "Over 2.5", 1.9)]);
+    const ledgerPath = join(dir, `clv_ledger_${TODAY}.json`);
+    writeFileSync(
+      ledgerPath,
+      JSON.stringify({ entries: [], matchedCount: 0, meanClvPct: null }),
+      "utf8"
+    );
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(ledgerPath, old, old); // ledger predates the board
+    const ledger = (await refreshClvLedgerIfBoardChanged(TODAY, { tmpDir: dir, storeDir })) as {
+      entries: unknown[];
+    } | null;
+    expect(ledger).not.toBeNull();
+    expect(ledger?.entries).toHaveLength(2);
+    const written = JSON.parse(readFileSync(ledgerPath, "utf8")) as { entries: unknown[] };
+    expect(written.entries).toHaveLength(2);
+  });
+
+  it("does nothing when the ledger is already newer than the board", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
+    const storeDir = mkdtempSync(join(tmpdir(), "oracle-clv-store-"));
+    slateFixture(dir, [row("A", "Over 1.5", 1.2)]);
+    const boardPath = top39JsonPath(TODAY, dir);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(boardPath, old, old); // board predates the ledger
+    const ledgerPath = join(dir, `clv_ledger_${TODAY}.json`);
+    const sentinel = JSON.stringify({
+      entries: [{ home: "kept" }],
+      matchedCount: 1,
+      meanClvPct: 1.5,
+    });
+    writeFileSync(ledgerPath, sentinel, "utf8");
+    const ledger = await refreshClvLedgerIfBoardChanged(TODAY, { tmpDir: dir, storeDir });
+    expect(ledger).toBeNull();
+    expect(readFileSync(ledgerPath, "utf8")).toBe(sentinel);
+  });
+
+  it("is a fail-open no-op when there is no board artifact yet", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "oracle-clv-"));
+    const ledger = await refreshClvLedgerIfBoardChanged(TODAY, { tmpDir: dir });
     expect(ledger).toBeNull();
     expect(existsSync(join(dir, `clv_ledger_${TODAY}.json`))).toBe(false);
   });

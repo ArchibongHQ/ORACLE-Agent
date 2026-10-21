@@ -33,7 +33,7 @@ export function isDailyBatchFreshForToday(lastBatchAt: string | undefined): bool
   return Date.now() - new Date(lastBatchAt).getTime() < DAILY_BATCH_STALE_MS;
 }
 
-export type UnifiedBatchTrigger = "cron" | "back-online" | "scrape-complete";
+export type UnifiedBatchTrigger = "cron" | "back-online" | "scrape-complete" | "daily-heartbeat";
 
 let _unifiedBatchInFlight: Promise<void> | null = null;
 
