@@ -243,6 +243,30 @@ def _utc_today() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
 
 
+#: [2026-10-22 00:05-WAT incident] WAT is UTC+1 with no DST, so for the first
+#: hour of every WAT day the UTC date is still YESTERDAY. The 00:05 WAT daily
+#: chain ran at 23:05Z and this module keyed "today" off UTC, so it scraped
+#: 2026-10-21's dying card (3 events vs an API total of 7) while every consumer
+#: downstream — the worker's `watDateString`, `dt=` partitions, the report —
+#: asked for 2026-10-22. Result: `dt=2026-10-22` was never written, the report
+#: stamped `no-fixtures` for a day nobody had looked at, and the shrink guard
+#: correctly refused to let the 3-row scrape replace 10-21's 183 rows.
+#:
+#: The sidecar, the lake partition and the board are all keyed by the WAT day,
+#: so "today" for acquisition MUST be the WAT day too. Keep `_utc_today` for
+#: anything genuinely UTC-keyed (kickoff stamps, cache TTLs).
+def _wat_today(now: Optional[datetime] = None) -> str:
+    """The WAT (UTC+1, no DST) calendar date — the key the whole pipeline uses.
+
+    `now` exists so tests can pin the 23:00-23:59Z window in which the UTC date
+    and the WAT date differ; production callers pass nothing.
+    """
+    instant = now or datetime.now(tz=timezone.utc)
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    return (instant.astimezone(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%d")
+
+
 def _normalise_iso(ts: str) -> str:
     """Normalise various UTC timestamp formats to YYYY-MM-DDTHH:MM:SSZ."""
     ts = ts.strip()
@@ -5903,8 +5927,8 @@ def enrich_sportybet_events(
             print(f"[enrich] {done}/{len(events)} fixtures enriched", flush=True)
             if on_checkpoint is not None:
                 on_checkpoint([e for e in enriched if e.get("eventId")])
-            elif (date or _utc_today()) == _utc_today():
-                write_sportybet_sidecar(date or _utc_today(), [e for e in enriched if e.get("eventId")])
+            elif (date or _wat_today()) == _wat_today():
+                write_sportybet_sidecar(date or _wat_today(), [e for e in enriched if e.get("eventId")])
             else:
                 print(
                     f"[enrich] skipping incremental sidecar write (past-date re-enrich: {date})",
@@ -6049,7 +6073,7 @@ def enrich_missing_only(date: Optional[str] = None) -> dict:
     enriched/enrichedPct are refreshed) - never the partial subset. Fail-open:
     returns a status dict, never raises on a missing/unreadable sidecar.
     """
-    target = date or _utc_today()
+    target = date or _wat_today()
     try:
         doc = json.loads(SPORTYBET_SIDECAR.read_text(encoding="utf-8"))
         full: list[dict] = list(doc.get("events") or [])
@@ -7266,7 +7290,10 @@ def main() -> None:
                              "live sidecar and merge them back (never shrinks the file)")
     args = parser.parse_args()
 
-    date_str = args.date or _utc_today()
+    # [2026-10-22] The WAT business day, not the UTC day: at 00:05 WAT the UTC
+    # date is still yesterday, and keying the scrape off UTC made the 00:05 chain
+    # acquire the outgoing card into the wrong `dt=` (see `_wat_today`).
+    date_str = args.date or _wat_today()
     if args.enrich_missing:
         enrich_missing_only(date_str)
         return

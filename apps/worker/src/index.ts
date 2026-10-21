@@ -490,20 +490,41 @@ function onScrapeComplete(count: number): void {
 //                    landed; here it is structural)
 //   report        -> booking -> render -> Telegram (single-delivery guarded; the
 //                    batch's own afterBatch hook fires the same call)
+//
+// `dailyChainInFlight` is the flag the 00:10 fallback cron reads: while this
+// chain is running, the fallback must not run its own batch/report — the chain
+// is about to acquire and report itself, and a concurrent report reads a lake
+// that has not been written yet (2026-10-22: stamped `no-fixtures` for a day
+// whose acquisition had not started).
+let dailyChainInFlight = false;
+
 async function runDailyChain(): Promise<void> {
   process.stdout.write(`[daily-run] start ${new Date().toISOString()} (WAT ${watDateString()})\n`);
   const t0 = Date.now();
-  await runStatsGapFill();
-  await runLiveXgRefresh();
-  await acquireDailyJob(onScrapeComplete);
+  // [2026-10-22 00:05-WAT incident] The 00:10 fallback below used to run its own
+  // batch + fixture report unconditionally, on the assumption that the 00:05
+  // chain would be done inside 300s. It is not: stats gap-fill (208s) plus
+  // live-xG (135s) alone are 343s, so on 2026-10-22 the fallback fired the
+  // report at 00:10:04 while this chain was still in live-xG — i.e. BEFORE the
+  // chain had acquired anything — and stamped `no-fixtures` for a day that had
+  // not been looked at. The flag makes "chain first, fallback second" a fact
+  // rather than a five-minute assumption.
+  dailyChainInFlight = true;
   try {
-    await runCatalogDiffRefresh();
-  } catch (err) {
-    // Advisory only — a failed overlay diff must never cost the day's card.
-    process.stderr.write(`[daily-run] catalog-diff skipped: ${String(err)}\n`);
+    await runStatsGapFill();
+    await runLiveXgRefresh();
+    await acquireDailyJob(onScrapeComplete);
+    try {
+      await runCatalogDiffRefresh();
+    } catch (err) {
+      // Advisory only — a failed overlay diff must never cost the day's card.
+      process.stderr.write(`[daily-run] catalog-diff skipped: ${String(err)}\n`);
+    }
+    await sendDailyFixtureReport();
+    process.stdout.write(`[daily-run] chain done in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
+  } finally {
+    dailyChainInFlight = false;
   }
-  await sendDailyFixtureReport();
-  process.stdout.write(`[daily-run] chain done in ${((Date.now() - t0) / 1000).toFixed(1)}s\n`);
 }
 
 /** 09:30 WAT heartbeat. Answers ONE question — "did the night actually produce
@@ -1092,11 +1113,22 @@ if (!IS_ONE_SHOT) {
   cron.schedule(
     "10 0 * * *",
     () =>
-      logJob("unified-batch@00:10-WAT", () =>
+      logJob("unified-batch@00:10-WAT", () => {
+        // [2026-10-22 00:05-WAT incident] The chain is still in flight on every
+        // normal night (gap-fill + live-xG alone outrun the 300s gap), so
+        // running the batch + report here means racing an acquisition that has
+        // not happened yet. Skip the whole fallback while the chain owns the
+        // night; its own report call follows the acquisition.
+        if (dailyChainInFlight) {
+          process.stdout.write(
+            "[unified-batch] skip — 00:05 daily chain still running (it acquires, then reports)\n"
+          );
+          return Promise.resolve();
+        }
         // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
         // once the analysis lands (see runUnifiedBatchOnce).
-        runUnifiedBatchOnce("cron", () => sendDailyFixtureReport())
-      ),
+        return runUnifiedBatchOnce("cron", () => sendDailyFixtureReport());
+      }),
     { timezone: WAT_TZ }
   );
 

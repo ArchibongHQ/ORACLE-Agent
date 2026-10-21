@@ -104,6 +104,13 @@ let writeHeartbeatCallOrder: string[] = [];
 
 const runPythonScriptMock = vi.fn().mockResolvedValue({ err: null, stdout: "", stderr: "" });
 
+/** [2026-10-22 00:05-WAT incident] Today's fixtures partition presence, as the
+ *  report sees it. Default `true` keeps every pre-existing suite on the old
+ *  semantics (partition on disk ⇒ a `!result` genuinely means zero fixtures);
+ *  the midnight-race test below flips it to `false` to model the state the 00:10
+ *  fallback actually observed on 2026-10-22. */
+let lakeFreshForToday = true;
+
 // Same test-file-relative resolution note as workerContext.js above.
 vi.mock("../src/workerUtils.js", () => ({
   readFixtureReportState: () => ({
@@ -120,6 +127,7 @@ vi.mock("../src/workerUtils.js", () => ({
     }
   },
   runPythonScript: (...args: unknown[]) => runPythonScriptMock(...args),
+  isLakeFreshForToday: () => lakeFreshForToday,
   // Pinned so "today" cannot drift between the two sendDailyFixtureReport()
   // calls each test makes.
   watDateString: () => "2026-07-15",
@@ -141,10 +149,49 @@ const {
 describe("sendDailyFixtureReport — blocked-state Telegram alert suppression", () => {
   beforeEach(() => {
     heartbeat = {};
+    lakeFreshForToday = true;
+    writeHeartbeatCallOrder = [];
     sendTelegramTextMock.mockClear();
     sendTelegramDocumentMock.mockClear();
     runPythonScriptMock.mockClear();
     generateAndWriteFixtureWorkbookMock.mockReset();
+  });
+
+  it("does NOT stamp the no-fixtures placeholder when today's partition is absent (2026-10-22 midnight race)", async () => {
+    // Live evidence from 2026-10-22 00:10:22 WAT: the 00:10 fallback ran the
+    // report while the 00:05 chain was still in live-xG (208s gap-fill + 135s
+    // xG > the 300s slot gap), so the pipeline read an EMPTY dt=2026-10-22 —
+    // a day nobody had acquired yet — and stamped `no-fixtures`. That
+    // placeholder then suppressed the day's real delivery narrative.
+    // No partition ⇒ "not acquired yet", never "zero fixtures".
+    lakeFreshForToday = false;
+    generateAndWriteFixtureWorkbookMock.mockResolvedValue(null);
+    const errWriteSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await sendDailyFixtureReport();
+
+    expect(sendTelegramTextMock).not.toHaveBeenCalled();
+    expect(writeHeartbeatCallOrder).not.toContain("fixtureReportPlaceholder");
+    expect(heartbeat.fixtureReportPlaceholder).toBeUndefined();
+    expect(errWriteSpy.mock.calls.map((c) => String(c[0])).join("")).toContain(
+      "the acquisition has not landed yet"
+    );
+    errWriteSpy.mockRestore();
+  });
+
+  it("still stamps the placeholder when the partition exists and is genuinely empty", async () => {
+    lakeFreshForToday = true;
+    generateAndWriteFixtureWorkbookMock.mockResolvedValue(null);
+    const errWriteSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await sendDailyFixtureReport();
+
+    expect(sendTelegramTextMock).toHaveBeenCalledTimes(1);
+    expect(heartbeat.fixtureReportPlaceholder).toEqual({
+      date: "2026-07-15",
+      reason: "no-fixtures",
+    });
+    errWriteSpy.mockRestore();
   });
 
   it("sends the no-fixtures alert only once across two calls on the same day (regression: was 3+/day spam)", async () => {

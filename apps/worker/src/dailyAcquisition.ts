@@ -78,6 +78,7 @@ import {
   STORE_PATH,
 } from "./workerContext.js";
 import {
+  isLakeFreshForToday,
   readFixtureReportState,
   runPythonScript,
   watDateString,
@@ -426,13 +427,21 @@ export function acquireDailyJob(onAcquired?: (count: number) => void): Promise<v
     (async () => {
       try {
         const count = await acquireDaily();
+        // [2026-10-22 00:05-WAT incident] Stamp `lastAcquire` the moment the
+        // fixtures actually land, NOT after the best-effort enrichment below.
+        // It used to sit after runNewsEnrichment (25-min cap) + runCloudNewsSync
+        // (5-min cap), so on a night when news enrichment stalled the heartbeat
+        // still claimed yesterday's acquisition for ~30 minutes while today's
+        // partition was already on disk — and every reader of this stamp
+        // (isLakeFreshForToday, the coverage watchdog, the daily heartbeat
+        // verdict, the report's own not-yet-acquired guard) was reading a lie.
+        if (count > 0) writeHeartbeat("lastAcquire", { date: watDateString(), fixtures: count });
         if (count > 0) await runEnrichTopUp();
         await runNewsEnrichment();
         // Must run after runNewsEnrichment — see runCloudNewsSync's comment
         // above (write_table partition-replace semantics).
         await runCloudNewsSync();
         if (count > 0) {
-          writeHeartbeat("lastAcquire", { date: watDateString(), fixtures: count });
           onAcquired?.(count);
         }
       } finally {
@@ -1085,6 +1094,27 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
     }
     if (dataHealthLine) process.stdout.write(`[fixture-report] ${dataHealthLine}\n`);
     if (!result) {
+      // [2026-10-22 00:05-WAT incident] "no fixtures" and "nobody has acquired
+      // today's fixtures yet" are DIFFERENT states and must not share a
+      // placeholder. On 2026-10-22 the 00:10 WAT fallback fired this report 4s
+      // after the 00:05 chain had merely finished its xG refresh — 208s of
+      // stats gap-fill + 135s of live-xG put the chain's own acquisition 5
+      // minutes past the fallback's slot — so the report read an empty
+      // `dt=2026-10-22` and stamped `no-fixtures` for a day it had never
+      // actually looked at. Nothing later corrected it: the placeholder says
+      // "zero fixtures" (a legitimate, re-run-is-pointless state) and the
+      // hourly heartbeat honours that.
+      //
+      // The artifact is the arbiter: only claim an empty day when today's
+      // fixtures partition is actually on disk. No partition ⇒ the acquisition
+      // has not landed ⇒ say so and return; the coverage watchdog (every 20
+      // min) and checkHeartbeatFreshness own that recovery, not this report.
+      if (!isLakeFreshForToday()) {
+        process.stderr.write(
+          `[fixture-report] WARN no fixtures partition for ${today} — the acquisition has not landed yet; not stamping the no-fixtures placeholder\n`
+        );
+        return;
+      }
       // No-fixtures is a real, reportable state — surface it loudly (was a silent
       // return that made "the report never fired" indistinguishable from a crash).
       process.stderr.write("[fixture-report] WARN no SportyBet fixtures available for today\n");

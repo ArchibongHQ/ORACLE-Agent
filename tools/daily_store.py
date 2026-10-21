@@ -106,6 +106,22 @@ def utc_today() -> str:
     return datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
 
 
+#: [2026-10-22 00:05-WAT incident] The BUSINESS day for every `dt=` partition.
+#: WAT is UTC+1 with no DST, so between 00:00 and 00:59 WAT the UTC date is still
+#: yesterday. The 00:05 WAT daily chain runs at 23:05Z: keyed off `utc_today()` it
+#: scraped the OUTGOING card (3 events) into `dt=2026-10-21` while the worker's
+#: `watDateString`, the report and the board all asked for `dt=2026-10-22` — the
+#: shrink guard refused the write, no 10-22 partition ever appeared, and the
+#: report stamped `no-fixtures` for a day nobody had looked at. Partitions are
+#: keyed by the WAT day, so acquisition must be too.
+#:
+#: Keep `utc_today` for genuinely UTC-keyed values (row stamps: `utc_now_stamp`).
+#: `tools/scrape_fixtures.py::_wat_today` is the same rule for the scraper's own
+#: default; `tools/test_scrape_fixtures_wat_date.py` pins both to each other.
+def wat_today() -> str:
+    return (datetime.now(tz=timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%d")
+
+
 def partition_dir(table: str, date_str: str, root: Path = LAKE_ROOT) -> Path:
     return root / table / f"dt={date_str}"
 

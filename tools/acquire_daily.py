@@ -635,7 +635,7 @@ def acquire(date_str: str, quiet: bool = False, no_playwright: bool = False) -> 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="ORACLE daily acquisition -> Parquet lake")
-    parser.add_argument("--date", default=None, help="YYYY-MM-DD (default: UTC today)")
+    parser.add_argument("--date", default=None, help="YYYY-MM-DD (default: WAT today, not UTC today)")
     parser.add_argument("--quiet", action="store_true", help="Suppress progress output")
     parser.add_argument("--no-playwright", action="store_true",
                         help="Skip Playwright scrapers (no SportyBet sidecar from the browser; "
@@ -659,7 +659,10 @@ def main() -> None:
         run_live_xg_refresh(quiet=args.quiet)
         return
 
-    date_str = args.date or ds.utc_today()
+    # [2026-10-22] The WAT business day — NOT `ds.utc_today()`. This explicit
+    # `--date` is what the 00:05 WAT chain actually scraped with, so fixing only
+    # scrape_fixtures.py's default would have changed nothing here.
+    date_str = args.date or ds.wat_today()
     n = acquire(date_str, quiet=args.quiet, no_playwright=args.no_playwright)
 
     if args.purge:
