@@ -33,7 +33,7 @@ import render_directive as rd  # noqa: E402
 
 SEVEN = rd.SLIP_ORDER_SEVEN
 LABELS = ["Elite / Bankers", "Top best 39", "BTTS/GG", "Goals", "Corners", "Morning kickoffs", "Evening kickoffs",
-          "Halves", "Defence", "Results", "Specials"]
+          "Halves", "Defence", "Results", "Specials", "xG backed"]
 MAX_LEGS = {"ELITE_BANKERS": 15, "HALVES": 15, "DEFENCE": 15, "RESULTS": 12, "SPECIALS": 15}
 
 #: market id -> (cat, side, type_key, contract type, market_name, specifier, selection_desc)
@@ -244,7 +244,7 @@ def clean():
 # ── detection, labels, keys ──────────────────────────────────────────────────
 
 def test_the_seven_slips_are_detected_before_the_older_sets():
-    assert len(SEVEN) == 11
+    assert len(SEVEN) == 12
     assert rd.slip_kinds({"slips": {k: [] for k in SEVEN}}) == SEVEN
     assert rd.slip_kinds({"slips": {}, "slips_meta": {"CORNERS_OVER": {}}}) == SEVEN
     assert rd.slip_kinds({"seven": True, "slips": {}}) == SEVEN
@@ -386,13 +386,30 @@ def test_the_opus_line_says_off_and_unavailable():
 
 
 def test_the_opus_line_names_the_reason_it_was_unavailable():
+    """[2026-10-21] The reason is named in the card's own words. The provider's
+    sentence ("You've hit your session limit · resets 12:40pm (Africa/Lagos)")
+    used to be pasted verbatim: a contraction (STE G3), an unapproved word (W1)
+    and a moving timestamp — 3 language-gate errors on the 2026-10-21 board."""
     un, _ = _model(mutate=lambda x: x.update(analyst={
         "status": "unavailable", "reviewed": 0, "verdicts": {},
         "reason": "API Error 400 version 2.1.280 or newer is required <b>"}))
     t = _text(rd.render_codes(un))
-    assert "Opus 5.5 review: not available (API Error 400 version 2.1.280 or newer is required <b>)." in t
+    assert "Opus 5.5 review: not available (the review returned an error)." in t
+    assert "API Error 400" not in t                    # the vendor text stays in the log
     assert "<b>)" not in rd.render_codes(un)          # escaped, never injected as markup
     assert "The legs it did not read shipped without the Opus check" in t
+
+
+def test_the_opus_reason_reads_a_rate_limit_and_a_timeout_in_card_words():
+    lim, _ = _model(mutate=lambda x: x.update(analyst={
+        "status": "unavailable", "reviewed": 0, "verdicts": {},
+        "reason": "You've hit your session limit · resets 12:40pm (Africa/Lagos)"}))
+    t = _text(rd.render_codes(lim))
+    assert "(the review reached its limit)." in t and "session limit" not in t
+    to, _ = _model(mutate=lambda x: x.update(analyst={
+        "status": "partial", "reviewed": 8, "shortlisted": 9, "verdicts": {},
+        "reason": "claude CLI timed out after 90s"}))
+    assert "(the review timed out)." in _text(rd.render_codes(to))
 
 
 def test_the_opus_line_names_the_reason_for_a_partial_review():
@@ -400,7 +417,7 @@ def test_the_opus_line_names_the_reason_for_a_partial_review():
         "status": "partial", "reviewed": 8, "shortlisted": 9, "verdicts": {},
         "reason": "claude CLI timed out after 90s"}))
     t = _text(rd.render_codes(p))
-    assert "reviewed 8 of 9 legs (claude CLI timed out after 90s)." in t
+    assert "reviewed 8 of 9 legs (the review timed out)." in t
 
 
 def test_the_opus_line_does_not_claim_a_review_that_reviewed_nothing():
@@ -841,8 +858,10 @@ def test_h11_the_leftovers_are_gone(board):
     assert "Goal-rich only" not in text and 'id="f-gr"' not in html
     assert ":root[data-theme=dark]" not in html and "prefers-color-scheme:dark" in html
     assert "NO_MARKET_PASSES" not in text and "INSUFFICIENT_DATA" not in text
-    assert f"ORACLE picks {DATE} · {len(board['model']['picks'])} picks · 11 slips" in text
-    assert re.search(r"<title>ORACLE picks [^<]*11 slips</title>", html)
+    # [2026-10-21] twelve kinds, not eleven — XG_BACKED joined SEVEN. The pin is
+    # derived from SEVEN so the next kind cannot leave a stale literal behind.
+    assert f"ORACLE picks {DATE} · {len(board['model']['picks'])} picks · {len(SEVEN)} slips" in text
+    assert re.search(rf"<title>ORACLE picks [^<]*{len(SEVEN)} slips</title>", html)
     assert "/39)" not in re.search(r"<title>.*?</title>", html).group(0)
     assert "No market met all rules" in text           # the plain sentence replaces the code
 

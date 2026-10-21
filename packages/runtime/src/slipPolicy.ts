@@ -411,6 +411,14 @@ export const SLIP_KINDS_SEVEN = [
 ] as const;
 /** [§23.13] The four themed slips added by WS9-G, in owner delivery order. */
 export const SLIP_KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const;
+/** [2026-10-21 owner ruling] Display-only slips: computed, drawn on the HTML
+ *  board, and NEVER booked. XG_BACKED ("xG backed") holds one leg per fixture
+ *  whose real xG pair exists (both sides, no proxy) — the owner asked for a
+ *  board of "only fixtures with xG data present". Kept OUT of SLIP_KINDS on
+ *  purpose: the card carries exactly four booking codes, so a display slip must
+ *  never enter the code-issuing set (see packages/notify/src/deliveryLedger
+ *  and the §3b booking invariants). */
+export const SLIP_KINDS_DISPLAY = ["XG_BACKED"] as const;
 /** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
  *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of
  *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty.
@@ -435,6 +443,14 @@ export const SLIP_KINDS_ELEVEN = [
 export const SLIP_KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const;
 /** The current (normative) delivery set: the seven §23.5 slips + the four §23.13 themed slips. */
 export const SLIP_KINDS = [...SLIP_KINDS_SEVEN, ...SLIP_KINDS_THEMED] as const;
+/** Every kind the CONTRACT lists (`slips.kinds`): the booking set above plus the
+ *  display-only slips. Use this to validate the contract; keep SLIP_KINDS for
+ *  anything that issues a code or counts delivered slips. */
+export const CONTRACT_SLIP_KINDS = [
+  ...SLIP_KINDS_SEVEN,
+  ...SLIP_KINDS_THEMED,
+  ...SLIP_KINDS_DISPLAY,
+] as const;
 export const ALL_SLIP_KINDS = [
   ...SLIP_KINDS_SEVEN,
   ...SLIP_KINDS_THEMED,
@@ -443,9 +459,15 @@ export const ALL_SLIP_KINDS = [
 ] as const;
 export type SevenSlipKind = (typeof SLIP_KINDS_SEVEN)[number];
 export type ThemedSlipKind = (typeof SLIP_KINDS_THEMED)[number];
+export type DisplaySlipKind = (typeof SLIP_KINDS_DISPLAY)[number];
 export type ElevenSlipKind = (typeof SLIP_KINDS_ELEVEN)[number];
 export type LegacySlipKind = (typeof SLIP_KINDS_LEGACY)[number];
-export type BookingCodeKind = SevenSlipKind | ThemedSlipKind | ElevenSlipKind | LegacySlipKind;
+export type BookingCodeKind =
+  | SevenSlipKind
+  | ThemedSlipKind
+  | DisplaySlipKind
+  | ElevenSlipKind
+  | LegacySlipKind;
 
 export const isSevenKind = (kind: string): kind is SevenSlipKind =>
   (SLIP_KINDS_SEVEN as readonly string[]).includes(kind);
@@ -484,6 +506,7 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   DEFENCE: "Defence",
   RESULTS: "Results",
   SPECIALS: "Specials",
+  XG_BACKED: "xG backed",
   ELITE: "Elite Gate",
   GOALS_RICH: "Goals rich",
   OVER15: "Over 1.5",
@@ -539,6 +562,7 @@ export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   DEFENCE: 15,
   RESULTS: 12,
   SPECIALS: 15,
+  XG_BACKED: BOOKING_CODE_MAX_LEGS, // [2026-10-21] display-only; same 39 ceiling
   ELITE: BOOKING_CODE_MAX_LEGS, // §18: slips.max_legs = 39 for every one of the eleven
   GOALS_RICH: BOOKING_CODE_MAX_LEGS,
   OVER15: BOOKING_CODE_MAX_LEGS,

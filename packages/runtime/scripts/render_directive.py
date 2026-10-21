@@ -100,6 +100,7 @@ SLIP_ORDER_SEVEN = (
     "DEFENCE",
     "RESULTS",
     "SPECIALS",
+    "XG_BACKED",
 )
 #: The §23.5 seven slips alone: the keys that mark a method file as a seven-slip file.
 SLIP_KEYS_SEVEN = SLIP_ORDER_SEVEN[:7]
@@ -119,6 +120,7 @@ SLIP_LABELS_SEVEN = {
     "DEFENCE": "Defence",
     "RESULTS": "Results",
     "SPECIALS": "Specials",
+    "XG_BACKED": "xG backed",
 }
 #: [§23.13, WS9-F] The promotion bar, used only when the contract lacks a key (it pins all three).
 DEFAULT_MARKETS_PROMOTION = {"min_n": 150, "require_logloss_beats_market": True, "min_roi": 0.0}
@@ -289,6 +291,10 @@ def slip_notes_seven(P: dict, analyst: dict | None = None) -> dict:
         "DEFENCE": "These are the markets on defence: a clean sheet, a low total, or a no on both teams to score.",
         "RESULTS": "These are the markets on the result of the match.",
         "SPECIALS": "These are the other markets: the corners, the cards, the shots and the shots on target of each match.",
+        "XG_BACKED": (
+            "These are fixtures where both teams carry expected goals (xG) data, in any allowed market. "
+            f"The slip has {mx.get('XG_BACKED', 39)} legs at most. It is for information only, and no code is made for it."
+        ),
     }
 
 
@@ -719,6 +725,12 @@ def slip_key_seven(text) -> str | None:
         ("defense", "DEFENCE"),
         ("results", "RESULTS"),
         ("specials", "SPECIALS"),
+        # [2026-10-21, twelfth slip] XG_BACKED is label-only (book_by_default
+        # false) but it is still one of the seven-profile slips, so its own
+        # label must resolve — `test_slip_key_reads_the_seven_names_and_labels`
+        # reads it back by name. Kept last: "xgbacked" is unambiguous and no
+        # other needle above can swallow it.
+        ("xgbacked", "XG_BACKED"),
         ("top", "TOP39"),
         ("goal", "GOALS_ONLY"),
     ):
@@ -1254,6 +1266,9 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             "selectedRows", len(slips["TOP39"]) if seven else len(slips["ACCA39"]) if "ACCA39" in slips else len(picks)
         ),
         "ceiling": _pget(P, "caps.max_picks", (slate.get("boardCounts") or {}).get("ceiling", 39)),
+        # [2026-10-21 owner] Fixture keys with xG for both sides — the xG slip's
+        # membership set (see render_xg_slip).
+        "xg_backed": xg_backed_fixtures(slate),
     }
 
 
@@ -2250,6 +2265,77 @@ def _page_title(m: dict) -> str:
     return f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']})"
 
 
+def _fx_key(home, away) -> str:
+    """`home|away` lowercased: the fixture key the report actually has."""
+    return f"{str(home or '').strip().lower()}|{str(away or '').strip().lower()}"
+
+
+def xg_backed_fixtures(slate: dict) -> set:
+    """Keys of fixtures whose scraped detail carries xG for BOTH sides.
+
+    [2026-10-21 owner] The xG slip's membership test. `rawFixtures` carry the
+    sidecar events verbatim and their `eventId` is usually null, so the join
+    reads the two team names. A half-filled xG block does not count: the card
+    must never imply xG where only one side had it.
+    """
+    keys = set()
+    for fx in slate.get("rawFixtures") or []:
+        if not isinstance(fx, dict):
+            continue
+        xg = ((fx.get("detail") or {}).get("stats") or {}).get("xg") or {}
+        home = xg.get("home") if isinstance(xg.get("home"), dict) else {}
+        away = xg.get("away") if isinstance(xg.get("away"), dict) else {}
+        h_ok = home.get("xgf") is not None or home.get("xga") is not None
+        a_ok = away.get("xgf") is not None or away.get("xga") is not None
+        if h_ok and a_ok:
+            keys.add(_fx_key(fx.get("home"), fx.get("away")))
+    return keys
+
+
+def render_xg_slip(m: dict) -> str:
+    """[2026-10-21 owner] The xG slip: the picks that sit on a fixture with xG
+    for both sides. Display only. It carries no booking code and no stake, so
+    the 4-code set is unchanged."""
+    keys = m.get("xg_backed") or set()
+    if not keys:
+        return ""
+    rows, seen, total = [], set(), 1.0
+    for r in m["picks"]:
+        p = r.get("pick") or {}
+        ev = m["by_event"].get(p.get("eventId")) or {}
+        k = _fx_key(ev.get("home"), ev.get("away"))
+        if k not in keys or k in seen:
+            continue
+        seen.add(k)
+        odds = p.get("odds")
+        if _is_num(odds):
+            total *= odds
+        rows.append(
+            f'<tr><td data-label="Match">{esc(ev.get("home"))} v {esc(ev.get("away"))}</td>'
+            f'<td data-label="Market">{esc(p.get("market") or p.get("label") or "")}</td>'
+            f'<td class="n" data-label="Odds">{_total(p.get("odds"))}</td>'
+            f'<td class="n" data-label="Model chance">{_chance(p.get("p_model"))}</td></tr>'
+        )
+    if not rows:
+        return (
+            '<section class="panel" id="xg-slip"><h2>xG slip</h2>'
+            "<p>No pick today sits on a match with xG data for both teams. "
+            "This slip is empty, and no code is booked.</p></section>"
+        )
+    return (
+        '<section class="panel" id="xg-slip"><h2>xG slip</h2>'
+        '<p data-ste="prose">This slip holds the picks that sit on a match with xG data for both teams. '
+        "It is a view only. It has no code and no stake. "
+        "It is not part of the 4 codes above.</p>"
+        f'<div class="tblwrap"><table class="stack" id="xg-slip-table"><thead><tr>'
+        '<th>Match</th><th>Market</th><th class="n">Odds</th>'
+        f'<th class="n">Model chance</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+        f'<p class="mut cell" data-ste="data">{len(rows)} pick{"s" if len(rows) != 1 else ""} · '
+        f'total odds {_total(total)}</p>'
+        "</section>"
+    )
+
+
 def render_book_now(m: dict) -> str:
     """The booking codes at the top of the page: one line for each slip with legs (name, code, legs, booked
     total odds, first and last kick-off in WAT), and 1 muted line for the slips with no leg."""
@@ -2356,6 +2442,34 @@ def _basis_note(s: dict) -> str:
     return ""
 
 
+_ANALYST_REASON_RULES = (
+    (r"session limit|rate limit|rate-limit|quota|too many requests|\b429\b", "the review reached its limit"),
+    (r"timeout|timed out|etimedout|\b408\b|\b504\b", "the review timed out"),
+    (r"api error|\berror\b|\bfailed?\b|unavailable|\b\d{3}\b", "the review returned an error"),
+)
+
+
+def _analyst_reason_words(raw: str) -> str:
+    """[2026-10-21] Read the analyst's raw failure text as card copy.
+
+    The adapter reports the provider's own sentence — "You've hit your session
+    limit · resets 12:40pm (Africa/Lagos)". On the card that is a contraction
+    (STE G3), a word outside the approved dictionary (W1) and a timestamp that
+    changes every run; on 2026-10-21 it also stretched the slip note to 7
+    sentences (S4) and failed the language gate 3 times. The card states the
+    reason in words the card owns; the raw text stays in the run log and the
+    slate JSON for the operator.
+    """
+    text = " ".join(str(raw or "").split())
+    if not text:
+        return ""
+    low = text.lower()
+    for pattern, phrase in _ANALYST_REASON_RULES:
+        if re.search(pattern, low):
+            return phrase
+    return "the review stopped"
+
+
 def _opus_status(m: dict) -> str:
     """[§23] One line on the Opus review of the legs: its status and the number of legs it read."""
     a = m.get("analyst") or {}
@@ -2363,7 +2477,7 @@ def _opus_status(m: dict) -> str:
     if status == "off":
         return "<p>The Opus review is off for this board.</p>"
     if status == "unavailable":
-        why = str(a.get("reason") or "").strip()
+        why = _analyst_reason_words(str(a.get("reason") or ""))
         head = f"Opus 5.5 review: not available ({esc(why)})." if why else "Opus 5.5 review: not available."
         return (f'<p>{head}</p>'
                 '<p class="banner warn"><strong>Warning: Opus did not read every leg. The legs it did not read shipped without the Opus check.</strong></p>')
@@ -2381,7 +2495,7 @@ def _opus_status(m: dict) -> str:
     incomplete = status == "partial" or (
         n is not None and (n < total or (n == 0 and total > 0))
     )
-    why = str(a.get("reason") or "").strip() if incomplete else ""
+    why = _analyst_reason_words(str(a.get("reason") or "")) if incomplete else ""
     head = (
         f"<p>Opus 5.5 review: reviewed {n} of {total} legs{f' ({esc(why)})' if why else ''}.</p>"
         if n is not None
@@ -2431,11 +2545,17 @@ def render_codes_eleven(m: dict) -> str:
             sent.append(f"The market thinks this slip wins about 1 in {_one_in(s['one_in_market'])}.")
         if _is_num(s["one_in_model"]):
             sent.append(f"Our model thinks about 1 in {_one_in(s['one_in_model'])}.")
-        note = " ".join([s["note"], *sent, _basis_note(s)]).strip()
+        note = " ".join([s["note"], *sent]).strip()
+        # [2026-10-21 S4] The plan-vs-code basis note is its own line. On the
+        # ELITE slip the note (gate + cap + Opus claim) already carries 6
+        # sentences, and appending the basis sentence made 7 — one sentence over
+        # the language gate's paragraph limit, which failed the 2026-10-21 board.
+        basis = _basis_note(s)
+        basis_cell = f'<div class="mut" data-ste="prose">{_prose(basis)}</div>' if basis else ""
         rows.append(
             f'<tr data-slip="{esc(s["key"])}" data-slipvalue="{esc(s["key"])}">'
             f'<td data-label="Slip"><b>{esc(s["label"])}</b>'
-            f'<div class="mut" data-ste="prose">{_prose(note)}</div></td>'
+            f'<div class="mut" data-ste="prose">{_prose(note)}</div>{basis_cell}</td>'
             f'<td class="n" data-label="Legs">{legs}</td>'
             f'<td class="n" data-label="Total odds (booked)">{_total(total)}{_planned_note(m, s, s["booked_total"])}</td>'
             f'<td class="n" data-label="Market chance to win" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
@@ -2473,6 +2593,7 @@ def render_codes_eleven(m: dict) -> str:
         + "</tbody></table></div>"
         + render_slip_legs(m)
         + "</section>"
+        + render_xg_slip(m)
     )
 
 
@@ -2649,6 +2770,7 @@ def render_codes(m: dict) -> str:
         + "</tbody></table></div>"
         + render_slip_value(m)
         + "</section>"
+        + render_xg_slip(m)
     )
 
 

@@ -45,6 +45,7 @@ import {
   BOOKING_CODE_MAX_LEGS,
   buildMethodSlipCodes,
   buildSlipTicketPicks,
+  CONTRACT_SLIP_KINDS,
   isSevenKind,
   isTypeCapExempt,
   legBookingRules,
@@ -773,7 +774,10 @@ describe("§23 loadBookingSafetyParams on the real seven contract", () => {
       readFileSync(join(ROOT, "contract", "method_params.json"), "utf8")
     ) as Json;
     expect(c.seven).toBe(true);
-    expect(c.slips.kinds).toEqual([...SLIP_KINDS]);
+    // [2026-10-21] `slips.kinds` is the CONTRACT's list: the booking set plus the
+    // display-only XG_BACKED slip. SLIP_KINDS stays the booking-only set.
+    expect(c.slips.kinds).toEqual([...CONTRACT_SLIP_KINDS]);
+    expect([...CONTRACT_SLIP_KINDS]).toEqual([...SLIP_KINDS, "XG_BACKED"]);
     expect(c.slips7).toBeUndefined();
     expect(c.booking.odds_min).toBeUndefined();
     expect(c.booking.reprice_min_ratio).toBeUndefined();
