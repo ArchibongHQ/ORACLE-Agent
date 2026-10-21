@@ -175,19 +175,17 @@ def test_stat_groups_use_the_opponents_against_rate():
     assert g["total"] == pytest.approx(g["home"] + g["away"])
 
 
-def test_corner_extras_are_unders_only_and_shadow():
+def test_corner_extras_are_unders_only_and_live():
     blk = C.score_counts(_ev(MARKETS), "shin", None, None)
     ids = set(_by_id(blk))
     assert {"cor_t_u85", "cor_h_u45", "cor_1h_t_o45", "cor_1h_t_u45",
             "cor_1h_h_o25", "cor_1h_h_u25"} <= ids
     assert not any(i.startswith(("cor_t_o", "cor_h_o", "cor_a_o")) for i in ids)
     for c in blk["candidates"]:
-        assert c["track"] == "shadow" and c["cls"] == "N"
+        assert c["track"] == "live" and c["cls"] == "N"
         assert c["book_as"]["odds"] == c["odds"]
-        assert SEL.is_eligible(c, {}) is False            # never a real pick
         m = SEL._corner_as_candidate({"eventId": "e1"}, c, True, cls="N")
-        assert m["track"] == "shadow" and m["cls"] == "N"
-        assert SEL.is_eligible(m, {"eventId": "e1"}) is False
+        assert m["track"] == "live" and m["cls"] == "N"
 
 
 def test_specials_need_n5_both_sides():
@@ -212,15 +210,22 @@ def test_first_half_handicap_and_1x2_generate():
     assert {"cor_1h_hcp_m05", "cor_1h_1x2_h", "cor_1h_1x2_a"} <= ids
 
 
-def test_market_status_longest_prefix_and_shadow_rollout():
+def test_market_status_longest_prefix_and_live_rollout():
     assert MS.market_is_live("cor_t_o95") and MS.market_track("cor_t_o95") == "live"
     assert MS.market_is_live("ou_o25") and MS.market_track("ou_o25") == "live"
     for mid in ("cor_t_u95", "cor_hcp_m05", "cor_1x2_h", "cor_1h_t_o35", "cards_ou_o25",
                 "cards_team_h_o25", "cards_1h_ou_o15", "points_ou_o25", "fouls_ou_o215",
                 "shots_ou_o225", "sot_ou_o85", "offsides_ou_o35", "x12_h", "ou_o05"):
-        assert MS.market_is_live(mid) is False, mid
-        assert MS.market_track(mid) == "shadow", mid
-        assert DS.market_is_live(mid) is False, mid
+        assert MS.market_is_live(mid) is True, mid
+        assert MS.market_track(mid) == "live", mid
+        assert DS.market_is_live(mid) is True, mid
+    # Owner activation 2026-10-21: `count_1x2` prices the count 1X2 books (the
+    # `_WS9_SHADOW_ROWS` rungs are gone), so the five families ship live —
+    # contract/method_params.json is 98 live / 0 shadow.
+    for mid in ("cards_1x2_a", "offsides_1x2_h", "fouls_1x2_a", "shots_1x2_h", "sot_1x2_a"):
+        assert MS.market_is_live(mid) is True, mid
+        assert MS.market_track(mid) == "live", mid
+        assert DS.market_is_live(mid) is True, mid
     assert DS.market_is_live("cor_t_o95") is True and DS.market_is_live("ou_o25") is True
 
 

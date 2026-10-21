@@ -607,6 +607,26 @@ def xg_side_pair(side: Any) -> tuple[float, float] | None:
     return None
 
 
+def xg_pair_present(ev: dict) -> bool:
+    """True when BOTH sides carry a numeric xGF/xGA pair, whatever the tier.
+
+    Distinct from ``xg_side_pair`` (real xG only, proxies rejected): this is the
+    "does this fixture have xG data at all" test the owner's XG_BACKED board
+    slip asks for ("only fixture with xG data present"), so the proxy tiers
+    (gismo-proxy / gismo-proxy-recent5 / google_ai) count as present. A side
+    with only ``npxgf`` and no ``npxga`` still reads its xGF/xGA here — the
+    stored xg object always carries both.
+    """
+    x = ev.get("xg") or {}
+    for side in ("home", "away"):
+        s = x.get(side)
+        if not isinstance(s, dict):
+            return False
+        if num(s.get("xgf")) is None or num(s.get("xga")) is None:
+            return False
+    return True
+
+
 def fam_xg(ev: dict, mu, wiring: bool = True) -> dict | None:
     """xG(real) family (§3.5). §23.12 (E11, normative only): npxG when both
     halves exist (``xg_side_pair``); ``wiring`` False = the legacy xGF/xGA read."""

@@ -37,7 +37,7 @@ DATE = "2026-10-09"
 SL7, G, CAPS = METHOD_PARAMS["slips"], METHOD_PARAMS["gates"], METHOD_PARAMS["caps"]
 REF = METHOD_PARAMS["reference_profile"]
 SEVEN_KEYS = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
-              "HALVES", "DEFENCE", "RESULTS", "SPECIALS")
+              "HALVES", "DEFENCE", "RESULTS", "SPECIALS", "XG_BACKED")
 
 
 def _events():

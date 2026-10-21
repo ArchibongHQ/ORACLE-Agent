@@ -69,43 +69,158 @@ import math
 import re
 from typing import Any
 
+from . import evidence_engine as _shipped_policy
 from .evidence import (contradiction_veto, meets_corroboration, rank_multiplier,
                        supported_tier_eligible)
 from .gates_policy import is_under_goals as _is_under_market
 from .staking import is_push_capable_market, stake_pct_v3
 
+# --- ONE POLICY, ENUMERATED DEROGATIONS -------------------------------------
+#
+# [2026-10-22 P1] There is ONE admission policy in this repo:
+# ``evidence_engine.admission()`` (evidence-only; the shipped default via
+# ``run.py``'s ``selection_mode()`` dispatch). This module is NOT a second copy
+# of it -- it is a PORT of ``packages/engine/src/marketsV3/selectionV3.ts``, and
+# its numbers are pinned on BOTH sides (``packages/engine/test/selectionV3.test.ts``,
+# ``test_selection_staking.py``), so the legacy bars cannot be deleted to "match"
+# the shipped policy without breaking the port. What can drift -- and did -- is
+# the reader's ability to tell policy from derogation.
+#
+# So every gate is declared exactly ONCE, here, with the shipped-policy value it
+# departs from (``shipped``; ``None`` when the shipped policy has no such gate at
+# all) and why it exists. ``test_selection_gates.py`` pins the set CLOSED and
+# re-checks every ``shipped`` entry against the live policy table, so a new
+# divergent gate -- or a policy change nobody propagated -- fails the build
+# instead of quietly becoming "policy".
+#
+# Where the two agree the number is READ FROM the policy, never re-typed.
+SHIPPED_POLICY: dict[str, Any] = _shipped_policy.DEFAULT_PARAMS
+SHIPPED_ADMISSION = "evidence_engine.admission()"
+
+LEGACY_DEROGATIONS: dict[str, dict[str, Any]] = {
+    "value_max_divergence_pp": {
+        "value": 0.15, "shipped": None,
+        "why": "the shipped policy has NO |p-fair| ceiling: a 15pp gap is a "
+               "distrusted-but-shippable signal, not a red flag (admission() "
+               "docstring: any edge ceiling is not an admission test)",
+    },
+    "value_min_edge_pp": {
+        "value": 0.015, "shipped": float(SHIPPED_POLICY["minEdge"]),
+        "why": "selectionV3.ts's 1.5pp value-edge floor; the shipped policy asks "
+               "only for a positive edge (minEdge = 0.0)",
+    },
+    "value_ev_floor_bands": {
+        "value": ((1.15, 1.4, 0.01), (1.4, 2.0, 0.02), (2.0, 3.5, 0.035)),
+        "shipped": float(SHIPPED_POLICY["minEv"]),
+        "why": "selectionV3.ts prices the EV floor BY ODDS BAND; the shipped "
+               "policy has one flat floor (minEv = 0.0)",
+    },
+    "banker_min_edge_pp": {
+        "value": 0.01, "shipped": float(SHIPPED_POLICY["minEdge"]),
+        "why": "the legacy Banker track has no counterpart in the shipped "
+               "policy at all; its edge floor is 1pp",
+    },
+    "banker_max_divergence_pp": {
+        "value": 0.10, "shipped": None,
+        "why": "as value_max_divergence_pp, tighter for the Banker track",
+    },
+    "value_max_market_margin": {
+        "value": 0.12, "shipped": None,
+        "why": "the shipped policy carries no overround ceiling; margin is "
+               "reported, never an admission test",
+    },
+    "banker_max_market_margin": {
+        "value": 0.10, "shipped": None,
+        "why": "as value_max_market_margin, tighter for the Banker track",
+    },
+    "banker_min_prob": {
+        "value": 0.78, "shipped": float(SHIPPED_POLICY["minP"]),
+        "why": "the legacy Banker track's 78% model-probability bar",
+    },
+    "min_shippable_odds": {
+        "value": 1.15, "shipped": float(SHIPPED_POLICY["minPrice"]),
+        "why": "§23 (B7) removed this as a gate -- it survives only for the "
+               "legacy reserves list (run.py:314)",
+    },
+    "s4_max_per_league_family": {
+        "value": 6, "shipped": int(SHIPPED_POLICY["maxPerLeague"]),
+        "why": "selectionV3.ts's family cap; the shipped board caps a league at 10",
+    },
+    "one_x_two_min_model_p": {
+        "value": 0.50, "shipped": None,
+        "why": "owner rule 4: 1X2 is a last resort -- it needs DQS >= 70 and a "
+               "model probability the shipped policy does not ask for",
+    },
+    "one_x_two_min_dqs": {
+        "value": 70.0, "shipped": None,
+        "why": "as one_x_two_min_model_p",
+    },
+    "od1_banker_ev_tolerance": {
+        "value": -0.005, "shipped": float(SHIPPED_POLICY["minEv"]),
+        "why": "OD1 lets a Banker leg ship at a 0.5% NEGATIVE EV; the shipped "
+               "policy's floor is 0.0 (which is already its loosest possible)",
+    },
+    "banker_min_corroboration_n": {
+        "value": 5, "shipped": None,
+        "why": "each scoring sample must carry n>=5; the shipped policy has no "
+               "per-track corroboration bar",
+    },
+    "banker_min_data_sources": {
+        "value": 2, "shipped": None,
+        "why": "the shipped policy asks for independent evidence in aggregate, "
+               "not two named sources on the leg",
+    },
+}
+
 # --- S1 constants (selectionV3.ts; owner rule 7) ----------------------------
-OD1_BANKER_EV_TOLERANCE = -0.005
+OD1_BANKER_EV_TOLERANCE = LEGACY_DEROGATIONS["od1_banker_ev_tolerance"]["value"]
 # §23 (2026-10-15.1, B7): the Value 1.15-3.5 and Banker 1.15-1.45 odds bands are
 # removed (owner); MIN_SHIPPABLE_ODDS stays only for the legacy reserves list.
 
-VALUE_MIN_PROB = 0.50
-VALUE_MIN_EDGE_PP = 0.015
-VALUE_MAX_MARKET_MARGIN = 0.12
-VALUE_MAX_DIVERGENCE_PP = 0.15
-VALUE_EV_FLOOR_BANDS = ((1.15, 1.4, 0.01), (1.4, 2.0, 0.02), (2.0, 3.5, 0.035))
+VALUE_MIN_PROB = float(SHIPPED_POLICY["minP"])   # SHARED with the shipped policy
+VALUE_MIN_EDGE_PP = LEGACY_DEROGATIONS["value_min_edge_pp"]["value"]
+VALUE_MAX_MARKET_MARGIN = LEGACY_DEROGATIONS["value_max_market_margin"]["value"]
+VALUE_MAX_DIVERGENCE_PP = LEGACY_DEROGATIONS["value_max_divergence_pp"]["value"]
+VALUE_EV_FLOOR_BANDS = LEGACY_DEROGATIONS["value_ev_floor_bands"]["value"]
 
-BANKER_MIN_PROB = 0.78
-BANKER_MIN_EDGE_PP = 0.01
-BANKER_MAX_MARKET_MARGIN = 0.10
-BANKER_MAX_DIVERGENCE_PP = 0.10
-BANKER_MIN_CORROBORATION_N = 5
-BANKER_MIN_DATA_SOURCES = 2
+BANKER_MIN_PROB = LEGACY_DEROGATIONS["banker_min_prob"]["value"]
+BANKER_MIN_EDGE_PP = LEGACY_DEROGATIONS["banker_min_edge_pp"]["value"]
+BANKER_MAX_MARKET_MARGIN = LEGACY_DEROGATIONS["banker_max_market_margin"]["value"]
+BANKER_MAX_DIVERGENCE_PP = LEGACY_DEROGATIONS["banker_max_divergence_pp"]["value"]
+BANKER_MIN_CORROBORATION_N = LEGACY_DEROGATIONS["banker_min_corroboration_n"]["value"]
+BANKER_MIN_DATA_SOURCES = LEGACY_DEROGATIONS["banker_min_data_sources"]["value"]
 
-MIN_SHIPPABLE_ODDS = 1.15
+MIN_SHIPPABLE_ODDS = LEGACY_DEROGATIONS["min_shippable_odds"]["value"]
 # Unmeasurable margin is FLAGGED, not vetoed (TS default). NB the TS guard is
 # written `!marginUnknown && FAILS_CLOSED` (inverted, inert at false); this
 # port implements the documented intent.
 MARGIN_UNKNOWN_FAILS_CLOSED = False
 
 # --- S4 constants -----------------------------------------------------------
-S4_BOARD_CEILING = 39          # a CEILING, never a quota (rule 1)
-S4_MAX_PER_LEAGUE_FAMILY = 6
+# SHARED: 39 is the shipped policy's ``maxBoard`` too -- a CEILING, never a quota.
+S4_BOARD_CEILING = int(SHIPPED_POLICY["maxBoard"])
+S4_MAX_PER_LEAGUE_FAMILY = LEGACY_DEROGATIONS["s4_max_per_league_family"]["value"]
 
 # --- rule 4: 1X2 last resort --------------------------------------------------
 ONE_X_TWO_TYPES = frozenset({"match_result", "match_result_draw"})
-ONE_X_TWO_MIN_DQS = 70.0
-ONE_X_TWO_MIN_MODEL_P = 0.50
+ONE_X_TWO_MIN_DQS = LEGACY_DEROGATIONS["one_x_two_min_dqs"]["value"]
+ONE_X_TWO_MIN_MODEL_P = LEGACY_DEROGATIONS["one_x_two_min_model_p"]["value"]
+
+#: Market families this legacy board prices that the shipped policy CANNOT
+#: adjudicate. ``evidence_engine.LABEL`` is 13 goals / team-goals / BTTS kinds
+#: only; ``evidence_engine.SPEC``'s own comment says the lambda split "cannot
+#: price 1X2 / AH / DC honestly". So ``admission()`` answers
+#: ``market_not_allowed`` for every one of these, which is exactly why it cannot
+#: be wired in here as a hard gate: it would empty every DC / DNB / AH / 1X2 row
+#: rather than tighten the board. Pinned by
+#: ``test_selection_gates.py::test_shipped_policy_is_silent_on_dc_dnb_ah_1x2``.
+POLICY_MARKET_GAP: dict[str, tuple[str, ...]] = {
+    "double_chance": ("dc_1x", "dc_x2", "dc_12", "dc12_and_over25"),
+    "draw_no_bet": ("dnb_home", "dnb_away"),
+    "asian_handicap": ("ah_home_plus05", "ah_away_plus05", "ah_home_plus1",
+                       "ah_away_plus1", "ah_home_minus1", "ah_away_minus1"),
+    "match_result": ("match_result", "match_result_draw", "1x2_home", "1x2_away"),
+}
 
 _TRACK_ORDER = {"value": 0, "banker": 1}
 

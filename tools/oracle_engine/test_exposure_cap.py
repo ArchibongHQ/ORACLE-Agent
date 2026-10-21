@@ -82,8 +82,13 @@ def test_exempt_slips_take_every_qualifying_fixture():
 
 
 def test_fill_order_is_the_owner_order():
+    # [2026-10-21 owner ruling] XG_BACKED ("xG backed", display-only) joins the
+    # order after the three market slips: it is cap_exempt, so it can never
+    # starve a booked slip of a fixture, and it must fill before the themed
+    # slips that are waiting on market promotion.
     assert SS.fill_priority() == ["ELITE_BANKERS", "TOP39", "GOALS_ONLY", "BTTS_GG", "CORNERS_OVER",
-                                  "HALVES", "DEFENCE", "RESULTS", "SPECIALS", "MORNING_KO", "EVENING_KO"]
+                                  "XG_BACKED", "HALVES", "DEFENCE", "RESULTS", "SPECIALS",
+                                  "MORNING_KO", "EVENING_KO"]
 
 
 def test_a_short_slip_is_not_padded():

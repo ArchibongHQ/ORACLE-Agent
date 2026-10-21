@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    8eb00eeca36dd152
-- run:      70de22853d199361
+- run:      3a280c8f9c189817
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -33,7 +33,7 @@ manifest being updated):
 - gates_protocol:     914eb055424211ac
 - gates_policy:       599be14d1c4aaa0e
 - pivot:              3496133aaffb4eac
-- selection:          c7cb84d4386b2099
+- selection:          aa7ffdea2540c4aa
 - staking:            0f6d270bfa4cbe8d
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
@@ -44,6 +44,23 @@ manifest being updated):
 - candidates:          9fdf6b3e3db90acc
 - run:                 f5e4686bca202d00
 
+- 2026-10-22 (P1, legacy gates consolidated onto one policy): `run`
+  (oracle_indep_run.py) 3a280c8f9c189817 and `selection` aa7ffdea2540c4aa. NO gate
+  value moved and no board changed. Both modules now take their gates from one
+  `LEGACY_DEROGATIONS` registry that records, per gate, the shipped
+  `evidence_engine.admission()` value it departs from (or `None` when the policy has
+  no such gate) and why. `selection.VALUE_MIN_PROB` and `S4_BOARD_CEILING` are now
+  READ from `evidence_engine.DEFAULT_PARAMS` (values unchanged: 0.50, 39), and
+  `oracle_indep_run.MAX_DIVERGENCE` reads the single 0.15 declaration out of
+  `selection` instead of re-typing it (it was the one number literally duplicated
+  across both files). New pin `test_selection_gates.py` (16 tests): closed
+  derogation set, every recorded `shipped` value re-derived from the live policy
+  table, frozen policy + legacy tables, `POLICY_MARKET_GAP` (the shipped policy is
+  13 goals/team-goals/BTTS kinds and answers `market_not_allowed` for
+  DC/DNB/AH/1X2 — which is why `admission()` cannot be a hard gate on the legacy
+  board), and the one-row-per-fixture decision for the BOARD as well as a slip
+  (`evidence_engine.select()` builds its value board with `_one_per_fixture`).
+  `evidence_engine.py` untouched — reference replay still 9 legs.
 - 2026-10-18 (analyst failure reason, METHOD_VERSION unchanged): `analyst` records
   why a model call returned nothing (API message from the CLI envelope, timeout,
   missing binary), echoes it once to stderr, and returns it as `reason` on

@@ -863,9 +863,11 @@ def _team_hsh(side, which):
     return fn
 
 
-#: §23.13 (WS9-B/WS9-C) shadow rows: goal-grid ports of the IM pricers onto
-#: the same Dixon-Coles grid / fh_share as the allowed markets. Canonical
-#: order below is the within-fixture tie-break.
+#: §23.13 (WS9-B/WS9-C) rows formerly gated as shadow: goal-grid ports of the
+#: IM pricers onto the same Dixon-Coles grid / fh_share as the allowed markets.
+#: The owner activated every mapped/built market on 2026-10-21, so these now
+#: carry live status; the table name is kept to avoid churning callers/tests.
+#: Canonical order below is the within-fixture tie-break.
 #: [2026-10-18 audit] ``tth_o25`` / ``tta_o25`` are NOT repeated here: they are
 #: already built by the ``_EXTRA_ROWS`` team-total loop, and a second row doubled
 #: each fixture's candidate (and settled n).
@@ -987,6 +989,35 @@ def _allowed_ids() -> frozenset:
         return frozenset()
 
 
+def _allowed_prefixes() -> tuple[str, ...]:
+    """§23 owner activation (2026-10-21): dynamic market-id families admitted
+    by ``allowed_markets.prefixes`` (AH ladder rungs, count markets, team
+    unders, 2H team totals, 1H clean sheets, team highest-scoring half)."""
+    try:
+        pfx = (METHOD_PARAMS.get("allowed_markets") or {}).get("prefixes") or []
+        return tuple(str(p) for p in pfx if p)
+    except (AttributeError, TypeError):
+        return ()
+
+
+def _is_allowed_id(market_id: str | None) -> bool:
+    """True when ``market_id`` is in the explicit id list, an admitted dynamic
+    prefix, or a corner-Overs family (the three forms the contract uses)."""
+    if not market_id:
+        return False
+    if market_id in _allowed_ids():
+        return True
+    if market_id.startswith(("ah_home_", "ah_away_")):  # verifier's AH spelling
+        return True
+    if any(market_id.startswith(p) for p in _allowed_prefixes()):
+        return True
+    try:
+        cp = (METHOD_PARAMS.get("allowed_markets") or {}).get("corner_prefixes") or ()
+    except (AttributeError, TypeError):
+        cp = ()
+    return any(market_id.startswith(p) for p in cp if p)
+
+
 def _status_from(blk, market_id: str | None) -> str | None:
     """Contract status for one market id, exact key first then the longest
     matching family prefix (``cards_ou_o25`` -> ``cards``, ``cor_t_o95`` ->
@@ -1041,15 +1072,13 @@ def _market_status(market_id: str | None) -> str:
         blk = {}
     st = _status_from(blk, market_id)
     if st is not None:
+        # A live family key only admits concrete ids in the explicit list or an
+        # admitted prefix; an unknown suffix (``cards_unknown``) stays shadow.
+        if st == "live" and not _is_allowed_id(market_id):
+            return "shadow"
         return st
-    if market_id in _allowed_ids():
+    if _is_allowed_id(market_id):
         return "live"
-    try:
-        if market_id and any(market_id.startswith(p)
-                             for p in (METHOD_PARAMS.get("allowed_markets") or {}).get("corner_prefixes") or ()):
-            return "live"
-    except (AttributeError, TypeError):
-        pass
     # Fail closed: an id the contract does not know can never enter a real slip.
     return "shadow"
 
@@ -1080,10 +1109,12 @@ def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict
     """Market rows for one fixture in canonical order (spec §4.8 / §13.1).
     ``slip_rows`` (§18, normative) appends the slip-only rows (``slip_only=True``).
 
-    §23 (2026-10-15.1): the live branch (``seven`` on, ``reference`` off)
-    builds the goal rows then keeps only ``allowed_markets.ids`` in canonical
-    order; it never appends ``CORNERS_ROW``, AH rungs or ``_RESTRICTED_ROWS``.
-    The reference branch is unchanged."""
+    §23 (2026-10-15.1, owner activation 2026-10-21): the live branch
+    (``seven`` on, ``reference`` off) builds the goal rows, the AH ladder rungs
+    and the formerly restricted/WS9 rows, then keeps the allowed ids and any
+    still-shadow rows in canonical order. It never appends ``CORNERS_ROW``
+    (corner families are built by ``corners_slip``). The reference branch is
+    unchanged."""
     def row(t, restricted=False):
         mid, cat, side, cls, src, fn, gb = t
         return dict(id=mid, cat=cat, side=side, cls=cls, src=src, fn=fn, gb=None if reference else gb,
@@ -1100,14 +1131,39 @@ def universe(ev: dict, *, reference: bool, slip_rows: bool = False) -> list[dict
                              restricted=False, rung=ladder_rung(ladder, k)))
         return rows
     if _seven_live(reference):
-        rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1 draws out (no-op: draws not allowed)
+        rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1 draws out
         rows += [row(t) for t in _EXTRA_ROWS] + [row(t) for t in _NORM_ROWS]
-        rows += [row(t) for t in _WS9_SHADOW_ROWS]
+        keys = ladder_keys(ladder)
+        lo, hi = _LADDER["min"], _LADDER["max"]
+        for v, k in keys:
+            if lo <= v <= hi:
+                mid = f"ah_h_{k}"
+                rows.append(dict(id=mid, cat="Asian Handicap", side=f"Home ({fmt_hcp(v)})", cls="R",
+                                 src=("ahLadder", k, "home", "away"), gb=None,
+                                 restricted=not market_is_live(mid), rung=ladder[k],
+                                 fn=(lambda h: lambda g, F, S: ah_wq(g, "home", h))(v)))
+        for v, k in sorted(keys, key=lambda vk: -vk[0]):
+            if lo <= -v <= hi:
+                mid = f"ah_a_{k}"
+                rows.append(dict(id=mid, cat="Asian Handicap", side=f"Away ({fmt_hcp(-v)})", cls="R",
+                                 src=("ahLadder", k, "away", "home"), gb=None,
+                                 restricted=not market_is_live(mid), rung=ladder[k],
+                                 fn=(lambda h: lambda g, F, S: ah_wq(g, "away", h))(-v + 0.0)))
+        rows += [row(t, restricted=not market_is_live(t[0])) for t in _WS9_SHADOW_ROWS]
+        rows += [row(t, restricted=not market_is_live(t[0])) for t in _RESTRICTED_ROWS]
+        # Deduplicate ids (ou_u15 / ou_u25 / btts_no appear in both the WS9 and
+        # restricted tables); the first occurrence keeps canonical order.
+        seen: set[str] = set()
+        deduped = []
+        for r in rows:
+            if r["id"] in seen:
+                continue
+            seen.add(r["id"])
+            deduped.append(r)
+        rows = deduped
         allowed = _allowed_ids()
-        shadow = _shadow_ids()
-        if allowed or shadow:
-            keep = set(allowed) | set(shadow)
-            rows = [r for r in rows if r["id"] in keep]
+        if allowed or _allowed_prefixes():
+            rows = [r for r in rows if _is_allowed_id(r["id"]) or market_track(r["id"]) == "shadow"]
         return rows
     rows = [r for r in rows if r["id"] not in ("x12_d", "sh_d")]  # WP1: Draws out, normatively
     rows += [row(t) for t in _EXTRA_ROWS] + [row(CORNERS_ROW)] + [row(t) for t in _NORM_ROWS]

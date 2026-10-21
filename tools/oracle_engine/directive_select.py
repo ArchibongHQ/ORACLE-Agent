@@ -428,14 +428,20 @@ def _is_corner_id(market_id: str | None) -> bool:
 
 
 def _is_allowed_id(market_id: str | None) -> bool:
-    return bool(market_id) and market_id in set(_AM.get("ids", ()))
+    """True for an explicit ``allowed_markets.ids`` entry or an admitted
+    dynamic prefix (AH ladder rungs, count markets, team unders, etc.)."""
+    if not market_id:
+        return False
+    if market_id in set(_AM.get("ids", ())):
+        return True
+    return any(market_id.startswith(p) for p in (_AM.get("prefixes") or ()) if p)
 
 
 def is_eligible(c: dict, rec: dict | None) -> bool:
     """§23 (2026-10-15.1, §7.1) the single eligible-leg definition for the
     board and every slip. ALL must hold:
 
-    1. market_id in allowed_markets.ids or a corner prefix;
+    1. market_id in allowed_markets.ids, an allowed prefix, or a corner prefix;
     2. odds > 1.0, fair > 0 (kickoff is gated once at the record level);
     3. floor_ok (the A2 pick-time floor);
     4. |g| <= veto_abs_gap, g >= edge_min, p_vote >= p_min (g = edge_vote);
@@ -539,9 +545,9 @@ def _corner_as_candidate(rec: dict, cc: dict, eligible: bool = True, cls: str = 
     verdict (fixture corners-eligible + qualifies); the game-state flag rides
     along for is_eligible item 6.
 
-    §23.13 (WS9-C): the same mapper carries the count-market shadow
-    candidates, which pass ``cls="N"`` and their own ``track`` (always
-    ``"shadow"``) through untouched.
+    §23.13 (WS9-C): the same mapper carries the count-market candidates,
+    which pass ``cls="N"`` and their own ``track`` (from the contract's
+    longest-prefix status) through untouched.
     """
     g = cc.get("g", (cc.get("p_vote") or 0) - (cc.get("fair") or 0))
     p_val = cc.get("p", cc.get("p_vote"))
@@ -1307,6 +1313,8 @@ def _cand_record(c: dict) -> dict:
                    r_m=SS.reliability(c.get("market_id")), group_n=dict(c.get("group_n") or {}))
     if "w" in c:                                # §17.1: p / edge above are the VALUE probability p_val
         out.update(p_vote=c["p_vote"], edge_vote=c["edge_vote"], w=c["w"], shrink_class=c["shrink_class"])
+    elif c.get("cls") == "N":                   # §23.13 count candidates: no shrink w, but the
+        out.update(p_vote=c.get("p_vote"), edge_vote=c.get("edge_vote"))  # pick gates still read the vote
     if "dc12_screen" in c:                      # §18.5
         out["dc12_screen"] = c["dc12_screen"]
     if "selection" in c:                        # §23.14 (WS10) pick stamp
@@ -1529,6 +1537,13 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         rec = dict(method_version=METHOD_VERSION, eventId=str(ev.get("eventId")), home=ev.get("home"),
                    away=ev.get("away"), league=ev.get("league"), leagueId=ev.get("leagueId"),
                    kickoff_utc=ev.get("kickoff_utc"), labels=labels_for(ev, cfg, tier_b),
+                   # [2026-10-21] XG_BACKED ("xG backed") reads this: does the
+                   # fixture carry an xG pair at all (any tier)? The raw event is
+                   # the only place that knows — the families table drops the
+                   # proxy tiers by design (fam_xg wants REAL xG).
+                   xg_present=SF.xg_pair_present(ev),
+                   xg_src=("/".join(str(((ev.get("xg") or {}).get(s) or {}).get("src") or "")
+                                    for s in ("home", "away")).strip("/") or None),
                    status="NO_BET", mu_league=float(mu), gmu=gmu, fh_share=None, calibration=None,
                    families={}, dq=None, pick=None, no_bet=None, candidates=[])
         if not cfg["reference"]:
@@ -1792,11 +1807,11 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                 rec["_cands"].append(m)
 
     if seven:
-        # §23.13 (WS9-C): the count-market shadow pool — corner extras
-        # (Unders, handicap, corners 1X2, 1H corners) and the match specials.
-        # Every one carries track="shadow" and stake 0; the contract's
-        # longest-prefix market status keeps them out of is_eligible and out
-        # of every real slip (WS9-F).
+        # §23.13 (WS9-C, owner activation 2026-10-21): the count-market pool —
+        # corner extras (Unders, handicap, corners 1X2, 1H corners) and the
+        # match specials. Each candidate's track comes from the contract's
+        # longest-prefix market status; live families are eligible, any
+        # still-shadow family stays out of real slips (WS9-F).
         for rec, ev, fams in pre:
             blk = _COUNTS.score_counts(ev, cfg["devig"], (recal or {}).get("C"),
                                        shrink["C"]["w_used"] if shrink else None,
@@ -2055,6 +2070,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
     if seven:                                    # §23 (§7.6 step 10 output)
         out["seven"] = True
         out["allowed_markets"] = {"ids": list(_AM.get("ids", ())),
+                                  "prefixes": list(_AM.get("prefixes", ())),
                                   "corner_prefixes": list(_AM.get("corner_prefixes", ()))}
         out["analyst"] = analyst_out
         out["board"] = board

@@ -60,11 +60,10 @@ def test_every_scorer_row_matches_its_contract_status():
         assert status in ("live", "shadow"), (mid, key, status)
         assert bool(MS.market_is_live(mid)) == (status == "live"), (mid, key, status)
         assert MS.market_track(mid) == status, (mid, key, status)
-    # every row in the WS9 list is a NEW shadow market (a promotion PR moves
-    # it to live by editing the contract, at which point the list moves too).
-    for mid in _ids(MS._WS9_SHADOW_ROWS):
-        assert contract[_family(mid)]["status"] == "shadow", mid
-        assert not MS.market_is_live(mid), mid
+    # owner activation 2026-10-21: every built WS9/restricted row is live.
+    for mid in _ids(MS._WS9_SHADOW_ROWS) + _ids(MS._RESTRICTED_ROWS):
+        assert contract[_family(mid)]["status"] == "live", mid
+        assert MS.market_is_live(mid), mid
 
 
 def test_every_contract_family_is_reachable():
@@ -85,12 +84,11 @@ def test_every_contract_family_is_reachable():
     assert not missing, f"contract markets with no scorer/count row: {missing}"
 
 
-def test_count_families_are_declared_shadow_today():
+def test_count_families_are_declared():
     contract = _contract()
     for fam in COUNT_FAMILIES:
         assert fam in contract, fam
-        # A promotion PR flips these to live; until then they are shadow.
-        assert contract[fam]["status"] in ("shadow", "live"), fam
+        assert contract[fam]["status"] == "live", fam
         assert "slip_eligible" in contract[fam] or contract[fam]["status"] == "live", fam
 
 
@@ -123,14 +121,16 @@ def test_verifier_agrees_on_every_status():
         assert not S7.market_is_live(METHOD_PARAMS, mid), mid
 
 
-def test_ladder_restricted_and_x_or_over_no_ids_resolve_to_shadow():
-    """[2026-10-18 audit] AH rungs, restricted Unders and 'X or Over - No' had no contract
-    key; `orh25_no` / `ora25_no` even prefix-resolved to the LIVE `orh25` / `ora25`."""
+def test_ladder_restricted_and_x_or_over_no_ids_are_live_after_activation():
+    """Owner activation 2026-10-21: the AH rungs, restricted Unders,
+    'X or Over - No' rows and the count 1X2 families now resolve to live
+    contract families."""
     for mid in ("ah_h_-0.5", "ah_a_1", "ou_u2", "ou_u3", "tth_u15", "tta_u05",
-                "orh25_no", "ora25_no", "ord25_no", "shdc_12", "tth_o35", "offsides_1x2_h"):
-        assert MS.market_track(mid) == "shadow" and not MS.market_is_live(mid), mid
-        assert not S7.market_is_live(METHOD_PARAMS, mid), mid
-    # exact keys still beat the shorter shadow prefixes
+                "orh25_no", "ora25_no", "ord25_no", "shdc_12", "tth_o35",
+                "offsides_1x2_h", "cards_1x2_a", "fouls_1x2_h"):
+        assert MS.market_track(mid) == "live" and MS.market_is_live(mid), mid
+        assert S7.market_is_live(METHOD_PARAMS, mid), mid
+    # exact keys still beat the shorter live prefixes
     assert MS.market_is_live("ou_u35") and MS.market_family("ou_u25") == "ou_u25"
     assert MS.market_family("cards_1x2_a") == "cards_1x2" and MS.market_family("cards_ou_o35") == "cards"
 

@@ -169,7 +169,13 @@ _AM = METHOD_PARAMS["allowed_markets"]
 
 
 def _allowed(mid):
-    return mid in _AM["ids"] or any(mid.startswith(p) for p in _AM["corner_prefixes"])
+    if not mid:
+        return False
+    if mid in _AM["ids"]:
+        return True
+    if any(mid.startswith(p) for p in (_AM.get("prefixes") or ()) if p):
+        return True
+    return any(mid.startswith(p) for p in (_AM.get("corner_prefixes") or ()) if p)
 
 
 def test_normative_smoke(norm_run):
@@ -183,7 +189,7 @@ def test_normative_smoke(norm_run):
         pk = r["pick"]
         assert _allowed(pk["market_id"]), pk["market_id"]              # §23.1 allowed universe only
         assert not D.is_restricted(pk["cat"], pk["side"]) or _allowed(pk["market_id"]), pk["type_key"]
-        assert not pk["restricted"] and pk["cat"] != "Asian Handicap"
+        assert not pk["restricted"]                                    # AH rungs are live after 2026-10-21
         assert pk["pivot"] is None                                     # no Under -> AH pivot live (plan B1)
         # §16.3: tiers are counted on evidence groups, not families
         g, a = len(pk["green_groups"]), len(pk["groups"])
@@ -229,18 +235,24 @@ def test_normative_smoke(norm_run):
     print(f"normative: {res['census']}; board={len(top39)} slips={ {k: len(v) for k, v in res['slips'].items()} }")
 
 
-def test_normative_restricted_is_scored_never_shipped(norm_run):
-    # [2026-10-15.1 plan B1 / §23.3] the restricted rows (Under 1.5-3, BTTS-No, "X or Over - No") and the AH
-    # rungs are NOT in the live universe at all: nothing is scored, so nothing can ship. (They are still
-    # scored-never-shipped in the reference profile, locked by the reference cases above.)
+def test_normative_activated_rows_are_live_and_shippable(norm_run):
+    # Owner activation 2026-10-21: the formerly restricted rows (Under 1.5-3,
+    # BTTS-No, "X or Over - No") and the AH rungs are in the live universe.
+    # Shadow is now reserved for the five unbuilt count 1X2 families.
     cands = [c for r in norm_run["records"] for c in r["candidates"]]
     live = [c for c in cands if c.get("track") != "shadow"]
     shadow = [c for c in cands if c.get("track") == "shadow"]
+    unbuilt = {"cards_1x2", "offsides_1x2", "fouls_1x2", "shots_1x2", "sot_1x2"}
     assert live and all(_allowed(c["market_id"]) for c in live)
-    assert shadow and all(not MS.market_is_live(c["market_id"]) for c in shadow)   # §23.13
+    assert all(not MS.market_is_live(c["market_id"]) for c in shadow)
+    assert all(MS.market_family(c["market_id"]) in unbuilt for c in shadow)
     assert not any(c.get("restricted") for c in live)
-    assert not any(c["cat"] == "Asian Handicap" for c in live)
-    assert not any(re.match(r"^Under (1\.5|2|2\.5|3)$", c["side"]) for c in live if c["cat"] == "Over/Under")
+    # The live universe now contains the AH rungs and the formerly restricted rows.
+    universe = MS.universe({"odds": {"ahLadder": {"1": {"home": "2.0", "away": "1.8"}},
+                                     "allMarkets": []}}, reference=False)
+    uids = {r["id"] for r in universe}
+    assert {"ah_h_1", "ah_a_1", "ou_u15", "ou_u25", "ou_u2", "ou_u3",
+            "btts_no", "orh25_no", "ora25_no", "ord25_no"} <= uids
     shipped = [leg for legs in norm_run["slips"].values() for leg in legs] + [r["pick"] for r in norm_run["records"]
                                                                               if r["pick"]]
     assert shipped and all(_allowed(x["market_id"]) and not x.get("restricted") for x in shipped)

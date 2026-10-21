@@ -1,13 +1,14 @@
-"""§23.13 (2026-10-18.1, PR D WS9-C) count-market shadow pricers.
+"""§23.13 (2026-10-18.1, PR D WS9-C; owner activation 2026-10-21) count pricers.
 
 Plain English: corner extras (total and team corner Unders, corner handicap,
 corners 1X2, 1H corners) and the match specials (bookings, offsides, fouls,
 shots, shots on target, booking points) are COUNTS, not scorelines, so the
 Dixon-Coles goal grid cannot price them. Each side gets a Poisson-style rate
 (``lambda``) shrunk toward the league mean, and the count distribution around
-that rate is negative-binomial (see ``specials.py``). Every one of these is a
-SHADOW market: priced, screened, logged and settled from day one with
-``track="shadow"`` and stake 0, and it never enters a real slip (WS9-F).
+that rate is negative-binomial (see ``specials.py``). Each candidate's
+``track`` comes from the contract's longest-prefix market status; the owner
+activated the mapped/built families on 2026-10-21, so they now enter the live
+pool (a family flipped back to shadow still cannot join a real slip, WS9-F).
 
 Votes: the corner extras reuse the corner groups and the same per-group
 Over/Under votes as the live corner Overs (``corners_slip.corner_groups``);
@@ -41,7 +42,9 @@ _P = METHOD_PARAMS
 _CS = _P["corners"]["slip"]
 _FL, _G = _P["flags"], _P["gates"]
 
-TRACK = "shadow"
+#: Legacy module default. Candidate track is now stamped per market from
+#: ``market_scorer.market_track`` (live after the 2026-10-21 activation).
+TRACK = "live"
 #: The specials vote groups (§23.13): the season per-team averages and the
 #: last-10 per-match averages from ``match_details``.
 GROUPS = ("Season", "Recent5")
@@ -414,8 +417,9 @@ def _assemble(mid: str, name: str, spec: str, sel: str, odds: float, fair: float
              odds=odds, fair=fair, fair_prop=fair_prop, p_raw=p_raw, p_vote=p_vote, p=p_val,
              g=p_vote - fair, ev=_push_aware_ev(p_val, push, odds), per_group=per, groups=groups,
              green_groups=green, opposing_groups=[g for g in per if groups[g] == "opposing"],
-             group_share=len(green) / len(per), push=push, cls="N", recal_class="N", track=TRACK,
-             floor_ok=True, sop_ok=True, sop_reasons=[], sop_detail={"note": "shadow-count"},
+             group_share=len(green) / len(per), push=push, cls="N", recal_class="N",
+             track=MS.market_track(mid),
+             floor_ok=True, sop_ok=True, sop_reasons=[], sop_detail={"note": "count-market"},
              direction_ok=True, analyst=None, game_state_ok=True, line=line, spec=spec)
     cb = _benter_c(p_val, fair, benter)
     c.update(c=cb, ev_gate=(cb if cb is not None else p_val) * odds - 1,

@@ -18,6 +18,7 @@ import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -48,6 +49,11 @@ from .core import (  # noqa: E402  [2026-10-02 E5 / P4-T1] the shared core
     devig_shin,
     margin_of,
 )
+# [2026-10-22 P1] The single admission policy, plus the one registry of legacy
+# gate derogations that selection.py owns. Read-only here: nothing below changes
+# a gate value, it only stops this module declaring a second copy of one.
+from . import evidence_engine as _shipped_policy  # noqa: E402
+from .selection import LEGACY_DEROGATIONS as _SELECTION_DEROGATIONS  # noqa: E402
 
 # [P1 §1.4 bug 8] `oracle_indep_model.devig` (legacy multiplicative) and
 # `model.Grid` are NO LONGER used on any production path — de-vigging goes
@@ -62,13 +68,80 @@ OUT_DIR = ROOT / ".tmp" / "oracle_engine"
 SIDECAR = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
 
 # --- tunables (v4.1 hardened 2026-09-30 after 21W/15L, ROI -19.2%) --------
+#
+# [2026-10-22 P1] ONE POLICY, ENUMERATED DEROGATIONS. The full rationale is the
+# block at the top of ``selection.py``; the short version: the shipped admission
+# policy is ``evidence_engine.admission()`` and the gates below must be
+# recognisable as *derogations from it*, not as a rival policy. Every gate gets
+# one registry entry recording the policy value it departs from (``shipped``;
+# ``None`` = the shipped policy has no such gate) and why. ``test_selection_gates.py``
+# pins the set closed and re-checks each entry, so a new divergent gate -- or a
+# policy change nobody propagated -- fails the build.
+#
+# ASYMMETRY, deliberate: ``selection.py`` DERIVES its constants from its
+# registry, this module ANNOTATES bare literals with one. Three of these must
+# stay literals on this exact line shape because ``tools/test_shared_tunables.py``
+# regexes the SOURCE TEXT for them (``MAX_PICKS\s*=\s*(\d+)`` == "39",
+# ``MAX_PER_FIXTURE\s*=\s*(\d+)`` == "1", ``MIN_PROB\s*=\s*([\d.]+)`` == "0.55").
+# That file is outside this change's ownership, so the registry records the
+# relation and the test asserts it instead of forcing a derivation.
+SHIPPED_POLICY: dict[str, Any] = _shipped_policy.DEFAULT_PARAMS
+
+LEGACY_DEROGATIONS: dict[str, dict[str, Any]] = {
+    "max_picks": {
+        "const": "MAX_PICKS", "shipped": int(SHIPPED_POLICY["maxBoard"]),
+        "why": "POLICY-EQUAL (39) -- a CEILING, never a quota. Literal only "
+               "because of the text pin above.",
+    },
+    "max_per_fixture": {
+        "const": "MAX_PER_FIXTURE", "shipped": 1,
+        "why": "POLICY-EQUAL, and correct for the BOARD as well as for a slip: "
+               "``evidence_engine.select()`` builds its value board with "
+               "``_one_per_fixture(...)``, so one row per fixture is the shipped "
+               "board rule too. Only the ANALYSIS row set (``select()``'s "
+               "``admitted`` / ``bookable``) may hold several rows per fixture. "
+               "NOT changed by this consolidation -- see "
+               "``test_max_per_fixture_is_one_for_the_board_too``.",
+    },
+    "max_per_league": {
+        "const": "MAX_PER_LEAGUE", "shipped": int(SHIPPED_POLICY["maxPerLeague"]),
+        "why": "v4.1 league-family exposure cap; the shipped board caps at 10",
+    },
+    "min_market_depth": {
+        "const": "MIN_MARKET_DEPTH", "shipped": None,
+        "why": "the shipped policy has NO market-depth gate at all -- it never "
+               "excludes a fixture for quoting few markets",
+    },
+    "min_edge": {
+        "const": "MIN_EDGE", "shipped": float(SHIPPED_POLICY["minEdge"]),
+        "why": "the shipped policy asks only for a positive edge (minEdge = 0.0)",
+    },
+    "min_ev": {
+        "const": "MIN_EV", "shipped": float(SHIPPED_POLICY["minEv"]),
+        "why": "the shipped policy asks only for a positive EV (minEv = 0.0)",
+    },
+    "max_divergence": {
+        "const": "MAX_DIVERGENCE", "shipped": None,
+        "why": "the shipped policy has no |p-fair| ceiling. Shares the one "
+               "declaration with selection.py's value gate (below), because both "
+               "trace to post-mortem G1; here it is a score PENALTY, never a veto",
+    },
+    "min_prob": {
+        "const": "MIN_PROB", "shipped": float(SHIPPED_POLICY["minP"]),
+        "why": "avoid coin-flips (pre-shrink floor); the shipped policy admits "
+               "from 50%. Literal only because of the text pin above.",
+    },
+}
+
 MAX_PICKS = 39
 MAX_PER_FIXTURE = 1            # v4.1: was 2; 1/fixture killed correlated doubles
 MAX_PER_LEAGUE = 8             # v4.1: new league-family exposure cap
 MIN_MARKET_DEPTH = 60          # scraped markets quoted for the fixture
 MIN_EDGE = 0.020               # model minus de-vigged market, in probability points
 MIN_EV = 0.020                 # expected value per unit stake (pre-shrink floor)
-MAX_DIVERGENCE = 0.15          # post-mortem G1
+# De-duplicated: the 15pp "post-mortem G1" divergence rule is declared once, in
+# selection.py, and read here. Pinned by test_selection_gates.py.
+MAX_DIVERGENCE = _SELECTION_DEROGATIONS["value_max_divergence_pp"]["value"]
 MIN_PROB = 0.55                # avoid coin-flips (pre-shrink floor)
 MIN_SUPPORTS = 5               # v4.1: was 4; Tier A needs >=5 (>=6 if affected)
 MIN_AGREEMENT = 0.55           # supports / applicable signals

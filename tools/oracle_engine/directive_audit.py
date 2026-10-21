@@ -110,7 +110,12 @@ def _fair_from_feed(ev: dict, row: dict, method: str, devig: str = "proportional
         g = MS.market_book(ev).get((gname, gspec)) or {}
         return _devig([g[gsel], g[gpartner]], 0, devig) if g.get(gsel) and g.get(gpartner) else None
     book = MS.market_book(ev)
-    m = book.get((name, spec)) or {}
+    key = (name, spec)
+    if key not in book:
+        alias = getattr(MS, "_BOOK_ALIASES", {}).get(key)
+        if alias:
+            key = (alias, spec)
+    m = book.get(key) or {}
     if not m.get(sel):
         return None
     if method == "dc_from_1x2":
@@ -478,7 +483,8 @@ def _ev_fails(pk: dict, benter: dict) -> bool:
 
 
 def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "proportional",
-               benter: dict | None = None, ban_draws: bool = True, now: Any = None) -> list[str]:
+               benter: dict | None = None, ban_draws: bool = True, now: Any = None,
+               restricted: bool = True) -> list[str]:
     """Names of the failed checks for one pick (empty list = clean). ONE_PER_FIXTURE is cross-pick.
 
     ``devig`` is the profile's de-vig (``shin`` normative); ``benter`` the slate's
@@ -486,10 +492,35 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
     ``ban_draws`` is the WP1 §8.1 draw ban (``x12_d`` / ``sh_d`` never ship as single
     picks); ``audit_method`` sets it from the profile (off for reference, whose frozen
     2026-10-09 behaviour ships draws). ``now`` is the slate timestamp for the DC12 C8
-    H2H window (None -> H2H half missing; recent alone decides, na only when both missing)."""
-    if ev is None or pk["market_id"] not in rows:
+    H2H window (None -> H2H half missing; recent alone decides, na only when both missing).
+    ``restricted`` applies the frozen reference-profile restriction list; the activated
+    normative universe (2026-10-21) no longer uses it."""
+    if ev is None:
         return ["ODDS"]                                   # cannot trace the pick to the sidecar
-    row, fails = rows[pk["market_id"]], []
+    row = rows.get(pk["market_id"])
+    method = pk.get("fair_method")
+    if row is None:
+        # Count markets (cards / points / corners 1X2 / ...) are built by
+        # count_slip.py, not by the universe row table. Trace them to the
+        # sidecar book directly; the count book is always two- or three-way.
+        if pk.get("cls") != "N" or not pk.get("market_name"):
+            return ["ODDS"]
+        book = MS.market_book(ev).get((pk["market_name"], str(pk.get("specifier") or ""))) or {}
+        if not book or not book.get(pk.get("selection_desc")):
+            return ["ODDS"]
+        if len(book) == 3:
+            method, partner = "three_way", None
+        elif len(book) == 2:
+            others = [k for k in book if k != pk["selection_desc"]]
+            if len(others) != 1:
+                return ["ODDS"]
+            method, partner = "two_way", others[0]
+        else:
+            return ["ODDS"]
+        row = dict(id=pk["market_id"], cat=pk.get("cat"), side=pk.get("side"), cls=pk.get("cls"),
+                   src=(pk["market_name"], str(pk.get("specifier") or ""), pk["selection_desc"], partner),
+                   gb=None, restricted=False)
+    fails = []
     bound = _bound_price(ev, pk, row)
     if bound is None or abs(bound - pk["odds"]) > TOL or abs(pk["book_as"]["odds"] - pk["odds"]) > TOL:
         fails.append("ODDS")
@@ -498,8 +529,8 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
     if ban_draws and (pk["market_id"] in BANNED_SINGLE_IDS
                       or (pk.get("cat") == "1X2" and pk.get("side") == "Draw")):
         fails.append("BANNED")                            # WP1 §8.1: draws never ship as single picks
-    fair = _fair_from_feed(ev, row, pk["fair_method"], devig)
-    prop_method = "sum2" if pk["fair_method"] == "dc_from_1x2" else pk["fair_method"]
+    fair = _fair_from_feed(ev, row, method, devig)
+    prop_method = "sum2" if method == "dc_from_1x2" else method
     prop = _fair_from_feed(ev, row, prop_method, "proportional") if pk.get("fair_prop") is not None else None
     if (fair is None or abs(fair - pk["fair"]) > TOL
             or (pk.get("fair_prop") is not None and (prop is None or abs(prop - pk["fair_prop"]) > TOL))):
@@ -514,7 +545,15 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
     if abs(pk.get("p_vote", pk["p"]) - pk["fair"]) > _G["veto_abs_gap"]:     # §17.1 veto on p_vote
         fails.append("VETO")
     per = pk["per_family"]
-    app, green, opp, groups = _group_votes(per, pk["fair"])
+    if pk.get("cls") == "N" and "groups" in pk:
+        # Count candidates carry group votes keyed by group name (SeasonTable,
+        # Recent5, ...), not family votes; re-derive the votes directly.
+        app = list(per)
+        green = [k for k in app if per[k]["p_debiased"] >= pk["fair"] + _FL["green_margin"]]
+        opp = [k for k in app if per[k]["p_debiased"] <= pk["fair"] - _FL["oppose_margin"]]
+        groups = {k: ("opposing" if k in opp else "green" if k in green else "neutral") for k in app}
+    else:
+        app, green, opp, groups = _group_votes(per, pk["fair"])
     draw_ok = True
     if "groups" in pk and pk.get("dc12_screen") is not None:   # §18.5 Draw group (DC12 only)
         dv = _dc12_draw_vote(pk, ev, devig)
@@ -552,8 +591,8 @@ def check_pick(pk: dict, ev: dict | None, rows: dict[str, dict], devig: str = "p
                 fails.append(f"DC12_{k}")
         except Exception:
             pass
-    if (pk.get("side") or "") not in ("Under 3.5", "Under 4.5") and any(
-            c.search(pk["cat"] or "") and s.search(pk["side"] or "") for c, s in _RESTRICTED):
+    if (restricted and (pk.get("side") or "") not in ("Under 3.5", "Under 4.5") and any(
+            c.search(pk["cat"] or "") and s.search(pk["side"] or "") for c, s in _RESTRICTED)):
         # WP1 §8.1: an Under 3.5 / Under 4.5 side is shippable wherever offered (§4.8 rows
         # 34–35), even though the params Under pattern still matches "Under 3.5". (Independent
         # re-derivation per D20: this mirrors the verifier's WP1_SHIPPABLE_UNDER_SIDES.)
@@ -770,7 +809,8 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
                 fails.append("EV")
         else:
             fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter,
-                               ban_draws=profile != "reference", now=now)
+                               ban_draws=profile != "reference", restricted=(profile == "reference"),
+                               now=now)
         from .directive_select import _entity_mismatch   # noqa: PLC0415 - avoid an import cycle at load
         if (result.get("seven") and (P.get("data_hygiene") or {}).get("block_entity_mismatch")
                 and ev is not None and _entity_mismatch(ev)):

@@ -54,6 +54,7 @@ DESCRIPTIONS = {
     "DEFENCE": "Defence: clean sheet / win-to-nil / which-team-to-score / shippable Unders / team Unders / BTTS-No legs only, no conflicting Over leg from the same fixture; one leg per fixture, maximum 15, never padded",
     "RESULTS": "Results: 1X2 Home/Away, DNB, DC (and DC12 via its screen), AH rungs only, plus the game-state check; one leg per fixture, maximum 12, never padded",
     "SPECIALS": "Specials: corner extras, cards, bookings, offsides, fouls, shots, SOT legs only with specialsRecent.n >= 5 both sides; at most 2 legs per fixture, maximum 15, never padded",
+    "XG_BACKED": "xG backed: any eligible leg from a fixture that carries an xG pair (both sides, any tier — understat / fotmob / gismo proxy / Google-AI fallback); maximum 39, never padded, shown but not booked (the card's four codes stay as they are)",
 }
 
 #: §23.13 (WS9-G) themed-slip membership by market-id prefix / exact id.
@@ -102,6 +103,8 @@ def _market_status(market_id: str | None) -> str:
     if st is not None:
         return st
     if market_id in set((_AM.get("ids") or ())):
+        return "live"
+    if market_id and any(market_id.startswith(p) for p in (_AM.get("prefixes") or ()) if p):
         return "live"
     if market_id and any(market_id.startswith(p) for p in (_AM.get("corner_prefixes") or ())):
         return "live"
@@ -395,6 +398,30 @@ def _is_cup(rec: dict) -> bool:
     return bool(lab.get("cup")) or MS.is_cup_fixture((rec or {}).get("league"))
 
 
+def xg_backed(rec: dict) -> bool:
+    """True when this FIXTURE carries an xG pair (both sides, any tier).
+
+    [2026-10-21 owner ruling: "add one more slip ... made up of only fixture with
+    xG data present"] The record's own ``xg_present`` flag is the answer: it is
+    set at record build time from the fixture's raw ``xg`` object
+    (``source_families.xg_pair_present``) and therefore counts every tier the
+    acquisition actually produced — understat, fotmob, the gismo proxy and the
+    Google-AI fallback. A fixture with only ONE side, or with no xG at all, stays
+    off the slip.
+
+    Older slates (written before this flag existed) fall back to the real-xG
+    family, which is stricter but never wrong: ``families[SF.XG].applicable`` is
+    True only when both sides carry real xG.
+    """
+    v = (rec or {}).get("xg_present")
+    if isinstance(v, bool):
+        return v
+    fam = ((rec or {}).get("families") or {}).get(SF.XG)
+    if not isinstance(fam, dict):
+        return False
+    return bool(fam.get("applicable"))
+
+
 def qualifies(kind: str, c: dict, rec: dict) -> bool:
     """§23.5 slip rule for one eligible candidate (``is_eligible`` first).
 
@@ -405,6 +432,8 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
     only (cup excluded only when goals.exclude_cup). CORNERS_OVER: corner
     prefixes. MORNING_KO: kickoff UTC in [start_utc, end_utc).
     EVENING_KO: kickoff UTC >= start_utc.
+    XG_BACKED: the fixture's real xG pair exists (``xg_backed``) — any eligible
+    market of that fixture, one leg per fixture.
     """
     from .directive_select import is_eligible  # noqa: PLC0415 - import cycle
     if not is_eligible(c, rec):
@@ -431,6 +460,9 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
         return True
     if kind == "TOP39":
         return True
+    if kind == "XG_BACKED":
+        # [2026-10-21] Owner: one more slip, only fixtures with xG data present.
+        return xg_backed(rec)
     if kind == "BTTS_GG":
         if mid != "btts_yes":
             return False

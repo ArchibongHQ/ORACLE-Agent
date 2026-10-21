@@ -35,17 +35,22 @@ DATE = "2026-10-09"
 
 AM = P["allowed_markets"]
 ALLOWED_IDS = list(AM["ids"])
+ALLOWED_PREFIXES = tuple(AM.get("prefixes") or ())
 CORNER_PREFIXES = tuple(AM["corner_prefixes"])
 GOAL_IDS = set(AM["goal_ids"])
 SEVEN = ["ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "MORNING_KO", "EVENING_KO",
-         "HALVES", "DEFENCE", "RESULTS", "SPECIALS"]
+         "HALVES", "DEFENCE", "RESULTS", "SPECIALS", "XG_BACKED"]
 #: the thirteen slips deleted by plan 1C + the reference five (reference profile only)
 OLD_KEYS = {"ELITE", "GOALS_RICH", "OVER15", "AH", "INSURANCE", "MORNING", "EVENING", "LONGSHOTS", "RANDOM",
             "GOALS_FAV", "DC12", "CORNERS", "BHU15_NO", "BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"}
 
 
 def _is_allowed_id(mid: str) -> bool:
-    return mid in set(ALLOWED_IDS) or mid.startswith(CORNER_PREFIXES)
+    if not mid:
+        return False
+    if mid in set(ALLOWED_IDS) or mid.startswith(CORNER_PREFIXES):
+        return True
+    return any(mid.startswith(p) for p in ALLOWED_PREFIXES if p)
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -126,7 +131,7 @@ def test_contract_seven_block_and_retired_keys_gone():
     assert P["slips"]["max_legs"]["ELITE_BANKERS"] == 15
     assert all(P["slips"]["max_legs"][k] == 39 for k in SEVEN[1:7])
     assert {k: P["slips"]["max_legs"][k] for k in SEVEN[7:]} == {
-        "HALVES": 15, "DEFENCE": 15, "RESULTS": 12, "SPECIALS": 15}
+        "HALVES": 15, "DEFENCE": 15, "RESULTS": 12, "SPECIALS": 15, "XG_BACKED": 39}
     assert P["slips"]["goals"]["exclude_cup"] is True            # B5: cup off goal slips
     assert P["slips"]["btts_gg"]["exclude_cup"] is False
     for k in ("odds_min", "odds_max", "odds_min_goalrich_over", "goalrich_low_floor", "banker_odds_min",
@@ -138,9 +143,13 @@ def test_contract_seven_block_and_retired_keys_gone():
     assert "line" not in P["corners"] and "odds_min" not in P["corners"]["slip"]
 
 
-def test_allowed_markets_is_the_seventeen_families():
-    assert ALLOWED_IDS == ["ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05",
-                           "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes"]
+def test_allowed_markets_are_the_activated_universe():
+    assert len(ALLOWED_IDS) == 81
+    assert {"ou_o15", "ou_o2", "ou_o25", "ou_o3", "ou_u35", "ou_u45", "tth_o05", "tta_o05",
+            "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes"} <= set(ALLOWED_IDS)
+    assert {"dc_12", "x12_h", "x12_a", "dnb_h", "ou_u2", "ou_u3", "tth_u05",
+            "orh25_no", "hsh_1h", "cs_1h_h"} <= set(ALLOWED_IDS)
+    assert {"ah_h_", "ah_a_", "cards_ou_", "points_ou_", "cor_1h_hcp"} <= set(ALLOWED_PREFIXES)
     assert CORNER_PREFIXES == ("cor_t_o", "cor_h_o", "cor_a_o")
     assert AM["pick_odds_floor_exclusive"] == {"ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25}
     assert "btts_yes" in ALLOWED_IDS and "btts_yes" not in GOAL_IDS
@@ -163,20 +172,21 @@ def test_reference_profile_keeps_its_odds_window_and_old_blocks():
 # ═════════════════════════════════════════════════════════════════════════════
 # 1. universe: allowed ids only (+ btts_yes + corner lines), no AH / restricted live
 # ═════════════════════════════════════════════════════════════════════════════
-def test_live_universe_is_allowed_ids_only_in_canonical_order():
+def test_live_universe_is_allowed_ids_plus_ah_in_canonical_order():
     rows = MS.universe({"odds": {"ahLadder": {"1": {"home": "2.0", "away": "1.8"}}, "allMarkets": []}},
                        reference=False)
     ids = [r["id"] for r in rows]
     live = [r for r in rows if MS.market_is_live(r["id"])]
     shadow = [r for r in rows if MS.market_track(r["id"]) == "shadow"]
-    assert set(r["id"] for r in live) == set(ALLOWED_IDS)     # the 14 live goal/BTTS rows
-    assert len(live) == 14 and shadow                      # §23.13: shadow rows priced beside them
+    assert set(r["id"] for r in live) == set(ALLOWED_IDS) | {"ah_h_1", "ah_a_1"}
+    assert len(live) == len(ALLOWED_IDS) + 2 and not shadow
     assert all(not r["restricted"] for r in rows if MS.market_is_live(r["id"]))
-    assert not any(r["cat"] == "Asian Handicap" for r in rows)
-    assert not any(i.startswith(("ah_", "cor75")) for i in ids)
+    assert any(r["cat"] == "Asian Handicap" for r in rows)
+    assert any(i.startswith("ah_") for i in ids) and not any(i.startswith("cor75") for i in ids)
     # canonical order = the engine's row order (the last tie-break): fixed and deterministic
     assert [r["id"] for r in live][:4] == ["ou_o15", "ou_o2", "ou_o25", "ou_o3"]
-    assert ids == [r["id"] for r in MS.universe({"odds": {"allMarkets": []}}, reference=False)]
+    plain = [r["id"] for r in MS.universe({"odds": {"allMarkets": []}}, reference=False)]
+    assert [i for i in ids if not i.startswith("ah_")] == plain
 
 
 def test_reference_universe_unchanged_and_still_full():
@@ -325,9 +335,15 @@ def test_eligibility_has_no_odds_window_either_way():
 def test_is_eligible_baseline_and_each_blocker():
     rec = _rec("e", [])
     assert D.is_eligible(_cand(), rec)
+    # Owner activation 2026-10-21: DNB, Over 3.5 and AH are live/eligible.
+    assert D.is_eligible(_cand("dnb_h"), rec)
+    assert D.is_eligible(_cand("ou_o35"), rec)
     blockers = {
-        "id not allowed": _cand("dnb_h"),
-        "over 3.5 not allowed": _cand("ou_o35"),
+        # [2026-10-21] cards_1x2 / offsides_1x2 went live, so the two old
+        # "not allowed" / "unbuilt count 1x2" blockers are gone; an id the contract
+        # does not carry and a price at 1.0 or below still block.
+        "id not allowed": _cand("nonsense_1"),
+        "odds <= 1.0": _cand(odds=1.0),
         "restricted": _cand(restricted=True),
         "not selectable": _cand(selectable=False),
         "edge < 0.03": _cand(p_vote=0.64, fair=0.62),
@@ -924,7 +940,10 @@ def test_build_seven_returns_exactly_the_seven_keys_and_none_of_the_old():
     assert list(meta) == SEVEN
     assert [meta[k]["label"] for k in SEVEN] == ["Elite / Bankers", "Top best 39", "BTTS/GG", "Goals", "Corners",
                                                  "Morning kickoffs", "Evening kickoffs",
-                                                 "Halves", "Defence", "Results", "Specials"]
+                                                 "Halves", "Defence", "Results", "Specials",
+                                                 # [2026-10-21] display-only "xG backed" slip
+                                                 # (owner ruling; never booked).
+                                                 "xG backed"]
     assert meta["ELITE_BANKERS"]["max_legs"] == 15 and meta["TOP39"]["max_legs"] == 39
     assert meta["CORNERS_OVER"]["n_legs"] == 0 and meta["CORNERS_OVER"]["total_odds"] is None   # empty is valid
 
@@ -1107,16 +1126,16 @@ def test_run_has_exactly_seven_slip_keys_and_the_seven_flag(run):
     assert run["allowed_markets"]["ids"] == ALLOWED_IDS
 
 
-def test_run_universe_is_allowed_only_no_ah_no_restricted_no_pivot(run):
+def test_run_universe_is_allowed_only_no_restricted_no_pivot(run):
     pairs = _cands(run)
     assert pairs, "the 10-09 sidecar must produce candidates"
     live = [c for _, c in pairs if c.get("track") != "shadow"]
     shadow = [c for _, c in pairs if c.get("track") == "shadow"]
     bad = {c["market_id"] for c in live if not _is_allowed_id(c["market_id"])}
     assert not bad, bad
-    assert live and shadow, "§23.13: live + shadow candidates coexist"
+    assert live, "the activated universe must produce live candidates"
     assert all(not MS.market_is_live(c["market_id"]) for c in shadow)
-    assert not [c for c in live if c.get("restricted") or c["cat"] == "Asian Handicap"]
+    assert not [c for c in live if c.get("restricted")]
     assert not [r for r in run["records"] if r.get("pick") and r["pick"].get("pivot")]
     reasons = {r["no_bet"]["reason"] for r in run["records"] if r.get("no_bet")}
     assert reasons <= {"BETTING_CLOSED", "INSUFFICIENT_DATA", "DATA_DISAGREEMENT", "NO_MARKET_PASSES",
