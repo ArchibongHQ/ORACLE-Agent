@@ -8,7 +8,7 @@ Run ORACLE's analysis engine against today's fixtures, produce a self-contained 
 The picks come from the green-flag-first method restricted to an allowed-market list (spec: `docs/method/ORACLE_METHOD.md` §23; numbers: `contract/method_params.json`). Only 17 market families are analysed and picked (Over 1.5, Asian Over 2, Over 2.5, Asian Over 3, Under 3.5, Under 4.5, Home/Away Over 0.5, Home/Away Over 1.5, Home/Away or Over 2.5, Both Halves Under 1.5 No, BTTS/GG, and total, home and away Corners Over). Plain English: every match is analysed, and each gets the allowed market that the most independent data sources back and that passes its own checklist, or a NO BET with a reason. There are no odds gates. Over 1.5, Home Over 0.5 and Away Over 0.5 are picked only when their analysed price is above 1.25. Zero picks is a valid day. Never add picks to reach a slip's maximum.
 
 Steps (run in order; each step's output is the next step's input):
-1. **Acquire the data** (09:30 WAT, job `acquire-daily`). Builds the day's sidecar: one JSON file with every match's odds and stats (`sportybet_sidecar_<date>.json`).
+1. **Acquire the data** (00:00 WAT, job `daily-run@00:00-WAT`). Builds the day's sidecar: one JSON file with every match's odds and stats (`sportybet_sidecar_<date>.json`). The same chain first refreshes the enrichments the analysis reads — the stats gap-fill (`tools/gapfill_daily.py`) and the FotMob live-xG prior (`acquire_daily.py --live-xg-refresh`) — then runs the scrape, the market-catalog diff, and the fixture report. The unified batch fires the moment the scrape lands (`onScrapeComplete`), so the analysis overlaps the rest of the chain. A 09:30 WAT heartbeat then confirms the night produced today's card and, only if it did not (machine off, daemon dead across midnight), re-runs the whole chain.
 2. **Run the engine.** `python -m tools.oracle_engine run --date <date> --sidecar <sidecar> --now <ISO time> --out <dir> --analyst off`. `--now` pins the clock; a match kicking off 25 minutes or less after it is not analysed. Output: `<dir>/method_<date>.json`.
 3. **Verify.** `python -m tools.oracle_verify --slate <dir>/method_<date>.json --sidecar <sidecar> --now <ISO time> --profile normative --out <dir>/verify_<date>.json`. The independent verifier re-derives every pick from the raw sidecar. The final line must read `ALL CHECKS PASS`.
 4. **Handle a verifier disagreement.** If at most 25% of picks disagree between the two engines, the disagreeing picks are dropped, the slips refilled, and an alert sent. If more than 25% disagree, the picks that pass the safety checks ship labelled `ENGINE_MISMATCH`, and an alert is sent.
@@ -75,10 +75,13 @@ Write today's fixtures to `.tmp/fixtures/today.txt`. Sources:
 - `tools/fetch_fixtures.py` (when implemented) → calls api-football or football-data.org
 
 ### 2. Run the batch
-**Scheduled (cron):** The worker runs the unified batch at **09:35 WAT** when `node dist/index.js`
-is running (see the control-flow table above for the full chain) — the main all-markets daily batch,
-then the goals discovery funnel over the full SportyBet pool, sequentially in the same job (merged
-2026-07-10; previously two adjacent cron slots at 09:35/09:40).
+**Scheduled (cron):** The worker runs the daily chain at **00:00 WAT**, the batch
+fallback at **00:05 WAT**, and the confirmation heartbeat at **09:30 WAT** when
+`node dist/index.js` is running (see the control-flow table above for the full
+chain) — the main all-markets daily batch, then the goals discovery funnel over
+the full SportyBet pool, sequentially in the same job (merged 2026-07-10;
+previously two adjacent cron slots at 09:35/09:40, and before 2026-10-21 the
+whole sequence started at 09:30).
 
 **Manual one-shot:**
 ```bash

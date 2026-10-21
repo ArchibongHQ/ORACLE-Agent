@@ -1,12 +1,74 @@
 # Kaggle Dataset Integration — ORACLE Workflow
 
-## On-disk status (verified 2026-09-30, v2-P5)
+## On-disk status (verified 2026-10-21, v2-P5 follow-up)
 
-`.tmp/kaggle/` exists but is EMPTY on this box — every dataset below is
-**missing** (never downloaded here; the Saturday 04:00 refresh has no local
-data to refresh). Nothing to delete from `tools/source_registry.json` (it is
-a field→source registry with no Kaggle entries). One source is **dead**
-(not missing — unbuildable by design, do not attempt):
+**FIXED 2026-10-21.** `.tmp/kaggle/` used to be EMPTY on this box: nothing in the
+repo ever downloaded a dataset, so the Saturday 04:00 refresh ran every tool over
+a missing tree, each tool exited 0, and the chain logged "9/9 ok" while
+`availability_features.csv` sat at its 2026-06-10 file (133 days) and
+`gapfill_daily.py` printed `skipped:Kaggle player-scores not downloaded`.
+
+The missing step is now `tools/kaggle_fetch.py`, wired as the FIRST step of
+`runWeeklyKaggleRefresh` (`apps/worker/src/dailyAcquisition.ts`):
+
+```bash
+python tools/kaggle_fetch.py --check            # report only; exit 1 when stale/missing
+python tools/kaggle_fetch.py                     # player-scores (the default)
+python tools/kaggle_fetch.py --datasets player-scores,xg-ppda
+```
+
+It downloads **only the files the tools read** (`kaggle datasets download -f`),
+extracts the zip itself (kaggle 2.2.1's `--unzip` fails its own size check on
+`game_lineups.csv`), writes `.oracle_fetch.json` as the freshness stamp (zip
+entries keep the dataset's own 2026-09-05 mtimes), and skips anything inside its
+9-day cadence window.
+
+Present on this box as of 2026-10-21: `.tmp/kaggle/player-scores/` (games.csv,
+game_lineups.csv, player_valuations.csv, clubs.csv) and `.tmp/kaggle/xg-ppda/`
+(understat_per_game.csv).
+
+**Weekly list (2026-10-21 owner decision):**
+`python tools/kaggle_fetch.py --datasets player-scores,xg-ppda,beat-the-bookie`
+— wired as the first step of `runWeeklyKaggleRefresh`
+(`apps/worker/src/dailyAcquisition.ts`). Two registry shapes:
+
+| key | shape | why |
+|---|---|---|
+| `player-scores`, `xg-ppda` | per-file (`-f`) | names published; dataset ≫ the files read |
+| `beat-the-bookie` | whole dataset (88 MB, no `-f`) | **no public file inventory** — the Kaggle view endpoint returns `"files": []`, so a guessed `-f` name would 404 every Saturday. Presence is proved by the consumer's own globs (`odds_series*.csv.gz`, `odds_series*matches.csv.gz`), and the entry is `optional` |
+
+`optional=True` means: a failed/absent download prints
+`WARNING: optional dataset … unavailable` and the chain step still exits 0,
+while `--check` prints `OPTIONAL-MISSING` so it stays visible. Rationale: line
+movement (`fetch_odds_timeseries.py` → GBM/research features) is not on the
+daily-board critical path, so a Kaggle hiccup there must not redden the chain and
+mask a real `player-scores` failure behind it. `player-scores`/`xg-ppda` remain
+required and still fail the step.
+
+### FotMob — deliberately NOT a Kaggle dataset
+
+There is no maintained Kaggle FotMob mirror. A Kaggle dataset search for
+`fotmob` / `fotmob xg` returns only one-off single-match scrapes (e.g. the 2024
+Euro or one Champions League final, a few KB each) — nothing that covers a
+fixture list, let alone the current season. Adding a slug would create a
+download with no consumer **and** a stale snapshot competing with the live feed.
+
+FotMob in ORACLE is a live scrape, and it runs in the nightly chain:
+
+```
+runDailyChain (apps/worker/src/index.ts, 00:00 WAT)
+  └─ runLiveXgRefresh()            apps/worker/src/liveXgRefresh.ts
+       └─ tools/acquire_daily.py --live-xg-refresh
+            ├─ tools/fetch_fotmob_xg.py → .tmp/xg/fotmob_xg.json
+            └─ tools/build_xg_table.py   (priority: Understat > FotMob > Sofascore > FBref)
+                 └─ .tmp/xg/team_xg_table.json → engine team-xG prior (analysis + final selections)
+```
+
+The engine consumes the merged table, not the scrape directly, so a FotMob
+outage degrades to "no FotMob rows this run" (visible as `fotmob 0` in the
+`[xg-coverage]` line and the caption) instead of an empty prior.
+
+One source is **dead** (not missing — unbuildable by design, do not attempt):
 
 - **DEAD — 3A AH time-series** (`realsingwong/...`): public download is a
   90-match `sample/` only; the 700 MB full set is not hosted. Documented in

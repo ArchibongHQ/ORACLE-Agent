@@ -73,7 +73,7 @@ Recorded 2026-09-30:
 | ID | Rule | Where it lives |
 |---|---|---|
 | R1 | **39 is a MAXIMUM** daily picks. Never force or pad; fewer is allowed and 0 is allowed (NO-BET day). | `BOARD_MAX_PICKS` (top39Pipeline.ts:659), `SLATE_CEILING` (outputs.ts:238), `S4_BOARD_CEILING` (selectionV3.ts:702) — all three are `39` |
-| R2 | **Exactly 4 booking codes**: Full Board (≤39), Goals Only, DC Only (full-time 1X/12/X2), ACCA Builder (top 5 by EV). Singles and the two 4-leg builders are deleted. | `slipPolicy.ts` `buildBookingCodes` |
+| R2 | **One code per shipped slip, and no code that is not a method slip.** The 2026-10-02 ruling fixed *exactly 4* codes: Full Board (≤39), Goals Only, DC Only (full-time 1X/12/X2), ACCA Builder (top 5 by EV); singles and the two 4-leg builders were deleted. **Amended by §23.5/§23.13** (`METHOD_VERSION 2026-10-15.1`, live in `directive` mode): the delivery now carries the eleven (plus, from 2026-10-21, a twelfth kind `XG_BACKED` — cap-exempt, information only; the verifier does not model it and reports `unmodelled_slips` / `SLIP_UNMODELLED(...)`, label-only) §23 slips — `ELITE_BANKERS`, `TOP39`, `BTTS_GG`, `GOALS_ONLY`, `CORNERS_OVER`, `MORNING_KO`, `EVENING_KO` plus the themed `HALVES`, `DEFENCE`, `RESULTS`, `SPECIALS`. A slip with no bookable leg states "no qualifying legs today" and books no code; two slips whose legs are identical share one SportyBet share code (the booker dedupes). | `slipPolicy.ts` `buildBookingCodes`, `SLIP_KINDS_SEVEN`, `SLIP_KINDS_THEMED` |
 | R3 | All four codes appear in the **Telegram caption** beside the HTML, plus the data-health line. Caption ≤ 1024 chars. | `deliveryCaption.ts`, `apps/worker/src/captionCodes.ts` |
 | R4 | Unders never ship, but an Under signal **pivots to the full AH ladder (−1.5…+1.5, only lines actually offered)** for the side favoured by BOTH the green-flag tally and the 10-component strength score (disagreement → no pivot). Each rung is priced P(win \| no push) with the exact push fraction (`EV = p_win·(odds−1) − p_loss`; quarter lines split stake half/half). | `selectionV3.ts` (S3), `tools/oracle_engine/pivot.py` (R4 AMENDED 2026-10-03) |
 | R5 | Low-variance markets are **eligible with explicit parameters** (Value / Banker tracks), not blocked by five fixed filters. | `selectionV3.ts` (S1) |
@@ -91,17 +91,19 @@ by `tools/test_golden_acceptance.py`.
 
 ## 4. Cron table (WAT, `apps/worker/src/index.ts`)
 
+[2026-10-21 owner ruling] The daily match resumption moved to **00:00 WAT**: one
+dependency-ordered chain (enrichments → scrape → analysis → HTML), then a 09:30
+WAT heartbeat that confirms it ran and re-runs the full batch only when it did not.
+
 | Time | Job |
 |---|---|
-| 07:00 | stats-gapfill (`runStatsGapFill`) |
-| 09:15 | gate (`isStatsGapFillFreshForToday`, advisory) |
-| 09:30 | acquire |
-| 09:35 | main batch (`runUnifiedBatchOnce` + fixture report) |
-| 09:40 | goals-only batch |
-| 09:42 | catalog diff |
+| 00:00 | daily-run (`runDailyChain`: stats-gapfill → live-xG → acquire → catalog diff → fixture report; the unified batch fires on `onScrapeComplete`) |
+| 00:05 | main batch fallback (`runUnifiedBatchOnce` + fixture report) — no-op when the scrape already triggered it |
+| 00:35 | catalog diff (belt-and-braces; the chain already ran it) |
+| 09:30 | **heartbeat** (`runDailyHeartbeat`): logs gapfill/xg/scrape/analysis/report state; on a miss alerts and re-runs the whole chain |
 | 10:00 | resolve yesterday; calibration recompute 10:05; punt prompt (single) |
 | hourly / 10min / 5min | heartbeat freshness / bot heartbeat / closing-odds sweep |
-| Sat 04:00 / Sun 03:00 | Kaggle refresh / GBM revalidation |
+| Sat 04:00 / Sun 03:00 | Kaggle refresh (now downloads the datasets first) / GBM revalidation |
 
 ## 5. Known-broken list
 

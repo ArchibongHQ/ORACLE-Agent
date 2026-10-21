@@ -10,6 +10,7 @@
     "includes": [
       "**",
       "!archive",
+      "!contract/method_state.json",
       "!ORACLE_v*.jsx",
       "!ORACLE_v*.js",
       "!**/dist",
