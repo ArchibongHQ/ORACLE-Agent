@@ -982,3 +982,55 @@ re-dated here.
   next 00:05 run is the acceptance for all three, and this audit stops one step short of
   claiming them.
 
+## 17.1 Addendum at `676d32f2` — five commits landed after this audit
+
+The audit above is pinned at `f8740dcf` and stays pinned; this addendum is the only part of
+the document measured at a later HEAD. Five commits landed on top of it, all of them follow-ups
+this audit itself asked for:
+
+| Commit | Unit |
+| --- | --- |
+| `bb04b501` | `fix(verify)` — `slips7.is_eligible` honours the engine's three §7.1 pre-odds refusals |
+| `930368da` | `feat(verify)` — `CLOCK_MISMATCH` alert above 30 minutes, advisory only |
+| `b6013cc3` | `fix(render)` — a `SWITCH` names its target from `analyst.to` or `analystVerdict.to`, else says "target unavailable" |
+| `67a0e67e` | `fix(engine)` — a same-date rewrite archives the outgoing artifact and stamps `supersedes` |
+| `6951b90c`, `676d32f2` | docs — this handoff, `PIPELINE_MAP` §3b, and the measured cost of P1 |
+
+**Suites re-measured after those commits.** Each number is a summary line from a retained log,
+same rule as §17:
+
+| Suite | Result | Log |
+| --- | --- | --- |
+| verifier `pytest tools/oracle_verify` | **1697 passed, 0 failed** in 395.01 s (was 1694) | `.tmp/pytest_verify9.log` |
+| `tools/test_render_top39_html.py` | **91 passed** in 168.97 s (4 new `SWITCH` cases: `:2430`, `:2445`, `:2453`, `:2466`) | `.tmp/pytest_top39.log` |
+| `tools/oracle_verify/test_checks.py` | **26 passed** (2 new clock cases) | `.tmp/pytest_testchecks.log` |
+| `notify packages/notify` | **127 passed / 8 files** — this is now the *current* suite, not a superseded size; §17's caveat is discharged by `f8740dcf`'s own repair | `.tmp/vitest_notify_full2.log` |
+| `tools/oracle_engine/test_run.py` | **28 passed, 2 failed** — `test_golden_invariants`, `test_audit_price_trace`; both already fail at base `14c6b997` and neither touches the write path | `.tmp/pytest_run_archive.log` |
+
+**`test_golden_invariants` is worth naming precisely, because "pre-existing" hides a defect.**
+The guard at `test_run.py:159` is
+
+```python
+assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
+```
+
+and `_BH_UNDER_NO_LABEL` (`gates_policy.py`) is exactly one shape:
+`^\s*both halves under\s*1\.5\s*-?\s*no\s*$`. So the invariant is a substring test with a
+single-row exemption, and the HALVES market vocabulary added a second legitimate shape it does
+not know about. The failing row is `1st half - over/under over 1.5` — an **Over** market that
+trips the substring because "over/under" appears in the name — with
+`_BH_UNDER_NO_LABEL.search(...)` returning `None`, so the escape does not fire. The invariant it
+means to assert is about the parsed side (`is_under_goals` / `types[...]["underLeg"]`), not about
+the spelling. Recorded, not changed: whether the guard or the label is wrong is an owner call,
+and Q7 says out-of-scope bugs are recorded rather than silently fixed. It fails identically at
+base `14c6b997`, so nothing in the five commits above masks it. `test_audit_price_trace`'s
+failure is unrelated and follows in the same log as `KeyError: ('sr:match:72477460', None)`.
+
+**Verifier report at the slate's own clock** (`.tmp/verify_ownclock_post.json`,
+`--now 2026-10-21T16:43:56.763Z`): `mode=NORMAL PASS=24 DROP=6 SAFETY_ONLY=1`, disagreement
+share `0.250` of `32` against a threshold of `0.250`. This is the post-fix baseline, and it sits
+exactly on the mode boundary — `checks.py:1193` tests `share > threshold`, so one further
+disagreement restores `ENGINE_MISMATCH` and re-labels all six. The six DROPs, and why two of
+them are market-level rather than numeric, are enumerated in `handoff.md` under P1.
+
+
