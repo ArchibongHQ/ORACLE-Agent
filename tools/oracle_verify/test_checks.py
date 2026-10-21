@@ -258,8 +258,11 @@ def test_missing_fields_safety_only(ref_slate, sidecar, P, ref_derived):
     assert o["verdict"] == "SAFETY_ONLY" and o["reasons"][0].startswith("MISSING_FIELDS(per_family")
 
 
-def test_single_disagreement_dropped(ref_slate, sidecar, P, ref_derived):
-    """An engine pick that is a valid STRONG market but not the method's best -> DROP + alert."""
+def test_single_disagreement_labelled_not_dropped(ref_slate, sidecar, P, ref_derived):
+    """[2026-10-22 P1] An engine pick that is a valid STRONG market but not the
+    method's best -> SAFETY_ONLY (labelled), never DROP. The old behaviour deleted
+    it; measured cost 2026-10-21 was 6 of 31 picks, two of them cases where the
+    verifier merely preferred a different MARKET for the same fixture."""
     picks = {p["eventId"]: p for p in ref_slate["picks"]}
     for r in ref_derived["fixtures"]:
         if r["eventId"] in picks and r.get("pick"):
@@ -273,9 +276,13 @@ def test_single_disagreement_dropped(ref_slate, sidecar, P, ref_derived):
              applicable=c["applicable"], per_family={n: {"p_debiased": x} for n, x in c["p_hat"].items()})
     v = _v(ref_slate, sidecar, P, ref_derived)
     (o,) = _verdict(v, p["eventId"])
-    assert o["verdict"] == "DROP" and o["reasons"][0].startswith("METHOD_DISAGREE(market")
-    assert v["mode"] == "NORMAL" and v["summary"]["PASS"] == 74
-    assert any(a.startswith("METHOD_DISAGREEMENT") for a in v["alerts"])
+    assert o["verdict"] == "SAFETY_ONLY" and o["reasons"][0].startswith("METHOD_DISAGREE(market")
+    assert v["mode"] == "NORMAL"
+    # [2026-10-22 P1] The pick stays on the board — labelled, never deleted.
+    assert v["summary"]["PASS"] == 74
+    assert v["summary"]["DROP"] == 0 and v["summary"]["SAFETY_ONLY"] == 1
+    assert any(a.startswith("METHOD_DISAGREEMENT") and "LABELLED" in a for a in v["alerts"])
+    assert not any(a.startswith("SAFETY_DROP") for a in v["alerts"])
 
 
 def test_engine_mismatch_over_threshold(ref_slate, sidecar, P, ref_derived):

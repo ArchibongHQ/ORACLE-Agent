@@ -1195,8 +1195,9 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
             alerts.append(f"ENGINE_MISMATCH: disagreement share {share:.3f} > {P['disagreement']['engine_mismatch_share']} "
                           f"({n_dis} of {len(either)} fixtures); safety-passing picks ship labelled ENGINE_MISMATCH (§11.3)")
         elif n_dis:
-            alerts.append(f"METHOD_DISAGREEMENT: {n_dis} fixture(s) disagree (share {share:.3f}); engine picks dropped: "
-                          f"{sorted(disagree_ids)}; verifier-only picks: {sorted(verifier_only)}")
+            alerts.append(f"METHOD_DISAGREEMENT: {n_dis} fixture(s) disagree (share {share:.3f}); engine picks "
+                          f"ship LABELLED (not dropped): {sorted(disagree_ids)}; "
+                          f"verifier-only picks: {sorted(verifier_only)}")
 
     out = []
     for p, safety, info in per:
@@ -1218,14 +1219,41 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
             verdict, reasons = "SAFETY_ONLY", info
         elif mode == "ENGINE_MISMATCH":
             verdict, reasons = "SAFETY_ONLY", ["ENGINE_MISMATCH"] + disagree_ids.get(eid, [])
+        # [2026-10-21 owner ruling — P1, closed 2026-10-22] A method disagreement
+        # LABELS, it never deletes. §11.3 parity: the mode-level ENGINE_MISMATCH
+        # (share > threshold) already ships its picks as SAFETY_ONLY, and the
+        # agreement side of the same question must not be harsher just because
+        # the count fell the other side of the line.
+        #
+        # The measured cost of the old DROP is what settled it (31 picks,
+        # mode=NORMAL, .tmp/verify_ownclock_post.json): 6 DROPs, of which only
+        # four were numeric ticks on one market (Under 2.5, |Δp| <= 0.003,
+        # edge <= 0.015) and TWO were market-level divergences — the verifier's
+        # own derive preferred a different MARKET for the same fixture
+        # (sr:match:72341308 2nd-Half DC Draw-or-Away vs O/U Under 2.5;
+        # sr:match:73773738 AH Home -0.5 vs 1X2 Home). Deleting a priced,
+        # booked pick because the verifier's method would have chosen another
+        # market is not a safety act: nothing about the pick is unsafe, and the
+        # verifier has no standing to overrule the engine's market selection.
+        #
+        # It was also load-bearing by accident: disagreement.share sat EXACTLY
+        # on the 0.250 threshold (8/32) and the mode test above is `>` not `>=`,
+        # so a single extra disagreement flipped all six from DROP to
+        # SAFETY_ONLY. A delete/label boundary that turns on `>` versus `>=` is
+        # not a policy anyone chose — hence this ruling rather than inheriting
+        # it. A proven SAFETY failure still DROPs (the `hard` branch above).
         elif eid in disagree_ids:
-            verdict, reasons = "DROP", disagree_ids[eid]
+            verdict, reasons = "SAFETY_ONLY", disagree_ids[eid]
         else:
             verdict = "PASS"
         if hard and info:
             reasons += info
         out.append({"eventId": eid, "market": p.get("type_key"), "verdict": verdict, "reasons": reasons})
 
+    # [2026-10-22 P1] No pick can carry a METHOD_DISAGREE reason AND a DROP
+    # verdict any more (the disagreement branch labels), so a DROP here is by
+    # construction a §11.2 safety failure. The `METHOD_DISAGREE` exclusion is
+    # kept as a guard against a future branch reintroducing the old coupling.
     drops = [o for o in out if o["verdict"] == "DROP" and not o["reasons"][0].startswith("METHOD_DISAGREE")]
     if drops:
         alerts.append(f"SAFETY_DROP: {len(drops)} pick(s) failed §11.2 safety checks: {sorted(str(o['eventId']) for o in drops)}")
