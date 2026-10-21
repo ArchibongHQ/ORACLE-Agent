@@ -203,8 +203,29 @@ def compute(kaggle_dir: Path) -> list[dict]:
     }
     print(f"[avail] {len(game_meta)} top-5 games in scope")
 
-    lineups = pd.read_csv(lineups_path, usecols=["game_id", "club_id", "player_id", "type"])
-    lineups = lineups[lineups["game_id"].isin(game_meta)].copy()
+    # [2026-10-21] game_lineups.csv is now ~497 MB (4.6M rows, dataset updated
+    # 2026-09-05). pandas' chunked engine crashes on this file with
+    # `IndexError: list index out of range` inside _concatenate_chunks when
+    # usecols + low_memory are combined at that size (reproduced live on this
+    # box). Iterating explicit chunks skips that code path entirely AND lets us
+    # drop out-of-scope games chunk-by-chunk instead of holding the whole table.
+    _frames = [
+        chunk[chunk["game_id"].isin(game_meta)]
+        for chunk in pd.read_csv(
+            lineups_path,
+            usecols=["game_id", "club_id", "player_id", "type"],
+            chunksize=500_000,
+            # low_memory must be False here too: with usecols + the C engine,
+            # low_memory=True routes through _concatenate_chunks (the crash above)
+            # even when an explicit chunksize is given.
+            low_memory=False,
+        )
+    ]
+    lineups = (
+        pd.concat(_frames, ignore_index=True)
+        if _frames
+        else pd.DataFrame(columns=["game_id", "club_id", "player_id", "type"])
+    )
     print(f"[avail] {len(lineups)} lineup rows in scope")
 
     val_by_player, roster_by_club = build_value_index(valuations_path)

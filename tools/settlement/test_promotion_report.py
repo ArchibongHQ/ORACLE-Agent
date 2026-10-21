@@ -364,5 +364,7 @@ def test_promotion_hold_blocks_a_market_whose_numbers_qualify():
     held = PR.promotion_verdict("points", stats, {"status": "shadow", "promotion_hold": "confirm rule"}, cfg)
     assert not held["qualifies"] and "promotion hold: confirm rule" in held["verdict"]
     states = PR.market_status(PR.json.loads(PR.PARAMS_PATH.read_text(encoding="utf-8")))
+    # [2026-10-21] Owner activation moved these from shadow to live; the hold is what
+    # this test is about (it survives the status change and still blocks promotion).
     for mid in ("points", "cards", "cards_1h", "cards_1x2"):
-        assert states[mid]["status"] == "shadow" and states[mid]["promotion_hold"], mid
+        assert states[mid]["status"] == "live" and states[mid]["promotion_hold"], mid
