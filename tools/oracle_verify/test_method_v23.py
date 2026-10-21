@@ -615,6 +615,11 @@ def test_is_eligible_rules(P):
         ("p below p_min", {"p_vote": 0.49}),
         ("neither tier", {"strong": False, "supported": False}),
         ("analyst veto", {"analyst": {"action": "VETO"}}),
+        # [2026-10-21 parity] the three §7.1 clauses the mirror was missing
+        # (directive_select.py:455 track, :462 restricted, :466 selectable).
+        ("not selectable", {"selectable": False}),
+        ("shadow track", {"track": "shadow"}),
+        ("restricted", {"restricted": True}),
     ):
         assert not slips7.is_eligible(dict(ok, **mut), r, P), name
     assert slips7.is_eligible(dict(ok, analyst={"action": "DOWNGRADE"}), r, P)      # DOWNGRADE does not make ineligible
@@ -622,6 +627,25 @@ def test_is_eligible_rules(P):
     assert slips7.is_eligible(dict(corner, sop_ok=False, team_gate_ok=False), r, P)  # goal-only screens do not apply
     assert not slips7.is_eligible(dict(corner, game_state_ok=False), r, P)
     assert not slips7.is_eligible(dict(corner, corners_eligible=False), r, P)
+
+
+def test_seven_choose_honours_selectable_false_like_the_engine(P):
+    """[2026-10-21 parity] §7.1 `selectable` False is a refusal, not a preference.
+
+    The live case: on sr:match:74165966 `Home To Win Either Half Yes` carries the
+    biggest edge of the fixture but the type's slate count is 14, below
+    `calibration.debias_min_n` 15, so the engine stamps the candidate
+    `selectable False` and refuses it (directive_select.py:466). The verifier
+    computed the same flag and then ignored it, picked the market, and reported a
+    phantom METHOD_DISAGREEMENT against the engine's Away O/U Under 1.5.
+    """
+    flagged = cand("ou_o25", fair=0.55, pv=0.66, selectable=False)   # better R, but refused
+    plain = cand("ou_o15", fair=0.60, pv=0.68, order=1)
+    r = fixture("sr:1", [flagged, plain])
+    assert slips7.rank_key(r, flagged) < slips7.rank_key(r, plain)   # it would win on R
+    mt.seven_choose(r, P)
+    assert r["pick"]["market_id"] == "ou_o15"
+    assert r["pick"]["type_key"] == "Over/Under Over 1.5"
 
 
 def test_build_twelve_kinds_and_none_of_the_old(P):

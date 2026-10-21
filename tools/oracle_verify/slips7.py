@@ -243,6 +243,19 @@ def is_eligible(c, r, P) -> bool:
         return False
     if not market_is_live(P, mid):
         return False
+    # [2026-10-21 parity] the three §7.1 clauses the mirror was missing, in the
+    # engine's order (directive_select.py:455 track=="shadow", :462 restricted,
+    # :466 selectable is False). Without them the verifier's pool kept candidates
+    # the engine refuses, and its pick could be a market the engine never offers:
+    # `Home To Win Either Half Yes` on sr:match:74165966 (n=14 < debias_min_n 15,
+    # so the engine stamps selectable False) is the live example — the verifier
+    # picked it while the engine picked Away O/U Under 1.5.
+    if c.get("track") == "shadow":
+        return False
+    if c.get("restricted"):
+        return False
+    if c.get("selectable") is False:
+        return False
     o, fair = c.get("odds"), c.get("fair")
     if o is None or not o > 1.0 or fair is None or not fair > 0:
         return False
