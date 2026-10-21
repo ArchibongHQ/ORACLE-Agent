@@ -396,7 +396,7 @@ def test_goal_rich_ids_resolve_on_20261009_sidecar():
     tids = {e["tournament_id"] for e in _get("goal_rich.leagues")}
     hit = {lg for lg, lid in seen if lid in tids}
     assert hit == {"Bundesliga", "2. Bundesliga", "Eredivisie", "Eerste Divisie", "Challenge League",
-                   "Pro League", "Eliteserien", "Ligue 2"}
+                   "Pro League", "Eliteserien", "Ligue 2", "Saudi Pro League"}
     # Same-name leagues from other countries must not match.
     assert ("Ligue 2", "sr:tournament:14321") in seen and "sr:tournament:14321" not in tids
     assert ("Pro League", "sr:tournament:915") in seen and "sr:tournament:915" not in tids

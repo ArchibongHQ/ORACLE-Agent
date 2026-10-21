@@ -558,6 +558,20 @@
         "id_verified": true
       },
       {
+        "country": "Europe",
+        "league": "UEFA Champions League",
+        "aliases": ["Champions League", "UCL"],
+        "tournament_id": "sr:tournament:7",
+        "id_verified": true
+      },
+      {
+        "country": "Saudi Arabia",
+        "league": "Saudi Pro League",
+        "aliases": ["Saudi Professional League"],
+        "tournament_id": "sr:tournament:955",
+        "id_verified": true
+      },
+      {
         "country": "Australia",
         "league": "A-League",
         "aliases": ["A League", "A-League Men"],
