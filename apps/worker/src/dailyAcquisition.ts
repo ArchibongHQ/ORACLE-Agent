@@ -20,7 +20,13 @@ import {
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
-import { ledgerPath, readLedger, sendTelegramDocument, sendTelegramText } from "@oracle/notify";
+import {
+  ledgerPath,
+  readLedger,
+  redeliveryReasonOk,
+  sendTelegramDocument,
+  sendTelegramText,
+} from "@oracle/notify";
 import {
   adaptShippedRows,
   type BetCandidate,
@@ -739,6 +745,10 @@ export function reconcileFixtureDeliveryHeartbeat(
 export interface ForceRedeliverOptions {
   /** Bypass the "already delivered for today" short-circuit, once. */
   forceRedeliver?: boolean;
+  /** [2026-10-21 owner ruling #3] Why the day is being delivered again. Required
+   *  whenever `forceRedeliver` is set, and stored in the delivery ledger — a
+   *  second board may never go out without a recorded reason. */
+  redeliveryReason?: string | null;
 }
 
 export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): Promise<void> {
@@ -812,8 +822,18 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
       // delivered card was produced while the evidence engine was dark, so the
       // owner asked for the corrected card to go out once more. Loud, because a
       // silent second delivery is exactly what this guard exists to prevent.
+      // [2026-10-21 owner ruling #3] The override now needs a REASON, and the
+      // reason rides into the ledger with the delivery. A flag on its own is a
+      // keypress, not a justification, and today's incident was two boards for
+      // one day with no record of why the second went out.
+      if (!redeliveryReasonOk(opts.redeliveryReason)) {
+        process.stderr.write(
+          `[fixture-report] REFUSED — --force-redeliver needs --redeliver-reason "why" (at least 12 characters) for ${today}; nothing was sent\n`
+        );
+        return;
+      }
       process.stderr.write(
-        `[fixture-report] REDELIVERY override — delivered guard bypassed for ${today} (owner-approved; the new content hash is recorded in the ledger)\n`
+        `[fixture-report] REDELIVERY override — delivered guard bypassed for ${today} (owner-approved; reason: ${String(opts.redeliveryReason).trim()})\n`
       );
     }
     // [2026-08-29 W0 — delivery diagnostics + W3 unified pipeline] Every run
@@ -991,7 +1011,15 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
             // in process.cwd()/.tmp (the Servy service cwd, not the checkout),
             // so the repo ledger never shows the delivery and hourly retries
             // lose their double-send guard.
-            { deliveryDate: today, ledgerRoot: ROOT }
+            // [2026-10-21 owner ruling #3] The write-once guard lives in the
+            // ledger: a date holds ONE document unless this call carries both
+            // the override and its reason.
+            {
+              deliveryDate: today,
+              ledgerRoot: ROOT,
+              forceRedelivery: opts.forceRedeliver === true,
+              redeliveryReason: opts.redeliveryReason ?? null,
+            }
           );
           if (ok) succeeded++;
         }

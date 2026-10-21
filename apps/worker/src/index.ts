@@ -76,10 +76,10 @@ const ONE_SHOT_FLAGS = [
   "--run-acquire-now",
   "--run-acquire-and-report",
   "--run-report-now",
-  // [2026-10-21 nightly-chain smoke tests] The daily resumption moved to 00:00
+  // [2026-10-21 nightly-chain smoke tests] The daily resumption moved to 00:05
   // WAT and gained a 09:30 WAT confirm-or-re-run heartbeat. Neither path can be
   // exercised without waiting for those clocks, so both are exposed as one-shot
-  // flags: run the whole chain on demand (same function the 00:00 cron calls),
+  // flags: run the whole chain on demand (same function the 00:05 cron calls),
   // or run the heartbeat's verdict logic and see exactly what it would decide.
   "--run-daily-chain",
   "--run-daily-heartbeat",
@@ -87,9 +87,26 @@ const ONE_SHOT_FLAGS = [
   // card once, after a corrected board has been produced. Separate from
   // --run-report-now because that path is deliberately idempotent: the
   // daily-delivered guard would short-circuit before the pipeline ever ran.
+  // [2026-10-21 owner ruling #3] It now REQUIRES --redeliver-reason "<why>";
+  // the reason is stored in the delivery ledger, so a second board for one day
+  // is always traceable back to a stated cause.
   "--force-redeliver",
+  "--redeliver-reason",
 ] as const;
 const IS_ONE_SHOT = process.argv.some((a) => ONE_SHOT_FLAGS.includes(a as never));
+
+/** `--redeliver-reason "text"` (or `--redeliver-reason=text`); undefined when absent. */
+function redeliverReasonArg(argv: readonly string[] = process.argv): string | undefined {
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (arg === "--redeliver-reason") {
+      const next = argv[i + 1];
+      return next && !next.startsWith("--") ? next : undefined;
+    }
+    if (arg.startsWith("--redeliver-reason=")) return arg.slice("--redeliver-reason=".length);
+  }
+  return undefined;
+}
 
 // PR-11: one-time startup dump of the resolved ORACLE_* flags, ahead of the
 // IS_ONE_SHOT branch below so it prints for one-shot CLI runs too, not just
@@ -298,13 +315,15 @@ const DAILY_BATCH_TRIGGER_REPEAT_MS = 6 * 60 * 60 * 1000; // don't retry a faili
 // acquire+report+goals-batch chain hours ahead of schedule, every night —
 // confirmed nightly in .tmp/servy_worker_stdout.log back to at least 2026-06-24,
 // independent of any crash-loop.
-// [2026-10-21 owner ruling — daily resumption moved to midnight] The daily
-// chain now STARTS at 00:00 WAT (scrape + enrichments + analysis + HTML), so
-// the acquire slot floor is 0: there is no "before the slot" window left in the
-// day, and the "fired hours early" bug this constant guarded against cannot
-// recur. The unified batch keeps a 5-minute floor purely as the fallback path
-// for a scrape whose onScrapeComplete hook never fired.
-const ACQUIRE_SLOT_MINUTES = 0; // 00:00 WAT — daily-run (enrichments -> scrape -> report)
+// [2026-10-21 owner ruling — daily resumption moved to midnight]
+// [2026-10-21 owner ruling #2 — resumption starts at 00:05, not 00:00] The
+// daily chain STARTS at 00:05 WAT. The five-minute floor is deliberate: the
+// overnight feed is still settling at 00:00 and the lake writer and the
+// acquisition used to race across the midnight boundary. Starting five minutes
+// after midnight keeps the whole chain on one side of the date rollover without
+// reintroducing the "fired hours early" bug above — a slot floor can only ever
+// block BEFORE the slot, never after it.
+const ACQUIRE_SLOT_MINUTES = 5; // 00:05 WAT — daily-run (enrichments -> scrape -> report)
 const DAILY_BATCH_SLOT_MINUTES = 5; // 00:05 WAT — unified-batch fallback only
 // 09:30 WAT heartbeat: confirms the night produced today's card, and re-runs
 // the full chain when it did not (machine off, daemon dead across midnight,
@@ -1052,11 +1071,15 @@ if (!IS_ONE_SHOT) {
   // slate, and the 09:30 WAT heartbeat below is what confirms it actually ran.
   // No Playwright swarm concurrency: live-xG's browser pass finishes before the
   // scrape starts (the 2026-07-05 OOM class this ordering avoids).
-  cron.schedule("0 0 * * *", () => logJob("daily-run@00:00-WAT", runDailyChain), {
+  // [2026-10-21 owner ruling #2 — resumption at 00:05 WAT] The chain starts at
+  // 00:05, not 00:00. The batch FALLBACK moved with it (to 00:10) so the
+  // "chain first, fallback second" ordering the paragraphs above depend on is
+  // still structural rather than a race on one clock minute.
+  cron.schedule("5 0 * * *", () => logJob("daily-run@00:05-WAT", runDailyChain), {
     timezone: WAT_TZ,
   });
 
-  // 3. Unified Batch FALLBACK — 00:05 WAT. On a healthy night onScrapeComplete
+  // 3. Unified Batch FALLBACK — 00:10 WAT. On a healthy night onScrapeComplete
   // already started (or finished) today's run, so runUnifiedBatchOnce's
   // in-flight guard + per-day freshness check make this a fast no-op logged as
   // "already fresh for today". It exists for the scrape-landed-but-hook-never-
@@ -1067,9 +1090,9 @@ if (!IS_ONE_SHOT) {
   // sequentially inside runUnifiedBatchOnce (not two adjacent cron slots) keeps
   // that dependency structural rather than a five-minute clock assumption.
   cron.schedule(
-    "5 0 * * *",
+    "10 0 * * *",
     () =>
-      logJob("unified-batch@00:05-WAT", () =>
+      logJob("unified-batch@00:10-WAT", () =>
         // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
         // once the analysis lands (see runUnifiedBatchOnce).
         runUnifiedBatchOnce("cron", () => sendDailyFixtureReport())
@@ -1083,6 +1106,16 @@ if (!IS_ONE_SHOT) {
   // all four night outputs; silent-but-logged when everything landed, full
   // re-run + Telegram alert when anything is missing.
   cron.schedule("30 9 * * *", () => logJob("daily-heartbeat@09:30-WAT", runDailyHeartbeat), {
+    timezone: WAT_TZ,
+  });
+
+  // 3c. EARLY HEARTBEAT — 09:00 WAT (owner ruling 2026-10-21 #2: "and another
+  // heartbeat at 09:00 AM WAT"). Same verdict function as 09:30, so it is
+  // idempotent: it confirms a night that landed, or starts the catch-up re-run
+  // half an hour earlier than before. The 09:30 slot stays — it is the final
+  // word, and on a night where the 09:00 catch-up is still running it simply
+  // reads the fresher state and confirms.
+  cron.schedule("0 9 * * *", () => logJob("daily-heartbeat@09:00-WAT", runDailyHeartbeat), {
     timezone: WAT_TZ,
   });
 
@@ -1260,7 +1293,12 @@ if (process.argv.includes("--run-report-now")) {
 // with the daily-delivered guard bypassed exactly once. Writes its own ledger
 // record for the NEW content hash, so the override cannot leak into tomorrow.
 if (process.argv.includes("--force-redeliver")) {
-  void runOnce("--force-redeliver", () => sendDailyFixtureReport({ forceRedeliver: true }));
+  void runOnce("--force-redeliver", () =>
+    sendDailyFixtureReport({
+      forceRedeliver: true,
+      redeliveryReason: redeliverReasonArg(),
+    })
+  );
 }
 
 // [2026-10-21 nightly-chain smoke test] Runs exactly what the 00:00 WAT cron

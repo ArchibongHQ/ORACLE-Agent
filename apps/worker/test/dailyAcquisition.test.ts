@@ -33,6 +33,11 @@ vi.mock("@oracle/notify", () => ({
   // their flows are unchanged.
   ledgerPath: (...args: unknown[]) => ledgerPathMock(...args),
   readLedger: (...args: unknown[]) => readLedgerMock(...args),
+  // [2026-10-21 owner ruling #3] the write-once guard's reason check. Real
+  // behaviour (>= 12 chars, trimmed) — the mock must not soften the rule the
+  // production path enforces.
+  redeliveryReasonOk: (reason: string | null | undefined) =>
+    typeof reason === "string" && reason.trim().length >= 12,
 }));
 
 // generateAndWriteFixtureWorkbook is the true source of `result` in
@@ -707,9 +712,30 @@ describe("sendDailyFixtureReport — --force-redeliver override", () => {
     expect(sendTelegramDocumentMock).not.toHaveBeenCalled();
   });
 
-  it("re-runs the pipeline and re-delivers when the owner forces it", async () => {
+  it("refuses the forced override when no reason is given", async () => {
     await sendDailyFixtureReport({ forceRedeliver: true });
+    expect(runTop39PipelineMock).not.toHaveBeenCalled();
+    expect(sendTelegramDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a stub reason — a reason is a sentence, not a keypress", async () => {
+    await sendDailyFixtureReport({ forceRedeliver: true, redeliveryReason: "fix" });
+    expect(runTop39PipelineMock).not.toHaveBeenCalled();
+  });
+
+  it("re-runs the pipeline and re-delivers when the owner forces it with a reason", async () => {
+    await sendDailyFixtureReport({
+      forceRedeliver: true,
+      redeliveryReason: "corrected board after the evidence engine came back",
+    });
     expect(runTop39PipelineMock).toHaveBeenCalledTimes(1);
     expect(sendTelegramDocumentMock).toHaveBeenCalledTimes(1);
+    // the reason rides into the ledger call, so the record says WHY
+    const opts = sendTelegramDocumentMock.mock.calls[0]?.[4] as {
+      forceRedelivery?: boolean;
+      redeliveryReason?: string | null;
+    };
+    expect(opts.forceRedelivery).toBe(true);
+    expect(opts.redeliveryReason).toContain("corrected board");
   });
 });

@@ -24,7 +24,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import { type TLSSocket, connect as tlsConnect } from "node:tls";
-import { alreadyDelivered, hashContent, ledgerPath, recordDelivery } from "./deliveryLedger.js";
+import {
+  type DeliveryRecord,
+  hashContent,
+  ledgerPath,
+  readLedger,
+  recordDelivery,
+  redeliveryGate,
+} from "./deliveryLedger.js";
 import {
   classifyStatusOutcome,
   classifyTransportError,
@@ -57,6 +64,12 @@ export interface TelegramSendOptions {
   deliveryDate?: string;
   /** Repo root for the ledger file location. Defaults to process.cwd(). */
   ledgerRoot?: string;
+  /** [2026-10-21 owner ruling #3] `--force-redeliver`: send a SECOND document for
+   *  a date the ledger already holds. Meaningless without `redeliveryReason`. */
+  forceRedelivery?: boolean;
+  /** [2026-10-21 owner ruling #3] Why this date is being delivered again. Stored
+   *  in the ledger, so a later audit can answer "who re-sent this, and why". */
+  redeliveryReason?: string | null;
 }
 
 /** MIME by file extension — Telegram mislabels the attachment if the part's
@@ -131,14 +144,26 @@ export async function sendTelegramDocument(
   const deliveryDate = options.deliveryDate ?? new Date().toISOString().slice(0, 10);
   const ledgerFile = ledgerPath(options.ledgerRoot ?? process.cwd());
   let contentHash = "";
+  // [2026-10-21 owner ruling #3] A date is write-once. The old guard only
+  // refused the SAME bytes, so a re-render of the same day shipped a second
+  // board silently (the 2026-10-21 double delivery). Now a second document
+  // needs BOTH --force-redeliver and a written reason, and the reason is
+  // recorded with the delivery.
+  let redelivery: { reason: string; replaces: DeliveryRecord } | null = null;
   try {
     contentHash = hashContent(fileBuf);
-    if (alreadyDelivered(ledgerFile, { date: deliveryDate, kind: "document", contentHash })) {
-      process.stdout.write(
-        `[notify] document ${fileName} already delivered for ${deliveryDate} (sha256 ${contentHash.slice(0, 12)}) — skipped\n`
-      );
+    const verdict = redeliveryGate(readLedger(ledgerFile).records, {
+      date: deliveryDate,
+      kind: "document",
+      contentHash,
+      force: options.forceRedelivery,
+      reason: options.redeliveryReason,
+    });
+    if (!verdict.allowed) {
+      process.stdout.write(`[notify] document ${fileName} not sent — ${verdict.why}\n`);
       return true;
     }
+    if (!verdict.first) redelivery = { reason: verdict.reason, replaces: verdict.replaces };
   } catch {
     /* hashing/ledger must never block delivery */
   }
@@ -208,6 +233,9 @@ export async function sendTelegramDocument(
         subject: fileName,
         byteLength: fileBuf.length,
         at: new Date().toISOString(),
+        ...(redelivery
+          ? { reason: redelivery.reason, redeliveredFrom: redelivery.replaces.contentHash }
+          : {}),
       });
     } catch (err) {
       process.stderr.write(`[notify] ledger record failed: ${String(err)}\n`);

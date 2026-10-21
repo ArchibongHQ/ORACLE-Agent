@@ -1,4 +1,7 @@
 /** 09:30 WAT heartbeat decision (owner ruling 2026-10-21). Pure: no files, no clock. */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { dailyHeartbeatVerdict } from "../src/dailyHeartbeat.js";
 
@@ -69,5 +72,29 @@ describe("dailyHeartbeatVerdict", () => {
     const v = dailyHeartbeatVerdict({ ...base, xgOk: false });
     expect(v.confirmed).toBe(true);
     expect(v.line).toContain("xg=MISSING");
+  });
+});
+
+describe("daily chain schedule (owner ruling 2026-10-21 #2)", () => {
+  const index = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "index.ts"),
+    "utf8"
+  );
+
+  it("starts the chain at 00:05 WAT, not at midnight", () => {
+    expect(index).toContain('cron.schedule("5 0 * * *", () => logJob("daily-run@00:05-WAT"');
+    expect(index).not.toContain('cron.schedule("0 0 * * *"');
+  });
+
+  it("keeps the batch fallback one slot BEHIND the chain, so ordering stays structural", () => {
+    expect(index).toContain('"10 0 * * *"');
+    expect(index).toContain("unified-batch@00:10-WAT");
+    // the acquire slot floor is the 00:05 minute itself
+    expect(index).toMatch(/const ACQUIRE_SLOT_MINUTES = 5;/);
+  });
+
+  it("fires the heartbeat twice — 09:00 and 09:30 WAT", () => {
+    expect(index).toContain('cron.schedule("0 9 * * *", () => logJob("daily-heartbeat@09:00-WAT"');
+    expect(index).toContain('cron.schedule("30 9 * * *", () => logJob("daily-heartbeat@09:30-WAT"');
   });
 });

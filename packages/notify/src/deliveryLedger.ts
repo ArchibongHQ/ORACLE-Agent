@@ -26,6 +26,10 @@ export interface DeliveryRecord {
   byteLength: number;
   telegramMessageId?: number;
   at: string;
+  /** [2026-10-21 owner ruling #3] Why a SECOND document was sent for a date. */
+  reason?: string;
+  /** The replaced document's hash, when this record is a re-delivery. */
+  redeliveredFrom?: string;
 }
 
 interface LedgerFile {
@@ -99,4 +103,76 @@ export function pruneLedger(path: string, keepDates: string[]): void {
   const tmp = `${path}.tmp`;
   writeFileSync(tmp, JSON.stringify({ version: 1, records: next }, null, 2), "utf8");
   renameSync(tmp, path);
+}
+
+// ── write-once guard for delivered days (owner ruling 2026-10-21 #3) ──────────
+//
+// The hash dedupe above only refuses the SAME bytes. On 2026-10-21 a second
+// render of the same date (164 KB @ 10:34, 513 KB @ 16:49) sailed through and
+// the owner got two boards for one day with no record of why. A date is now
+// write-once by default: a second document needs BOTH the force flag and a
+// written reason, and the reason is stored in the ledger so the audit can
+// answer "who re-sent this, and why" a month later.
+
+/** Shortest reason the guard will accept. A reason is a sentence, not a keypress. */
+export const REDELIVERY_REASON_MIN_CHARS = 12;
+
+export interface RedeliveryRequest {
+  date: string;
+  kind: DeliveryKind;
+  contentHash: string;
+  /** `--force-redeliver`: the operator's explicit override. */
+  force?: boolean;
+  /** `--redeliver-reason "..."`: stored in the ledger with the delivery. */
+  reason?: string | null;
+}
+
+export type RedeliveryVerdict =
+  | { allowed: true; first: true }
+  | { allowed: true; first: false; reason: string; replaces: DeliveryRecord }
+  | { allowed: false; why: string; prior: DeliveryRecord };
+
+/** The documents already delivered for a date+kind, oldest first. */
+export function deliveriesForDate(
+  records: DeliveryRecord[],
+  date: string,
+  kind: DeliveryKind = "document"
+): DeliveryRecord[] {
+  return records.filter((r) => r.date === date && r.kind === kind);
+}
+
+/** Is this reason usable? Trimmed, and a real sentence rather than a stub. */
+export function redeliveryReasonOk(reason: string | null | undefined): reason is string {
+  return typeof reason === "string" && reason.trim().length >= REDELIVERY_REASON_MIN_CHARS;
+}
+
+/** Should this document be sent? Pure: the caller supplies the ledger records. */
+export function redeliveryGate(
+  records: DeliveryRecord[],
+  req: RedeliveryRequest
+): RedeliveryVerdict {
+  const prior = deliveriesForDate(records, req.date, req.kind);
+  if (prior.length === 0) return { allowed: true, first: true };
+  const latest = prior[prior.length - 1] as DeliveryRecord;
+  const identical = prior.find((r) => r.contentHash === req.contentHash);
+  const forced = req.force === true;
+  const reason = redeliveryReasonOk(req.reason) ? req.reason.trim() : null;
+
+  if (!forced) {
+    return {
+      allowed: false,
+      prior: latest,
+      why: identical
+        ? `identical document already delivered for ${req.date} at ${identical.at}`
+        : `a second document for ${req.date} needs --force-redeliver and --redeliver-reason "why" (already delivered: ${latest.subject} at ${latest.at})`,
+    };
+  }
+  if (!reason) {
+    return {
+      allowed: false,
+      prior: latest,
+      why: `--force-redeliver needs --redeliver-reason "why" (at least ${REDELIVERY_REASON_MIN_CHARS} characters); nothing was sent`,
+    };
+  }
+  return { allowed: true, first: false, reason, replaces: latest };
 }

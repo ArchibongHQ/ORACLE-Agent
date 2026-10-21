@@ -12,6 +12,8 @@ export {
   ledgerPath,
   pruneLedger,
   readLedger,
+  redeliveryGate,
+  redeliveryReasonOk,
   recordDelivery,
 } from "./deliveryLedger.js";
 export { EmailNotifier } from "./email.js";

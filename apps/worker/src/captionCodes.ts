@@ -1,4 +1,6 @@
-/** [2026-10-02 — ORACLE overhaul B3] Merge booked code strings into the caption.
+/** [2026-10-02 — ORACLE overhaul B3; extended 2026-10-21 Q1 stage 4 — visibility]
+ *  Merge booked code strings into the caption, and say what happened to EVERY
+ *  slip kind.
  *
  *  The pipeline builds the caption BEFORE booking runs (it needs the board, the
  *  slips and the data-health line, none of which exist yet otherwise), so at that
@@ -8,6 +10,15 @@
  *  GOALRICH, ACCA39, FULL) — so the caption
  *  and the HTML can never disagree about what was booked, and a code can never
  *  be silently dropped on the way to Telegram.
+ *
+ *  [2026-10-21 owner ruling, Q1 stage 4] Two things were still silent: a kind the
+ *  pipeline had no line for at all (MORNING_KO/DEFENCE/SPECIALS, "no qualifying
+ *  legs") and a kind the method held back on purpose (HALVES/RESULTS,
+ *  "book_by_default to false"). Neither appeared anywhere on the card. So the
+ *  merge now also emits ONE plain-English line per slip kind from the artifact's
+ *  `tickets`, its `omissions`, and any kind of the day's delivery set it says
+ *  nothing about — booked (code + leg count) or not booked and why — appended
+ *  under Telegram's 1024-character cap.
  *
  *  Fail-open and total: a missing, malformed or partial booking artifact leaves
  *  the caption exactly as the pipeline built it (with its stated reasons). It
@@ -34,7 +45,7 @@ export interface BookedTicket {
   optionalLongShot?: boolean;
 }
 
-/** [2026-10-11 W5b] The five slip names the caption prints (deliveryCaption.ts
+/** [2026-10-11 W5b] The slip names the caption prints (deliveryCaption.ts
  *  CAPTION_SLIP_NAMES), keyed by the ticket `kind`. A caption line is a slip line
  *  when its text before the " — " is one of these names plus its leg count, e.g.
  *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
@@ -48,6 +59,13 @@ const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   CORNERS_OVER: "Corners",
   MORNING_KO: "Morning kickoffs",
   EVENING_KO: "Evening kickoffs",
+  // [§23.13, added 2026-10-21] the four themed slips. They print their own
+  // "not booked" lines on the card, so the merge must recognise them too —
+  // a category the caption cannot name is a category that can vanish.
+  HALVES: "Halves",
+  DEFENCE: "Defence",
+  RESULTS: "Results",
+  SPECIALS: "Specials",
   // [§18] the twelve slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE: "Elite Gate",
@@ -62,6 +80,7 @@ const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   GOALS_FAV: "Goals favourites, odds under 1.20",
   DC12: "Double Chance Home or Away",
   CORNERS: "Corners Only",
+  BHU15_NO: "Both Halves Under 1.5 No",
   // reference / legacy profile
   BANKERS: "Shortest-priced, all sources agree",
   GOALS: "Goals",
@@ -70,26 +89,335 @@ const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   FULL: "Full board",
 };
 /** [§23] The caption-only short names of deliveryCaption.ts CAPTION_SHORT_NAMES that differ
- *  from the full seven-slip names; a caption that overflowed prints these, and the line
+ *  from the full slip names; a caption that overflowed prints these, and the line
  *  must still take its booked code. */
 const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
   "Top 39": "Top best 39",
   Morning: "Morning kickoffs",
   Evening: "Evening kickoffs",
+  // the remaining caption-only short names that differ from the full slip name
+  // (deliveryCaption.CAPTION_SHORT_NAMES): a short-caption line must still be
+  // able to take its booked code, and must not be repeated as a note.
+  "Morning (10:00-14:00 UTC)": "Morning kickoffs 10:00-14:00 UTC",
+  "Evening (14:00+ UTC)": "Evening kickoffs 14:00+ UTC",
+  "Long shots (1.60+)": "Long shots, odds 1.60+",
+  "Goals favs (<1.20)": "Goals favourites, odds under 1.20",
+  "DC Home or Away": "Double Chance Home or Away",
+  "Shortest-priced, all agree": "Shortest-priced, all sources agree",
+  "BHU 1.5 No": "Both Halves Under 1.5 No",
 };
 const SLIP_NAMES = new Set([...Object.values(SLIP_NAME_BY_KIND), ...Object.keys(SHORT_NAME_ALIAS)]);
 const _LINE_RE = /^(\S+)\s+([^—\n]+?)\s+—\s+(.*)$/;
 /** "Bankers (5)" / "Bankers (5 legs)" -> "Bankers". */
 const nameOf = (label: string): string => label.replace(/\s*\(\d+(?: legs?)?\)\s*$/, "").trim();
+const isKnownKind = (kind: string): boolean => Object.hasOwn(SLIP_NAME_BY_KIND, kind);
+
+/* ══ Q1 stage 4 (owner ruling 2026-10-21) — one line per slip kind ══════════ */
+
+/** The delivery sets, in the owner's delivery order. Mirrors slipPolicy.ts
+ *  (KINDS_SEVEN / KINDS_THEMED / KINDS_ELEVEN / KINDS_LEGACY) — keep the two
+ *  tables identical, the same rule the name table above already follows. */
+const KINDS_SEVEN = [
+  "ELITE_BANKERS",
+  "TOP39",
+  "BTTS_GG",
+  "GOALS_ONLY",
+  "CORNERS_OVER",
+  "MORNING_KO",
+  "EVENING_KO",
+] as const;
+const KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const;
+const KINDS_ELEVEN = [
+  "ELITE",
+  "GOALS_RICH",
+  "OVER15",
+  "AH",
+  "INSURANCE",
+  "MORNING",
+  "EVENING",
+  "LONGSHOTS",
+  "RANDOM",
+  "GOALS_FAV",
+  "DC12",
+  "CORNERS",
+  "BHU15_NO",
+] as const;
+const KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const;
+/** Every kind in delivery order: notes sort by this, so the same artifact always
+ *  produces the same lines in the same order. */
+const KIND_ORDER: readonly string[] = [
+  ...KINDS_SEVEN,
+  ...KINDS_THEMED,
+  ...KINDS_ELEVEN,
+  ...KINDS_LEGACY,
+];
+const kindRank = (kind: string): number => {
+  const i = KIND_ORDER.indexOf(kind);
+  return i < 0 ? KIND_ORDER.length : i;
+};
+
+/** The day's delivery set, detected from the kinds the artifact mentions exactly
+ *  as slipPolicy.slipKindsOf detects it from a method file: a §23.5 kind means
+ *  the current seven (+ the four themed), an §18 kind the twelve, else legacy.
+ *  An artifact that names no known kind gets no fill (fail-open, no invention). */
+function deliverySetOf(kinds: readonly string[]): readonly string[] {
+  const has = (set: readonly string[]): boolean => kinds.some((k) => set.includes(k));
+  if (has(KINDS_SEVEN) || has(KINDS_THEMED)) return [...KINDS_SEVEN, ...KINDS_THEMED];
+  if (has(KINDS_ELEVEN)) return [...KINDS_ELEVEN];
+  if (has(KINDS_LEGACY)) return [...KINDS_LEGACY];
+  return [];
+}
+
+/**
+ * The booking step's own words, said in plain English.
+ *
+ * The owner reads the card, not the engine: `book_by_default`, snake_case flags
+ * and parenthetical engine detail ("(Under leg (owner rule 2 - never ships))")
+ * are translated here. Total and deterministic — any input gets a sentence.
+ */
+export function plainReason(raw: string | null | undefined): string {
+  const text = (raw ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "no reason was recorded";
+  const droppedAll = /\ball (\d+) (?:method )?legs? (?:were|was) dropped/i.exec(text);
+  if (droppedAll) {
+    const under = /under leg[^)]{0,40}never ships/i.test(text);
+    return `all ${droppedAll[1]} legs were dropped${under ? " — an Under leg never ships" : ""}`;
+  }
+  if (/no qualifying legs?/i.test(text)) return "no qualifying legs today";
+  if (/book_?by_?default|book by default/i.test(text))
+    return "the method doesn't book this one by default";
+  if (/optional long shot/i.test(text)) return "optional long shot, held back on purpose";
+  const someDropped = /(\d+) legs? [^.]{0,24}dropped/i.exec(text);
+  if (someDropped) return `${someDropped[1]} legs were dropped`;
+  const matched = /(\d+) of (\d+) legs? matched/i.exec(text);
+  if (matched) return `only ${matched[1]} of ${matched[2]} legs could be matched`;
+  if (/LIVE_UNVERIFIED|stale pric/i.test(text)) return "some legs were priced from stale odds";
+  if (/banned/i.test(text)) return "some legs were on banned events";
+  // Nothing matched: keep the sentence, strip anything that is engine vocabulary
+  // rather than English. Never echo JSON, snake_case or a kind prefix.
+  const plain = text
+    .replace(/^\s*[A-Z][A-Z0-9_]{2,}\s*:\s*/, "")
+    .replace(/[a-z0-9]+_[a-z0-9_]+/gi, "it")
+    .replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s*$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return plain.length === 0 || /[{}[\]"<>]|\/[a-z]/i.test(plain)
+    ? "the booking step gave no plain reason"
+    : plain;
+}
+
+/** One slip kind, said in one line. */
+export interface SlipKindLine {
+  /** The booking kind this line speaks for, e.g. "DEFENCE". */
+  kind: string;
+  /** The plain-English slip name, e.g. "Defence". */
+  name: string;
+  booked: boolean;
+  /** The booking code, when there is one. Never invented. */
+  code: string | null;
+  /** Legs booked, or legs the method listed for a kind it did not book. */
+  legs: number | null;
+  /** The finished line, always <= SLIP_LINE_MAX_CHARS characters. */
+  line: string;
+}
+
+/** The owner asked for ONE readable line per category: 90 characters is enough
+ *  for a name, a verdict and a reason, and it keeps eleven categories inside a
+ *  1024-character caption. */
+export const SLIP_LINE_MAX_CHARS = 90;
+/** Telegram's caption limit (mirrors deliveryCaption.CAPTION_MAX_CHARS). */
+export const CAPTION_MAX_CHARS = 1024;
+
+const clipLine = (text: string): string =>
+  text.length <= SLIP_LINE_MAX_CHARS
+    ? text
+    : `${text.slice(0, SLIP_LINE_MAX_CHARS - 1).trimEnd()}…`;
+
+const legsFromLabel = (label: string | undefined): number | null => {
+  const m = typeof label === "string" ? /\((\d+)(?: legs?)?\)\s*$/.exec(label) : null;
+  return m ? Number(m[1]) : null;
+};
+
+/** A ticket's kind: its `kind` when known, else the slip name its label carries. */
+const kindOfTicket = (t: BookedTicket): string | null => {
+  if (typeof t.kind === "string" && isKnownKind(t.kind)) return t.kind;
+  if (typeof t.label !== "string") return null;
+  const name = SHORT_NAME_ALIAS[nameOf(t.label)] ?? nameOf(t.label);
+  return KIND_ORDER.find((k) => SLIP_NAME_BY_KIND[k] === name) ?? null;
+};
+
+/**
+ * Every slip kind the artifact can speak for, one line each, in delivery order.
+ *
+ * Sources, in this order of authority: the artifact's `tickets` (a kind with a
+ * code is booked — code and leg count), its `omissions` (`"KIND: why"` strings),
+ * and finally the day's delivery set: a kind the artifact says NOTHING about is
+ * stated as such rather than left as a mystery. Duplicates collapse to one line;
+ * an unknown kind is ignored rather than invented onto the card.
+ *
+ * Pure: no I/O, no clock, no globals. Same artifact ⇒ same lines.
+ */
+export function slipKindLines(artifact: {
+  tickets?: unknown;
+  omissions?: unknown;
+}): SlipKindLine[] {
+  const tickets: BookedTicket[] = Array.isArray(artifact.tickets)
+    ? artifact.tickets.filter((t): t is BookedTicket => !!t && typeof t === "object")
+    : [];
+  const omissions: string[] = Array.isArray(artifact.omissions)
+    ? artifact.omissions.filter((o): o is string => typeof o === "string")
+    : [];
+
+  // One ticket per kind. A later ticket only replaces an earlier one when it is
+  // the one that actually booked — so a duplicate can never print two lines and
+  // a booked kind can never read "not booked".
+  const byKind = new Map<string, BookedTicket>();
+  const mentioned = new Set<string>();
+  for (const t of tickets) {
+    const kind = kindOfTicket(t);
+    if (!kind) continue;
+    mentioned.add(kind);
+    const prior = byKind.get(kind);
+    if (!prior || (!prior.code && t.code)) byKind.set(kind, t);
+  }
+  const reasons = new Map<string, string>();
+  for (const raw of omissions) {
+    const m = /^\s*([A-Z][A-Z0-9_]*)\s*:\s*(.*)$/.exec(raw);
+    const kind = m?.[1];
+    if (!kind || !isKnownKind(kind)) continue;
+    mentioned.add(kind);
+    if (!reasons.has(kind)) reasons.set(kind, m?.[2] ?? "");
+  }
+
+  const universe = deliverySetOf([...mentioned]);
+  const kinds = [...new Set<string>([...universe, ...mentioned])].sort(
+    (a, b) => kindRank(a) - kindRank(b)
+  );
+
+  const out: SlipKindLine[] = [];
+  for (const kind of kinds) {
+    const name = SLIP_NAME_BY_KIND[kind] ?? kind;
+    const t = byKind.get(kind);
+    const code = typeof t?.code === "string" && t.code.trim() ? t.code.trim() : null;
+    if (code && t) {
+      const booked =
+        typeof t.booked === "number" && t.booked > 0 ? t.booked : legsFromLabel(t.label);
+      const tail = booked != null ? ` · ${booked} leg${booked === 1 ? "" : "s"}` : "";
+      out.push({
+        kind,
+        name,
+        booked: true,
+        code,
+        legs: booked,
+        line: clipLine(`${name} — booked · ${code}${tail}`),
+      });
+      continue;
+    }
+    const rawReason = reasons.get(kind) ?? (typeof t?.error === "string" ? t.error : null) ?? null;
+    let why: string;
+    if (rawReason) why = plainReason(rawReason);
+    else if (t?.optionalLongShot) why = plainReason("optional long shot - not booked");
+    else if (t && typeof t.unmatched === "number" && t.unmatched > 0)
+      why = `only ${t.booked ?? 0} of ${t.unmatched + (t.booked ?? 0)} legs could be matched`;
+    else if (t) why = "the booking step returned no code";
+    else why = "the method listed nothing for it today";
+    out.push({
+      kind,
+      name,
+      booked: false,
+      code: null,
+      legs: legsFromLabel(t?.label),
+      line: clipLine(`${name} — not booked: ${why}`),
+    });
+  }
+  return out;
+}
+
+/**
+ * Append the per-kind lines to a caption, under the 1024-character cap.
+ *
+ * Order of sacrifice (owner ruling 2026-10-21): a booked code never dies. The
+ * codes already on the card are never touched, and a booked kind still waiting
+ * for its line is kept ahead of every "not booked" note. The "not booked
+ * because" notes are the FIRST thing dropped when space runs out, and a single
+ * trailing line — `N more categories not shown` — says how many went. If not
+ * even that line fits, the caption ships exactly as built.
+ *
+ * A kind the caption already speaks for is not repeated (deduplicated by slip
+ * name, short names included). Pure: same input ⇒ same caption.
+ */
+export function withSlipKindNotes(
+  caption: string,
+  notes: readonly SlipKindLine[],
+  cap: number = CAPTION_MAX_CHARS
+): string {
+  if (notes.length === 0) return caption;
+  const lines = caption.split("\n");
+
+  // What the caption already says, by slip name, and where its slip block ends.
+  // A note line already on the card counts as said (so a second pass over the
+  // same caption cannot duplicate the block).
+  const explained = new Set<string>();
+  const nameByNoteLine = new Map(notes.map((n) => [n.line, n.name]));
+  let lastSlipLine = -1;
+  lines.forEach((line, i) => {
+    const alreadyNoted = nameByNoteLine.get(line);
+    if (alreadyNoted) explained.add(alreadyNoted);
+    const m = _LINE_RE.exec(line);
+    if (!m) return;
+    const printed = nameOf((m[2] ?? "").trim());
+    if (!SLIP_NAMES.has(printed)) return;
+    explained.add(SHORT_NAME_ALIAS[printed] ?? printed);
+    lastSlipLine = i;
+  });
+
+  const pending: SlipKindLine[] = [];
+  const seen = new Set<string>();
+  for (const n of notes) {
+    if (seen.has(n.name) || explained.has(n.name) || !SLIP_NAMES.has(n.name)) continue;
+    seen.add(n.name);
+    pending.push(n);
+  }
+  if (pending.length === 0) return caption;
+
+  // Right under the slips the notes belong to, so the card reads as one block.
+  const at = lastSlipLine >= 0 ? lastSlipLine + 1 : lines.length;
+  const insert = (block: readonly string[]): string =>
+    [...lines.slice(0, at), ...block, ...lines.slice(at)].join("\n");
+  const trailer = (n: number): string => `${n} more categor${n === 1 ? "y" : "ies"} not shown`;
+
+  const all = insert(pending.map((n) => n.line));
+  if (all.length <= cap) return all;
+
+  // Shed the "not booked" notes one at a time (last in delivery order first);
+  // the booked ones — the codes — are never shed.
+  const droppable = pending.filter((n) => !n.booked);
+  for (let keep = droppable.length - 1; keep >= 0; keep--) {
+    const kept = new Set(droppable.slice(0, keep));
+    const block = pending.filter((n) => n.booked || kept.has(n)).map((n) => n.line);
+    const dropped = pending.length - block.length;
+    if (dropped > 0) block.push(trailer(dropped));
+    const text = insert(block);
+    if (text.length <= cap) return text;
+  }
+  return caption;
+}
 
 export function withBookingCodes(caption: string, date: string, root: string): string {
   const path = join(root, ".tmp", `booking_${date}.json`);
   if (!existsSync(path)) return caption;
   let tickets: BookedTicket[];
+  let omissions: unknown;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { tickets?: BookedTicket[] };
-    if (!Array.isArray(parsed.tickets)) return caption;
-    tickets = parsed.tickets;
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as {
+      tickets?: BookedTicket[];
+      omissions?: unknown;
+    };
+    // Fail-open: an artifact that describes no slip kind at all (the single-ticket
+    // shape of 2026-09) leaves the caption exactly as the pipeline built it.
+    if (!Array.isArray(parsed.tickets) && !Array.isArray(parsed.omissions)) return caption;
+    tickets = Array.isArray(parsed.tickets) ? parsed.tickets : [];
+    omissions = parsed.omissions;
   } catch {
     return caption; // malformed artifact: the pipeline caption stands
   }
@@ -102,7 +430,7 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       (typeof t.label === "string" ? nameOf(t.label) : undefined);
     if (name) byName.set(name, t);
   }
-  return caption
+  const merged = caption
     .split("\n")
     .map((line) => {
       const m = _LINE_RE.exec(line);
@@ -121,7 +449,12 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       if (!t.code) {
         // Stays "not booked", but carries the booking step's own reason when it
         // has one — a banned leg and "no code returned" are different problems.
-        const why = t.error ?? `0 of ${(t.booked ?? 0) + (t.unmatched ?? 0)} legs matched`;
+        // [2026-10-21] ...except the one reason that is engine vocabulary: the
+        // owner gets the plain sentence, never the config flag's name.
+        const raw = t.error ?? `0 of ${(t.booked ?? 0) + (t.unmatched ?? 0)} legs matched`;
+        const why = /book_?by_?default/i.test(raw)
+          ? "the method doesn't book this one by default"
+          : raw;
         return `${m[1]} ${label} — not booked (${why})`;
       }
       const odds =
@@ -136,4 +469,8 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       return `${m[1]} ${label} — ${t.code}${odds}${hit}${unverified}`;
     })
     .join("\n");
+  // [2026-10-21 Q1 stage 4 — visibility] Anything the merge above could not speak
+  // for is not allowed to stay silent: every remaining kind of the day gets one
+  // plain-English line, and the booked codes survive the 1024-character cap.
+  return withSlipKindNotes(merged, slipKindLines({ tickets, omissions }));
 }
