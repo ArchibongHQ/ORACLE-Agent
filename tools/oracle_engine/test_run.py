@@ -21,7 +21,7 @@ from tools.oracle_engine import analyst, candidates, claims, contract, golden, r
 from tools.oracle_engine import oracle_indep_run as legacy
 from tools.oracle_engine import run as R
 from tools.oracle_engine.directive import METHOD_PARAMS
-from tools.oracle_engine.gates_policy import _BH_UNDER_NO_LABEL, is_under_goals
+from tools.oracle_engine.gates_policy import is_under_goals
 
 ROOT = Path(__file__).resolve().parents[2]
 EV_MIN = METHOD_PARAMS["gates"]["ev_min"]
@@ -156,7 +156,22 @@ def test_golden_invariants(golden_run):
         # is still banned ("Both Halves Under 1.5 No" is an Over-type claim).
         if r["marketType"] not in ("under35", "under45"):
             assert not is_under_goals(r["marketType"]) and not types[r["marketType"]]["underLeg"]
-            assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])
+            # [2026-10-22] The invariant is "no Under SHIPS", and Under-ness is a
+            # property of the PARSED side (the assertion above: `is_under_goals`
+            # for the market, `types[...]["underLeg"]` for the chosen leg), never
+            # of how the label happens to be spelled. This line used to be
+            #   `assert "under" not in r["market"].lower() or _BH_UNDER_NO_LABEL.search(r["market"])`
+            # and it failed at base 14c6b997 on
+            #   `1st half - over/under over 1.5`
+            # — an OVER market whose label contains the substring "over/under".
+            # The escape hatch did not save it because `_BH_UNDER_NO_LABEL` matches
+            # exactly one shape (`^\s*both halves under\s*1\.5\s*-?\s*no\s*$`), so
+            # the guard only ever recognised the single label it had been taught.
+            # A substring proxy over display text cannot answer a selection
+            # question; the parse above can, and it covers every market in the
+            # contract rather than the spellings someone remembered to escape.
+            # Do not reintroduce a `market.lower()` test here: a label that says
+            # "under" on an Over row is a RENDERING concern with its own tests.
         assert r["pShip"] <= r["pBlend"] + 1e-12          # shipped p <= blend
         assert r["marginSource"] in ("de-vig", "estimated", "dc-trio")
         g = evg.get(r["eventId"]) or {}
