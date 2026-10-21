@@ -33,7 +33,7 @@
  */
 
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import https from "node:https";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -67,6 +67,7 @@ import {
   validateConfig,
 } from "@oracle/runtime";
 import { GBrainAdapter } from "@oracle/storage";
+import { PollFailureTracker, pollBackoffWithJitter, stderrLogSizeNote } from "./pollHealth.js";
 import { collectHtmlParts, findAuditHtml, findDeliverableHtml } from "./reportFiles.js";
 
 // ── Human-in-loop gate (Phase 5 #1) ──────────────────────────────────────────
@@ -1355,6 +1356,27 @@ function writeBotHeartbeat(): void {
   }
 }
 
+// [2026-10-21] Servy owns this bot's stderr writer — it redirects the service's
+// fd 2 to `.tmp/servy_bot_stderr.log`, which grew to 9.5MB unrotated. The bot
+// cannot rotate a file it only holds as a descriptor (renaming it needs a
+// restart), so it does NOT try: once per process run it says the file is over
+// the cap and how to clear it. Repeating that hourly would rebuild the very
+// noise this change removes. Note the guard is set only when a note is written,
+// so the hourly re-check below keeps looking until the file is actually large.
+let stderrLogNoted = false;
+function noteStderrLogSizeOnce(): void {
+  if (stderrLogNoted) return;
+  try {
+    const logPath = join(ROOT, ".tmp", "servy_bot_stderr.log");
+    const note = stderrLogSizeNote(logPath, statSync(logPath).size);
+    if (!note) return;
+    stderrLogNoted = true;
+    process.stderr.write(`${note}\n`);
+  } catch {
+    /* best-effort: a missing/unreadable log must never touch the poll loop */
+  }
+}
+
 /** Register the Telegram command menu (the "/" list) so it matches what this
  *  bot actually handles.
  *
@@ -1452,6 +1474,17 @@ export async function runBot(): Promise<void> {
 
   let offset = 0;
 
+  // [2026-10-21] Poll-failure bookkeeping — replaces the fixed 3s retry AND the
+  // one-line-per-failure write. A single DNS outage (getaddrinfo ENOTFOUND
+  // api.telegram.org, 3,068 times) filled a 9.5MB unrotated stderr log and told
+  // nobody anything. pollHealth.ts owns the schedule and the aggregation: backoff
+  // 3s→6s→12s→24s→48s→60s capped with ±25% jitter, reset by the first success;
+  // one counted line per hour per error class instead of one line per poll.
+  const pollFailures = new PollFailureTracker();
+  noteStderrLogSizeOnce(); // startup check; re-checked hourly below
+  const stderrSizeCheck = setInterval(noteStderrLogSizeOnce, 60 * 60 * 1000);
+  stderrSizeCheck.unref?.();
+
   // While a command is being processed the poll loop is blocked (single-threaded),
   // so the per-poll heartbeat above goes stale and the worker's 10-min freshness
   // check fires a false "bot offline" alert. Stamp the heartbeat on a timer while
@@ -1478,6 +1511,10 @@ export async function runBot(): Promise<void> {
         result?: TgUpdate[];
       };
       writeBotHeartbeat(); // reached and parsed a response from Telegram — the loop is alive
+      // First success of the run / after an outage: reset the backoff to attempt
+      // 1 and summarise the incident in at most one line (nothing when the hour
+      // has already reported it).
+      for (const line of pollFailures.recovery()) process.stderr.write(`${line}\n`);
       if (data.ok && data.result) {
         for (const upd of data.result) {
           offset = upd.update_id + 1;
@@ -1494,8 +1531,13 @@ export async function runBot(): Promise<void> {
       await new Promise((r) => setTimeout(r, 2_000));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`[oracle-bot] poll error (retrying): ${msg}\n`);
-      await new Promise((r) => setTimeout(r, 3_000));
+      // Writes at most two lines: the unchanged single-line WARN on the first
+      // failure after a recovery, plus the hourly aggregate when the window rolls.
+      for (const line of pollFailures.record(msg)) process.stderr.write(`${line}\n`);
+      // Exponential backoff with jitter, capped — a DNS outage must not spin at
+      // full rate. `streak` is the 1-based attempt, so it resets on the first
+      // success above and the next outage starts again from base pace.
+      await new Promise((r) => setTimeout(r, pollBackoffWithJitter(pollFailures.streak)));
       // Write heartbeat after the backoff so a transient network blip doesn't
       // stale the worker's 10-min freshness check and fire a false alert.
       writeBotHeartbeat();

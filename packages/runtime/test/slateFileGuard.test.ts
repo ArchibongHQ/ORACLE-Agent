@@ -41,6 +41,20 @@ import {
   slateBackupPath,
   writeSlateGuarded,
 } from "../src/slateFileGuard.js";
+// [flake fix] THIS IMPORT'S PLACEMENT IS LOAD-BEARING — see the "flake guard"
+// describe at the bottom of this file before moving it.
+//
+// `isNonContractAhType` lives in `top39Pipeline.ts`, a 3.9k-line module whose
+// graph (engine + storage + ajv + exceljs …) costs seconds to transform and
+// link. It used to be fetched with a dynamic import from INSIDE an `it()` body,
+// which charged that cost to vitest's per-test `testTimeout` (30s here). The
+// cost is pure CPU, so it was deterministic when idle and unbounded when not:
+// 16.5s isolated (55% of budget), 32.5s of transform on 4 busy cores — i.e.
+// "20/20 in isolation, 19/20 under CPU contention, `Test timed out in
+// 30000ms`", always this one test. Module loading is NOT bounded by
+// `testTimeout`, so the heavy graph belongs at module scope, where it is paid
+// once at collection and can never fail a test on the clock.
+import { isNonContractAhType } from "../src/top39Pipeline.js";
 
 /** Repo root, resolved from THIS FILE rather than `process.cwd()`. Vitest runs
  *  the suite from the package directory when the whole workspace is under test but
@@ -213,11 +227,23 @@ describe("one owner for top39_final_{date}.json", () => {
   });
 
   it("no module under apps/*/src or packages/*/src other than the pipeline defines AND writes the slate path", () => {
+    // `readdirSync` then `statSync` per entry is a TOCTOU pair: a build or dev
+    // watcher writing into `src` while this suite runs can delete an entry in
+    // between, and the bare `statSync` would then throw ENOENT and fail the test
+    // for a reason that has nothing to do with the invariant. An entry that no
+    // longer exists cannot define or write the slate path, so skipping it loses
+    // no coverage — the assertions below are unchanged.
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const name of readdirSync(dir)) {
         if (name === "node_modules" || name === "dist") continue;
         const full = join(dir, name);
-        if (statSync(full).isDirectory()) walk(full, out);
+        let isDir: boolean;
+        try {
+          isDir = statSync(full).isDirectory();
+        } catch {
+          continue; // vanished between readdir and stat
+        }
+        if (isDir) walk(full, out);
         else if (/\.(ts|mts)$/.test(name) && !name.endsWith(".d.ts")) out.push(full);
       }
       return out;
@@ -393,8 +419,10 @@ describe("preserved board — slip codes and counts come from the KEPT board", (
 });
 
 describe("booking surface — non-contract AH codes are never booked", () => {
-  it("flags AH-shaped codes outside the contract vocabulary, passes every contract rung", async () => {
-    const { isNonContractAhType } = await import("../src/top39Pipeline.js");
+  it("flags AH-shaped codes outside the contract vocabulary, passes every contract rung", () => {
+    // `isNonContractAhType` is imported at module scope on purpose — see the
+    // import comment. Loading its module graph in here made the test's duration
+    // a function of free CPU and blew the 30s per-test budget under contention.
     for (const bad of [
       "ah_home_minus125",
       "ah_away_plus175",
@@ -426,5 +454,58 @@ describe("booking surface — non-contract AH codes are never booked", () => {
     const pipeline = read(join(REPO, PIPELINE_PATH), "utf8");
     expect(pipeline).toContain("legs.filter((l) => !isNonContractAhType(l.marketType))");
     expect(pipeline).toMatch(/boardRows\s*\.filter\(\(c\) => !isNonContractAhType\(/);
+  });
+});
+
+// REGRESSION — the flake this file was fixed for.
+//
+// SYMPTOM: 20/20 in isolation, 19/20 on a contended box, always the same test
+// (`flags AH-shaped codes outside the contract vocabulary …`) and always `Test
+// timed out in 30000ms`. Reproduced here by saturating 4 cores: the file failed
+// 19/20 with exactly that error while it had passed 20/20 idle minutes earlier.
+//
+// CAUSE: that test's body resolved `../src/top39Pipeline.js` with a dynamic
+// module load. The module is 3,884 lines and drags in the engine, storage, ajv
+// and exceljs; vite must transform and link the whole graph before the load
+// resolves. That is a CPU-bound, seconds-long job, and because it sat inside a
+// test body it was charged to the per-test wall clock: 16.5s idle (55% of the
+// 30s budget, reported by vitest) and 32.5s of transform under contention —
+// same code, same assertions, different verdict. No filesystem or guard logic
+// was ever at fault.
+//
+// The invariant pinned below is the one that actually broke: no block with a
+// wall-clock budget may contain a module-graph load. These tests read this
+// file's own source, so they fail against the pre-fix shape deterministically
+// and without ever measuring a duration.
+describe("flake guard — no test body pays for a module-graph load", () => {
+  const SELF = read(fileURLToPath(import.meta.url), "utf8");
+
+  /** This file with comment lines removed. A commented-out static import must
+   *  not satisfy the check below, and a comment mentioning a module load must
+   *  not trip the dynamic-load check — so both read CODE, never SELF. */
+  const CODE = SELF.split(/\r?\n/)
+    .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+    .join("\n");
+
+  /** Offset of the first top-level `describe(`. Everything above it is module
+   *  scope, which vitest bounds by neither `testTimeout` nor `hookTimeout`. */
+  const firstDescribeAt = CODE.search(/^describe\(/m);
+
+  it("binds isNonContractAhType with a static import, above the first describe", () => {
+    const bind =
+      /import\s*\{[^}]*\bisNonContractAhType\b[^}]*\}\s*from\s*"[^"]*top39Pipeline\.js"/.exec(CODE);
+    expect(bind, "top39Pipeline must be bound by a static import").not.toBeNull();
+    const at = bind?.index ?? -1;
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(firstDescribeAt).toBeGreaterThan(0);
+    // Above the first describe == module scope == not wall-clock budgeted.
+    expect(at).toBeLessThan(firstDescribeAt);
+  });
+
+  it("performs no dynamic module load at all", () => {
+    // A dynamic load is only safe above that line, but nothing in this file
+    // needs one at any depth, so the cheap and total rule is: there is none.
+    expect(CODE).not.toMatch(/await\s+import\s*\(/);
+    expect(CODE).not.toMatch(/[^.a-zA-Z]import\s*\(\s*["'`]/);
   });
 });

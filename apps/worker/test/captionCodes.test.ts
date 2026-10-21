@@ -13,7 +13,14 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { withBookingCodes } from "../src/captionCodes.js";
+import {
+  CAPTION_MAX_CHARS,
+  plainReason,
+  SLIP_LINE_MAX_CHARS,
+  slipKindLines,
+  withBookingCodes,
+  withSlipKindNotes,
+} from "../src/captionCodes.js";
 
 let root: string;
 const CAPTION = [
@@ -377,5 +384,349 @@ describe("withBookingCodes — the seven slips, caption-only short names", () =>
     expect(out[1]).toContain("TOPCODE");
     expect(out[2]).toContain("AMCODE");
     expect(out[3]).toContain("PMCODE");
+  });
+});
+
+/** [2026-10-21 Q1 stage 4 — visibility] The delivered artifact, verbatim
+ *  (`.tmp/booking_2026-10-21.json`): six kinds booked, two held back by the
+ *  method, three omissions. This is the card that shipped six codes and named
+ *  NONE of the other five categories. */
+const ARTIFACT_1021 = {
+  date: "2026-10-21",
+  mode: "slips",
+  methodVersion: "2026-10-21.1",
+  longShotsBooked: false,
+  tickets: [
+    {
+      kind: "ELITE_BANKERS",
+      label: "Elite / Bankers (9)",
+      code: "UJN9TD",
+      totalOdds: 14.207085555115624,
+      booked: 9,
+      unmatched: 0,
+    },
+    {
+      kind: "TOP39",
+      label: "Top best 39 (20)",
+      code: "RU8P9N",
+      totalOdds: 11509.147902762876,
+      booked: 20,
+      unmatched: 0,
+    },
+    {
+      kind: "BTTS_GG",
+      label: "BTTS/GG (3)",
+      code: "G0SA5E",
+      totalOdds: 4.951856,
+      booked: 3,
+      unmatched: 0,
+    },
+    {
+      kind: "GOALS_ONLY",
+      label: "Goals (8)",
+      code: "SASEHN",
+      totalOdds: 18.82343972350196,
+      booked: 8,
+      unmatched: 0,
+    },
+    {
+      kind: "CORNERS_OVER",
+      label: "Corners (3)",
+      code: "MN9T6F",
+      totalOdds: 2.184776,
+      booked: 3,
+      unmatched: 0,
+    },
+    {
+      kind: "EVENING_KO",
+      label: "Evening kickoffs (12)",
+      code: "JZQV45",
+      totalOdds: 377.4249640086154,
+      booked: 12,
+      unmatched: 0,
+    },
+    {
+      kind: "HALVES",
+      label: "Halves (6)",
+      code: null,
+      error: "the method sets book_by_default to false",
+      booked: 0,
+      unmatched: 0,
+    },
+    {
+      kind: "RESULTS",
+      label: "Results (5)",
+      code: null,
+      error: "the method sets book_by_default to false",
+      booked: 0,
+      unmatched: 0,
+    },
+  ],
+  omissions: [
+    "MORNING_KO: the method listed no qualifying legs today",
+    "DEFENCE: all 10 method legs were dropped (Under leg (owner rule 2 - never ships))",
+    "SPECIALS: the method listed no qualifying legs today",
+  ],
+};
+
+/** Every kind of the day's delivery set (the seven §23.5 slips + the four §23.13
+ *  themed ones), with the name the caption prints for it. */
+const KIND_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ["ELITE_BANKERS", "Elite / Bankers"],
+  ["TOP39", "Top best 39"],
+  ["BTTS_GG", "BTTS/GG"],
+  ["GOALS_ONLY", "Goals"],
+  ["CORNERS_OVER", "Corners"],
+  ["MORNING_KO", "Morning kickoffs"],
+  ["EVENING_KO", "Evening kickoffs"],
+  ["HALVES", "Halves"],
+  ["DEFENCE", "Defence"],
+  ["RESULTS", "Results"],
+  ["SPECIALS", "Specials"],
+];
+const KIND_NAMES: readonly string[] = KIND_LABELS.map(([, name]) => name);
+
+/** No line may leak engine vocabulary to the owner. */
+const expectPlain = (line: string): void => {
+  expect(line.length).toBeLessThanOrEqual(SLIP_LINE_MAX_CHARS);
+  expect(line).not.toMatch(/book_by_default/);
+  expect(line).not.toMatch(/[a-z0-9]_[a-z0-9]/i);
+  expect(line).not.toMatch(/[{}[\]"]/);
+};
+
+describe("slipKindLines — one plain-English line per slip kind", () => {
+  it("mixed day: says what happened to all eleven kinds, in delivery order, once each", () => {
+    const lines = slipKindLines(ARTIFACT_1021);
+    expect(lines.map((l) => l.kind)).toEqual([
+      "ELITE_BANKERS",
+      "TOP39",
+      "BTTS_GG",
+      "GOALS_ONLY",
+      "CORNERS_OVER",
+      "MORNING_KO",
+      "EVENING_KO",
+      "HALVES",
+      "DEFENCE",
+      "RESULTS",
+      "SPECIALS",
+    ]);
+    const lineOf = (kind: string): string | undefined => lines.find((l) => l.kind === kind)?.line;
+    // booked: code + leg count
+    expect(lineOf("ELITE_BANKERS")).toBe("Elite / Bankers — booked · UJN9TD · 9 legs");
+    expect(lineOf("EVENING_KO")).toBe("Evening kickoffs — booked · JZQV45 · 12 legs");
+    // held back by the method
+    expect(lineOf("HALVES")).toBe(
+      "Halves — not booked: the method doesn't book this one by default"
+    );
+    // the three that used to vanish silently
+    expect(lineOf("MORNING_KO")).toBe("Morning kickoffs — not booked: no qualifying legs today");
+    expect(lineOf("DEFENCE")).toBe(
+      "Defence — not booked: all 10 legs were dropped — an Under leg never ships"
+    );
+    expect(lineOf("SPECIALS")).toBe("Specials — not booked: no qualifying legs today");
+    expect(lines.filter((l) => l.booked)).toHaveLength(6);
+    // one line per kind, and every name appears exactly once
+    expect(new Set(lines.map((l) => l.name)).size).toBe(lines.length);
+    for (const l of lines) expectPlain(l.line);
+  });
+
+  it("is stable: the same artifact always produces the same lines", () => {
+    expect(slipKindLines(ARTIFACT_1021)).toEqual(slipKindLines(ARTIFACT_1021));
+  });
+
+  it("all-booked day: every kind carries its code and leg count, nothing says 'not booked'", () => {
+    const tickets = KIND_LABELS.map(([kind, label], i) => ({
+      kind,
+      label: `${label} (${i + 2})`,
+      code: `CD${i}X`,
+      booked: i + 2,
+      unmatched: 0,
+    }));
+    const lines = slipKindLines({ tickets });
+    expect(lines).toHaveLength(11);
+    expect(lines.every((l) => l.booked && l.code)).toBe(true);
+    expect(lines.some((l) => l.line.includes("not booked"))).toBe(false);
+    expect(lines[0]?.line).toBe("Elite / Bankers — booked · CD0X · 2 legs");
+    expect(lines[10]?.line).toBe("Specials — booked · CD10X · 12 legs");
+    for (const l of lines) expectPlain(l.line);
+  });
+
+  it("every kind omitted: eleven lines, each saying why nothing was booked", () => {
+    const omissions = KIND_LABELS.map(
+      ([kind]) => `${kind}: the method listed no qualifying legs today`
+    );
+    const lines = slipKindLines({ tickets: [], omissions });
+    expect(lines).toHaveLength(11);
+    expect(lines.every((l) => !l.booked && l.code === null)).toBe(true);
+    for (const l of lines) {
+      expect(l.line).toBe(`${l.name} — not booked: no qualifying legs today`);
+      expectPlain(l.line);
+    }
+    expect(lines.map((l) => l.name)).toEqual(KIND_NAMES);
+  });
+
+  it("a kind named twice is one line, and the booked entry wins", () => {
+    const lines = slipKindLines({
+      tickets: [
+        {
+          kind: "HALVES",
+          label: "Halves (6)",
+          code: null,
+          error: "the method sets book_by_default to false",
+        },
+        { kind: "HALVES", label: "Halves (6)", code: "ZZ9999", booked: 6 },
+      ],
+      omissions: ["HALVES: the method listed no qualifying legs today"],
+    });
+    const halves = lines.filter((l) => l.kind === "HALVES");
+    expect(halves).toHaveLength(1);
+    expect(halves[0]?.line).toBe("Halves — booked · ZZ9999 · 6 legs");
+  });
+
+  it("a kind the artifact says nothing about is stated, never left a mystery", () => {
+    const lines = slipKindLines({
+      tickets: [{ kind: "TOP39", label: "Top best 39 (20)", code: "RU8P9N", booked: 20 }],
+    });
+    expect(lines).toHaveLength(11);
+    expect(lines.find((l) => l.kind === "SPECIALS")?.line).toBe(
+      "Specials — not booked: the method listed nothing for it today"
+    );
+    expect(lines.find((l) => l.kind === "TOP39")?.booked).toBe(true);
+  });
+
+  it("ignores a kind it does not know rather than inventing one", () => {
+    expect(slipKindLines({ tickets: [{ label: "Something Else (2)", code: "ZZZ999" }] })).toEqual(
+      []
+    );
+    expect(slipKindLines({ tickets: "nope", omissions: 42 })).toEqual([]);
+  });
+});
+
+describe("plainReason", () => {
+  it("says each real booking reason in plain English", () => {
+    expect(plainReason("the method sets book_by_default to false")).toBe(
+      "the method doesn't book this one by default"
+    );
+    expect(plainReason("the method listed no qualifying legs today")).toBe(
+      "no qualifying legs today"
+    );
+    expect(
+      plainReason("all 10 method legs were dropped (Under leg (owner rule 2 - never ships))")
+    ).toBe("all 10 legs were dropped — an Under leg never ships");
+    expect(plainReason("optional long shot - not booked")).toBe(
+      "optional long shot, held back on purpose"
+    );
+    expect(plainReason("2 legs were dropped by booking safety")).toBe("2 legs were dropped");
+    expect(plainReason("")).toBe("no reason was recorded");
+    expect(plainReason(null)).toBe("no reason was recorded");
+  });
+});
+
+const HEAD_1021 = "ORACLE · Wed 21 Oct 2026 · 39 picks (max 39) · 20 value · 5 banker selection";
+const NOTE_RE = / — not booked: /;
+const TRAILER_RE = /^(\d+) more categor(?:y|ies) not shown$/;
+
+describe("withSlipKindNotes — the 1024-character cap", () => {
+  const notes = slipKindLines(ARTIFACT_1021);
+  const codes = notes.filter((n) => n.booked).map((n) => n.code ?? "");
+
+  it("keeps every booked code when the cap forces the notes out, and counts them", () => {
+    const bookedBlock = notes
+      .filter((n) => n.booked)
+      .map((n) => n.line)
+      .join("\n");
+    const tail = "\nVerifier: ALL CHECKS PASS";
+    // Exactly enough room for the six booked lines and the trailer — not one
+    // "not booked because" line more.
+    const target = CAPTION_MAX_CHARS - bookedBlock.length - 41;
+    const filler = "·".repeat(Math.max(1, target - HEAD_1021.length - tail.length - 1));
+    const caption = `${HEAD_1021}\n${filler}${tail}`;
+    expect(caption.length).toBe(target);
+
+    const out = withSlipKindNotes(caption, notes);
+    const lines = out.split("\n");
+    expect(out.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
+    // the codes survive …
+    for (const code of codes) expect(out).toContain(code);
+    for (const l of notes.filter((n) => n.booked)) expect(out).toContain(l.line);
+    // … the "not booked" notes are what went, and one line says how many
+    expect(lines.filter((l) => NOTE_RE.test(l))).toHaveLength(0);
+    expect(lines.at(-1)).toBe("5 more categories not shown");
+  });
+
+  it("sheds the not-booked notes one at a time, last in delivery order first", () => {
+    const caption = HEAD_1021;
+    const full = withSlipKindNotes(caption, notes);
+    expect(full.split("\n").filter((l) => NOTE_RE.test(l))).toHaveLength(5);
+    expect(full).not.toMatch(/more categor/);
+    const tight = withSlipKindNotes(caption, notes, full.length - 1);
+    expect(tight.length).toBeLessThanOrEqual(full.length - 1);
+    for (const code of codes) expect(tight).toContain(code);
+    expect(tight.split("\n").filter((l) => NOTE_RE.test(l))).toHaveLength(4);
+    expect(TRAILER_RE.exec(tight.split("\n").at(-1) ?? "")?.[1]).toBe("1");
+  });
+
+  it("does not repeat a kind the caption already speaks for, and applies once", () => {
+    const caption = [HEAD_1021, "🌅 Morning kickoffs (0) — no qualifying legs today"].join("\n");
+    const once = withSlipKindNotes(caption, notes);
+    expect(once).not.toContain("Morning kickoffs — not booked");
+    expect(once.split("\n").filter((l) => l.includes("Morning kickoffs"))).toHaveLength(1);
+    // a second pass over the same caption adds nothing
+    expect(withSlipKindNotes(once, notes)).toBe(once);
+  });
+});
+
+const writeBookingFor = (payload: unknown, date: string): void => {
+  mkdirSync(join(root, ".tmp"), { recursive: true });
+  writeFileSync(join(root, ".tmp", `booking_${date}.json`), JSON.stringify(payload), "utf8");
+};
+
+describe("withBookingCodes — the categories that used to vanish", () => {
+  /** The 2026-10-21 defect: the card named the six kinds that booked and said
+   *  nothing at all about the other five categories. */
+  const SILENT = [
+    HEAD_1021,
+    "🏆 Elite / Bankers (9) — not booked (not booked yet)",
+    "🎟 Top best 39 (20) — not booked (not booked yet)",
+    "⚽ BTTS/GG (3) — not booked (not booked yet)",
+    "🔥 Goals (8) — not booked (not booked yet)",
+    "🚩 Corners (3) — not booked (not booked yet)",
+    "🌙 Evening kickoffs (12) — not booked (not booked yet)",
+    "Verifier: ALL CHECKS PASS",
+  ].join("\n");
+
+  it("names every remaining category, one plain line each, right under the slips", () => {
+    writeBookingFor(ARTIFACT_1021, "2026-10-21");
+    const out = withBookingCodes(SILENT, "2026-10-21", root);
+    const lines = out.split("\n");
+    expect(out.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
+    // the booked codes are unchanged business
+    expect(lines[1]).toBe("🏆 Elite / Bankers (9) — UJN9TD · @14.21");
+    expect(lines[6]).toBe("🌙 Evening kickoffs (12) — JZQV45 · @377.42");
+    // and the five silent categories now say what happened to them
+    expect(lines.slice(7, 12)).toEqual([
+      "Morning kickoffs — not booked: no qualifying legs today",
+      "Halves — not booked: the method doesn't book this one by default",
+      "Defence — not booked: all 10 legs were dropped — an Under leg never ships",
+      "Results — not booked: the method doesn't book this one by default",
+      "Specials — not booked: no qualifying legs today",
+    ]);
+    expect(lines.slice(12).join("\n")).toBe("Verifier: ALL CHECKS PASS");
+    // one line per category: no kind is named twice
+    for (const name of KIND_NAMES) {
+      expect(lines.filter((l) => l.startsWith(`${name} — `)).length, name).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("stays inside the cap on a fat day, and the codes are what survives", () => {
+    writeBookingFor(ARTIFACT_1021, "2026-10-21");
+    // a caption already close to the limit: the notes must yield, never the codes
+    const fat = [SILENT, ...Array.from({ length: 12 }, () => "·".repeat(50))].join("\n");
+    expect(fat.length).toBeGreaterThan(CAPTION_MAX_CHARS - 620);
+    const out = withBookingCodes(fat, "2026-10-21", root);
+    expect(out.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
+    for (const code of ["UJN9TD", "RU8P9N", "G0SA5E", "SASEHN", "MN9T6F", "JZQV45"]) {
+      expect(out).toContain(code);
+    }
   });
 });
