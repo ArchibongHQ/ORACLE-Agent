@@ -1178,3 +1178,31 @@ one-shape escape hatch recorded inline. `python -m pytest tools/oracle_engine/te
 `KeyError: ('sr:match:72477460', None)` that also fails at base `14c6b997`.
 `test_golden_invariants` passes.
 
+
+
+### 18.8 Two live confirmations, and one more stall
+
+**The write-once gate refused a second delivery on a live artifact.** Running
+`--run-report-now` at 00:48:46 WAT, ten seconds after the real delivery, produced:
+
+```
+[fixture-report] start 2026-10-21T23:48:49.180Z (creds=true)
+[fixture-report] skip - already delivered for 2026-10-22 (2026-10-22)
+```
+
+That is Q3's acceptance criterion observed on the day it mattered, not in a test.
+
+**`lastAcquire` correctly stayed at 10-21.** After the reorder in 18.4 it stamps the
+moment `acquireDaily()` returns a non-zero count — and the service's own pre-fix scrape
+at 00:29 returned **0**, because the shrink guard refused its 3-row write over 10-21's
+183. So no stamp was written, which is the stamp telling the truth: nothing landed for
+that attempt. The 16-fixture card that shipped came from the corrected direct run. Worth
+stating explicitly so a later reader does not conclude the reorder failed.
+
+**`sync_cloud_news.py` stalls too**: `timed out after 300000ms` in the same chain, after
+`enrich_news.py` had already burned 14+ minutes. The nightly enrichment budget is now
+25 min (news) + 5 min (cloud sync) of *blocking* work between the scrape and the batch,
+which is why the 00:05 chain cannot reach its own report step before ~00:35 even on a
+healthy night. This is the same finding as 18.4, one process further along, and it is
+still recorded rather than fixed: both steps are described as "best-effort, never
+blocks" in their own comments while `acquireDailyJob` awaits them unconditionally.
