@@ -978,6 +978,39 @@ def _pick_unmodelled(p, mids, P, prof) -> bool:
     return row_for_label(p.get("cat"), p.get("side"), P, prof) is None
 
 
+# [2026-10-21 parity] How far the caller's clock may drift from the slate's own
+# ``NOW`` before the report says so. Advisory: the alert changes no verdict, it
+# explains one.
+CLOCK_SKEW_ALERT_MINUTES = 30
+
+
+def clock_skew_alert(slate: dict, now) -> list:
+    """[] or one CLOCK_MISMATCH line comparing the slate's ``NOW`` with the verify clock.
+
+    A slate verified at a clock far from its own stamp is not a policy signal: the
+    engine's OPEN/CLOSED set is re-derived at the caller's clock, so different
+    fixtures are analysable, ``calibrate()`` fits a different target set, and every
+    vote, flag, edge and eligible pool moves with the fit. On 2026-10-21 the 16:43
+    slate checked at the 11:24 board clock reported disagreement.share 0.983, of
+    which 0.68 (26 fixtures the engine had already closed) was this skew alone --
+    .tmp/analysis/PARITY_2026-10-21.md section 2. Saying so turns a phantom policy
+    divergence into the artifact mismatch it is.
+    """
+    stamp = slate.get("NOW")
+    if not isinstance(stamp, str) or not stamp.strip():
+        return []
+    try:
+        own = parse_iso(stamp)
+    except (TypeError, ValueError):
+        return []
+    skew = (now - own).total_seconds() / 60.0
+    if abs(skew) < CLOCK_SKEW_ALERT_MINUTES:
+        return []
+    return [f"CLOCK_MISMATCH(slate NOW {stamp} vs verified at {now.isoformat()}: {skew:+.0f} min. "
+            f"The analysed set and the calibration fit follow the verification clock, so a "
+            f"disagreement share computed here can be an artifact mismatch, not a method one)"]
+
+
 def _sha_of(slate):
     """The engine's stamped method_state sha256 (top level, else the first record that
     carries it); null or absent -> None."""
@@ -996,6 +1029,9 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     events = {e.get("eventId"): e for e in sidecar.get("events") or []}
     picks, nobet, slips, booked = normalise_slate(slate)
     alerts = []
+    # [2026-10-21 parity] Explain a phantom divergence before reporting one: the
+    # slate stamps its own NOW and this run may be verifying it at a different clock.
+    alerts.extend(clock_skew_alert(slate, now))
 
     eng_ver = _version_of(slate)
     safety_only = eng_ver != VERIFIER_METHOD_VERSION or eng_ver != P["METHOD_VERSION"] \

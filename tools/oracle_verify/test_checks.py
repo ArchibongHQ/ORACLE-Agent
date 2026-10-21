@@ -292,3 +292,31 @@ def test_disagreement_under_threshold_is_not_mismatch(ref_slate, sidecar, P, ref
     v = _v(ref_slate, sidecar, P, ref_derived)
     assert v["mode"] == "NORMAL" and v["summary"]["PASS"] == 70
     assert len(v["disagreement"]["verifier_only_picks"]) == 5 and not v["all_checks_pass"]
+
+# [2026-10-21 parity] A slate verified at a clock far from its own stamp must say so.
+# On 2026-10-21 the 16:43 slate checked at the 11:24 board clock reported
+# disagreement.share 0.983, of which 0.68 was this skew alone
+# (.tmp/analysis/PARITY_2026-10-21.md section 2).
+
+
+def test_clock_skew_alert_explains_an_artifact_mismatch():
+    own = "2026-10-21T16:43:56.763000Z"
+    alerts = checks.clock_skew_alert({"NOW": own}, checks.parse_iso("2026-10-21T11:24:37.978Z"))
+    assert len(alerts) == 1, alerts
+    assert alerts[0].startswith("CLOCK_MISMATCH("), alerts[0]
+    assert "-319 min" in alerts[0], alerts[0]
+    # Inside the window, absent, or unparseable: no noise.
+    assert checks.clock_skew_alert({"NOW": own}, checks.parse_iso("2026-10-21T17:05:00Z")) == []
+    assert checks.clock_skew_alert({}, checks.parse_iso("2026-10-21T11:24:37.978Z")) == []
+    assert checks.clock_skew_alert({"NOW": "not-a-date"}, checks.parse_iso(own)) == []
+
+
+def test_verify_carries_the_clock_alert_but_no_extra_verdict(P):
+    """The alert is advisory: it never changes a pick's verdict."""
+    slate = {"NOW": "2026-10-21T16:43:56.763000Z", "records": [], "slips": {}}
+    sidecar = {"events": []}
+    far = checks.verify(slate, sidecar, P, "2026-10-21T11:24:37.978Z", "reference")
+    near = checks.verify(slate, sidecar, P, "2026-10-21T16:45:00Z", "reference")
+    assert any(a.startswith("CLOCK_MISMATCH(") for a in far["alerts"]), far["alerts"]
+    assert not any(a.startswith("CLOCK_MISMATCH(") for a in near["alerts"]), near["alerts"]
+    assert far["summary"] == near["summary"], (far["summary"], near["summary"])
