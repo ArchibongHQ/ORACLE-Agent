@@ -50,6 +50,16 @@ def leg_row(leg, P, prof):
             for row in s20.candidate_rows(P):
                 if row["type_key"] == tk:
                     return row
+            # [2026-10-21] A leg whose payload carries no `cat`/`side` still names
+            # its market in the type_key. Split it against the known categories and
+            # resolve through `row_for_label`, so an engine-priced rung is not
+            # reported as an unknown market. Before this, `Asian Handicap Home
+            # (-0.5)` — a live ladder rung the verifier CAN price — came back None
+            # and every such leg was DROPped off the card (6 of the 11
+            # SLIP_LEG_DROPs on 2026-10-21, lifting the disagreement share to 0.303).
+            by_text = _row_by_label_text(tk, P, prof)
+            if by_text is not None:
+                return by_text
             return None
     row = seven_goal_rows_by_label().get((cat, side))
     if row is not None:
@@ -59,6 +69,45 @@ def leg_row(leg, P, prof):
                 or cand["type_key"] == tk:
             return cand
     return row_for_label(cat, side, P, prof)
+
+
+def _known_categories(P):
+    """Every display category the verifier can resolve a label for, longest first.
+
+    Built from the universe itself (not a hand-typed list), so a category the
+    contract adds is resolvable the moment its rows exist. Longest-first matters:
+    "Asian Handicap" and "Asian Handicap Home (...)"-style labels must not be
+    split at the shorter prefix.
+    """
+    cats = set()
+    try:
+        for rows in (mt.base_rows(True), mt.base_rows(False), mt.restricted_rows(),
+                     mt.seven_universe_rows(), mt.seven_goal_rows(), s20.candidate_rows(P)):
+            for row in rows:
+                cat = row.get("cat") or row.get("name")
+                if isinstance(cat, str) and cat:
+                    cats.add(cat)
+    except (AttributeError, TypeError):
+        pass
+    cats.update({"Asian Handicap", "Corners 1X2"})
+    return sorted(cats, key=len, reverse=True)
+
+
+def _row_by_label_text(tk, P, prof):
+    """The universe row for a `"<cat> <side>"` type_key, or None.
+
+    `Asian Handicap Home (-0.5)` -> row_for_label("Asian Handicap", "Home (-0.5)").
+    A category the universe has no row for (`Corners 1X2 Away` today) returns None
+    and stays `LABEL_UNKNOWN` — an honest "the verifier cannot price this yet",
+    which ships soft rather than deleting the leg.
+    """
+    text = str(tk or "")
+    for cat in _known_categories(P):
+        if text.startswith(cat + " "):
+            row = row_for_label(cat, text[len(cat) + 1:], P, prof)
+            if row is not None:
+                return row
+    return None
 
 
 def _corner_row_of(tk, P):
@@ -335,11 +384,19 @@ def method(slate, d, P):
     # `XG_BACKED`) cannot be compared: an empty `ours` would report every engine
     # leg as a SLIPS_MISMATCH, i.e. invent a disagreement. Label instead.
     unmodelled = set(d.get("unmodelled_slips") or ())
+    # [2026-10-21 owner ruling #2] Kinds the contract marks display-only are
+    # drawn on the board and never issue a code. Their leg parity is not a
+    # correctness question — a slip that can never book cannot mis-ship money —
+    # so comparing membership only manufactures the SLIPS_MISMATCH(XG_BACKED)
+    # noise the owner asked us to stop printing.
+    display_only = set(((P or {}).get("slips") or {}).get("display_only", {}).get("kinds") or ())
     for k in s7.kinds(P):
-        if k in unmodelled:
+        if k in unmodelled or k in display_only:
+            tag = (f"SLIP_DISPLAY_ONLY({k}: shown on the board, never booked — leg parity not required)"
+                   if k in display_only
+                   else f"SLIP_UNMODELLED({k}: verifier has no rule for this slip kind)")
             for i, _ in enumerate(raw.get(k) or []):
-                per.setdefault((k, i), []).append(
-                    f"SLIP_UNMODELLED({k}: verifier has no rule for this slip kind)")
+                per.setdefault((k, i), []).append(tag)
             continue
         theirs = [((x if isinstance(x, dict) else {"eventId": x}).get("eventId"),
                    (x if isinstance(x, dict) else {}).get("type_key")) for x in raw.get(k) or []]

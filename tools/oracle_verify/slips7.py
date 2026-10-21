@@ -299,7 +299,10 @@ def elite_exclusion(r, c, P):
     except (TypeError, ValueError):
         min_app = 2
     g = c.get("edge_vote", c.get("edge"))
-    pv = SSel.p_sel(P, c) if SSel.two_objective(P) else c.get("p_vote", c.get("p"))
+    # [2026-10-21 mode flip] the field is `p_vote_min` and the slip's description
+    # reads "p_vote >= 0.70": the gate compares p_vote in BOTH modes. Reading p_sel
+    # here empties the slip (p_sel sits below p_vote), so the verifier must not.
+    pv = c.get("p_vote", c.get("p"))
     if not (c.get("vg", 0) == c.get("va", 0) and (c.get("va", 0) or 0) >= min_app
             and (c.get("vo", 1) or 0) == 0):
         return "ELITE_FLAGS"
@@ -454,14 +457,20 @@ def leg_record(r, c, P):
 
 
 def _two_objective_legs(cands, r, P, kind, want):
+    """Best ``want`` legs by p_sel with EV >= 0. [2026-10-21 mode flip] ELITE's
+    ``p_vote_min`` gates on p_vote (its own name and the slip's description), so
+    it pre-filters here instead of being passed to ``slip_leg`` as ``p_min``."""
     pmin = None
     if kind == "ELITE_BANKERS":
         try:
             pmin = float(((P.get("slips") or {}).get("elite") or {}).get("p_vote_min", 0.70))
         except (TypeError, ValueError):
             pmin = 0.70
-    out = []
     left = list(cands)
+    if pmin is not None:
+        left = [c for c in left if (c.get("p_vote") if c.get("p_vote") is not None else -1) >= pmin]
+        pmin = None
+    out = []
     for _ in range(want):
         c = SSel.slip_leg(P, left, r, p_min=pmin)
         if c is None:

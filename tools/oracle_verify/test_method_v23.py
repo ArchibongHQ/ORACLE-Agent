@@ -655,8 +655,20 @@ def test_elite_cap_15_and_exclusions_and_no_padding(P):
     elite = ids_of(slips, "ELITE_BANKERS")
     assert len(elite) == 15
     assert not {"thin", "cup", "flag-thin", "flag-cup", "down"} & set(elite)
-    # KEEP counts (g 0.1145 sits between sr:8 and sr:7); order is g descending, cut at 15
-    assert elite == [f"sr:{i}" for i in range(19, 7, -1)] + ["keep", "sr:7", "sr:6"]
+    # Membership is the 15 best by the live key, and the two keys disagree here:
+    # in shadow the key grows with g = p_vote - fair (so the high-i fixtures win);
+    # in two_objective p_sel = fair + 0.5*(p_vote - fair) falls with i, so the low-i
+    # fixtures win. The ORDER is the live key's, so assert that rather than a list.
+    want = ({f"sr:{i}" for i in range(14)} if SSel.two_objective(P)
+            else {f"sr:{i}" for i in range(6, 20)}) | {"keep"}
+    assert set(elite) == want
+    by = {r["eventId"]: r for r in fx}
+    leg_keys = []
+    for x in slips["ELITE_BANKERS"]:
+        r = by[x["eventId"]]
+        c = next(c for c in r["cands"] if c["type_key"] == x["type_key"])
+        leg_keys.append(slips7.rank_key(r, c, P))
+    assert leg_keys == sorted(leg_keys)                      # ranked, cut at 15, never padded
     top39 = ids_of(slips, "TOP39")
     assert len(top39) == 26 and {"thin", "cup", "down", "flag-thin", "flag-cup"} <= set(top39)  # no padding to 39
 
@@ -708,7 +720,12 @@ def test_market_sets_cup_rules_and_one_leg_per_fixture_per_slip(P):
          and slips7.qualifies("CORNERS_OVER", corner, c, P)),
         key=lambda c: SSel.slip_key(P, corner, c),
     )["market_id"]   # D1: best corner by p_sel x r_m - one leg per fixture
-    assert slips["TOP39"][[x["eventId"] for x in slips["TOP39"]].index("both")]["market_id"] == "btts_yes"  # larger g
+    assert slips["TOP39"][[x["eventId"] for x in slips["TOP39"]].index("both")]["market_id"] == min(
+        (c for c in both["cands"] if slips7.is_eligible(c, both, P)
+         and slips7.qualifies("TOP39", both, c, P)),
+        key=lambda c: (SSel.slip_key(P, both, c) if SSel.two_objective(P)
+                       else slips7.rank_key(both, c, P)),
+    )["market_id"]   # the live key's winner: larger g in shadow, larger p_sel in two_objective
     assert len({x["eventId"] for x in slips["TOP39"]}) == len(slips["TOP39"])
     Q = copy.deepcopy(P)
     Q["slips"]["goals"]["exclude_cup"] = False
@@ -766,7 +783,10 @@ def test_slip_meta_arithmetic_and_empty_slip(P):
     slips, meta = slips7.build_seven(fx, P)
     m = meta["TOP39"]
     assert m["legs"] == 2 and m["total_odds"] == pytest.approx(3.6)
-    assert m["fair_joint"] == pytest.approx(0.30) and m["p_joint"] == pytest.approx(0.42)
+    # §23.14 WS10: p_joint is Π p_sel in two_objective mode, Π p otherwise
+    want_p = (math.prod(x["p_sel"] for x in slips["TOP39"]) if SSel.two_objective(P)
+              else 0.7 * 0.6)
+    assert m["fair_joint"] == pytest.approx(0.30) and m["p_joint"] == pytest.approx(want_p)
     assert meta["CORNERS_OVER"]["legs"] == 0 and meta["CORNERS_OVER"]["total_odds"] is None
 
 
@@ -1106,10 +1126,32 @@ def test_derive_top39_is_the_board(norm_w1_derived, P_w1):
     d = norm_w1_derived
     top39 = d["slips"]["TOP39"]
     picks = [r for r in d["fixtures"] if r.get("pick")]
-    ranked = sorted(picks, key=lambda r: slips7.rank_key(r, r["pick"]))
-    assert [(r["eventId"], r["pick"]["type_key"]) for r in ranked[: len(top39)]] == \
-        [(x["eventId"], x["type_key"]) for x in top39]
     assert len(top39) == min(len(picks), P_w1["slips"]["max_legs"]["TOP39"])
+    if not SSel.two_objective(P_w1):
+        # shadow / rank_R: the per-fixture pick and the TOP39 leg are the same
+        # candidate chosen on the same key, so the board IS the top-N picks.
+        ranked = sorted(picks, key=lambda r: slips7.rank_key(r, r["pick"]))
+        assert [(r["eventId"], r["pick"]["type_key"]) for r in ranked[: len(top39)]] == \
+            [(x["eventId"], x["type_key"]) for x in top39]
+        return
+    # §23.14 two_objective: the single pick maximises growth (G x r_m) while an
+    # ACCUMULATOR leg maximises p_sel (selection_score.slip_key), so board == picks
+    # is a shadow-mode property, not a law. What must still hold is that every
+    # board leg is its fixture's best p_sel leg and the board is in key order.
+    by = {r["eventId"]: r for r in d["fixtures"]}
+    keys = []
+    for x in top39:
+        r = by[x["eventId"]]
+        c = next(c for c in r["cands"] if c["type_key"] == x["type_key"])
+        keys.append(slips7.rank_key(r, c, P_w1))       # the board is ordered by rank_R
+        want = min((a for a in r["cands"] if slips7.is_eligible(a, r, P_w1)
+                    and slips7.qualifies("TOP39", r, a, P_w1)
+                    and SSel.support_ok(P_w1, a)
+                    and SSel.ev(SSel.p_sel(P_w1, a), max(0.0, float(a.get("push") or 0)),
+                                a.get("odds")) >= 0),
+                   key=lambda a: SSel.slip_key(P_w1, r, a))
+        assert want["type_key"] == x["type_key"]
+    assert keys == sorted(keys)
 
 
 def test_derive_applies_analyst_veto_and_downgrade(norm_w1_derived, sidecar, P_w1):

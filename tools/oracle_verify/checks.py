@@ -1208,8 +1208,17 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         # structural/safety reason still DROP.
         # `SLIP_UNMODELLED` is the same class of gap: the verifier has no rule for that
         # contract slip (slip 12 `XG_BACKED`), so it cannot rank its legs — it labels.
+        # [2026-10-21 owner ruling #2] `SLIP_DISPLAY_ONLY` is the same class again: the
+        # kind is drawn but never booked, so leg parity is not a safety question.
+        # [2026-10-21] `LABEL_UNKNOWN` / `FAIR_UNDEFINED` on a SLIP LEG are the same
+        # class as on a pick (see SOFT_PICK_PREFIXES): the verifier has no label for
+        # that market (`Corners 1X2 Away`, a §23.3 addition it cannot price yet), so
+        # it cannot check the leg at all. Dropping the leg deleted it from a slip the
+        # engine had priced and booked — on 2026-10-21 that is how CORNERS_OVER,
+        # RESULTS and EVENING_KO lost legs. Unverifiable ships LABELLED, never deleted.
         hard = [r for r in x["reasons"]
-                if not r.startswith(("SLIPS_MISMATCH(", "SLIP_UNMODELLED("))]
+                if not r.startswith(("SLIPS_MISMATCH(", "SLIP_UNMODELLED(", "SLIP_DISPLAY_ONLY(",
+                                     "LABEL_UNKNOWN(", "FAIR_UNDEFINED"))]
         if hard:
             v_ = "DROP"
         elif mode in ("SAFETY_ONLY", "ENGINE_MISMATCH"):

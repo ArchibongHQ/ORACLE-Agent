@@ -71,10 +71,20 @@ def test_every_leg_obeys_its_slip(norm_w1_derived, P_w1):
             assert x["g"] == c["p_vote"] - c["fair"]
             if c["market_id"] in floor:
                 assert c["odds"] > floor[c["market_id"]]
-            key = (lambda a: SSel.slip_key(P, r, a)) if SSel.is_cap_exempt(P, kind) else (lambda a: s7.rank_key(r, a))
-            keys.append(key(c))
+            # §23.14 WS10: in two_objective mode the LEG is the best p_sel with
+            # EV >= 0 (support holds), while the slip stays ORDERED by rank_R;
+            # an exempt kind (goals/btts/corners) ranks by p_sel in both modes.
+            live = SSel.two_objective(P)
+            exempt = SSel.is_cap_exempt(P, kind)
+            choice = (lambda a: SSel.slip_key(P, r, a)) if (exempt or live) else (lambda a: s7.rank_key(r, a, P))
+            order = (lambda a: SSel.slip_key(P, r, a)) if exempt else (lambda a: s7.rank_key(r, a, P))
+            keys.append(order(c))
             alts = [a for a in r["cands"] if s7.is_eligible(a, r, P) and s7.qualifies(kind, r, a, P)]
-            assert keys[-1] == min(key(a) for a in alts)
+            if live:
+                alts = [a for a in alts if SSel.support_ok(P, a)
+                        and SSel.ev(SSel.p_sel(P, a), max(0.0, float(a.get("push") or 0)),
+                                    a["odds"]) >= 0]
+            assert choice(c) == min(choice(a) for a in alts)
             n_legs += 1
         assert keys == sorted(keys)
     assert n_legs > 0

@@ -182,10 +182,19 @@ def test_real_slip_rules_and_determinism(norm_w1_derived, P_w1):
         assert x["market_id"].startswith(("cor_t_o", "cor_h_o", "cor_a_o")) and x["tier"] == "STRONG"
         assert x["odds"] > 1.0 and x["g"] >= 0.03 and len(x["green_groups"]) >= 2
         assert s7.is_eligible(c, r, P_w1) and s7.qualifies("CORNERS_OVER", r, c, P_w1)
-        # D1 (2026-10-19.3): the exempt CORNERS_OVER slip ranks by p_sel x r_m.
+        # D1 (2026-10-19.3 / §23.14): the exempt CORNERS_OVER slip ranks by p_sel x r_m.
+        # In two_objective mode the leg must also clear the weighted-support gate and
+        # EV >= 0 (selection_score.slip_leg, the engine's chooser); in shadow the
+        # slip takes the min key over every qualifying candidate, so no such filter
+        # applies (the 2026-10-21 mode flip surfaced that difference).
         keys.append(SSel.slip_key(P_w1, r, c))
-        assert keys[-1] == min(SSel.slip_key(P_w1, r, a) for a in r["cands"]
-                               if s7.is_eligible(a, r, P_w1) and s7.qualifies("CORNERS_OVER", r, a, P_w1))
+        alts = [a for a in r["cands"]
+                if s7.is_eligible(a, r, P_w1) and s7.qualifies("CORNERS_OVER", r, a, P_w1)]
+        if SSel.two_objective(P_w1):
+            alts = [a for a in alts if SSel.support_ok(P_w1, a)
+                    and SSel.ev(SSel.p_sel(P_w1, a), max(0.0, float(a.get("push") or 0)),
+                                a.get("odds")) >= 0]
+        assert keys[-1] == min(SSel.slip_key(P_w1, r, a) for a in alts)
     assert keys == sorted(keys)
     again = s7.build_seven(norm_w1_derived["fixtures"], P_w1)  # deterministic re-derivation of the whole board
     assert again[0]["CORNERS_OVER"] == legs
@@ -276,8 +285,17 @@ def test_method_mismatch_labels_legs_instead_of_deleting_slips(full, sidecar, P_
     assert not any(a.startswith("SLIP_LEG_DROP") for a in v["alerts"])
     # still a failing audit: the method genuinely disagrees, the card carries the warning
     assert not v["all_checks_pass"]
-    # a labelled leg keeps the reason that labelled it (nothing is silently kept)
-    assert all(any(r.startswith("SLIPS_MISMATCH(") for r in x["reasons"]) for x in v["slip_legs"])
+    # a labelled leg keeps the reason that labelled it (nothing is silently kept).
+    # [2026-10-21 owner ruling] A display-only kind (XG_BACKED) is tagged
+    # SLIP_DISPLAY_ONLY instead: it can never mis-ship money, so its leg parity is
+    # not a safety question. Every leg must still carry one explanation or another,
+    # and the mismatched kinds must still explain themselves as mismatches.
+    display = set((d.get("slips") or {}).get("display_only", {}).get("kinds") or ())
+    assert all(any(r.startswith(("SLIPS_MISMATCH(", "SLIP_DISPLAY_ONLY(")) for r in x["reasons"])
+               for x in v["slip_legs"])
+    assert any(r.startswith("SLIPS_MISMATCH(") for x in v["slip_legs"] for r in x["reasons"])
+    assert all(any(r.startswith("SLIP_DISPLAY_ONLY(") for r in x["reasons"])
+               for x in v["slip_legs"] if x.get("slip") in display)
 
 
 def test_wrong_fixture_choice_and_duplicate(full, sidecar, P_w1, norm_w1_derived):

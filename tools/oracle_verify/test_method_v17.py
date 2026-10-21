@@ -9,6 +9,7 @@ import pytest
 
 from tools.oracle_verify import VERIFIER_METHOD_VERSION, checks
 from tools.oracle_verify import method as mt
+from tools.oracle_verify import selection_score as SSel
 from tools.oracle_verify.conftest import NOW
 from tools.oracle_verify.data import resolve_profile
 
@@ -176,7 +177,8 @@ def test_slip_caps_and_meta(norm_w1_derived, P_w1, ref_derived, P):
         for leg in legs:
             c = next(c for c in by[leg["eventId"]]["cands"] if c["type_key"] == leg["type_key"])
             fj *= c["fair"]
-            pj *= c["p"]
+            # §23.14 WS10: p_joint is Π p_sel while selection.mode is two_objective
+            pj *= SSel.p_sel(P_w1, c) if SSel.two_objective(P_w1) else c["p"]
         if legs:
             assert m[k]["fair_joint"] == pytest.approx(fj, rel=1e-12) and m[k]["p_joint"] == pytest.approx(pj, rel=1e-12)
     # reference: the five slips, no meta, limits from reference_profile (BANKERS 6; GOALS/GOALRICH 39)
