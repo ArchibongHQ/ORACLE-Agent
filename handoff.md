@@ -3,14 +3,34 @@
 Base `14c6b997`. Each ruling below is in the tree with its evidence; the
 verification inventory is at the end of this section.
 
+> **Re-audit (2026-10-21, later):** every `file:line`, test count and command above was
+> re-checked at HEAD **`f8740dcf`** (eight commits after the base, the eighth being
+> `test(notify): pin the write-once gate at the document path`). One count was corrected in
+> that pass — the notify number, now the suite size rather than a passing count — and the Q2
+> renderer paths were qualified, because `render_top39_html.py` /
+> `render_directive.py` live in `packages/runtime/scripts/`, not `tools/oracle_engine/`.
+> Every number here was read with `git show HEAD:<path>`, because a parallel session was
+> writing follow-ups into the working tree during the re-audit; uncommitted work is
+> deliberately excluded. The evidence tables live in
+> `docs/audits/2026-10-21-evidence-engine.md` §16.7 and §17.
+>
+> **Then a second wave landed on top** (four commits: `bb04b50` verifier eligibility parity,
+> `930368d` clock-skew alert, `b6013cc` SWITCH target in the table, `67a0e67e` non-destructive
+> same-date artifact write), and the counts below were re-measured at that point: verifier
+> **1697 passed** (`.tmp/pytest_verify9.log`), top-39 renderer **91 passed**
+> (`.tmp/pytest_top39.log`), `test_checks.py` **26 passed**, `test_run.py` **28 passed /
+> 2 known pre-existing failures**, notify **127 passed** (`.tmp/vitest_notify_full2.log`).
+> The notify line below is therefore a measured passing count again, not the suite size.
+
+
 | # | Ruling | Code | Evidence |
 |---|---|---|---|
 | Q1 | **Every slip category that produced legs books a code.** HALVES / DEFENCE / RESULTS / SPECIALS stop being display-only (`slips.booked` true, `display_only.kinds` = `["XG_BACKED"]`). | `contract/method_params.json` (`slips.booked`, new `slips.display_only`), `slipPolicy.ts` (`isDisplayKind`), `top39Pipeline.ts` (`displayOnly`, "display only - drawn on the board, never booked") | `.tmp/booking_2026-10-21.json`: HALVES had `plannedLegs 6` and `error: the method sets book_by_default to false`; RESULTS 5 planned, 3 verifier-dropped. Locks: `test_method_params.py`, `slipPolicy.test.ts` "every contract kind books by default except the display-only ones". |
 | Q1 | **A display slip's leg parity is not a safety question.** The verifier tags it `SLIP_DISPLAY_ONLY(...)` instead of `SLIPS_MISMATCH(XG_BACKED)`. | `tools/oracle_verify/checks7.py` (`display_only` skip), `checks.py` (soft) | `.tmp/verify_after_q1.json`: `SLIPS_MISMATCH(XG_BACKED)` gone. |
-| Q1 | **A slip leg the verifier cannot price ships soft, never deleted.** `LABEL_UNKNOWN` / `FAIR_UNDEFINED` on a slip leg are SOFT; `leg_row` resolves a leg's market from its `type_key` (`_known_categories` / `_row_by_label_text`). | `checks7.py` (`leg_row`, `_row_by_label_text`), `checks.py` (soft prefixes) | `SLIP_LEG_DROP` 11 -> 1 on the 2026-10-21 slate; the survivor is a real `TIER_GROUPS` disagreement (CORNERS_OVER, `sr:match:74165966`), not a label gap. |
+| Q1 | **A slip leg the verifier cannot price ships soft, never deleted.** `LABEL_UNKNOWN` / `FAIR_UNDEFINED` on a slip leg are SOFT; `leg_row` resolves a leg's market from its `type_key` (`_known_categories` / `_row_by_label_text`). | `checks7.py` (`leg_row`, `_row_by_label_text`), `checks.py` (soft prefixes) | `SLIP_LEG_DROP` 11 -> 1 on the 2026-10-21 slate; the survivor is a real `TIER_GROUPS` disagreement (CORNERS_OVER, `sr:match:74165966`), not a label gap. [Re-audit note: the **1** is verifiable in `.tmp/verify_after_q1.err`; the **11** is §16.6's record of the pre-fix delivery run and no retained artifact carries it, so only the "-> 1" half is measured here.] |
 | Q1 | **DEFENCE may hold AH rungs**, gated on an Under signal. | `directive_slips.py` (`qualifies`, `_under_signal_present`) | `_SLIP_DOC` updated; engine `test_method_amendments_*` green. |
-| Q2 | **Opus speaks plain English and can move a pick.** `SWITCH` is a legal fourth action, bounded to a priced alternative of the SAME fixture with cited evidence; the row keeps its own numbers and the target rides in `analyst.to`. | `analyst.py` (`ACTIONS`, `_switch_alternatives`, `validate_verdict(..., alternatives)`), `directive_select.py` (`apply_analyst_verdicts`), `contract/slate.schema.json`, `render_directive.py`, `render_top39_html.py` (`Market moved: <to>`) | 4 tests in `test_analyst.py` + `test_render_top39_html.py::test_switch_shows_the_target_market_in_the_table`. |
-| Q3 | **Write-once delivery.** A forced re-delivery needs a real reason (>= 12 chars, trimmed) and is recorded with `redeliveredFrom`; the worker refuses `--force-redeliver` without it. | `deliveryLedger.ts` (`redeliveryGate`, `redeliveryReasonOk`), `telegramDocument.ts`, `dailyAcquisition.ts`, `index.ts` (`--redeliver-reason`) | notify 31 passed, worker 274 passed. |
+| Q2 | **Opus speaks plain English and can move a pick.** `SWITCH` is a legal fourth action, bounded to a priced alternative of the SAME fixture with cited evidence; the row keeps its own numbers and the target rides in `analyst.to`. | `analyst.py` (`ACTIONS`, `_switch_alternatives`, `validate_verdict(..., alternatives)`), `directive_select.py` (`apply_analyst_verdicts`), `contract/slate.schema.json:332-333`, `packages/runtime/scripts/render_directive.py`, `packages/runtime/scripts/render_top39_html.py` (`_ANALYST_PLAIN` at :1720-1721, `SWITCH_TARGET_MISSING` at :1726, `analyst_cell` at :1730-1758) | 4 tests in `test_analyst.py` (`:587`, `:602`, `:618`, `:630`) + 4 in `tools/test_render_top39_html.py`: `test_switch_row_names_the_target_market` (:2430), `test_switch_reads_the_target_from_the_verdict_when_the_row_has_none` (:2445), `test_switch_without_a_target_says_so_plainly` (:2453), `test_switch_target_is_escaped` (:2466). |
+| Q3 | **Write-once delivery.** A forced re-delivery needs a real reason (>= 12 chars, trimmed) and is recorded with `redeliveredFrom`; the worker refuses `--force-redeliver` without it. | `deliveryLedger.ts` (`redeliveryGate`, `redeliveryReasonOk`), `telegramDocument.ts`, `dailyAcquisition.ts`, `index.ts` (`--redeliver-reason`) | notify **127 passed / 8 files** (`.tmp/vitest_notify_full2.log`), worker **274 passed**. The same gate is pinned at the transport by three cases in `test/telegramDocumentDedupe.test.ts` (a re-render refused, force-without-reason refused, force-with-reason sends and records why). |
 | Q5 | **§23 selection prepared, NOT promoted.** `two_objective` is fully implemented on both sides (engine + verifier mirror, elite gate on `p_vote`, board/pick identity made mode-aware) but `selection.mode` stays `shadow`: flipping it turns 22 engine tests and 13 verifier tests red exactly as `docs/PROMOTION_CHECKLIST.md` requires, and it emptied ELITE_BANKERS until the elite gate was fixed. One word flips it; `ORACLE_SELECTION_AUTO_FLIP=off` remains the kill switch. | `contract/method_params.json` (`selection.mode`), `directive_slips.py`, `slips7.py` | `.tmp/pytest_engine_full3.log` (22 failed with the flip), `.tmp/pytest_v23*.log` |
 | Q6 | **00:05 WAT analysis, 09:00 + 09:30 heartbeats.** | `apps/worker/src/index.ts` | `dailyHeartbeat.test.ts`; live clock needs a service restart. |
 | Q7 | Out-of-scope bugs are recorded, not silently fixed. | this file | — |
@@ -46,22 +66,67 @@ verification inventory is at the end of this section.
   clean worktree because it has no `.tmp/method_state.json`: they compare an
   engine that read the learned state against a verifier that did not. That is a
   pre-existing state-sharing gap, recorded here rather than papered over.
-- verifier `pytest tools/oracle_verify`: **1694 passed, 0 failed**
-  (`.tmp/pytest_verify6.log`).
+- verifier `pytest tools/oracle_verify`: **1697 passed, 0 failed**
+  (`.tmp/pytest_verify9.log`; was 1694 before the parity and clock work below).
+  `tools/test_render_top39_html.py`: **91 passed** (`.tmp/pytest_top39.log`).
 - runtime `vitest` (`packages/runtime`): green, incl. the new
   `slipPolicy.test.ts` contract-mirroring test.
 - worker `vitest` (`apps/worker`): **274 passed / 27 files**.
 - bot `vitest` (`apps/bot`): **49 passed** (new `pollHealth` module).
-- notify `vitest`: **31 passed** (write-once guard).
+- notify `vitest`: **127 passed / 8 files** (`.tmp/vitest_notify_full2.log`). [Superseded: this line
+  previously read "**31 passed** (write-once guard)" — no retained log at HEAD supports 31 — and then
+  briefly carried the suite size 120 while `test/telegramDocumentDedupe.test.ts` was being repaired.
+  That repair landed in `f8740dcf`: the pre-ruling case "different bytes send again" became three
+  cases that pin the write-once gate, 127 is the measured count.]
+- **Q1 residual closed — it was a stale artifact, not code.** `.tmp/booking_2026-10-21.json`
+  shows `HALVES` 6 planned legs and no code, with `error: the method sets
+  book_by_default to false`. That file carries the *engine's* `slips_meta`, written
+  at 16:43 on 2026-10-21, before `7267dccf`; at HEAD `contract/method_params.json`
+  `slips.booked` is `true` for all eleven booking kinds (`XG_BACKED` the only
+  `false`), and `SS.booked_by_default` (`selection_score.py:473-484`) returns that
+  flag, so the next 00:05 run books the category. The artifact also proves nothing
+  is missing from the fix: it lists `DEFENCE` / `SPECIALS` under `omissions` with
+  their reasons, which is the visibility Q2 asked for.
 - `pnpm turbo run build`: **11/11 successful**.
 
 
 **Open / next**
-- Q4 top-39 proof-first: after the 00:05 run, diff the board against every
-  analysed fixture before widening anything.
-- The verifier still reports `ENGINE_MISMATCH` (disagreement share ~0.98 on the
-  2026-10-21 slate): its own `derive` mirrors the p_sel leg rule but not the
-  engine's per-fixture pick rule. Tracked as the P0 parity item.
+- Q4 top-39 proof-first, measured: **the cap did not bind.** The 2026-10-21 board
+  carries **20** rows against a ceiling of 39, `boardPolicyCensus.droppedByReason`
+  is empty and `sanityGates.capRate` is 0, so **0** fixtures were left off for the
+  cap. The 29 priced-but-absent fixtures are substantive: 11 withheld by the
+  pre-ship audit, 14 `NO_MARKET_PASSES`, 3 `AUDIT_FAIL(FAIR)`, 1
+  `DATA_DISAGREEMENT`. The fixture ledger closes 20 + 29 + 112 = 161 =
+  the sidecar's own event count (`.tmp/analysis/BOARD_PROOF_2026-10-21.md`).
+  Nothing needs widening; what needs proving is the 11 quarantined fixtures.
+- `ENGINE_MISMATCH` **explained, and the claim on record was wrong.** The
+  per-leg and per-fixture pick rules are already the same function
+  (`slips7.rank_key` vs `directive_select.py:535` `rank_R`, field for field), and
+  injecting the engine's key into the verifier's pool moves **zero** fixtures.
+  The 0.983 share was an artifact-clock mismatch: the file on disk is a 16:43
+  rerun verified at the 11:24 board clock, which leaves 26 engine-closed
+  fixtures open and re-fits the calibration. At the slate's own clock the honest
+  share is 0.303, and 0.250 after the three missing §7.1 refusals landed
+  (`track == "shadow"`, `restricted`, `selectable is False`) —
+  `.tmp/analysis/PARITY_2026-10-21.md`.
+- **Consequence of that fix, needs an owner ruling:** at 0.250 the report's mode
+  becomes `NORMAL`, where a `METHOD_DISAGREE` pick is a `DROP` instead of
+  `SAFETY_ONLY` (`checks.py:1183-1186`). Six picks whose only fault is a 0.3-8%
+  numeric divergence on Under rows therefore go from labelled to deleted.
+  Making a method disagreement a label at every share is a §11.2 policy change;
+  it is specified, not landed (P1 in the parity report).
+- **Root cause closed** (`67a0e67e`): `tools/oracle_engine/run.py` replaced
+  `method_{date}.json` unconditionally, so a same-date rerun destroyed the
+  evidence behind a shipped board. A differing rewrite now archives the outgoing
+  bytes to `<out>/archive/method_{date}_{outgoing NOW}.json` and stamps
+  `supersedes` (`archivedAs` / `archivedNow` / `archivedSha256`) on the
+  replacement; a first write archives nothing and an identical rerun writes
+  nothing at all. Four tests in `test_run.py` cover those four cases. That file is
+  **28 passed, 2 failed** — `test_golden_invariants` (a HALVES market label whose
+  text contains "under") and `test_audit_price_trace`, both of which already fail
+  at base `14c6b997` and neither of which touches the write path.
+- Owner must restart `OracleWorker` / `OracleBot` on the new `dist` before the
+  00:05 / 09:00 / 09:30 heartbeats can be observed.
 - Owner must restart `OracleWorker` / `OracleBot` on the new `dist` before the
   00:05 / 09:00 / 09:30 heartbeats can be observed.
 

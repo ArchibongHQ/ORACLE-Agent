@@ -25,6 +25,17 @@ is the measurement-error floor — acceptance must clear it, not sit inside it.
 Note: −19.2% on 36 picks is statistically indistinguishable from zero; cite
 it as a monitoring data point, never as calibration evidence.
 
+[2026-10-21] **A selection-mode change adds one step before the bar: measure the red-test
+inventory BEFORE the flip, and record it.** Flipping `selection.mode` (the two-objective switch in
+`contract/method_params.json`; the kill switch is `ORACLE_SELECTION_AUTO_FLIP=off`) turns existing
+pins red by construction — on 2026-10-21 the flip measured **22** engine failures
+(`test_method_amendments_23` board==pick, `test_directive_select` live choice,
+`test_selection_score` auto-flip, `test_method_params` approved value) and the contract records
+**13** verifier failures (`test_method_v17` / `v18` / `v23`, `contract/method_params.json:351` —
+that count was not independently re-measured). Without that inventory written down first, a flip
+cannot be told apart from a regression; write the file list, the count and the reason each pin is
+invalidated, then either re-base each pin or name it as an accepted delta.
+
 ## Crown-mode shadow procedure (plan Phase 1.1/B1)
 
 `tools/replay_crown.py` compares support-mode vs ev-mode crowns on recorded

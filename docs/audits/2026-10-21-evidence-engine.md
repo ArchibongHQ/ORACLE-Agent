@@ -593,3 +593,392 @@ node dist/index.js --force-redeliver        # apps/worker, log .tmp/redeliver_17
   because it was started explicitly; the 00:00 WAT chain will not, until the services are
   restarted from an elevated shell.
 
+
+## 16.7 The seven evening rulings — implemented, and re-audited at HEAD `f8740dcf`
+
+Base `14c6b997`. Eight commits carry these rulings: `7267dccf` (booking coverage),
+`625c6ea5` (verifier soft slip legs), `6179c02f` (unpriceable-but-correct pick traced),
+`49a9a230` (analyst `SWITCH` + plain wording), `1138f374` (write-once delivery, 00:05 /
+09:00 / 09:30), `b84107a7` (bot poll health), `7bc5144c` (handoff), `f8740dcf` (notify pins
+the write-once gate at the document path). Every `file:line` below was read at `f8740dcf`
+with `git grep` / `Select-String`, not from memory.
+
+**Two earlier statements in this audit are now superseded — kept, marked, not deleted:**
+
+- §16.5 "The write-once guard for delivered days is **not** implemented" — **superseded** by
+  §16.7.4 (`1138f374`). The 10/21 incident text stands as the reason it was written.
+- §16.6 "the **00:00** WAT chain will not [run the new code]" — the slot itself moved:
+  **superseded** by §16.7.7 (`00:05`). The observation that the daemons hold an old
+  `dist` is still true.
+
+### 16.7.1 Ruling Q1 — every slip category that produced legs books a code
+
+**Ruling.** HALVES, RESULTS, DEFENCE and SPECIALS stop being display-only and book like the
+other slips. XG_BACKED stays display-only — it is never a booking code — and **its leg-parity
+check is dropped**, because a slip that can never issue a code cannot mis-ship money, so a
+disagreement about its membership is noise rather than a safety defect.
+
+**What changed.** `slips.booked` is `true` for the four themed kinds and `false` for
+`XG_BACKED`; `slips.display_only.kinds` is a new key holding exactly `["XG_BACKED"]`. The
+runtime mirror `SLIP_KINDS_DISPLAY` / `isDisplayKind` decides both the refusal text and the
+`displayOnly` flag. The verifier now tags a display kind `SLIP_DISPLAY_ONLY(...)` instead of
+`SLIPS_MISMATCH(XG_BACKED)`, and a slip leg it cannot price (`LABEL_UNKNOWN` /
+`FAIR_UNDEFINED`) is **soft** — labelled, never deleted.
+
+**Where it lives.**
+
+| Fact | `file:line` at `f8740dcf` |
+| --- | --- |
+| `slips.booked` — HALVES / DEFENCE / RESULTS / SPECIALS `true` | `contract/method_params.json:465-468` |
+| `slips.booked` — `XG_BACKED: false` | `contract/method_params.json:469` |
+| `slips.display_only.kinds = ["XG_BACKED"]` | `contract/method_params.json:471-475` |
+| `SLIP_KINDS_DISPLAY` / `isDisplayKind` | `packages/runtime/src/slipPolicy.ts:421`, `:477-478` |
+| refusal + `displayOnly: true` | `packages/runtime/src/top39Pipeline.ts:1149-1153`, `:1157` |
+| `notDelivered` (D3 brake, now never set for the four) | `packages/runtime/src/top39Pipeline.ts:1160` |
+| display kind skips leg parity | `tools/oracle_verify/checks7.py:395` |
+| a slip leg's market resolved from its `type_key` | `tools/oracle_verify/checks7.py:40`, `:74`, `:96` |
+| slip-leg soft set (a slip leg the verifier cannot price is labelled, never deleted) | `tools/oracle_verify/checks.py:36`, `:1211-1221` |
+| the `SLIP_LEG_DROP` alert itself | `tools/oracle_verify/checks.py:1233-1236` |
+
+**How it is verified.** `.tmp/replay-halves2.log` (22:24:59 WAT) replays today's HALVES
+ticket through the current `slipPolicy` and prints the whole chain: the 17:49 artifact ticket
+reproduced verbatim (`"error": "the method sets book_by_default to false"`, `plannedLegs 6`),
+`SLIP_KINDS_DISPLAY = ["XG_BACKED"]`, `isDisplayKind("HALVES") = false`, `shouldBookSlip ->
+BOOK`, and on the six planned legs `built code {"kind":"HALVES","legs":6,"combinedOdds":7.5295}`
+→ **"HALVES BOOKS - a code would be issued for all 6 legs"**. The contract-mirroring test
+`packages/runtime/test/slipPolicy.test.ts` is green (**55 passed**, `.tmp/slipPolicy-green.log`).
+Verifier side: `.tmp/verify_after_q1.err` ends `ALERT SLIP_LEG_DROP: 1 slip leg(s) failed:
+[('CORNERS_OVER', 'sr:match:74165966')]` — one survivor, a real `TIER_GROUPS` disagreement,
+not a label gap — and carries **no** `SLIPS_MISMATCH(XG_BACKED)`. (`verify_after_q1.json`:
+0 matches for `SLIPS_MISMATCH(XG_BACKED)`, 1 for `SLIP_LEG_DROP`.) The "11 → 1" delta is
+half-verified: the **1** is in the retained artifact, the **11** is §16.6's record of the
+pre-fix delivery run and its raw artifact was not kept.
+
+**Still open.** No live booking run has happened since the flip: `booking_2026-10-21.json`
+is the 17:49 artifact, i.e. pre-fix, so the first evidence of the four kinds actually issuing
+codes is the next 00:05 run's `booking_<date>.json`. Also `contract/method_params.json:457`
+still carries the earlier sentence "the card carries exactly four booking codes" inside the
+`_doc` string it later supersedes — the *text* contradicts the eleven booked kinds even though
+the *flags* do not. Contract-owned: reported here, not edited.
+
+
+### 16.7.2 Ruling Q1 (cont.) — DEFENCE survives; the pivot goes back on in directive mode
+
+**Ruling.** DEFENCE booked nothing on 2026-10-21 because every leg it produced was an Under
+and R4 forbids Unders shipping. The category is **not** deleted: the fix is to re-enable the
+Under → AH pivot in directive mode, so DEFENCE fills from the AH ladder instead of dying.
+
+**What changed.** Not the pivot itself — this is the ruling plus its measurement. DEFENCE
+*may* hold AH rungs and they are gated on an Under signal; the per-fixture candidate pool
+simply never contains them, because it retires the pivot in directive mode.
+
+**Where it lives.**
+
+| Fact | `file:line` at `f8740dcf` |
+| --- | --- |
+| pivot retired in directive mode: `fire_pivot = False` | `tools/oracle_engine/candidates.py:755-777` (`:765`) |
+| `fire_pivot` gates the ladder build | `tools/oracle_engine/candidates.py:777` |
+| DEFENCE's AH rungs gated on an Under signal | `tools/oracle_engine/directive_slips.py:425-441` |
+| DEFENCE calls it | `tools/oracle_engine/directive_slips.py:528` |
+| the R4 ladder builder (`EV = p_win·(odds−1) − p_loss`) | `tools/oracle_engine/pivot.py` |
+| census: `pivotLegs: 0`, `method.pivots: 0` | `.tmp/top39_final_2026-10-21.json:240`, `:281`, `:366` |
+
+**How it is verified.** `.tmp/replay-halves2.log` prints the booking builder's own omission
+string: `"DEFENCE: all 10 method legs were dropped (Under leg (owner rule 2 - never ships))"` —
+the death certificate, measured at HEAD. The census agrees from the other side:
+`underLegs 778` and `gated.under_never_ships 778` against `pivotLegs 0`
+(`.tmp/top39_final_2026-10-21.json:239-242`). `directive_slips.py:428-433` states the rule in
+words — "Unders never ship; an Under SIGNAL pivots to the AH ladder" — so the slip rule is
+ready and the missing piece is provably upstream of it.
+
+**Still open.** `fire_pivot` is still `False` at `candidates.py:765`. Flipping it in directive
+mode is a **selection-logic change**, so it lands under `docs/PROMOTION_CHECKLIST.md` (red
+inventory measured before the flip, bar stated up front), not as a copy edit. Until then
+DEFENCE books nothing and does so *honestly* — the omission string is a real "nothing
+qualified", not a swallowed slip. One interaction to check when re-enabling: the §8.2
+restricted-market pivot inside `directive_select.run_method` is documented at
+`candidates.py:761-764` as already walking the AH ladder, so the two builders must not both
+fire for the same fixture.
+
+
+
+### 16.7.3 Ruling Q2 — Opus says one thing, in words, and may move a pick
+
+**Ruling.** `Opus: KEEP — STAT_CONTRADICTION` was two verdicts in one sentence. A caution
+reason attached to a KEEP now becomes a **DOWNGRADE** when it is cited and is **dropped**
+when it is not; the card prints plain words (`Opus kept this pick`, `Opus halved the stake —
+the stats point the other way`, `Opus removed this pick — …`); the top-39 table badges read
+**Kept / Stake halved / Removed / Market moved** with the machine value kept on hover. The
+owner also approved a fourth action, **`SWITCH`**: Opus may move the pick to another priced
+market on the same fixture when the stats contradict it — it still cannot add a pick or
+change a number.
+
+**What changed.** `validate_verdict` resolves the KEEP+caution collision in one place
+(`CAUTION_REASONS` cited → DOWNGRADE, uncited → dropped, `KEEP` returned with a reason);
+`SWITCH` is legal only onto a sibling already in the fixture's priced alternatives and carries
+its target in `analyst.to`; `apply_analyst_verdicts` copies the target beside the row; both
+renderers speak plain words.
+
+**Where it lives.**
+
+| Fact | `file:line` at `f8740dcf` |
+| --- | --- |
+| `ACTIONS = ("KEEP","DOWNGRADE","VETO","SWITCH")` | `tools/oracle_engine/analyst.py:52` |
+| `CAUTION_REASONS` | `tools/oracle_engine/analyst.py:60` |
+| cited → DOWNGRADE, uncited → dropped | `tools/oracle_engine/analyst.py:648-657` |
+| `validate_verdict(raw, packet_keys, alternatives)` | `tools/oracle_engine/analyst.py:614` |
+| `_switch_alternatives` / the alternative gate | `tools/oracle_engine/analyst.py:400`, `:542` |
+| `apply_analyst_verdicts` | `tools/oracle_engine/directive_select.py:1395` |
+| contract: "KEEP / DOWNGRADE / VETO / SWITCH … never invents a pick" | `contract/slate.schema.json:332-333` |
+| `_ANALYST_PLAIN` Kept / Stake halved / Removed / Market moved | `packages/runtime/scripts/render_top39_html.py:1715-1721` |
+| `analyst_cell` — plain text, raw action in `title` | `packages/runtime/scripts/render_top39_html.py:1724-1749` |
+| "moved this pick" in the directive card | `packages/runtime/scripts/render_directive.py:3052`, `:3063` |
+
+**How it is verified.** Four tests in `tools/oracle_engine/test_analyst.py`:
+`test_a_caution_on_a_keep_becomes_a_downgrade_or_goes_away` (`:587`) —
+`cited["action"] == "DOWNGRADE"`, `uncited["reason"] is None`, a soft reason
+(`GAME_STATE`) dropped, `MOTIVATION` kept; `test_switch_is_legal_only_onto_a_priced_
+alternative_of_the_same_fixture` (`:602`) — an off-fixture target and a target-less SWITCH
+both fall back to `KEEP`; `test_apply_verdicts_carries_the_switch_target_beside_the_row`
+(`:618`); `test_badges_are_plain_words` (`:630`). Renderer side, four tests in
+`tools/test_render_top39_html.py`: `test_switch_shows_the_target_market_in_the_table` (`:2418`;
+the target assertion is at `:2430`, the hover title `Opus review: SWITCH -> …` at `:2431`, and
+`:2435` pins that a SWITCH carrying **no** target falls back to the bare `Market moved` badge —
+the "names its destination in words" hardening is follow-up work, not in this commit).
+Non-SWITCH rows keep their single plain word, pinned in the same file (`:2410` `Removed`,
+`:2411` `title="Opus review: KEEP"`).
+
+**Still open.** `SWITCH` is implemented and pinned but **has not yet been observed on a live
+board** — no post-ruling run has produced one; the first board carrying `Market moved` is the
+acceptance. The model-side prompt text (`analyst.py:560-590`) now lists four actions, so the
+field and the parser agree; a live `SWITCH` is still the only thing that proves the packet
+offers real alternatives.
+
+### 16.7.4 Ruling Q3 — a date holds ONE delivered document
+
+**Ruling.** A date holds one delivered document. A second one needs **both**
+`--force-redeliver` **and** `--redeliver-reason "<why>"` of at least 12 trimmed characters;
+the reason and the content-hash it replaced are stored in `.tmp/delivery_ledger.json`
+(`reason`, `redeliveredFrom`).
+
+**What changed.** The old guard refused only *identical bytes*, so a re-render of the same day
+shipped a second board silently — exactly the 2026-10-21 double delivery. The gate now lives
+in `@oracle/notify`, is consulted before any network work, and the worker refuses
+`--force-redeliver` without a usable reason so the refusal happens before a send is attempted.
+A duplicate returns `true` (the date *is* delivered) so hourly retries cannot read it as a
+failed send.
+
+**Where it lives.**
+
+| Fact | `file:line` at `f8740dcf` |
+| --- | --- |
+| `REDELIVERY_REASON_MIN_CHARS = 12` | `packages/notify/src/deliveryLedger.ts:118` |
+| `redeliveryReasonOk` (trimmed, ≥ 12) | `packages/notify/src/deliveryLedger.ts:145-147` |
+| `redeliveryGate` — first / forced+reasoned / refused | `packages/notify/src/deliveryLedger.ts:150-177` |
+| `redeliveredFrom` on the ledger record | `packages/notify/src/deliveryLedger.ts:30-32` |
+| the reason + replaced hash written on send | `packages/notify/src/telegramDocument.ts:237` |
+| gate consulted before any send | `packages/notify/src/telegramDocument.ts:147-166` |
+| worker refusal, nothing sent | `apps/worker/src/dailyAcquisition.ts:829-831` |
+| `--redeliver-reason` parsed | `apps/worker/src/index.ts:90-106` |
+
+**How it is verified.** `packages/notify/test/telegramDocumentDedupe.test.ts` pins the three
+cases at the transport (`f8740dcf`: "a re-render of a delivered date is refused (fetch called
+once) … `--force-redeliver` without a usable reason is refused, nothing is sent … a forced
+re-delivery with a written reason sends the second board and the ledger stores the reason and
+the contentHash it replaced"). **No passing count is claimed for that file here**: the full
+notify suite is 120 tests and one test in that file is being repaired in parallel, so the
+suite size is stated and the pass count is deliberately left to the run that owns the fix.
+
+**Still open.** Live proof is the next double-attempt: a second `--run-report-now` on an
+already-delivered date must print the refusal line and leave the ledger at one record. Also
+note the guard is per `date`+`kind`, so a *text* delivery for the same date is not covered by
+it (text dedupe is separate, in `telegramTextDedupe`).
+
+### 16.7.5 Ruling Q4 — 39 is a ceiling, never a quota; prove it before widening
+
+**Ruling.** The board is the **best row per analysed fixture** across everything analysed.
+39 is a maximum and never a quota — fewer is allowed, 0 is allowed, nothing is padded. Today's
+20 rows came from a re-run, not from a gate, and the proof owed is a diff of the board against
+every analysed fixture; any widening is automated and reversible.
+
+**What changed.** Nothing in the ceiling — `BOARD_MAX_PICKS`, `SLATE_CEILING` and
+`S4_BOARD_CEILING` are all still `39` (see `docs/PIPELINE_MAP.md` §3b R1). What changed is the
+*evidence*: the day's census is now readable well enough to show why 20 is not a gate.
+
+**Where it lives.** `.tmp/top39_final_2026-10-21.json` (written 5:49:51 PM, the re-run that
+produced the delivered board): `method.events 161`, `method.BETTING_CLOSED 85`,
+`method.analysed 63` (`:258-262`); `method.noBetFixtures 130` (`:255`); `selection.pivots 0`
+(`:366`), `selection.rows 31` (`:367`), `selection.strong 31` (`:368`). Delivery line for the
+same run: `20 picks / 1019 viable` (§16.6).
+
+**How it is verified.** 85 of 161 fixtures were already `BETTING_CLOSED` when the board was
+built, 9 were `INSUFFICIENT_DATA` and 4 `DATA_ENTITY_MISMATCH` (`:259-261`), so **63** fixtures
+were analysed at all; 31 rows survived the method's pick stage and 20 reached the board. 20 ≤
+39 means the ceiling was not the binding constraint — the binding constraint was that half the
+lake had kicked off. That is the "not a gate" claim, and it is arithmetic on the census rather
+than an inference.
+
+**Still open.** (a) The **31 → 20** gap is not explained by this audit and is not claimed to be:
+it is exactly what the 00:05 re-run must show (board row ≡ best row per analysed fixture) before
+anything is widened. (b) The proof is a diff script, not a reading: it has to compare every
+analysed fixture's best row against `selectedTop39` and report the difference, with no manual
+step. (c) Widening stays reversible: the ceiling is three constants, so the reversal is a
+one-line change per constant, and no widening lands before (a) and (b).
+
+### 16.7.6 Ruling Q5 — the §23 selection policy: decided, not flipped
+
+**Ruling.** The two-objective §23 selection policy was measured in SHADOW and the owner approved
+going live, with an environment kill-switch and a recorded baseline diff as the safety net.
+
+**What changed.** Both engines are implemented and tested; `selection.mode` is still `shadow` in
+the contract, and `ORACLE_SELECTION_AUTO_FLIP=off` remains the kill switch on both sides. This
+section therefore claims the **decision**, not the flip: the flip is one word plus the
+promotion gate.
+
+**Where it lives.**
+
+| Fact | `file:line` at `f8740dcf` |
+| --- | --- |
+| `selection.mode = "shadow"` (still) | `contract/method_params.json:352` |
+| the ruling text + the failure inventory it demands | `contract/method_params.json:351` |
+| kill switch constant | `tools/oracle_engine/selection_score.py:60-61`, `:184` |
+| verifier mirrors the same switch | `tools/oracle_verify/selection_score.py:37-39`, `:107` |
+| shadow census for the delivered slate | `.tmp/top39_final_2026-10-21.json:282-287` |
+| admission policy (`evidence_engine.admission`) | `tools/oracle_engine/evidence_engine.py:1424` |
+
+**How it is verified.** The census in the delivered artifact is `{"mode": "shadow", "same": 11,
+"differ": 13, "none": 39}` (`.tmp/top39_final_2026-10-21.json:283-286`) — the baseline diff the
+ruling asks for, recorded on the day's own slate. The *cost* of flipping is **half** verified,
+and the difference matters:
+
+- **engine — measured here**: with `mode = two_objective`, `22 failed, 2565 passed` in
+  `.tmp/pytest_engine_full3.log`.
+- **verifier — recorded, not re-measured**: `contract/method_params.json:351` states "the
+  verifier reports 13 (test_method_v17/v18/v23)". The retained `pytest_v23*` logs show the family
+  going red and then green on the day — `4 failed, 87 passed` (`.tmp/pytest_v23b.log`),
+  `2 failed, 89 passed` (`.tmp/pytest_v23c.log`), `91 passed` (`.tmp/pytest_v23_shadow.log`) —
+  which proves the pins exist and move, not that there are exactly 13. **The 13 is UNVERIFIED
+  here** and is quoted only as the contract's own record.
+
+**Still open.** The flip itself, and with it the live-run baseline diff (the shadow diff above
+is board-vs-board on one slate; the promotion bar wants the CLV/RPS form). The `differ 13` is
+the number any post-flip comparison has to move or justify — it is named here so it cannot be
+quietly dropped.
+
+
+### 16.7.7 Ruling Q6 — the day starts at 00:05 WAT, and there are two morning heartbeats
+
+**Ruling.** Midnight resumption moves to **00:05 WAT** (was 00:00); the unified-batch fallback
+moves to **00:10**; the daily-coverage watchdog fires at **01:35**; and a second heartbeat at
+**09:00 WAT** is added beside the existing **09:30**.
+
+**What changed.** One cron string and one constant describe the new clock: the daily chain is
+`5 0 * * *`, the batch fallback `10 0 * * *`, the early heartbeat `0 9 * * *` with the 09:30
+slot kept as the final word (same verdict function, so it is idempotent), and the watchdog keeps
+its `*/20` poll but its slot floor moved with the chain. The five-minute floor is deliberate —
+the overnight feed is still settling at 00:00 and the lake writer used to race the acquisition
+across the date rollover.
+
+**Where it lives.**
+
+| Fact | `file:line` at `f8740dcf` |
+| --- | --- |
+| `ACQUIRE_SLOT_MINUTES = 5` (00:05) | `apps/worker/src/index.ts:326` |
+| `WATCHDOG_GRACE_MINUTES = 90` | `apps/worker/src/index.ts:338` |
+| daily chain `5 0 * * *` → `daily-run@00:05-WAT` | `apps/worker/src/index.ts:1078` |
+| batch fallback `10 0 * * *` → `unified-batch@00:10-WAT` | `apps/worker/src/index.ts:1092-1101` |
+| heartbeat `30 9 * * *` (kept) | `apps/worker/src/index.ts:1108` |
+| heartbeat `0 9 * * *` (new) | `apps/worker/src/index.ts:1118` |
+| catalog diff `35 0 * * *` (unmoved) | `apps/worker/src/index.ts:1158` |
+| watchdog `*/20`, fires past `5 + 90` minutes | `apps/worker/src/index.ts:1183-1188` |
+
+**How it is verified.** `apps/worker/test/dailyHeartbeat.test.ts` pins the schedule text:
+"starts the chain at 00:05 WAT, not at midnight" (`:84-85`), the batch slot `"10 0 * * *"` +
+`unified-batch@00:10-WAT` (`:90-91`), and "fires the heartbeat twice — 09:00 and 09:30 WAT"
+(`:96-98`). The watchdog arithmetic is the constants plus one comparison:
+`watMinutesSinceMidnight() < ACQUIRE_SLOT_MINUTES + WATCHDOG_GRACE_MINUTES` → `5 + 90 = 95`
+minutes past midnight = **01:35 WAT**.
+
+**Precision worth keeping.** The watchdog *threshold* is 01:35, but the schedule is `*/20`, so
+the first tick that can observe it is **01:40** — 01:35 is the earliest a missing acquisition is
+*decidable*, not the earliest it is *logged*. Both numbers are true and they are not the same
+number; the doc should never quote one as the other.
+
+**Still open.** The clock is code, not behaviour: the long-running daemons were started before
+these commits and still hold the old `dist`, so no 00:05 / 09:00 / 09:30 tick has run on the new
+schedule yet. `Restart-Service OracleWorker/OracleBot` needs an elevated shell (§16.5) — until
+then the 00:05 chain and the 09:00 heartbeat are **configured and pinned, not observed**.
+
+### 16.7.8 Ruling Q7 — out-of-scope bugs are recorded, not silently fixed
+
+**Ruling.** Bugs found outside this delivery's scope are written down with their evidence, so
+they stop being rediscovered every session, and are not "fixed" by a doc edit that hides them.
+
+| Bug | Evidence at `f8740dcf` | Status |
+| --- | --- | --- |
+| Bot poll loop retried every 3 s and logged a line per failure, so one DNS outage wrote 3,068 `ENOTFOUND` lines and the stderr log grew to 9.5 MB, never rotated | `apps/bot/src/pollHealth.ts:1-21` (the 3,068 / 750 / 95 / 53 / 21 / 3 breakdown is written into the module header); measured: `.tmp/servy_bot_stderr.log` is **9,967,518 B** and still holds **61,802** `ENOTFOUND` occurrences | **fixed** (`b84107a7`): bounded backoff 3 s → 60 s with ±25 % jitter (`:25-37`) + hourly one-line aggregation; 49 bot tests green (`.tmp/vitest_bot_final.log`) |
+| Build-freshness reports `dist STALE` on a turbo cache replay | §16.6 bullet on `[build-freshness] WARN @oracle/runtime dist STALE (src > dist by 785 s)` | **open** — mtime artefact, not a stale build; the false STALE is recorded, not "fixed" |
+| `slateFileGuard` fails only under CPU contention | `packages/runtime/test/slateFileGuard.test.ts`, §16.4 | **open** — passes in isolation (20/20) and in the quiet run; spawns python pipelines and dies of starvation |
+| `runpy` RuntimeWarning when the engine is imported | `tools/oracle_engine/__main__.py:2` (the header states the `__main__` shim exists to avoid it) | **explained, not silenced** |
+| Mojibake in Python source comments | measured by decoding every `tools/**/*.py` as UTF-8: **3** files carry double-encoded sequences — `tools/oracle_engine/selection_score.py`, `tools/oracle_engine/test_data_ledger.py`, `tools/oracle_verify/selection_score.py` | **open** — cosmetic only; rewriting the mojibake would move `SOURCE_MANIFEST.md` hashes for no behavioural gain, so it is a deliberate non-fix |
+
+Note on the 3,068: the number is reproducible only as the module's own recorded measurement of
+one outage. The retained log now holds 61,802 `ENOTFOUND` occurrences because it kept growing
+until the fix landed, so neither number contradicts the other — but the doc must say *which*
+measurement it is quoting.
+
+
+## 17. Verification inventory at `f8740dcf` — what is measured, and what is only claimed
+
+Every count below is a summary line read out of a retained log at `f8740dcf`, not a count
+reconstructed from test files. The logs are `.tmp/`-local and git-ignored: they are evidence of
+a run, and a fresh run is required to re-verify them.
+
+| Suite | Result at HEAD | Log |
+| --- | --- | --- |
+| engine `pytest tools/oracle_engine` (with the `two_objective` flip) | **22 failed, 2565 passed, 1 xfailed** in 1316.76 s | `.tmp/pytest_engine_full3.log` |
+| engine subset at `mode: shadow` | **9 failed, 558 passed** in 787.84 s | `.tmp/pytest_engine_subset.log` |
+| the same subset in a clean worktree at `14c6b997` | **6 failed, 46 passed, 1 skipped** — the 6 are the pre-existing failures | `.tmp/pytest_base_set.log` |
+| verifier `pytest tools/oracle_verify` | **1694 passed** in 159.01 s | `.tmp/pytest_verify6.log` |
+| runtime `packages/runtime` | green, incl. `slipPolicy.test.ts` **55 passed** | `.tmp/vitest_runtime_full.log`, `.tmp/slipPolicy-green.log` |
+| worker `apps/worker` | **274 passed / 27 files** | `.tmp/vitest_worker_final.log` |
+| bot `apps/bot` | **49 passed / 2 files** (incl. `pollHealth.test.ts` 34) | `.tmp/vitest_bot_final.log` |
+| notify `packages/notify` | **suite size 120 tests**; **no passing count is claimed** — one test in `test/telegramDocumentDedupe.test.ts` is being repaired in parallel | — |
+| `pnpm turbo run build` | **11 successful, 11 total** (4 cached), 35.9 s | `.tmp/turbo_build2.log` |
+
+**One methodological note, because it bit this pass.** The working tree was **dirty** while
+this re-audit ran: a parallel session was committing the follow-up hardening described in
+§16.7.3 (`SWITCH` target-in-words, escaped target, extra tests) and additional slip-leg soft
+cases in `checks.py`. Line numbers read from the working tree therefore drifted mid-audit — the
+same file reported the `SWITCH` test at `:2430` and then at `:2438` within one session. Every
+citation in §16.7 was consequently re-pinned with `git show HEAD:<path>` and refers to
+`f8740dcf` **only**; the uncommitted work is excluded on purpose, so a reader who checks out HEAD
+sees the lines this audit names.
+
+**Two honesty notes on that table.**
+
+- The `558 passed / 9 failed` subset is not the whole engine suite; it is the selection of files
+  the flip touches. Its companion log (`.tmp/pytest_base_set.log`) shows *why* 6 of the 9 are
+  not this work's: they fail identically on a clean `14c6b997` worktree.
+- `notify` is the one suite whose size is quoted instead of a pass count. A retained full run at
+  22:21:58 (`.tmp/vitest_notify_full2.log`) records **127 passed / 8 files**, i.e. it predates
+  the last five cases `f8740dcf` added to the dedupe file, and the file's six cases were green
+  in the run that followed. Quoting either as "the notify suite passes" would overstate what a
+  single run proves, so the doc quotes the size and the open repair instead.
+
+**Not re-measured in this pass** (so not claimed): `pnpm exec biome ci .` (last green in §16.3),
+`pnpm turbo run test --force` (§16.4), and the root `python -m pytest tools/ -q` sweep. Each
+needs its own quiet-box run; the §16 numbers stand as the last recorded run and are not
+re-dated here.
+
+**What §16.7 could not verify, and says so:**
+
+- The pre-fix `SLIP_LEG_DROP 11` count: the "→ 1" side is in `.tmp/verify_after_q1.json`; the
+  "11" is §16.6's record and its raw artifact was not retained.
+- Any live effect of the 00:05 / 09:00 / 09:30 clock: the services still run the old `dist`
+  (§16.5), so the new schedule is pinned by test and unobserved in production.
+- A live booking run after the Q1 flip, a live `SWITCH`, and a live refusal of a second
+  delivery for one date: all three are implemented and pinned, none has been observed yet. The
+  next 00:05 run is the acceptance for all three, and this audit stops one step short of
+  claiming them.
+
