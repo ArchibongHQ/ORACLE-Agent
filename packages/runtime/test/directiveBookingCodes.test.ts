@@ -178,7 +178,22 @@ function harness(method: Json, opts: { banned?: Set<string> } = {}): Harness {
   };
 }
 
-const params = loadBookingSafetyParams(ROOT);
+const contract = JSON.parse(
+  readFileSync(join(ROOT, "contract", "method_params.json"), "utf8")
+) as Json;
+const loadedParams = loadBookingSafetyParams(ROOT);
+// Pin Benter to the contract defaults: `contract/method_state.json` is a local,
+// git-ignored fit that can change the stale-price EV gate. This file tests the
+// LIVE_UNVERIFIED margin policy, not the learned calibration.
+if (loadedParams.liveValue) {
+  loadedParams.liveValue = {
+    ...loadedParams.liveValue,
+    alpha: contract.benter.alpha_default as number,
+    beta: contract.benter.beta_default as number,
+    benterSource: "default",
+  };
+}
+const params = loadedParams;
 const slipIds = (method: Json, kind: string): string[] =>
   (method.slips[kind] as Json[]).map((e) => e.eventId);
 
