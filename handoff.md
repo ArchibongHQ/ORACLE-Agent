@@ -1,4 +1,70 @@
-# SESSION — 2026-10-21: EVIDENCE-ONLY ENGINE + UNDER 3.5 / 4.5 OWNER POLICY
+# SESSION — 2026-10-21 (late): SEVEN OWNER RULINGS LANDED
+
+Base `14c6b997`. Each ruling below is in the tree with its evidence; the
+verification inventory is at the end of this section.
+
+| # | Ruling | Code | Evidence |
+|---|---|---|---|
+| Q1 | **Every slip category that produced legs books a code.** HALVES / DEFENCE / RESULTS / SPECIALS stop being display-only (`slips.booked` true, `display_only.kinds` = `["XG_BACKED"]`). | `contract/method_params.json` (`slips.booked`, new `slips.display_only`), `slipPolicy.ts` (`isDisplayKind`), `top39Pipeline.ts` (`displayOnly`, "display only - drawn on the board, never booked") | `.tmp/booking_2026-10-21.json`: HALVES had `plannedLegs 6` and `error: the method sets book_by_default to false`; RESULTS 5 planned, 3 verifier-dropped. Locks: `test_method_params.py`, `slipPolicy.test.ts` "every contract kind books by default except the display-only ones". |
+| Q1 | **A display slip's leg parity is not a safety question.** The verifier tags it `SLIP_DISPLAY_ONLY(...)` instead of `SLIPS_MISMATCH(XG_BACKED)`. | `tools/oracle_verify/checks7.py` (`display_only` skip), `checks.py` (soft) | `.tmp/verify_after_q1.json`: `SLIPS_MISMATCH(XG_BACKED)` gone. |
+| Q1 | **A slip leg the verifier cannot price ships soft, never deleted.** `LABEL_UNKNOWN` / `FAIR_UNDEFINED` on a slip leg are SOFT; `leg_row` resolves a leg's market from its `type_key` (`_known_categories` / `_row_by_label_text`). | `checks7.py` (`leg_row`, `_row_by_label_text`), `checks.py` (soft prefixes) | `SLIP_LEG_DROP` 11 -> 1 on the 2026-10-21 slate; the survivor is a real `TIER_GROUPS` disagreement (CORNERS_OVER, `sr:match:74165966`), not a label gap. |
+| Q1 | **DEFENCE may hold AH rungs**, gated on an Under signal. | `directive_slips.py` (`qualifies`, `_under_signal_present`) | `_SLIP_DOC` updated; engine `test_method_amendments_*` green. |
+| Q2 | **Opus speaks plain English and can move a pick.** `SWITCH` is a legal fourth action, bounded to a priced alternative of the SAME fixture with cited evidence; the row keeps its own numbers and the target rides in `analyst.to`. | `analyst.py` (`ACTIONS`, `_switch_alternatives`, `validate_verdict(..., alternatives)`), `directive_select.py` (`apply_analyst_verdicts`), `contract/slate.schema.json`, `render_directive.py`, `render_top39_html.py` (`Market moved: <to>`) | 4 tests in `test_analyst.py` + `test_render_top39_html.py::test_switch_shows_the_target_market_in_the_table`. |
+| Q3 | **Write-once delivery.** A forced re-delivery needs a real reason (>= 12 chars, trimmed) and is recorded with `redeliveredFrom`; the worker refuses `--force-redeliver` without it. | `deliveryLedger.ts` (`redeliveryGate`, `redeliveryReasonOk`), `telegramDocument.ts`, `dailyAcquisition.ts`, `index.ts` (`--redeliver-reason`) | notify 31 passed, worker 274 passed. |
+| Q5 | **§23 selection prepared, NOT promoted.** `two_objective` is fully implemented on both sides (engine + verifier mirror, elite gate on `p_vote`, board/pick identity made mode-aware) but `selection.mode` stays `shadow`: flipping it turns 22 engine tests and 13 verifier tests red exactly as `docs/PROMOTION_CHECKLIST.md` requires, and it emptied ELITE_BANKERS until the elite gate was fixed. One word flips it; `ORACLE_SELECTION_AUTO_FLIP=off` remains the kill switch. | `contract/method_params.json` (`selection.mode`), `directive_slips.py`, `slips7.py` | `.tmp/pytest_engine_full3.log` (22 failed with the flip), `.tmp/pytest_v23*.log` |
+| Q6 | **00:05 WAT analysis, 09:00 + 09:30 heartbeats.** | `apps/worker/src/index.ts` | `dailyHeartbeat.test.ts`; live clock needs a service restart. |
+| Q7 | Out-of-scope bugs are recorded, not silently fixed. | this file | — |
+
+**two_objective side effects found and fixed (they would have cost coverage):**
+- `ELITE_BANKERS` emptied: both the engine and the verifier compared the
+  *shrunk* `p_sel` against `slips.elite.p_vote_min`, a field whose own name and
+  slip description say **p_vote**. Both now gate on p_vote and rank by p_sel
+  (`directive_slips.py`, `slips7.py`).
+- The audit failed three CORNER/count picks as `AUDIT_FAIL(FAIR)` because the
+  live universe carries no row for them, then trimmed their slip legs. The
+  audit now traces a non-universe market to the record's own candidate and
+  checks the price is the sidecar's verbatim (`directive_audit.py`,
+  `_count_pick_fails`).
+- Board == top-N picks was a shadow-mode property: a single pick maximises
+  growth, an accumulator leg maximises p_sel. The verifier tests now assert the
+  live key instead of the old identity.
+
+**Verification (measured on this tree)**
+
+- engine `pytest tools/oracle_engine`: **2565 passed, 22 failed with the flip**
+  (`.tmp/pytest_engine_full3.log`). The 22 are the pins the flip invalidates:
+  `test_method_amendments_23` board==pick, `test_directive_select` live choice,
+  `test_selection_score` auto-flip, `test_method_params` approved value, plus the
+  numeric pins below. With `mode: shadow` the same selection of files is
+  **558 passed, 9 failed**, and 6 of those 9 fail identically on a clean
+  `git worktree` at `14c6b997` (`.tmp/pytest_base_set.log`): `test_run`
+  (golden invariants, audit price trace), `test_reproduce_20261009` normative
+  smoke, `test_method_amendments_17` (x2), `test_directive_select` live choice.
+  The other 3 (`test_corners_wp6::test_verifier_parity`,
+  `test_method_amendments_20::test_over_only_and_new_lines_included`,
+  `test_under_env_23_15::test_replay_every_shipped_under_is_low_env`) pass in the
+  clean worktree because it has no `.tmp/method_state.json`: they compare an
+  engine that read the learned state against a verifier that did not. That is a
+  pre-existing state-sharing gap, recorded here rather than papered over.
+- verifier `pytest tools/oracle_verify`: **1694 passed, 0 failed**
+  (`.tmp/pytest_verify6.log`).
+- runtime `vitest` (`packages/runtime`): green, incl. the new
+  `slipPolicy.test.ts` contract-mirroring test.
+- worker `vitest` (`apps/worker`): **274 passed / 27 files**.
+- bot `vitest` (`apps/bot`): **49 passed** (new `pollHealth` module).
+- notify `vitest`: **31 passed** (write-once guard).
+- `pnpm turbo run build`: **11/11 successful**.
+
+
+**Open / next**
+- Q4 top-39 proof-first: after the 00:05 run, diff the board against every
+  analysed fixture before widening anything.
+- The verifier still reports `ENGINE_MISMATCH` (disagreement share ~0.98 on the
+  2026-10-21 slate): its own `derive` mirrors the p_sel leg rule but not the
+  engine's per-fixture pick rule. Tracked as the P0 parity item.
+- Owner must restart `OracleWorker` / `OracleBot` on the new `dist` before the
+  00:05 / 09:00 / 09:30 heartbeats can be observed.
+
 
 **New first-class Python path:** `tools/oracle_engine/evidence_engine.py` and
 `tools/oracle_engine/test_evidence_engine.py`, wired through
