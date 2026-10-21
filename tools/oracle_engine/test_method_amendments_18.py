@@ -122,7 +122,11 @@ def test_seven_keys_and_meta(run):
             assert m["fair_joint"] is m["p_joint"] is m["total_odds"] is None
             continue
         assert m["fair_joint"] == pytest.approx(math.prod(x["fair"] for x in legs), rel=1e-12)
-        assert m["p_joint"] == pytest.approx(math.prod(x["p"] for x in legs), rel=1e-12)
+        # §23.14 WS10 / 2026-10-21 mode flip: the joint chance is on p_sel while
+        # selection is two_objective (slips_meta mirrors selection_score.mode()).
+        want_p = (math.prod(x.get("p_sel", x["p"]) for x in legs) if SS.two_objective()
+                  else math.prod(x["p"] for x in legs))
+        assert m["p_joint"] == pytest.approx(want_p, rel=1e-12)
         assert m["total_odds"] == pytest.approx(math.prod(x["odds"] for x in legs), rel=1e-12)
 
 
@@ -279,5 +283,6 @@ def test_pick_gates_on_p_vote(run_noev):
     ev = next(e for e in _events() if str(e["eventId"]) == rec["eventId"])
     rows = {r["id"]: r for r in MS.universe(ev, reference=False, slip_rows=True)}
     pk = rec["pick"]
-    assert DA.check_pick(pk, ev, rows, "shin", res["benter"]) == []
-    assert "EDGE" in DA.check_pick(dict(pk, edge_val=pk["edge_val"] + 0.01), ev, rows, "shin", res["benter"])
+    assert DA.check_pick(pk, ev, rows, "shin", res["benter"], restricted=False) == []
+    assert "EDGE" in DA.check_pick(dict(pk, edge_val=pk["edge_val"] + 0.01), ev, rows, "shin",
+                                   res["benter"], restricted=False)

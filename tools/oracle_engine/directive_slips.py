@@ -51,7 +51,7 @@ DESCRIPTIONS = {
     "MORNING_KO": "Morning kickoffs 10:00-14:00 UTC, any eligible market; maximum 39, never padded",
     "EVENING_KO": "Evening kickoffs from 14:00 UTC, any eligible market; maximum 39, never padded",
     "HALVES": "Halves: half-time / half-scoped goal legs only (WEH, half totals, half team totals, BH Over/Under, team scores both halves, WBH, HSH, BTTS halves); one leg per fixture, maximum 15, never padded",
-    "DEFENCE": "Defence: clean sheet / win-to-nil / which-team-to-score / shippable Unders / team Unders / BTTS-No legs only, no conflicting Over leg from the same fixture; one leg per fixture, maximum 15, never padded",
+    "DEFENCE": "Defence: clean sheet / win-to-nil / BTTS-No legs, or the Asian Handicap rung of a fixture that still holds a live Under signal (an Under is the signal, never the leg: owner rule R4); one leg per fixture, maximum 15, never padded",
     "RESULTS": "Results: 1X2 Home/Away, DNB, DC (and DC12 via its screen), AH rungs only, plus the game-state check; one leg per fixture, maximum 12, never padded",
     "SPECIALS": "Specials: corner extras, cards, bookings, offsides, fouls, shots, SOT legs only with specialsRecent.n >= 5 both sides; at most 2 legs per fixture, maximum 15, never padded",
     "XG_BACKED": "xG backed: any eligible leg from a fixture that carries an xG pair (both sides, any tier — understat / fotmob / gismo proxy / Google-AI fallback); maximum 39, never padded, shown but not booked (the card's four codes stay as they are)",
@@ -422,6 +422,25 @@ def xg_backed(rec: dict) -> bool:
     return bool(fam.get("applicable"))
 
 
+def _under_signal_present(rec) -> bool:
+    """True when this fixture still holds a live, eligible Under candidate.
+
+    [2026-10-21 owner ruling #2] R4: Unders never ship; an Under SIGNAL pivots
+    to the AH ladder. DEFENCE's AH rungs are gated on that signal, otherwise the
+    slip would fill with any AH leg and stop being a defence at all. The
+    side-agreement rule (tally AND strength score must name the same side) lives
+    in ``pivot.py`` for the legacy path; here the rung still has to pass
+    ``is_eligible`` (green groups, no opposing, edge/p_vote floors) to be chosen.
+    """
+    from .directive_select import is_eligible  # noqa: PLC0415 - import cycle
+    for c in (rec or {}).get("candidates") or []:
+        if not isinstance(c, dict):
+            continue
+        if (c.get("market_id") or "").startswith(_DEFENCE_PREFIXES) and is_eligible(c, rec):
+            return True
+    return False
+
+
 def qualifies(kind: str, c: dict, rec: dict) -> bool:
     """§23.5 slip rule for one eligible candidate (``is_eligible`` first).
 
@@ -446,7 +465,14 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
         if not (len(gv) >= e["min_applicable"] and len(c.get("green_groups") or []) == len(gv)
                 and not c.get("opposing_groups")):
             return False
-        if ((SS.p_sel(c) if SS.two_objective() else c.get("p_vote")) if c.get("p_vote") is not None else 0) < e["p_vote_min"]:
+        # §23.14 [2026-10-21 mode flip] elite's contract field is literally
+        # `p_vote_min` and the slip's own description reads "p_vote >= 0.70", so the
+        # gate compares p_vote in BOTH modes. Comparing p_sel here (as the first
+        # two_objective cut did) anchors the bar to a shrunk probability: p_sel =
+        # fair + 0.5*(p_vote - fair) sits below p_vote, so a 0.70 bar emptied the
+        # slip (0 of 15 legs on the frozen 10-09 slate).
+        pv = c.get("p_vote")
+        if (pv if pv is not None else 0) < e["p_vote_min"]:
             return False
         g = c.get("edge_vote", c.get("edge"))
         if (g if g is not None else -1) < e["g_min"]:
@@ -487,11 +513,20 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
     if kind == "DEFENCE":
         # §23.13 WS9-G: defence members only, live only, and no conflicting
         # Over leg from the same fixture may already sit in this slip.
+        # [2026-10-21 owner ruling #2 — DEFENCE must book] An Under id is the
+        # SIGNAL, never the leg (owner rule R4: Unders never ship). Before this,
+        # every one of DEFENCE's legs was an Under, all 10 were gated as
+        # `under_never_ships`, and the whole category vanished from the card
+        # with no replacement — which is exactly the silence the owner asked us
+        # to end. The pivot's landing zone is the AH ladder, so an AH rung
+        # qualifies when the fixture still holds a live Under signal.
         if not market_is_live(mid):
             return False
-        if not (mid in _DEFENCE_IDS or mid.startswith(_DEFENCE_PREFIXES)):
-            return False
-        return True
+        if mid in _DEFENCE_IDS or mid.startswith(("cs_", "wtn_")):
+            return True
+        if mid.startswith("ah_"):
+            return _under_signal_present(rec)
+        return False
     if kind == "RESULTS":
         # §23.13 WS9-G: results members only, live only (game-state check
         # lives in market_sop; the DC12 screen is restored there, WS9-D).
@@ -569,7 +604,13 @@ def _leg(rec: dict, c: dict) -> dict:
 
 
 def _two_objective_legs(qs: list[tuple], rec: dict, kind: str, want: int) -> list[dict]:
-    """Best ``want`` legs by ``p_sel`` with EV >= 0 (ELITE honours its p_min)."""
+    """Best ``want`` legs by ``p_sel`` with EV >= 0 (ELITE honours its p_min).
+
+    [2026-10-21 mode flip] ELITE's ``p_vote_min`` gates on **p_vote** (the field's
+    own name and the slip's description), not on the shrunk ``p_sel``; the
+    pre-filter below keeps ``selection_score.slip_leg`` free to rank by p_sel
+    without silently emptying the slip.
+    """
     pmin = None
     if kind == "ELITE_BANKERS":
         try:
@@ -577,6 +618,9 @@ def _two_objective_legs(qs: list[tuple], rec: dict, kind: str, want: int) -> lis
         except (TypeError, ValueError):
             pmin = 0.70
     cands = [c for _, _, c in qs]
+    if pmin is not None:
+        cands = [c for c in cands if (c.get("p_vote") if c.get("p_vote") is not None else -1) >= pmin]
+        pmin = None
     out: list[dict] = []
     for _ in range(want):
         c = SS.slip_leg(cands, rec, p_min=pmin)

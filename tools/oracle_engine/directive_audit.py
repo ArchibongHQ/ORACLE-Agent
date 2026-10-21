@@ -730,6 +730,55 @@ def _corner_pick_fails(pk: dict, rec: dict, ev: dict | None, devig: str) -> bool
     return _corner_leg_fails_seven(pk, rec, ev, devig)
 
 
+def _count_pick_fails(pk: dict, rec: dict, ev: dict | None) -> bool:
+    """[2026-10-21] The FAIR/ODDS re-derivation for a pick the live universe cannot price.
+
+    ``check_pick`` prices a pick from ``market_scorer.universe(ev)``. Corner
+    totals and the other count lines are NOT in that universe (they are priced
+    from the sidecar book by ``corners_slip`` / ``market_sop``), so ``_fair_from_feed``
+    returns None and the audit reported ``AUDIT_FAIL(FAIR)`` on a pick whose
+    numbers are exactly right. On 2026-10-21 the two_objective flip surfaced this
+    as three dead picks (``cor_h_u45``, ``cor_h_u55``) whose slip legs were then
+    trimmed off the card -- lost coverage caused by the audit, not by the method.
+
+    So the pick traces to the record's own candidate (the same trace
+    ``_leg_fails`` runs for slip legs, without the slip's pool rule): the price
+    must still be the sidecar's verbatim, and fair / p / p_vote / g must be the
+    candidate's own. Returns True when the pick fails.
+    """
+    c = next((x for x in rec.get("candidates") or [] if x.get("type_key") == pk.get("type_key")), None)
+    if c is None:
+        return True
+    for k in ("odds", "fair", "p", "p_vote"):
+        a, b = num(pk.get(k)), num(c.get(k))
+        if a is None or b is None or abs(a - b) > TOL:
+            return True
+    g = pk.get("g", pk.get("edge_vote"))
+    if g is None or abs(num(g) - (c["p_vote"] - c["fair"])) > TOL:
+        return True
+    book_as = c.get("book_as") or {}
+    m = MS.market_book(ev).get((book_as.get("market_name"), book_as.get("specifier"))) or {}
+    sel = book_as.get("selection_desc")
+    price = num(m.get(sel))
+    if price is None or abs(price - num(pk.get("odds"))) > TOL:
+        return True
+    # The count model owns the fair (a corner/count line is priced from a
+    # Poisson/NB family, not from the two-way book), so the audit cannot
+    # re-derive `fair` here without duplicating the model; what it CAN prove is
+    # that the shipped price is the sidecar's own and that every number is the
+    # record candidate's. The green/opposing vote below is re-derived from the
+    # candidate's own group votes.
+    # the green/opposing vote, re-derived from the candidate's own group votes
+    per = c.get("per_group")
+    green, opp = c.get("green_groups"), c.get("opposing_groups")
+    if isinstance(per, dict) and isinstance(green, list) and isinstance(opp, list):
+        want_green = [k for k, v in per.items() if v.get("p_vote") >= c["fair"] + _FL["green_margin"]]
+        want_opp = [k for k, v in per.items() if v.get("p_vote") <= c["fair"] - _FL["oppose_margin"]]
+        if sorted(want_green) != sorted(green) or sorted(want_opp) != sorted(opp):
+            return True
+    return False
+
+
 def _trim_eleven(result: dict, by_id: dict, DS, ev_by_id: dict | None = None) -> list[dict]:
     """§23 (2026-10-15.1): LEG trace, one leg per fixture, per-kind
     ``slips.max_legs``. No per-type cap. Every corner leg in any slip is
@@ -800,7 +849,9 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
         ev = ev_by_id.get(rec["eventId"])
         if ev is not None and rec["eventId"] not in rows_by_ev:
             rows_by_ev[rec["eventId"]] = {r["id"]: r for r in MS.universe(ev, reference=profile == "reference")}
-        if result.get("seven") and (pk.get("market_id") or "").startswith(
+        rows = rows_by_ev.get(rec["eventId"], {})
+        mid = pk.get("market_id") or ""
+        if result.get("seven") and mid.startswith(
                 tuple((P.get("allowed_markets") or {}).get("corner_prefixes", ()))) and ev is not None:
             # §23 (§7.7): a corner pick traces to the record's corner candidate
             # (the live universe carries no corner rows), without any odds clause.
@@ -808,9 +859,17 @@ def audit_method(result: dict, events: list[dict], profile: str = "normative") -
             if benter is not None and _ev_fails(pk, benter):          # §23.10 (D3): corners too
                 fails.append("EV")
         else:
-            fails = check_pick(pk, ev, rows_by_ev.get(rec["eventId"], {}), devig, benter,
+            fails = check_pick(pk, ev, rows, devig, benter,
                                ban_draws=profile != "reference", restricted=(profile == "reference"),
                                now=now)
+            if ev is not None and mid and mid not in rows:
+                # [2026-10-21] A market the live universe does not carry (corner
+                # totals, count lines) cannot be priced from the feed: FAIR/ODDS
+                # become the record-candidate trace instead of a false AUDIT_FAIL.
+                traced = _count_pick_fails(pk, rec, ev)
+                fails = [f for f in fails if f not in ("ODDS", "FAIR")]
+                if traced:
+                    fails.append("CORNER_LEG")
         from .directive_select import _entity_mismatch   # noqa: PLC0415 - avoid an import cycle at load
         if (result.get("seven") and (P.get("data_hygiene") or {}).get("block_entity_mismatch")
                 and ev is not None and _entity_mismatch(ev)):
