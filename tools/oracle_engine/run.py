@@ -363,6 +363,69 @@ def dumps(slate: dict) -> str:
     return json.dumps(slate, ensure_ascii=False, indent=1, allow_nan=False) + "\n"
 
 
+# ─── [2026-10-21 incident] a same-date rewrite must not destroy the delivered artifact ────
+# MEASURED DEFECT. The board delivered on 2026-10-21 was built from the 11:24 method artifact.
+# A later, NON-DELIVERING rerun of the SAME date then overwrote DIR/method_2026-10-21.json at
+# 16:43, stamped with its own NOW. Every clock-derived number in the file moved with it, so a
+# verifier reading the file on disk reported disagreement.share 0.983 where the honest number
+# was 0.303, with 26 fixtures the delivered engine had already closed still open
+# (.tmp/analysis/PARITY_2026-10-21.md §2, .tmp/analysis/BOARD_PROOF_2026-10-21.md §1 — the
+# delivered card is 30 s OLDER than the board JSON behind it; docs/audits/
+# 2026-10-21-evidence-engine.md §6 and §15).
+#
+# WHY IT MATTERS. A day's artifacts ARE the evidence: if the file is replaced, the board that
+# shipped can no longer be reproduced from disk and the verifier ends up arguing with a file
+# that was never delivered. So when a same-date rewrite would CHANGE the content, the outgoing
+# file is first COPIED to DIR/archive/method_<date>_<stamp>.json and the replacement carries a
+# top-level `supersedes` block naming that copy (path, its own NOW, its sha256). Nothing is
+# deleted, so both the delivered and the later reading stay reconstructible.
+#
+# NOT A GUARD ON CONTENT, A GUARD ON EVIDENCE: the later run still wins the canonical path
+# (that is intended — a better analysis for the date is not blocked), it just cannot win it
+# silently. A first write of a date gets no `supersedes` key, and a rerun whose content is
+# unchanged writes nothing at all (no archive, no key, no mtime change).
+def _archive_stamp(doc: Any, path: Path) -> str:
+    """Filename-safe UTC stamp for an archived artifact: the OUTGOING file's own ``NOW`` when
+    it carries one (that is the clock the numbers in it were computed from, and the whole point
+    is to make the difference between the two runs visible), else its mtime. Never this
+    process's wall clock — that is exactly the value the incident showed must not silently
+    replace the delivered one. Same compact shape as the sidecar snapshots in engineSeam.ts
+    (``20261021T164300Z``)."""
+    raw = doc.get("NOW") if isinstance(doc, dict) else None
+    if isinstance(raw, str) and raw.strip():
+        return re.sub(r"[^0-9A-Za-z]+", "", raw.strip()) or "unknown"
+    mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+    return mtime.strftime("%Y%m%dT%H%M%SZ")
+
+
+def _archive_superseded(path: Path, old: bytes, doc: Any) -> dict:
+    """Copy the outgoing artifact into ``DIR/archive/`` and return the ``supersedes`` block
+    that the replacement records.
+
+    The copy is written from the exact bytes read from `path`, so the archived file is
+    byte-identical to what was replaced; the sha256 in the block is what proves it (and what a
+    verifier can re-check). Two archives that resolve to the SAME outgoing clock must not
+    overwrite each other — a suffix is added when the name is taken by different bytes —
+    because silently clobbering an archive while claiming to preserve one is the same defect
+    one level down."""
+    adir = path.parent / "archive"
+    adir.mkdir(parents=True, exist_ok=True)
+    stamp = _archive_stamp(doc, path)
+    target = adir / f"{path.stem}_{stamp}{path.suffix}"
+    n = 2
+    while target.exists() and target.read_bytes() != old:
+        target = adir / f"{path.stem}_{stamp}-{n}{path.suffix}"
+        n += 1
+    if not target.exists():
+        with open(target, "wb") as fh:
+            fh.write(old)
+    return {
+        "archivedAs": target.relative_to(path.parent).as_posix(),
+        "archivedNow": doc.get("NOW") if isinstance(doc, dict) else None,
+        "archivedSha256": hashlib.sha256(old).hexdigest(),
+    }
+
+
 def _sidecar_book_price(ev: Optional[dict], book_as: Optional[dict]) -> Optional[float]:
     """The sidecar's own decimal price of a ``book_as`` outcome: ``odds.allMarkets``
     (name, specifier, outcome desc), else the ``ahLadder`` rung for a ``Handicap`` pick."""
@@ -779,11 +842,35 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         raise
     if method_res is not None:
         mpath = out / f"method_{date}.json"
+        # [2026-10-21] _stamp_odds_open only READS mpath (it seeds DIR/odds_open_<date>.json
+        # from it), so it still sees the DELIVERED artifact; the archive below copies exactly
+        # those bytes, because nothing has replaced the file yet.
         _stamp_odds_open(method_res, out / f"odds_open_{date}.json", mpath)
-        mtmp = out / f".method_{date}.{os.getpid()}.tmp"
-        with open(mtmp, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(_sanitize(method_res), ensure_ascii=False, indent=1, allow_nan=False) + "\n")
-        os.replace(mtmp, mpath)
+        new_doc = _sanitize(method_res)
+        old_bytes: Optional[bytes] = None
+        prev: Any = None
+        unchanged = False
+        if mpath.is_file():
+            try:
+                old_bytes = mpath.read_bytes()
+                prev = json.loads(old_bytes.decode("utf-8"))
+            except (OSError, ValueError):
+                prev = None
+            if isinstance(prev, dict):
+                # Compare CONTENT, not bytes: a file already carrying a `supersedes` block from
+                # an earlier archive must not read as "changed" on every later rerun of the same
+                # run, which would mint a new archive of an identical file each time.
+                unchanged = {k: v for k, v in prev.items() if k != "supersedes"} == new_doc
+        if not unchanged:
+            # [2026-10-21] Different content on a date that already has an artifact: archive
+            # the outgoing file first, then say so in the file that replaces it. A first write
+            # of the date archives nothing and carries no `supersedes` key.
+            if old_bytes is not None:
+                new_doc = {**new_doc, "supersedes": _archive_superseded(mpath, old_bytes, prev)}
+            mtmp = out / f".method_{date}.{os.getpid()}.tmp"
+            with open(mtmp, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(new_doc, ensure_ascii=False, indent=1, allow_nan=False) + "\n")
+            os.replace(mtmp, mpath)
         print(f"method: {method_res['METHOD_VERSION']} profile={profile} "
               f"cal=(H={method_res['calibration']['H']}, rho={method_res['calibration']['rho']}, "
               f"S={method_res['calibration']['S']}) census={json.dumps(method_res['census'], sort_keys=True)}",

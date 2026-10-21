@@ -7,9 +7,12 @@ replay (224 fixtures). The golden run is computed once per module.
 from __future__ import annotations
 
 import io
+import hashlib
 import json
+import re
 import subprocess
 import sys
+from datetime import timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -557,3 +560,83 @@ def test_sidecar_book_price_lookup():
     assert R._sidecar_book_price(ev, ba("Handicap", "hcp=-0.5", "Away (+0.5)")) == 1.8
     assert R._sidecar_book_price(ev, ba("Over/Under", "total=3.5", "Over 3.5")) is None
     assert R._sidecar_book_price(None, ba("x", "", "y")) is None
+
+
+# ── [2026-10-21 incident] a same-date rewrite must not destroy the delivered artifact ────────
+# Measured defect: the delivered 2026-10-21 board was built from the 11:24 method artifact, then
+# a later NON-delivering rerun of the same date overwrote method_2026-10-21.json at 16:43 with
+# its own NOW, so a verifier reading disk reported disagreement.share 0.983 where the honest
+# number was 0.303 (.tmp/analysis/PARITY_2026-10-21.md §2; docs/audits/
+# 2026-10-21-evidence-engine.md §6/§15). The rewrite must stay possible but become
+# non-destructive: archive the outgoing file, name it in the replacement's `supersedes`.
+@pytest.fixture(scope="module")
+def method_rewrite(tmp_path_factory):
+    """Three runs on ONE date in ONE out dir: the first write, a LATER run at a different NOW
+    (the shape of the 16:43 rerun — two hours on, some fixtures have closed, every
+    clock-derived number moves), then a rerun of that later one with identical inputs.
+    Returns the bytes/doc/archive listing captured after each step."""
+    out = tmp_path_factory.mktemp("method_rewrite")
+    mpath = out / f"method_{DATE}.json"
+    buf = io.StringIO()
+    later = (R._parse_now(NOW) + timedelta(hours=2)).astimezone(timezone.utc).isoformat()
+    later = later.replace("+00:00", "Z")
+
+    def _run(now: str) -> None:
+        res = R.run(DATE, out / "absent_inputs.json", SIDECAR, now, out, analyst="off", stdout=buf)
+        assert res["exit"] == 0
+
+    def _archives() -> list[str]:
+        adir = out / "archive"
+        return sorted(p.name for p in adir.iterdir()) if adir.is_dir() else []
+
+    _run(NOW)
+    first = mpath.read_bytes()
+    archives_first = _archives()
+    _run(later)
+    second = mpath.read_bytes()
+    archives_second = _archives()
+    _run(later)
+    third = mpath.read_bytes()
+    return {"out": out, "later": later, "first": first, "second": second, "third": third,
+            "archives_first": archives_first, "archives_second": archives_second,
+            "archives_third": _archives()}
+
+
+def test_first_method_write_of_a_date_has_no_supersedes(method_rewrite):
+    """A date's FIRST artifact is the delivered one: nothing was superseded, so no archive and
+    no `supersedes` key (an empty block would be a claim about a file that never existed)."""
+    assert "supersedes" not in json.loads(method_rewrite["first"])
+    assert method_rewrite["archives_first"] == []
+
+
+def test_a_differing_same_date_rewrite_archives_the_old_file_and_stamps_the_new_one(method_rewrite):
+    """Different content on a second same-date write: the old artifact is archived under the
+    OUTGOING file's own NOW (not this run's) and the replacement names it."""
+    first = json.loads(method_rewrite["first"])
+    second = json.loads(method_rewrite["second"])
+    assert second["NOW"] == method_rewrite["later"]           # the later run still wins the path
+    body = {k: v for k, v in second.items() if k != "supersedes"}
+    assert body != first                                       # on genuinely different content
+    sup = second["supersedes"]
+    assert set(sup) == {"archivedAs", "archivedNow", "archivedSha256"}
+    assert sup["archivedNow"] == first["NOW"]                  # the DELIVERED clock, not ours
+    assert re.fullmatch(rf"archive/method_{DATE}_\d{{8}}T\d{{6}}Z\.json", sup["archivedAs"])
+    assert method_rewrite["archives_second"] == [f"method_{DATE}_20261002T085700Z.json"]
+
+
+def test_the_archived_copy_is_byte_identical_to_what_was_replaced(method_rewrite):
+    """The archive is the evidence: it must be the exact bytes that were on disk (the sha256 in
+    `supersedes` is re-checked here), and the canonical file must really have been replaced."""
+    sup = json.loads(method_rewrite["second"])["supersedes"]
+    archived = (method_rewrite["out"] / sup["archivedAs"]).read_bytes()
+    assert archived == method_rewrite["first"]
+    assert hashlib.sha256(archived).hexdigest() == sup["archivedSha256"]
+    assert method_rewrite["second"] != method_rewrite["first"]
+
+
+def test_an_identical_rerun_writes_nothing_and_archives_nothing(method_rewrite):
+    """A no-op rerun must stay a no-op: same content (the `supersedes` stamp of an earlier
+    archive is not itself "new content") -> no second archive, file untouched."""
+    assert method_rewrite["third"] == method_rewrite["second"]
+    assert method_rewrite["archives_third"] == method_rewrite["archives_second"]
+

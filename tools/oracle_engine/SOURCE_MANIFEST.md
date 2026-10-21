@@ -42,7 +42,7 @@ manifest being updated):
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
-- run:                 f5e4686bca202d00
+- run:                 a6d9eef4c49af98e
 - 2026-10-21 (owner ruling Q2): `analyst` 623e91933fe46336. The review may now
   return a fourth action, `SWITCH`, which re-aims a pick at another PRICED market
   of the SAME fixture when that market is in the packet's `alternatives` and the
@@ -79,6 +79,16 @@ manifest being updated):
   cards/offsides/fouls/shots/SOT history reaches the veto review).
 
 Changelog (post-merge edits reflected above):
+- 2026-10-21 (same-date rewrite is non-destructive): `run.py` `a6d9eef4c49af98e`.
+  The method artifact's write at `run.py:786` was an unconditional
+  `os.replace`, so a later rerun of a date destroyed the evidence the delivered
+  board was built from — on 2026-10-21 that turned a 0.303 verifier disagreement
+  share into a reported 0.983, because the 16:43 file on disk was verified at the
+  11:24 board clock. A same-date rewrite whose content DIFFERS now copies the
+  outgoing bytes to `archive/method_<date>_<outgoing NOW>.json` and stamps
+  `supersedes {archivedAs, archivedNow, archivedSha256}` on the replacement; a
+  first write archives nothing and an identical rerun writes nothing. No number,
+  gate or board moves — the write path only.
 - 2026-10-21 (evidence-only engine): `run.py` hash moves for the
   `--engine evidence` dispatch only; directive mode is unchanged. The new
   `evidence_engine.py` and `test_evidence_engine.py` are outside the locked
