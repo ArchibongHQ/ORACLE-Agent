@@ -81,6 +81,12 @@ function closingOddsFor(market: string, o: ClosingOddsSnapshot["odds"]): number 
   if (m.startsWith("double chance 1x")) return num(o.dc?.["1x"]);
   if (m.startsWith("double chance 12")) return num(o.dc?.["12"]);
   if (m.startsWith("double chance x2")) return num(o.dc?.x2);
+  // [2026-10-21] The Python engine (the default board since #161) spells the same three
+  // DC books out. Without these, every DC pick from a `python` slate stamped
+  // `unresolvable_market` and never matched a closing price.
+  if (m.startsWith("double chance home or draw")) return num(o.dc?.["1x"]);
+  if (m.startsWith("double chance home or away")) return num(o.dc?.["12"]);
+  if (m.startsWith("double chance draw or away")) return num(o.dc?.x2);
   if (m.startsWith("dnb home") || m.includes("draw no bet (home)")) return num(o.dnb?.home);
   if (m.startsWith("dnb away") || m.includes("draw no bet (away)")) return num(o.dnb?.away);
   if (m === "btts yes") return num(o.btts?.yes);

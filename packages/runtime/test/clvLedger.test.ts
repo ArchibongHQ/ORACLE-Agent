@@ -142,6 +142,34 @@ describe("buildClvLedger — widened market resolver", () => {
     expect(ledger.entries[0]?.closingOdds).toBe(4.5);
   });
 });
+/**
+ * [2026-10-21] The Python engine is the default board and spells the DC books out
+ * ("Double Chance Home or Draw"). Before this, every DC pick from a `python` slate
+ * stamped `unresolvable_market` and never matched a closing price, so the CLV KPI
+ * (and the F1 coverage clock built on it) silently lost those legs.
+ */
+describe("buildClvLedger — Python engine DC labels ([2026-10-21])", () => {
+  const cases = [
+    ["Double Chance Home or Draw", "1x", 1.59],
+    ["Double Chance Home or Away", "12", 1.45],
+    ["Double Chance Draw or Away", "x2", 1.72],
+  ] as const;
+
+  for (const [market, key, closing] of cases) {
+    it(`resolves "${market}" against the snapshot dc.${key}`, () => {
+      const snapshots = [
+        snap("H|A", "sr:match:9", "2026-10-21T12:00:00Z", { dc: { [key]: closing } }),
+      ];
+      const ledger = buildClvLedger(
+        [{ home: "H", away: "A", kickoffUtc: "2026-10-21T12:00:00Z", market, bookOdds: closing }],
+        snapshots
+      );
+      expect(ledger.matchedCount).toBe(1);
+      expect(ledger.entries[0]?.closingOdds).toBe(closing);
+      expect(ledger.entries[0]?.unmatchedReason).toBeUndefined();
+    });
+  }
+});
 
 describe("buildClvLedger — Goal Bounds bands ([2026-10-03])", () => {
   it("resolves a Goal Bounds label against the snapshot gb block", () => {

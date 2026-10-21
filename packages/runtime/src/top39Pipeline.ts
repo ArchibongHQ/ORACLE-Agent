@@ -47,6 +47,7 @@ import { applyDualKey, type DualKeyBoardRow, dualKeyLogLine } from "./dualKey.js
 import {
   archiveSidecar,
   buildEngineInputs,
+  countReportedFixtures,
   engineBannedEventIds,
   engineOutDir,
   engineSlatePath,
@@ -1296,7 +1297,7 @@ export async function bookDirectiveSlips(input: {
       ...(liveUnverified.length > 0 ? { liveUnverified } : {}),
     };
     const booking = safety.outcome?.raw ?? null;
-    if (!booking || !booking.code) {
+    if (!booking?.code) {
       const why = safety.exhausted
         ? `booking safety: ${safety.drops.length} leg(s) dropped, max_rounds (${params.maxRounds}) exhausted - no code shipped`
         : safety.legs.length === 0
@@ -1798,6 +1799,21 @@ export async function runTop39Pipeline(
   // tier label ("lake" | "feed" | "sidecar"), never a path, so a live run points
   // at the live sidecar file; a replay states its frozen file via opts.sidecarPath.
   const engineSidecarPath = opts.sidecarPath ?? SPORTYBET_SIDECAR_PATH;
+  // [2026-10-21 V2-STATUS] The population Python is handed. The gate and the
+  // rendered coverage census both reconcile against THIS — the live card the
+  // engine reports on — never the lake index, which mid-day still holds the
+  // morning's fixtures for matches that have since kicked off (that drift
+  // withheld a healthy 161-fixture board as "161 ≠ 189").
+  const engineBannedIds = engineBannedEventIds(index.events, isBannedEventId);
+  const sidecarFixtureCensus = countReportedFixtures(engineSidecarPath, root, engineBannedIds);
+  const lakeCensus = (index.events ?? []).length;
+  if (sidecarFixtureCensus > 0 && lakeCensus !== sidecarFixtureCensus) {
+    process.stderr.write(
+      `[pipeline] census drift (informational): lake ${lakeCensus} vs sidecar ` +
+        `${sidecarFixtureCensus} — ${lakeCensus - sidecarFixtureCensus} lake fixture(s) are off ` +
+        `today's card (kickoff passed or never priced); the board reconciles against the sidecar\n`
+    );
+  }
   const inputsPath = writeEngineInputs(
     TMP,
     buildEngineInputs(
@@ -1816,7 +1832,7 @@ export async function runTop39Pipeline(
         // the ledger were empty, banned fixtures TS drops were priced, and the
         // slate could not prove which capture it read.
         ledgerN: readLedgerN(root),
-        bannedEventIds: engineBannedEventIds(index.events, isBannedEventId),
+        bannedEventIds: engineBannedIds,
         sidecarSha256: sidecarSha256(engineSidecarPath, root),
       },
       CONTRACT_VERSION
@@ -1829,6 +1845,11 @@ export async function runTop39Pipeline(
     if (!arch.ok)
       process.stderr.write(`[pipeline] sidecar archive FAILED — ${arch.reason}
 `);
+    // [2026-10-21 P3] The per-run snapshot is the reproducible record; the dated file is
+    // only "newest capture of the day". Naming the snapshot in the log is what lets an
+    // audit go from `inputs_<date>.json.sidecarSha256` back to exact bytes.
+    else
+      process.stdout.write(`[pipeline] sidecar snapshot ${arch.runGz} (sha256 ${arch.sha256})\n`);
   }
   process.stdout.write(
     `[pipeline] engine-mode: ${engineMode.mode} (${engineMode.source})` +
@@ -2145,7 +2166,7 @@ export async function runTop39Pipeline(
       samples,
       rows,
       fixtureReports: (slate.fixtureReports ?? []) as Array<{ status?: string | null }>,
-      fixturesScraped: (index.events ?? []).length,
+      fixturesScraped: sidecarFixtureCensus,
       checklist: loadHarnessChecklist(root),
       // [2026-09-17 E10b] V-3 is its OWN gate, default OFF: a missing human
       // spot-check must never withhold the owner's card. The harness mode only
@@ -2267,9 +2288,7 @@ export async function runTop39Pipeline(
   // makes every row's evidence suspect.
   // Shadow mode reports the same list WITHOUT withholding — a board mutation
   // stays behind the flag until the E11 corpus replay clears it.
-  const quarantinedRowIds = new Set(
-    harness != null && harness.quarantineEnforced ? harness.quarantinedRowIds : []
-  );
+  const quarantinedRowIds = new Set(harness?.quarantineEnforced ? harness.quarantinedRowIds : []);
   // [EP2-7] Kickoff-gate proof, stamped at pipeline time (determinism law):
   // every shipped row carries its bettable-by deadline + still-to-play state.
   // [EP2-9] Variance band (display-only): stamped only when
@@ -2675,7 +2694,10 @@ export async function runTop39Pipeline(
     // outlier screen's rank-effect overlap, PI/harness/funnel quotes and the
     // unavailability lines. The renderer states absences per key.
     governance: buildGovernance({
-      sidecarEvents: (index.events ?? []).length,
+      // [2026-10-21] The coverage census reconciles against the fixtures the
+      // engine was handed, so `skipped` cannot report 28 fixtures that are
+      // merely off today's card as un-analysed.
+      sidecarEvents: sidecarFixtureCensus,
       fixturesAnalyzed: slate.fixturesAnalyzed,
       fixtureReports: (slate.fixtureReports ?? []).map((fr) => ({
         status: (fr as { status?: string }).status ?? null,

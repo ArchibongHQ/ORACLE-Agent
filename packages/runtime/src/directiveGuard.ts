@@ -29,24 +29,131 @@ export const SEVEN_SLIP_KINDS: readonly string[] = [
   "DEFENCE",
   "RESULTS",
   "SPECIALS",
+  // [2026-10-21 owner ruling] Display-only "xG backed" slip: it IS a contract
+  // slip kind (so this pin must list it), it is NOT a booking code — the card
+  // still carries exactly four codes.
+  "XG_BACKED",
 ];
 
-/** [§23.1] The allowed goal/BTTS market ids. */
+/** [§23.1 + owner activation 2026-10-21] The activated static market ids. */
 export const ALLOWED_MARKET_IDS: readonly string[] = [
   "ou_o15",
   "ou_o2",
   "ou_o25",
   "ou_o3",
-  "ou_u35",
-  "ou_u45",
-  "tth_o05",
-  "tta_o05",
-  "tth_o15",
-  "tta_o15",
   "orh25",
   "ora25",
+  "weh_h",
+  "weh_a",
   "bhu15_no",
+  "dnb_h",
+  "dnb_a",
+  "x12_h",
+  "dc_1x",
+  "dc_x2",
+  "dc_12",
+  "shdc_12",
+  "ou_o35",
+  "shdc_1x",
+  "shdc_x2",
+  "tth_o15",
+  "tth_o25",
+  "tth_o35",
+  "tta_o15",
+  "tta_o25",
+  "tta_o35",
+  "tth_o05",
+  "tta_o05",
   "btts_yes",
+  "fh_o05",
+  "ou_o05",
+  "ou_u35",
+  "ou_u45",
+  "ou_1h_o15",
+  "ou_1h_u15",
+  "ou_2h_o15",
+  "ou_2h_u15",
+  "tth_1h_o05",
+  "tta_1h_o05",
+  "bh_o05",
+  "bh_o15",
+  "bh_u15",
+  "wtn_both_h",
+  "wtn_both_a",
+  "wbh_h",
+  "wbh_a",
+  "hsh_1h",
+  "hsh_2h",
+  "hsh_eq",
+  "btts_1h",
+  "btts_2h",
+  "cs_h",
+  "cs_a",
+  "tth_2h_o15",
+  "tta_2h_o15",
+  "cs_1h_h",
+  "cs_1h_a",
+  "hsh_home_1h",
+  "hsh_home_2h",
+  "hsh_home_eq",
+  "hsh_away_1h",
+  "hsh_away_2h",
+  "hsh_away_eq",
+  "wtn_h",
+  "wtn_a",
+  "btts_no",
+  "ou_u15",
+  "ou_u25",
+  "x12_a",
+  "ou_u2",
+  "ou_u3",
+  "tth_u05",
+  "tth_u15",
+  "tth_u25",
+  "tth_u35",
+  "tta_u05",
+  "tta_u15",
+  "tta_u25",
+  "tta_u35",
+  "orh25_no",
+  "ora25_no",
+  "ord25_no",
+];
+
+/** [owner activation 2026-10-21] The activated dynamic market id prefixes
+ *  (AH ladder rungs and the count-market line families). */
+export const ALLOWED_MARKET_PREFIXES: readonly string[] = [
+  "ah_h_",
+  "ah_a_",
+  "cor_t_u",
+  "cor_h_u",
+  "cor_a_u",
+  "cor_hcp",
+  "cor_1x2",
+  "cor_1h_t_o",
+  "cor_1h_t_u",
+  "cor_1h_h",
+  "cor_1h_a",
+  "cor_1h_hcp",
+  "cor_1h_1x2",
+  "cards_ou_",
+  "cards_team_",
+  "cards_1h_ou_",
+  "cards_1h_team_",
+  "offsides_ou_",
+  "offsides_team_",
+  "fouls_ou_",
+  "fouls_team_",
+  "shots_ou_",
+  "shots_team_",
+  "sot_ou_",
+  "sot_team_",
+  "points_ou_",
+  "cards_1x2_",
+  "offsides_1x2_",
+  "fouls_1x2_",
+  "shots_1x2_",
+  "sot_1x2_",
 ];
 
 /** [§23.1] The allowed corner market id prefixes. */
@@ -61,6 +168,7 @@ export interface DirectiveContractLike {
   seven?: unknown;
   allowed_markets?: {
     ids?: unknown;
+    prefixes?: unknown;
     corner_prefixes?: unknown;
   } | null;
   slips7?: {
@@ -97,7 +205,17 @@ export function checkDirectiveContract(params: unknown): string[] {
     ids.length !== ALLOWED_MARKET_IDS.length ||
     !ALLOWED_MARKET_IDS.every((m) => ids.includes(m))
   ) {
-    out.push(`allowed_markets.ids is not the 14 §23.1 ids (${ALLOWED_MARKET_IDS.join(", ")})`);
+    out.push(`allowed_markets.ids is not the 81 activated ids (${ALLOWED_MARKET_IDS.join(", ")})`);
+  }
+  const marketPrefixes = p.allowed_markets?.prefixes;
+  if (
+    !Array.isArray(marketPrefixes) ||
+    marketPrefixes.length !== ALLOWED_MARKET_PREFIXES.length ||
+    !ALLOWED_MARKET_PREFIXES.every((m) => marketPrefixes.includes(m))
+  ) {
+    out.push(
+      `allowed_markets.prefixes is not the 31 activated prefixes (${ALLOWED_MARKET_PREFIXES.join(", ")})`
+    );
   }
   const prefixes = p.allowed_markets?.corner_prefixes;
   if (

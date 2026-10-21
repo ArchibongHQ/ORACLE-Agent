@@ -192,15 +192,16 @@ describe("one owner for top39_final_{date}.json", () => {
   it("the worker batch no longer persists the slate at all", () => {
     const batch = src(BATCH);
     // Every remaining mention of the slate path is a READ: the CLV ledger and the
-    // telemetry summaries consume the board. A reader is legitimate; a writer is
-    // the bug. So assert each mention is inside a readFileSync.
+    // telemetry summaries consume the board, and the 2026-10-21 board-change check
+    // only stats its mtime. A reader is legitimate; a writer is the bug. So assert
+    // each mention is inside a read (readFileSync, or statSync for the mtime).
     const mentions = batch.match(/top39JsonPath\([^)]*\)/g) ?? [];
     expect(mentions.length).toBeGreaterThan(0); // it is still read
     for (const line of batch.split("\n")) {
       if (!line.includes("top39JsonPath(")) continue;
       if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue; // prose about it
       if (/function\s+top39JsonPath/.test(line)) continue; // the path helper itself
-      expect(line).toMatch(/readFileSync\(/);
+      expect(line).toMatch(/(readFileSync|statSync)\(/);
     }
   });
 

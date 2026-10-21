@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import {
   ALLOWED_CORNER_PREFIXES,
   ALLOWED_MARKET_IDS,
+  ALLOWED_MARKET_PREFIXES,
   checkDirectiveContract,
   LOW_FLOOR_SURVIVAL_MIN,
   SEVEN_SLIP_KINDS,
@@ -23,7 +24,7 @@ const CONTRACT = JSON.parse(
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe("directiveGuard — the §23 pins", () => {
-  it("pins the eleven slips in owner order and the 14 allowed ids + 3 corner prefixes", () => {
+  it("pins the eleven slips in owner order and the 81 activated ids + 26 prefixes + 3 corner prefixes", () => {
     expect([...SEVEN_SLIP_KINDS]).toEqual([
       "ELITE_BANKERS",
       "TOP39",
@@ -36,12 +37,21 @@ describe("directiveGuard — the §23 pins", () => {
       "DEFENCE",
       "RESULTS",
       "SPECIALS",
+      // [2026-10-21 owner ruling] display-only "xG backed" slip: a contract
+      // kind, never a booking code.
+      "XG_BACKED",
     ]);
-    expect(ALLOWED_MARKET_IDS).toHaveLength(14);
+    expect(ALLOWED_MARKET_IDS).toHaveLength(81);
     expect(ALLOWED_MARKET_IDS).toContain("ou_u35");
     expect(ALLOWED_MARKET_IDS).toContain("ou_u45");
     expect(ALLOWED_MARKET_IDS).toContain("btts_yes");
-    expect(ALLOWED_MARKET_IDS).not.toContain("ou_u25");
+    expect(ALLOWED_MARKET_IDS).toContain("ou_u25");
+    expect(ALLOWED_MARKET_IDS).toContain("x12_h");
+    expect(ALLOWED_MARKET_IDS).toContain("dnb_h");
+    expect(ALLOWED_MARKET_PREFIXES).toHaveLength(31);
+    expect(ALLOWED_MARKET_PREFIXES).toContain("ah_h_");
+    expect(ALLOWED_MARKET_PREFIXES).toContain("cards_ou_");
+    expect(ALLOWED_MARKET_PREFIXES).toContain("cards_1x2_");
     expect([...ALLOWED_CORNER_PREFIXES]).toEqual(["cor_t_o", "cor_h_o", "cor_a_o"]);
     // reprice.ts still reads this fallback for a contract without gates.goalrich_low_floor
     expect(LOW_FLOOR_SURVIVAL_MIN).toBe(1.15);
@@ -65,16 +75,18 @@ describe("directiveGuard — the §23 pins", () => {
     const patched = clone(CONTRACT) as {
       seven: unknown;
       slips: { kinds: string[] };
-      allowed_markets: { ids: string[]; corner_prefixes: string[] };
+      allowed_markets: { ids: string[]; prefixes: string[]; corner_prefixes: string[] };
     };
     patched.seven = false;
     patched.slips.kinds = patched.slips.kinds.filter((k) => k !== "CORNERS_OVER");
-    patched.allowed_markets.ids = [...patched.allowed_markets.ids, "ou_u25"];
+    patched.allowed_markets.ids = [...patched.allowed_markets.ids, "not_a_market"];
+    patched.allowed_markets.prefixes = ["not_a_prefix"];
     patched.allowed_markets.corner_prefixes = ["cor_t_o"];
     const violations = checkDirectiveContract(patched);
     expect(violations.some((v) => v.includes("seven is not true"))).toBe(true);
     expect(violations.some((v) => v.includes("kinds is not the eleven"))).toBe(true);
     expect(violations.some((v) => v.includes("allowed_markets.ids"))).toBe(true);
+    expect(violations.some((v) => v.includes("allowed_markets.prefixes"))).toBe(true);
     expect(violations.some((v) => v.includes("corner_prefixes"))).toBe(true);
   });
 
