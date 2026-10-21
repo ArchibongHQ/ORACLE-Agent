@@ -1,0 +1,26 @@
+{
+  "home": "Como",
+  "away": "Manchester United",
+  "league": "Champions League",
+  "kickoff": "2026-10-21T16:45:00Z",
+  "injuries": [
+    "Luke Shaw (Man Utd) — doubtful",
+    "Lisandro Martinez (Man Utd) — thigh, fitness doubt",
+    "Patrick Dorgu (Man Utd) — out",
+    "Ayden Heaven (Man Utd) — ill",
+    "Trevoh Chalobah (Como) — fitness test",
+    "Yan Couto (Como) — being assessed",
+    "Assane Diao (Como) — major doubt",
+    "Moise Kean (Como) — shin problem"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.101greatgoals.com/?p=217954"
+  ],
+  "confidence": 0.3,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-21T06:48:36Z"
+}

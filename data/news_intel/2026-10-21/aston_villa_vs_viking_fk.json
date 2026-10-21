@@ -1,0 +1,30 @@
+{
+  "home": "Aston Villa",
+  "away": "Viking FK",
+  "league": "Champions League",
+  "kickoff": "2026-10-21T19:00:00Z",
+  "injuries": [
+    "Aaron Wan-Bissaka (Aston Villa) — hamstring, forced off vs Newcastle",
+    "Ian Maatsen (Aston Villa) — ankle",
+    "Amadou Onana (Aston Villa) — knee",
+    "Matteo Ruggeri (Aston Villa) — thigh",
+    "George Hemmings (Aston Villa) — knee, minor doubt",
+    "Martin Ove Roseth (Viking) — knee",
+    "Nick D'Agostino (Viking) — leg"
+  ],
+  "suspensions": [],
+  "lineupHints": [
+    "Johan Manzambi (Aston Villa) withdrawn vs Newcastle, Emery says in contention; may be rested"
+  ],
+  "motivationFlags": [
+    "Villa play Manchester City three days later — rotation risk"
+  ],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/aston-villa/champions-league/preview/aston-villa-vs-viking-fk-prediction-team-news-lineups_607209.html",
+    "https://www.sportsmole.co.uk/football/aston-villa/injury-news/news/aston-villas-manzambi-issues-injury-update-after-newcastle-substitution_607164.html"
+  ],
+  "confidence": 0.6,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-21T06:48:36Z"
+}

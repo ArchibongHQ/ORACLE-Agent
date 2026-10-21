@@ -1,0 +1,15 @@
+{
+  "home": "Levante",
+  "away": "Athletic Club",
+  "league": "La Liga",
+  "kickoff": "",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-21T06:48:36Z"
+}

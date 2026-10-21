@@ -1,0 +1,16 @@
+{
+  "date": "2026-10-21",
+  "slateSize": 47,
+  "attempted": 12,
+  "written": 12,
+  "withNews": 2,
+  "sourcesUsed": {
+    "rss": 0,
+    "transfermarkt": 0,
+    "perplexity": 0,
+    "agentic": 5
+  },
+  "startedAt": "2026-10-21T06:48:36Z",
+  "finishedAt": "2026-10-21T06:48:36Z",
+  "note": "lake write empty (acquired:0); slate from .tmp/fixtures/today.txt; RSS/TM/Perplexity empty; only top 12 fixtures searched, search index mostly returned stale pages"
+}

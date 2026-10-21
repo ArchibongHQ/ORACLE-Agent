@@ -1,0 +1,19 @@
+{
+  "home": "Reading",
+  "away": "Leyton Orient",
+  "league": "EFL League One",
+  "kickoff": "2026-10-21T19:00:00Z",
+  "injuries": [
+    "Jack Marriott (Reading) — injured, top scorer"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.sportsmole.co.uk/football/reading/preview/reading-vs-leyton-orient-prediction-team-news-lineups_607241.html"
+  ],
+  "confidence": 0.4,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-21T06:48:36Z"
+}

@@ -1,0 +1,17 @@
+{
+  "home": "Lille",
+  "away": "Galatasaray",
+  "league": "Champions League",
+  "kickoff": "2026-10-21T16:45:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.squawka.com/us/?p=71613"
+  ],
+  "confidence": 0.2,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-21T06:48:36Z"
+}
