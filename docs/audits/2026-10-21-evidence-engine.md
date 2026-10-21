@@ -547,5 +547,49 @@ spawns python pipelines and dies of CPU starvation, not of a code defect.
   shut down before it wrote anything); the 10/21 incident — delivered at 10:34Z, artifacts
   rewritten 3× while `delivery_ledger.json` held one record — is documented, not prevented.
 - `Restart-Service OracleWorker/OracleBot` needs an elevated shell; this account is not
-  administrator.
+  administrator (both services run as `LocalSystem` through
+  `C:\ProgramData\Servy\Servy.Service.CLI.exe`).
+
+### 16.6 Re-delivery executed — 17:49 WAT, one run, owner-approved
+
+The 13:52 board was never delivered (the daily-delivered guard short-circuits
+`--run-report-now`), so the owner approved exactly one `--force-redeliver`. It is reachable
+**only** from argv — `workflows/*.md`, `apps/worker/src/*.ts` and `apps/worker/package.json`
+were grepped: no cron slot carries it.
+
+```
+node dist/index.js --force-redeliver        # apps/worker, log .tmp/redeliver_1733.log
+[fixture-report] REDELIVERY override — delivered guard bypassed for 2026-10-21
+                 (owner-approved; the new content hash is recorded in the ledger)
+[pipeline] V-HARNESS: PASS (mode=live, V-1 20/20 matched · 0 skipped,
+                 V-PI PASS 5/5 · V-DIV PASS 80 groups · V-NULL PASS (tail-guarded on
+                 board: 0), V-3 PENDING, quarantine 0 ENFORCED)
+[fixture-report] DELIVERED engine top39 report for 2026-10-21 (20 picks / 1019 viable)
+```
+
+- `fixtureReportDelivered` moved **10:34:11Z, 5 picks / 545 viable →
+  16:49:55Z, 20 picks / 1019 viable**.
+- Board: `[engine] python decided the board (20 rows)`, census drift informational
+  (lake 189 vs sidecar 161 — 28 lake fixtures off the card: kickoff passed or never priced;
+  the board reconciles against the sidecar).
+- Codes booked (R2 as amended by §23.5/§23.13 — one code per shipped slip):
+  `ELITE_BANKERS` UJN9TD 9 · `TOP39` RU8P9N 20 · `BTTS_GG` G0SA5E 3 · `GOALS_ONLY` SASEHN 8 ·
+  `CORNERS_OVER` MN9T6F 3 · `EVENING_KO` JZQV45 12. `HALVES` (6 candidates) and `RESULTS`
+  (5) shipped "no qualifying legs today" and booked no code. `XG_BACKED` booked nothing —
+  display-only, as ruled.
+- `booking_2026-10-21.json`: 6 codes / 8 tickets / 55 legs.
+- Two verifier ALERTs, non-blocking (the delivery passed the harness anyway):
+  `SLIPS_MISMATCH(XG_BACKED: 6 verifier leg(s) missing from the engine slip)` — the verifier
+  now models the display-only slip well enough to compare it, and
+  `SLIP_LEG_DROP: 11 slip leg(s) failed` across `CORNERS_OVER`, `EVENING_KO`, `RESULTS`,
+  `TOP39` and `XG_BACKED`. Same family as §15 — still the next bounded fix, not a regression
+  from this close-out.
+- `[build-freshness] WARN @oracle/runtime dist STALE (src > dist by 785 s)` is an mtime
+  artifact of the turbo cache replay, not a stale build: `packages/runtime/dist/slipPolicy.js`
+  carries `XG_BACKED` and `apps/worker/dist/dailyHeartbeat.js` carries
+  `dailyHeartbeatVerdict`.
+- The long-running daemons were started **before** these commits (2026-10-20 23:26 and
+  2026-10-21 12:35), so they still hold the old `dist`. `--force-redeliver` ran the new code
+  because it was started explicitly; the 00:00 WAT chain will not, until the services are
+  restarted from an elevated shell.
 
