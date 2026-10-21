@@ -330,11 +330,15 @@
           "type": ["number", "null"]
         },
         "analystVerdict": {
-          "description": "§4.4. The analyst may only KEEP / DOWNGRADE / VETO — it can never add a row or change a number, which is why this is an object ON the row rather than a new row.",
+          "description": "§4.4. The analyst may only KEEP / DOWNGRADE / VETO / SWITCH — it can never add a row or change a number, which is why this is an object ON the row rather than a new row. [2026-10-21 owner ruling] SWITCH re-aims the pick at another priced market of the SAME fixture (a sibling already in `alternatives`); it never invents a pick.",
           "type": ["object", "null"],
           "required": ["action"],
           "properties": {
-            "action": { "enum": ["KEEP", "DOWNGRADE", "VETO"] },
+            "action": { "enum": ["KEEP", "DOWNGRADE", "VETO", "SWITCH"] },
+            "to": {
+              "description": "The type_key of the market the review moved this pick to. SWITCH only.",
+              "type": "string"
+            },
             "reason": {
               "enum": [
                 "STAT_CONTRADICTION",
@@ -342,7 +346,8 @@
                 "MOTIVATION",
                 "NEWS_CONTEXT",
                 "DATA_SANITY",
-                "THIN_SAMPLE"
+                "THIN_SAMPLE",
+                "GAME_STATE"
               ]
             },
             "evidence": { "type": "array", "items": { "type": "string" } },

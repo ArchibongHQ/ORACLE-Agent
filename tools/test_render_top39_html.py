@@ -2404,13 +2404,35 @@ def test_analyst_column_badge_and_escaping(tmp_path):
     html = _render(tmp_path, _supported_payload(analyst=True))
     assert html.count("<th>Analyst</th>") == 2  # picks table + supported table
     assert "analyst: partial" in html
-    assert '<span class="an an-keep">KEEP</span>' in html
-    assert '<span class="an an-downgrade">DOWNGRADE</span>' in html
-    assert '<span class="an an-veto">VETO</span>' in html
+    # [2026-10-21 owner ruling] plain words, machine value on hover
+    assert '<span class="an an-keep">Kept</span>' in html
+    assert '<span class="an an-downgrade">Stake halved</span>' in html
+    assert '<span class="an an-veto">Removed</span>' in html
+    assert 'title="Opus review: KEEP"' in html
     assert "draw-heavy profile" in html
     # analyst notes are model output: never raw HTML
     assert "<script>alert(1)</script>" not in html
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+
+
+def test_switch_shows_the_target_market_in_the_table(tmp_path):
+    """[2026-10-21 owner ruling — Option C] A SWITCH must say where it moved to.
+
+    The badge alone ("Market moved") leaves the reader asking "to what?"; the
+    target is the one thing the review adds to the row's own numbers, so it goes
+    in the cell (and the raw action + target stay on hover).
+    """
+    payload = _supported_payload(analyst=True)
+    payload["selectedTop39"][0]["analyst"] = {"action": "SWITCH",
+                                              "to": "Asian Handicap Home (-0.5)",
+                                              "note": "the model prefers the rung"}
+    html = _render(tmp_path, payload)
+    assert '<span class="an an-switch">Market moved: Asian Handicap Home (-0.5)</span>' in html
+    assert 'title="Opus review: SWITCH -&gt; Asian Handicap Home (-0.5)"' in html
+    # no target: the badge still renders, without a dangling colon
+    payload["selectedTop39"][0]["analyst"] = {"action": "SWITCH", "note": "no target"}
+    html2 = _render(tmp_path, payload)
+    assert '<span class="an an-switch">Market moved</span>' in html2
 
 
 def test_analyst_absent_or_malformed_does_not_crash(tmp_path):

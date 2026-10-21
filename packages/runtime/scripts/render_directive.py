@@ -3007,21 +3007,65 @@ def opus_verdict(m: dict, event_id, type_key, *rows) -> dict | None:
     `analyst` field of the leg or the candidate row."""
     for v in (((m.get("analyst") or {}).get("verdicts") or {}).get(f"{event_id}|{type_key}"),
               *((r or {}).get("analyst") for r in rows)):
-        if isinstance(v, dict) and v.get("action") in ("KEEP", "DOWNGRADE", "VETO"):
+        if isinstance(v, dict) and v.get("action") in ("KEEP", "DOWNGRADE", "VETO", "SWITCH"):
             return v
     return None
 
 
+#: [2026-10-21 owner ruling] What the Opus review SAYS, in words an owner can
+#: act on. The engine's reason codes never reach the card: a code is a label for
+#: the engine, not an explanation for the reader ("KEEP — STAT_CONTRADICTION"
+#: read as two verdicts at once, so the owner could not tell whether the pick
+#: had been kept or quietly downgraded).
+OPUS_REASON_PLAIN = {
+    "STAT_CONTRADICTION": "the stats point the other way",
+    "DRAW_HEAVY_PROFILE": "both teams' profiles point to a draw",
+    "MOTIVATION": "one side has much more to play for",
+    "NEWS_CONTEXT": "team news changes the picture",
+    "DATA_SANITY": "the input data looks unreliable",
+    "THIN_SAMPLE": "too few matches to trust this price",
+    "GAME_STATE": "a strong favourite may sit back and kill this market",
+}
+
+
+def _reason_plain(raw) -> str:
+    """An engine reason code as plain words; "" when it is a code we do not know.
+
+    A code we cannot translate is dropped rather than shown: printing
+    `STAT_CONTRADICTION_2027` at the owner is the bug this map exists to fix.
+    Free text (the analyst's own words) passes through untouched.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    mapped = OPUS_REASON_PLAIN.get(text.upper())
+    if mapped:
+        return mapped
+    looks_like_code = text.isupper() or "_" in text
+    return "" if looks_like_code else text
+
+
 def opus_chip(m: dict, event_id, type_key, *rows) -> str:
-    """The `Opus: KEEP - note` badge of a leg in a seven-slip file; "" for older files or an unreviewed leg."""
+    """The Opus review of a leg, in plain words; "" for older files or an unreviewed leg.
+
+    [2026-10-21] The chip says what HAPPENED to the pick and why: `Opus kept this pick`,
+    `Opus halved the stake — the stats point the other way`, `Opus removed this pick — ...`.
+    An unreviewed leg is a plain KEEP upstream, so a missing verdict stays silent.
+    """
     if not m.get("seven"):
         return ""
     v = opus_verdict(m, event_id, type_key, *rows)
     if v is None:
         return ""
-    kind = {"KEEP": "good", "DOWNGRADE": "warn", "VETO": "bad"}[v["action"]]
-    note = f" — {v['reason']}" if v.get("reason") else ""
-    return _chip(f"Opus: {v['action']}{note}", kind, data=True)
+    action = v["action"]
+    kind = {"KEEP": "good", "DOWNGRADE": "warn", "VETO": "bad", "SWITCH": "warn"}[action]
+    verb = {"KEEP": "kept this pick", "DOWNGRADE": "halved the stake",
+            "VETO": "removed this pick", "SWITCH": "moved this pick"}[action]
+    reason = _reason_plain(v.get("reason"))
+    text = f"Opus {verb}" + (f" — {reason}" if reason else "")
+    if action == "SWITCH" and v.get("to"):
+        text += f" (now: {v['to']})"
+    return _chip(text, kind, data=True)
 
 
 def _flag_text(p: dict) -> str:

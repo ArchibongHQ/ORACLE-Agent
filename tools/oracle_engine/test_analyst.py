@@ -361,7 +361,7 @@ def test_review_method_legs_round_trip_veto_downgrade_keep(tmp_path):
     pk = _picks_in(resp.prompts[0])["e1|ou_o25"]
     assert {"leg", "model"} <= set(pk) and pk["leg"]["legId"] == "e1|ou_o25"
     # badge helper used by the report
-    assert an.leg_badge(v["e1|ou_o25"]).startswith("Opus: VETO")
+    assert an.leg_badge(v["e1|ou_o25"]).startswith("Opus removed this pick")
 
 
 def test_review_method_legs_batches_and_cache(tmp_path):
@@ -580,3 +580,55 @@ def test_context_only_evidence_cannot_carry_a_veto():
     assert an.validate_verdict({**VETO, "evidence": ["context"]}, keys)["action"] == "KEEP"
     keep = an.validate_verdict({"action": "KEEP", "evidence": ["context.facts.0"], "note": "n"}, keys)
     assert keep["action"] == "KEEP" and keep["evidence"] == ["context.facts.0"]
+
+# -- [2026-10-21 owner ruling] plain wording + the SWITCH action ---------------
+
+
+def test_a_caution_on_a_keep_becomes_a_downgrade_or_goes_away():
+    """"KEEP -- STAT_CONTRADICTION" is two verdicts at once; the owner asked for one."""
+    keys = {"stats.h2h.draws", "stats.standings.home.pos", "context.facts.0"}
+    cited = an.validate_verdict({"action": "KEEP", "reason": "STAT_CONTRADICTION",
+                                 "evidence": ["stats.h2h.draws"]}, keys)
+    assert cited["action"] == "DOWNGRADE" and cited["reason"] == "STAT_CONTRADICTION"
+    uncited = an.validate_verdict({"action": "KEEP", "reason": "STAT_CONTRADICTION"}, keys)
+    assert uncited["action"] == "KEEP" and uncited["reason"] is None
+    soft = an.validate_verdict({"action": "KEEP", "reason": "GAME_STATE",
+                                "evidence": ["context.facts.0"]}, keys)
+    assert soft["action"] == "KEEP" and soft["reason"] is None
+    ok = an.validate_verdict({"action": "KEEP", "reason": "MOTIVATION"}, keys)
+    assert ok["action"] == "KEEP" and ok["reason"] == "MOTIVATION"
+
+
+def test_switch_is_legal_only_onto_a_priced_alternative_of_the_same_fixture():
+    keys = {"stats.h2h.draws", "stats.standings.home.pos"}
+    alts = {"Over/Under Over 1.5", "Asian Handicap Home (-0.5)"}
+    good = an.validate_verdict({"action": "SWITCH", "to": "Asian Handicap Home (-0.5)",
+                                "reason": "STAT_CONTRADICTION", "evidence": ["stats.h2h.draws"]},
+                               keys, alts)
+    assert good["action"] == "SWITCH" and good["to"] == "Asian Handicap Home (-0.5)"
+    # not one of this fixture's alternatives -> the pick is kept, nothing is added
+    assert an.validate_verdict({"action": "SWITCH", "to": "Corners 1X2 Away",
+                                "evidence": ["stats.h2h.draws"]}, keys, alts)["action"] == "KEEP"
+    assert an.validate_verdict({"action": "SWITCH",
+                                "evidence": ["stats.h2h.draws"]}, keys, alts)["action"] == "KEEP"
+    assert an.validate_verdict({"action": "SWITCH",
+                                "to": "Over/Under Over 1.5"}, keys, alts)["action"] == "KEEP"
+
+
+def test_apply_verdicts_carries_the_switch_target_beside_the_row():
+    rows = [_row(mt="ou_o15", stake=1.0)]  # pickId is "<eventId>|<marketType>" = "e1|ou_o15"
+    v = {"e1|ou_o15": {"action": "SWITCH", "to": "Asian Handicap Home (-0.5)",
+                       "reason": "STAT_CONTRADICTION", "evidence": ["stats.h2h.draws"],
+                       "note": "n"}}
+    kept, census, down = an.apply_verdicts(rows, v)
+    assert census == [] and down == []
+    assert kept[0]["analyst"]["action"] == "SWITCH"
+    assert kept[0]["analyst"]["to"] == "Asian Handicap Home (-0.5)"
+    assert kept[0]["analystVerdict"]["to"] == "Asian Handicap Home (-0.5)"
+
+
+def test_badges_are_plain_words():
+    assert an.analyst_badge("KEEP", "both attacks are live") == "Opus kept this pick \u2014 both attacks are live"
+    assert an.analyst_badge("DOWNGRADE") == "Opus halved the stake"
+    assert an.analyst_badge("SWITCH") == "Opus moved this pick"
+    assert an.analyst_badge("VETO", "dead rubber") == "Opus removed this pick \u2014 dead rubber"

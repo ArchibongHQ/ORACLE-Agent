@@ -1712,20 +1712,39 @@ def _recompute_slip(legs):
     return odds, hm, hf, ev
 
 
-_ANALYST_ACTIONS = ('KEEP', 'DOWNGRADE', 'VETO')
+_ANALYST_ACTIONS = ('KEEP', 'DOWNGRADE', 'VETO', 'SWITCH')
+#: [2026-10-21 owner ruling] The table says what happened to the pick, not the
+#: engine's word for it. The raw action stays in the `title`, so the machine
+#: value is still on hover without the reader being told "KEEP" and
+#: "contradiction" in the same breath.
+_ANALYST_PLAIN = {'KEEP': 'Kept', 'DOWNGRADE': 'Stake halved', 'VETO': 'Removed',
+                  'SWITCH': 'Market moved'}
 
 
 def analyst_cell(row):
     """[§4.4] Verdict + note from `row.analyst = {action, note}`. The note is
-    model output: it is escaped and clipped. Absent or malformed -> a dash."""
+    model output: it is escaped and clipped. Absent or malformed -> a dash.
+
+    [2026-10-21 owner ruling] A SWITCH says *where* it moved to as well: the
+    target market is the one thing the review adds to the row's own numbers, and
+    "Market moved" on its own leaves the reader asking "to what?". The raw action
+    and target stay in the hover title.
+    """
     a = row.get('analyst')
     action = str(a.get('action') or '').strip().upper() if isinstance(a, dict) else ''
     if action not in _ANALYST_ACTIONS:
         return '<td class="tp-analyst muted">—</td>'
     note = str(a.get('note') or '').strip()
     note_html = f'<span class="an-note">{esc(note[:200])}</span>' if note else ''
+    to = ''
+    if action == 'SWITCH':
+        v = row.get('analystVerdict') if isinstance(row.get('analystVerdict'), dict) else {}
+        to = str(a.get('to') or v.get('to') or '').strip()
+    plain = f'{_ANALYST_PLAIN[action]}: {to}' if to else _ANALYST_PLAIN[action]
+    title = f'{action} -> {to}' if to else action
     return (
-        f'<td class="tp-analyst"><span class="an an-{action.lower()}">{action}</span>'
+        f'<td class="tp-analyst" title="Opus review: {esc(title)}">'
+        f'<span class="an an-{action.lower()}">{esc(plain[:200])}</span>'
         f'{note_html}</td>'
     )
 

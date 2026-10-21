@@ -1395,13 +1395,38 @@ def apply_direction_rule(rec: dict) -> None:
 def apply_analyst_verdicts(records: list[dict], verdicts: dict | None) -> None:
     """Stamp analyst verdicts onto the internal candidates by
     ``<eventId>|<type_key>``. Absent = KEEP; VETO = ineligible (§7.1 item 8);
-    DOWNGRADE = Elite exclusion only (§7.5)."""
+    DOWNGRADE = Elite exclusion only (§7.5).
+
+    [2026-10-21 owner ruling — Option C] SWITCH re-aims the fixture's pick at the
+    verdict's `to` market when that market is a candidate of the SAME fixture and
+    still passes `is_eligible`. A switch onto anything else is ignored, so the
+    review can redirect a pick but never manufacture one.
+    """
     verdicts = verdicts or {}
     for rec in records:
         for c in rec.get("_cands") or []:
             v = verdicts.get(f"{rec.get('eventId')}|{c.get('type_key')}")
-            if isinstance(v, dict) and v.get("action") in ("KEEP", "DOWNGRADE", "VETO"):
+            if isinstance(v, dict) and v.get("action") in ("KEEP", "DOWNGRADE", "VETO", "SWITCH"):
                 c["analyst"] = {"action": v["action"], "reason": v.get("reason")}
+                if v.get("action") == "SWITCH" and v.get("to"):
+                    c["analyst"]["to"] = v["to"]
+        pick = rec.get("_pick_cand")
+        if not isinstance(pick, dict):
+            continue
+        avatar = pick.get("analyst") or {}
+        if avatar.get("action") != "SWITCH" or not avatar.get("to"):
+            continue
+        target = next((c for c in rec.get("_cands") or []
+                       if isinstance(c, dict) and c.get("type_key") == avatar["to"]), None)
+        if target is None or target is pick:
+            continue
+        try:
+            ok = is_eligible(target, rec)
+        except Exception:  # noqa: BLE001 - a bad candidate must not break the run
+            ok = False
+        if ok:
+            rec["analyst_switched_from"] = pick.get("type_key")
+            rec["_pick_cand"] = target
 
 
 def live_events(events: list[dict], now: datetime, profile: str = "normative") -> tuple[list[dict], dict]:

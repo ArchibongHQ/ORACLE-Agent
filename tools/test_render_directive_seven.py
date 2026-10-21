@@ -356,23 +356,33 @@ def test_the_self_audit_has_the_seven_slip_items_and_no_odds_or_type_cap_item(cl
 
 def test_the_opus_badge_shows_on_the_leg_the_summary_row_and_the_card(board):
     html, text, m = board["html"], board["text"], board["m"]
-    assert "Opus: DOWNGRADE — the home side keeps blanking" in text
-    assert "Opus: KEEP — both attacks are live" in text
+    assert "Opus halved the stake — the home side keeps blanking" in text
+    assert "Opus kept this pick — both attacks are live" in text
     assert "Opus review" in text and "Opus 5.5 review: reviewed 2 of" in text
     assert "The legs it did not read shipped without the Opus check" in text
     # the verdict key is "<eventId>|<type_key>"
     p1 = [r for r in board["model"]["picks"] if r["pick"]["type_key"] and f"{r['eventId']}|{r['pick']['type_key']}" in m["analyst"]["verdicts"]]
     assert p1
     summary = re.search(r'<section class="panel" id="summary">.*?</section>', html, re.S).group(0)
-    assert "Opus: DOWNGRADE" in summary
-    assert "Opus: DOWNGRADE" in re.search(r'<section class="panel" id="cards">.*?</section>', html, re.S).group(0)
+    assert "Opus halved the stake" in summary
+    assert "Opus halved the stake" in re.search(r'<section class="panel" id="cards">.*?</section>', html, re.S).group(0)
     # a leg with no verdict shows a dash in the Opus column, never a badge
     assert rd.opus_chip(board["model"], "sr:match:none", "x") == ""
 
 
+def test_an_engine_reason_code_never_reaches_the_card():
+    """[2026-10-21 owner ruling] "KEEP — STAT_CONTRADICTION" is two verdicts at once."""
+    model, _m = _model()
+    code = rd.opus_chip(model, "e1", "t", {"analyst": {"action": "DOWNGRADE", "reason": "STAT_CONTRADICTION"}})
+    assert "the stats point the other way" in code
+    assert "STAT_CONTRADICTION" not in code
+    unknown = rd.opus_chip(model, "e1", "t", {"analyst": {"action": "KEEP", "reason": "STAT_CONTRADICTION_2027"}})
+    assert "STAT_CONTRADICTION_2027" not in unknown
+
+
 def test_the_opus_verdict_is_read_from_the_leg_when_the_map_has_none():
     model, m = _model(mutate=lambda x: x.update(analyst={"status": "on", "reviewed": 1, "verdicts": {}}))
-    assert rd.opus_chip(model, "e1", "t", {"analyst": {"action": "VETO", "reason": "dead rubber"}}) .count("Opus: VETO — dead rubber") == 1
+    assert rd.opus_chip(model, "e1", "t", {"analyst": {"action": "VETO", "reason": "dead rubber"}}) .count("Opus removed this pick — dead rubber") == 1
     assert rd.opus_chip(model, "e1", "t", {"analyst": {}}) == ""
     assert "Opus 5.5 review: reviewed 1 of" in _text(rd.render_codes(model))
 

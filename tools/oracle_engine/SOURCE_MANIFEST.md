@@ -38,13 +38,19 @@ manifest being updated):
 - report:             adaf8c9729ff0e9c
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst: 755c1a7808b1621f
+- analyst: 623e91933fe46336
 - audit:               242eeb317143b6f1
 - market_map:          9a9df7de80fcaee8
 - candidates:          9fdf6b3e3db90acc
 - run:                 f5e4686bca202d00
+- 2026-10-21 (owner ruling Q2): `analyst` 623e91933fe46336. The review may now
+  return a fourth action, `SWITCH`, which re-aims a pick at another PRICED market
+  of the SAME fixture when that market is in the packet's `alternatives` and the
+  cited evidence is non-context. `apply_verdicts` carries the target in
+  `analyst.to` / `analystVerdict.to` so the selector can re-aim and the card can
+  say where the pick moved. Badge wording is plain ("Opus moved this pick").
+  No probability, price or selection weight moved.
 
-- 2026-10-22 (P1, legacy gates consolidated onto one policy): `run`
   (oracle_indep_run.py) 3a280c8f9c189817 and `selection` aa7ffdea2540c4aa. NO gate
   value moved and no board changed. Both modules now take their gates from one
   `LEGACY_DEROGATIONS` registry that records, per gate, the shipped
