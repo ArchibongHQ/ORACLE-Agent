@@ -1,16 +1,29 @@
-/** [issue #3/Q3] The 07:00 WAT stats gap-filling job — the pre-analysis data
- *  completeness layer. Runs BEFORE the 09:30 acquire-daily scrape so the
- *  engine consumes COMPLETE data (including match context) during the 09:35
- *  oracle-bet-candidates analysis.
+/** [issue #3/Q3] The stats gap-filling job — the pre-analysis data completeness
+ *  layer. Runs as step 1 INSIDE runDailyChain (apps/worker/src/index.ts), at the
+ *  chain slot itself, before live-xG and the acquire-daily scrape, so the engine
+ *  consumes COMPLETE data (including match context) when it analyses the card.
  *
  *  Design (per owner decisions):
- *  - Runs at 07:00 WAT (moved from the old 02:00 fotmob-xg-refresh slot).
+ *  - Schedule: owned by the daily chain, not by a slot of its own.
+ *    [2026-10-22] The chain is `0 6 * * *` WAT (was `5 0 * * *`), so this job
+ *    now runs at 06:00 WAT. The header used to say "07:00 WAT", which was
+ *    already stale (that was the 2026-10-12 layout) and is doubly wrong after
+ *    the move. There is no gap-fill cron of its own any more: index.ts calls
+ *    runDailyChain, and runDailyChain calls this before anything else.
  *  - NO Playwright browser swarms — avoids the 2026-07-05 OOM/BSOD collision
  *    class entirely. Delegates to the deterministic Python orchestrator
  *    tools/gapfill_daily.py.
- *  - Stamps a heartbeat (.tmp/stats_gapfill_heartbeat.json) that the 09:15
- *    gate checks.
+ *  - Stamps a heartbeat (.tmp/stats_gapfill_heartbeat.json) plus the worker
+ *    heartbeat's statsGapFill record. isStatsGapFillFreshForToday() below reads
+ *    only the file.
  *  - Best-effort: a failure here must never take down the worker daemon.
+ *
+ *  The "09:15 gate" named in older comments is ADVISORY ONLY:
+ *  isStatsGapFillFreshForToday() (below, :140+) only answers a question and only
+ *  logs — it never blocks, never throws, and nothing in the chain waits on it.
+ *  With the gap-fill running inside the chain ahead of the scrape, the gate is a
+ *  visibility stamp, not a schedule: a false return means "say so and continue",
+ *  which is exactly why a slow or partial gap-fill cannot cost the day's card.
  *
  *  [2026-10-12] The per-fixture Cline CLI gap-fill (old step 3, wrote
  *  .tmp/stats/{eventId}.json, merged into `stats.gapFill` by
@@ -25,13 +38,15 @@ import { HEARTBEAT_FILE, runPythonScript, watDateString, writeHeartbeat } from "
 
 /** Output directory for tools/gapfill_daily.py (its per-run summary lands here). */
 export const STATS_CACHE_DIR = join(ROOT, ".tmp", "stats");
-/** Heartbeat file the 09:15 gate reads to confirm gap-fill completed. */
+/** Heartbeat file the advisory freshness check below reads (never a gate that
+ *  blocks — see isStatsGapFillFreshForToday). */
 export const STATS_GAPFILL_HEARTBEAT = join(ROOT, ".tmp", "stats_gapfill_heartbeat.json");
 
-/** The 07:00 WAT stats gap-fill job. Best-effort end-to-end: any step that
- *  fails degrades to a log line and the job still stamps its heartbeat (with
- *  a `partial: true` flag) so the 09:15 gate can decide whether to wait or
- *  proceed with incomplete data. */
+/** The daily-chain stats gap-fill job (step 1 of runDailyChain, 06:00 WAT since
+ *  2026-10-22). Best-effort end-to-end: any step that fails degrades to a log
+ *  line and the job still stamps its heartbeat (with a `partial: true` flag) so
+ *  the advisory freshness check can report incomplete data — it can never make
+ *  the chain wait. */
 export async function runStatsGapFill(): Promise<void> {
   const startedAt = Date.now();
   process.stdout.write(`[stats-gapfill] start ${new Date().toISOString()}\n`);
@@ -137,16 +152,23 @@ export async function runStatsGapFill(): Promise<void> {
   );
 }
 
-/** The 09:15 WAT gate — checks whether the 07:00 gap-fill completed for today.
- *  Returns true only when the gap-fill ran today AND completed (not partial).
+/** ADVISORY freshness check — did the daily chain's gap-fill complete for
+ *  today's WAT date? Returns true only when the gap-fill ran today AND completed
+ *  (not partial). It never blocks anything: nothing waits on it and it cannot
+ *  throw, so a false return is a log line, not a schedule.
+ *
+ *  [2026-10-22] Header corrected. This used to be described as "the 09:15 WAT
+ *  gate" guarding "the 07:00 gap-fill" — both of those slots are long gone (the
+ *  09:15 gate left with the 2026-10-12 layout, the gap-fill moved into the chain
+ *  and now runs at 06:00 WAT). The function body was always advisory-only; only
+ *  the comment claimed otherwise.
  *
  *  [2026-08-05, false-positive fix] Previously returned `true` when there was
- *  no heartbeat file at all — so a gap-fill that never ran (e.g. the 07:00
- *  cron didn't fire, or the worker was down) was logged as "fresh/complete"
- *  by the 09:15 gate, hiding the missing data. Now a missing heartbeat is
- *  reported as NOT fresh, making the gap visible. The gate is advisory (it
- *  only logs) — it never blocks the 09:30/09:35 analysis, so returning false
- *  here cannot stall the pipeline; it only surfaces the gap. */
+ *  no heartbeat file at all — so a gap-fill that never ran was logged as
+ *  "fresh/complete" by the (then) 09:15 gate, hiding the missing data. Now a
+ *  missing heartbeat is reported as NOT fresh, making the gap visible. Because
+ *  the check is advisory, returning false here cannot stall the pipeline; it
+ *  only surfaces the gap. */
 export function isStatsGapFillFreshForToday(): boolean {
   try {
     if (!existsSync(STATS_GAPFILL_HEARTBEAT)) return false; // never ran — not fresh

@@ -1,7 +1,9 @@
-/** 09:30 WAT heartbeat decision (owner ruling 2026-10-21). Pure: no files, no clock. */
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+/** Daily heartbeat decision (owner rulings 2026-10-21, slots moved 2026-10-22).
+ *  Pure: no files, no clock.
+ *
+ *  The cron-slot assertions that used to live here moved to
+ *  dailySchedule.test.ts, where the whole daily schedule is parsed from
+ *  index.ts in one place (chain, fallback, heartbeat slots and the slot floor). */
 import { describe, expect, it } from "vitest";
 import { dailyHeartbeatVerdict } from "../src/dailyHeartbeat.js";
 
@@ -75,26 +77,8 @@ describe("dailyHeartbeatVerdict", () => {
   });
 });
 
-describe("daily chain schedule (owner ruling 2026-10-21 #2)", () => {
-  const index = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "src", "index.ts"),
-    "utf8"
-  );
-
-  it("starts the chain at 00:05 WAT, not at midnight", () => {
-    expect(index).toContain('cron.schedule("5 0 * * *", () => logJob("daily-run@00:05-WAT"');
-    expect(index).not.toContain('cron.schedule("0 0 * * *"');
-  });
-
-  it("keeps the batch fallback one slot BEHIND the chain, so ordering stays structural", () => {
-    expect(index).toContain('"10 0 * * *"');
-    expect(index).toContain("unified-batch@00:10-WAT");
-    // the acquire slot floor is the 00:05 minute itself
-    expect(index).toMatch(/const ACQUIRE_SLOT_MINUTES = 5;/);
-  });
-
-  it("fires the heartbeat twice — 09:00 and 09:30 WAT", () => {
-    expect(index).toContain('cron.schedule("0 9 * * *", () => logJob("daily-heartbeat@09:00-WAT"');
-    expect(index).toContain('cron.schedule("30 9 * * *", () => logJob("daily-heartbeat@09:30-WAT"');
-  });
-});
+// [2026-10-22] The cron-slot assertions that used to sit here (00:05 chain,
+// 00:10 fallback, 09:00/09:30 heartbeats) moved to dailySchedule.test.ts, which
+// parses every daily cron literal out of index.ts and asserts the whole set at
+// once — chain 06:00, fallback 06:10, heartbeats 09:00 + 11:00, and a slot floor
+// that cannot let a back-online acquire fire before the chain.
