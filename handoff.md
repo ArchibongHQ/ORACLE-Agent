@@ -6953,3 +6953,163 @@ designed). The next 06:00 chain is the first one that will build a board
 from the full card.
 
 
+
+## 2026-10-22 — audit remediation R1–R10 on the board, and three defects the review found
+
+Draft is `docs/audits/2026-10-22-remediation-report.md` (owner-facing; every
+number names the artifact it came from) with per-item status in
+`docs/audits/2026-10-22-findings-ledger.md` §3. The audit itself is
+`docs/audits/2026-10-22-daily-batch.md`.
+
+**What shipped, against the seven recommendations**
+
+| id | shipped change | evidence |
+|---|---|---|
+| R1 | `recommendations.fit_phi` (method of moments) + `cap_unfitted_edges` in `directive_select._settle`; `edge_capped_from` keeps the withdrawn claim; a capped row cannot be STRONG | no count stat is fitted yet, so every count edge is capped at 20pp |
+| R2 | `goal_gap` + `xg_total_from_sidecar`, rendered as the board's Rule 2 panel and as a per-pick chip | `method_2026-10-22.json`: 87 of 116 records carry `goalGap` |
+| R3 | unverified picks ship labelled `SAFETY_ONLY` / `UNVERIFIED`; the board prints "N of M selections have no second check" | coverage NOT raised — see open work |
+| R4 | `diversity_guard` keeps 2 per league and 2 per market family before staking | `slate_2026-10-22.json` → `boardCounts.diversityDropped` = 17 |
+| R5 | `why_codes` stamps up to 3 rejection codes on every candidate | `test_recommendations.py` |
+| R6 | `PythonRunOptions.onStdout/onStderr` stream the scrape; `ACQUIRE_PY_TIMEOUT_MS` 40 → 30 min; `cardSizeVerdict` + `MIN_CARD_EVENTS = 100` gate in `unifiedBatch`, override `ORACLE_ALLOW_SMALL_CARD=1` | `unifiedBatch.test.ts` 12 tests |
+| R7 | `acquire_daily.normalise_event_ids` repairs lookalike prefixes, rejects the 15-digit placeholder, prints `repaired:N rejected:M` | `test_recommendations.py` |
+| R8 | `unmapped_guard` — a market the contract cannot name never reaches the pick | `census.unmapped_market` = 5,739 |
+| R9 | `under_leg_guard` — an Under leg never takes a money slot (except Under 3.5/4.5) | `census.under_leg_banned` = 574 over 21 families |
+| R10 | `report._contract_safe_rows` re-checks the *shipped* rows at assembly | `boardPolicyCensus.contractDropped` = 0 |
+
+**The board that shipped** — `.tmp/reports/oracle-top39-bets-2026-10-22.html`
+(612,966 B, the same bytes `delivery_ledger.json` records at 12:33Z): 116 events,
+1,653 viable candidates, **20 rows (19 money + 1 supported)**, 10 of 11 slip
+families booked (SPECIALS omitted — no qualifying legs), V-HARNESS **PASS** with
+V-1 20/20 matched (`.tmp/redeliver7.log`).
+
+**Two defects the review of that work found — fixed here, neither was R1–R10**
+
+1. **R6's live streaming printed every line twice.** `acquireDaily()` forwarded
+   the scrape through `onStdout` *and* re-wrote the buffered `stdout` at exit, so
+   a 25-minute run would log each stage line twice — the opposite of the "a
+   silent scrape is a defect" intent. The buffer is now parsed for `acquired:N`
+   and never re-printed; pinned by `dailyAcquisition.test.ts` "writes each
+   streamed scrape line once".
+2. **The Rule 2 "Gap" column was structurally empty.** `goal_gap` computed `diff`
+   only when an *independent verifier* lambda exists, and the selector passes
+   `None` — so the panel that puts "Our total goals" beside "xG-implied total"
+   printed an em dash in the Gap column every day, and the per-pick chip's amber
+   threshold read the same absent field. `xg_diff` / `xg_pct` (xG − ours) now
+   carry the panel's meaning, `diff` / `pct` keep the verifier-vs-directive
+   meaning, and both are pinned by two new `test_recommendations.py` cases. The
+   next render carries it; the HTML delivered at 12:33 predates it.
+3. **The new R8/R9 receipt broke the plain-language gate on the board itself.**
+   The first wording used "bets", "contract" and "selection(s)", and the removal
+   sentence was passive ("0 selections were removed") — the repo's own STE lint
+   rejects all four (`W1`/`N3`/`G2`), which is why
+   `test_the_renderer_script_passes_qc_and_the_language_gate` and two others went
+   red. Rewritten as "the board only shows markets with a name", "The board
+   removed N selections", with a singular/plural helper. Three renderer tests
+   still fail, but they fail identically at `dc1d4c2d` (measured in a clean
+   worktree): `test_the_restricted_and_pivot_section_is_hidden`,
+   `test_only_allowed_markets_are_shown_and_the_audit_names_the_hidden_row`,
+   `test_h4_no_opus_claim_and_no_opus_column_when_nothing_was_reviewed`.
+
+**Verification on this tree**
+
+- `python -m pytest tools/oracle_engine/test_recommendations.py test_report.py test_run.py test_directive_select.py -q` → **139 passed** (`.tmp/verify_py.log`)
+- `test_recommendations.py` alone → **34 passed**, 5 of them the R2 gap cases
+- worker vitest (`dailyAcquisition`, `unifiedBatch`, `timeoutLadder`) → **3 files, 50 tests passed** (`.tmp/verify_vitest.log`)
+- `pnpm --filter @oracle/worker typecheck` → clean, no diagnostics emitted
+- `tools/test_render_directive_seven.py` → **54 passed, 3 failed**, and the 3 are
+  the ones that fail at `dc1d4c2d` too (measured in the clean worktree
+  `C:\Users\HP PC\Documents\ORACLE\verify_head`: 54 passed, 3 failed). The
+  language-gate failures this work introduced are gone.
+
+**Open, deliberately**
+
+- **R2 blend** — xG inside the goal lambda changes every total-goals price and
+  needs a backtest of blended vs unblended lambda against settled rows. The
+  report-only gap ships meanwhile.
+- **R3 coverage** — the verifier cannot price the count/corner families. The
+  board labels the gap rather than hiding it.
+- **Contract vocabulary** — `contract/market_types.json` names 191 types; the
+  engine prices ~6,300. R8/R9 make that *safe*, not absent: those candidates no
+  longer compete for a slot, which is part of why 116 events produced 20 rows.
+  Extending the vocabulary is an owner decision (each type needs a label, bucket,
+  variance band, `underLeg` flag, the regenerated TS mirror and a settlement rule);
+  the cheaper alternative is restricting the engine to the 191.
+- **Scrape coverage** — the owner sees ~120 fixtures, the lake holds 116, and the
+  sidecar snapshot is the same file for every run. A scrape gap, not a filter.
+- **This work is uncommitted** on `main` at `dc1d4c2d` (13 modified, 4 untracked).
+
+
+# SESSION — 2026-10-22 (second wave): SIX TRUTHFULNESS DEFECTS + A REBUILT BOARD
+
+The owner read the delivered board and its `verify_2026-10-22.json` instead of the
+summary, and found six defects the summaries had hidden. None was a football
+mistake: every one was the board lying about itself. Full write-up in
+`docs/audits/2026-10-22-remediation-report.md` § "Second wave". The rebuilt board
+is validated below and **not delivered** (a re-delivery needs a reason string,
+Q3 write-once gate).
+
+| # | defect (as the owner saw it) | code | evidence |
+|---|---|---|---|
+| 1 | the verifier deleted **5 booked legs** (ELITE_BANKERS 1, TOP39 2, DEFENCE 2) for choosing a different allowed market or a different order — and the message said *"N verifier leg(s) missing"* while naming legs the engine had | `tools/oracle_verify/checks.py` — `LEG_PREFERENCE_REASONS` gains `SLIP_LEG_CHOICE`, `SLIP_ORDER_INFO`, `SLIPS_FIXTURES_DIFFER`, `RANK_ORDER`; `checks7.method` compares fixtures/markets, not leg sets; `rank_order_check` is share-based | rebuilt board: 127 slip legs, 0 dropped, `slip_rules` PASS |
+| 2 | **Rule 4 was a quota, not a safety rule** — 17 rows dropped for league/market repetition, changing *which* selections shipped | `diversity_guard` retired (`tools/oracle_engine/directive_select.py`); `diversityDropped` kept in the envelope at 0 for every pinned reader | `.tmp/regen/slate_2026-10-22.json` → `boardCounts.diversityDropped 0`, `selectedRows 37`, `ceiling 39` |
+| 3 | the **Specials** row said "no qualifying legs today" while the engine had priced 97 | root cause: the code read `rec["stats"]["specialsRecent"]`, a field nothing ever wrote. `DS.specials_sample()` now reads `corners.groups.Recent5`; `_empty_slip_text()` names priced vs 2-green legs | rebuilt row: *"the engine priced 97 specials legs and 0 held 2 green groups, so no leg passed the slip rule"* |
+| 4 | the **xG slip** carried Under legs and legs outside any band | no Under leg, band 1.50–6.00, `ev >= 0`, EV-ranked; 5 tests in `test_xg_backed_slip.py` | rebuilt slip: Over 2.5 @1.61, 2H Over 1.5 @1.99 |
+| 4b | two **display-only legs read PASS** though parity was never checked | `checks._leg_verdict`: a display-only leg with any reason is `SAFETY_ONLY`, never `PASS`; nothing is deleted | rebuilt board legs: **125 PASS + 2 SAFETY_ONLY** |
+| 5 | the **census identity** in the pinned test was wrong (a correct census failed) | `tools/test_render_directive_allowed.py`: `events = analysed + BETTING_CLOSED + INSUFFICIENT_DATA + DATA_ENTITY_MISMATCH`, `analysed = STRONG + SUPPORTED + NO_BET`; `len(picks) == 5` → count of `status == "PICK"` | rebuilt board: `116 = 87 + 16 + 12 + 1`, `87 = 36 + 1 + 50` |
+| 6 | an **AH rung at 0** was reported unchecked although the verifier had priced the money line | `AH_EQUIVALENT` + `ah_equivalent_type()`, `AH_EQUIV_TOL = 0.02`, new `verify()["ah_equivalent"]`; a confirmation is a PASS, so it no longer enters `info` ("labelled, not checked"); the candidate rows are consulted even when the verifier's own pick is another market of the fixture | **3 rungs confirmed** (`AH Away (0)` 0.4241 vs `DNB Away` 0.4309), 0 `SAFETY_ONLY` picks left |
+
+Also fixed while verifying: the verifier panel showed a red banner over a table of
+**37 PASS of 37** and every chip reading PASS. `render_verifier` now names the
+reason (*"Not all checks pass. Each selection passed its own safety checks. 1 rule
+for the whole board did not pass."*); `all_checks_pass` is untouched.
+
+**Rebuilt board (same sidecar `sha256 15b60c10…`):** verifier `mode NORMAL`,
+**37 PASS / 0 DROP / 0 SAFETY_ONLY picks**, 1 alert (`RANK_ORDER` share 0.278 > 0.25
+— tie-breaking only), 7 notes, `all_checks_pass false`; self-audit **11 of 11 PASS**;
+language gate **0 errors, 0 warnings, 0 untagged**; QC **pass** (10 of 10).
+Artifacts: `.tmp/regen/{slate,method,verify}_2026-10-22.json`; the page is
+`.tmp/regen/board_2026-10-22.html` (593,728 B, `sha256 51cd273a…`).
+
+**Test runs (this wave):** `tools/oracle_engine` (recommendations, xg_backed_slip,
+specials, report) **110 passed**; `tools/oracle_verify` (whole suite) **1707 passed
+/ 0 failed** (`.tmp/X.out`); `tools/test_render_directive*.py` **154 passed,
+3 skipped, 0 failed** (`.tmp/A3.out`); `apps/worker` vitest **286 passed / 28
+files** (`.tmp/W1.out`).
+
+**The three calls, made and applied:**
+
+1. **Delivery — held.** No seventh document for 2026-10-22. The validated board is
+   `.tmp/regen/board_2026-10-22.html` (593,728 B, `sha256 51cd273a…`, 37 picks,
+   127 legs = 125 PASS + 2 SAFETY_ONLY, self-audit 11/11, ste 0/0/0, QC pass) and
+   it is reproducible in one command from the three artifacts. Neither delivery
+   path fits the write-once rule: `scripts/send_top39_report.mjs` writes no ledger
+   record and no reason, and `--force-redeliver` re-scrapes, so its reason would
+   describe a different board than the hash. The ledger already holds six
+   documents for the date and the money is placed; the corrected code draws
+   tomorrow's board at 06:00 WAT with no override. Commands + the reason string
+   are written out in the report (§"Delivery: held, and why").
+2. **Commit — split by subsystem**: `worker` (R6) · `engine` (R1/R5/R7/R8/R9 +
+   contract `xg_backed`, defects 3 and 4) · `verify` (defects 1/1b, 4b, 6) ·
+   `render` (defect 2's receipt, defect 3's slip row, the verifier banner, the
+   verifier table, the allowed-markets reader) · `docs` (this file, the report,
+   the ledger). Each commit is one layer with its own tests; every layer's suite
+   was run green on the final tree.
+3. **The market-use table may name Asian Handicap — yes.** AH is in the contract
+   (`allowed_markets.ids` 81 rows, `ah_h_`/`ah_a_` prefixes), so the two failing
+   tests were re-authored against the contract rather than against the ban. The
+   second one now sets its stray to the contract's own excluded family
+   (`htft`), instead of borrowing `picks[-1]`. Re-authoring it found a **seventh
+   defect**: the verifier's per-selection table printed a PASS row for the pick
+   the board had hidden; `render_verifier` now drops exactly the hidden rows.
+
+**Pinned-board tests changed meaning on purpose:** `.tmp/oracle_engine/` holds the
+board that shipped *before* this wave, and it now fails `slip_rules` on 25 xG legs
+because it is the board that carried defect 4. The two pinned tests assert exactly
+that, and `test_the_regenerated_board_passes_every_audit` asserts the rebuilt board
+is clean, xG slip included.
+
+**Open, unchanged:** R2 xG blend (needs a settled-row backtest); R3 coverage —
+substantially closed for AH (3 rungs priced against their money line today), the
+count/corner families still have no second pricer and stay `METHOD_UNMODELLED`;
+contract vocabulary (191 named vs ~6,300 priced); scrape gap (116 of ~120).
+
