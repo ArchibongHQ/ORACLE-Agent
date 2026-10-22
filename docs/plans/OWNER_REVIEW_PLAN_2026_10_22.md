@@ -87,17 +87,38 @@ that order, because a mis-specified fail-closed check would starve the owner of 
 Seven decisions. **D1 is blocking** (it changes the schedule design and therefore WP-8's shape); the rest
 can be answered in one line each.
 
-### D1 — What happens to the 00:00–06:00 WAT block? *(blocking)*
+### D1 — What happens to the 00:00–06:00 WAT block? *(DECIDED 2026-10-22: **B**)*
 
-Physics: a board delivered at 06:00 cannot contain a fixture that kicks off at 00:30 the same day.
-Tonight's **entire 5-pick board** was from that block (kick-offs 00:00–01:20Z).
+Owner ruling: **two boards per WAT day** — the 06:00 main card for 06:10→24:00, plus a 21:30 previous-evening
+card for the next day's 00:00–06:00 kick-offs. Coverage becomes ~99 % of the WAT day, and the delivery
+ledger already permits two documents for two dates, so no single-delivery ruling is reversed.
 
-| Option | What it means | Cost | Risk |
-|---|---|---|---|
-| **A — 06:00 only** | Board covers 06:10→24:00 (75 % of the WAT day); the overnight Americas block is declared out of scope and the report says so. | Smallest: one cron move + re-based consumers. | Silently deletes a quarter of the day — and the quarter where soft books are thinnest. |
-| **B — 06:00 main + 21:30 previous-evening early card** *(recommended)* | Two boards per WAT day with different `date`/`kind`: the evening run serves next-day 00:00–06:00 kick-offs, the morning run serves 06:10–24:00. The delivery ledger already permits both. | 2× scrape + 2× news on a box with an OOM history; `method_<date>.json` needs a real merge. | Two owner-facing cards per day — reverses the "single delivery" feel. |
-| **C — 06:00 only + rolling intraday refresh** | Re-render (not re-deliver) as more fixtures appear; deliver only if the row set materially grows. | Reuses the hourly tick + content-hash ledger. | Every material re-render re-opens the write-once ruling. Does nothing for 00:00–06:00. |
-| **D — 23:00 previous-day single board** | One board, built the evening before, covering the whole next WAT day. | One card; conceptually simplest. | **Contradicted by the evidence**: at 23:00 the card is thinner than the 8 events seen at 00:44. The 139 at 06:00 is the whole point. |
+Consequences now baked into WP-8:
+
+1. **Two windows, one function.** `slateWindowFor(runAt, phase)` → `[06:10, 24:00)` for `main`,
+   `[next 00:00, next 06:00)` for `early`. No overlap, no gap, asserted across a full 24 h.
+2. **The early card carries tomorrow's date**, so `booking_<date>.json`, `method_<date>.json` and the
+   ledger entry all belong to that date — the two runs never write the same file for the same board.
+3. **A real merge, not an append.** The 06:00 run must merge into `method_<date>.json` for a date the
+   21:30 run already touched, keeping one row per `fixtureId` and the later `analysedAt`. A naive append
+   re-prices a fixture twice and corrupts settlement denominators.
+4. **The box's OOM history is the constraint, not the clock.** The two runs must never overlap their
+   Playwright batches (the early run owns 21:30–23:30, the main run 06:00–08:00), and the early card must
+   skip the news tier entirely if the previous night's run is still in flight.
+5. **Today's run is main-phase only.** The first early card runs tonight at 21:30 and serves **tomorrow's**
+   00:00–06:00 block. Nothing about today's acceptance changes.
+
+<details>
+<summary>Options considered (for the record)</summary>
+
+| Option | What it means | Why not |
+|---|---|---|
+| **A — 06:00 only** | Board covers 06:10→24:00 (75 %); overnight block out of scope. | Silently deletes a quarter of the day — and the quarter where soft books are thinnest. |
+| **C — 06:00 + intraday re-render** | Re-render, re-deliver only on material growth. | Every material re-render re-opens the write-once ruling; does nothing for 00:00–06:00. |
+| **D — 23:00 previous-day single board** | One board the evening before. | Contradicted by the evidence: at 23:00 the card is thinner than the 8 events seen at 00:44. |
+
+</details>
+
 
 ### D2 — How is enrichment budgeted for >1,000-fixture days?
 
@@ -331,25 +352,48 @@ Solution → Tests → Acceptance**. Effort: **S** ≤ 2 h · **M** ≤ 1 day ·
   table; no empty `<td>` in the Reasons column.
 - **Acceptance.** Zero BLOCKER/HIGH findings from a re-run of the same review brief.
 
-### WP-8 — Schedule: 06:00 WAT, heartbeats at 09:00 and 11:00 *(S)*
+### WP-8 — Schedule: 06:00 main + 21:30 early card, heartbeats at 09:00 and 11:00 *(S for 8a, M for 8b)*
 
-- **Issue.** The chain starts at 00:05, when the book has published almost nothing.
+- **Issue.** The chain starts at 00:05, when the book has published almost nothing; and one run can never
+  cover a whole WAT day.
 - **Evidence.** Same query, six hours apart: **0 events** on the primary sweep at 00:44 WAT (the whole board
   came from the secondary 1-day sweep, 8 events) → **139 events** at 06:0x WAT. The 16 fixtures captured
   were every one of the overnight Americas kick-offs (00:00Z–01:20Z). Pagination never bound (cap 1,200;
   walked 8). Also measured: **no 00:05 chain has ever completed** — `[daily-run] chain done` appears
   **0 times in 80,553 log lines**.
-- **Solution.** `cron.schedule("5 0 * * *" → "0 6 * * *")`; the 00:10 fallback moves with it; heartbeats
-  become **09:00** (confirm) and **11:00** (final word + catch-up), replacing 09:30. **Re-base the guards
-  or the move is unsafe:** `ACQUIRE_SLOT_MINUTES = 5` → **360**, else the hourly
+
+#### WP-8a — the main card at 06:00 (lands first, gates today's run)
+
+- `cron.schedule("5 0 * * *" → "0 6 * * *")`; the 00:10 fallback moves with it; heartbeats become **09:00**
+  (confirm) and **11:00** (final word + catch-up), replacing 09:30.
+- **Re-base the guards or the move is unsafe:** `ACQUIRE_SLOT_MINUTES = 5` → **360**, else the hourly
   `checkHeartbeatFreshness` fires a full acquire at 01:00…05:00 WAT because `isLakeFreshForToday()` is false
   for the new date; move the watchdog grace so the 07:30 tick cannot land inside a 1,000-fixture run;
-  update `statsGapFill.ts`'s stale "07:00 WAT / 09:15 gate" header; re-check the 00:35 catalog-diff slot
-  and the `*/5` closing sweep against the new window. Phase-2 shape per **D1**.
-- **Tests.** `slateWindowFor(runAt, phase)` returns `[06:10, 24:00)` for main (and the early window if B),
-  no overlap, no gap; a 00:30 WAT fixture is `ship` from the early run and `SKIPPED_STARTED` from the main
-  run; a 09:00 heartbeat on a completed night logs a confirm and starts nothing.
-- **Acceptance.** A live 06:00 run acquires **>100** fixtures and delivers before 10:00 WAT.
+  update `statsGapFill.ts`'s stale "07:00 WAT / 09:15 gate" header; re-check the 00:35 catalog-diff slot and
+  the `*/5` closing sweep against the new window.
+
+#### WP-8b — the early card at 21:30 (per **D1 = B**)
+
+- New cron `"30 21 * * *"` → `runDailyEarlyChain`: scrape → select only `next 00:00–06:00` kick-offs →
+  render/send as **that next date's** board. It owns its date's `method_<date>.json`,
+  `booking_<date>.json` and ledger entry, so the write-once gate needs no change.
+- The **06:00 run merges** into that date's `method_<date>.json` instead of replacing it: one row per
+  `fixtureId`, the later `analysedAt` wins, and `settle_daily.py`'s denominators are not double-counted.
+- **No overlapping Playwright**: the early run is fenced to 21:30–23:30 and must stand down if the previous
+  chain is still in flight (`dailyChainInFlight`, the flag the 00:10 fallback already reads).
+- The early card skips the news tier (per D5 it will be fire-and-forget anyway).
+
+- **Tests.** `slateWindowFor(runAt, phase)` → `[06:10, 24:00)` / `[next 00:00, next 06:00)`, no overlap and
+  no gap across 24 h; a 00:30 WAT fixture is `ship` from the early run and `SKIPPED_STARTED` from the main
+  run; `methodMerge.test.ts` keeps one row per fixture and does not double-count settlement;
+  `redeliveryGate.twoKinds.test.ts` — two documents, same date, different `kind` ⇒ both allowed without
+  `force`, same `kind` ⇒ refused; a 09:00 heartbeat on a completed night logs a confirm and starts nothing;
+  no acquire fires before `ACQUIRE_SLOT_MINUTES`.
+- **Acceptance 8a.** A live 06:00 run acquires **>100** fixtures and delivers before 10:00 WAT.
+- **Acceptance 8b.** Tonight's 21:30 card delivers a board for **tomorrow** containing at least one
+  overnight kick-off that the 06:00 run would have skipped, and tomorrow's 06:00 card carries those same
+  fixtures exactly once.
+
 
 ### WP-9 — Throughput: the budget, not the clock *(S–M; depends on D2)*
 
@@ -412,11 +456,12 @@ Solution → Tests → Acceptance**. Effort: **S** ≤ 2 h · **M** ≤ 1 day ·
 
 ### 4.1 Two checkpoints
 
-**CP-1 — "the board tells the truth"** (WP-1, WP-2, WP-3, WP-5, WP-8 config). The minimum for a board that
+**CP-1 — "the board tells the truth"** (WP-1, WP-2, WP-3, WP-5, **WP-8a**). The minimum for a board that
 is internally consistent, honest about money, and built from a full card. After CP-1 the daily batch runs
 live as the acceptance test.
 
-**CP-2 — "the board explains itself and Opus is free"** (WP-4, WP-6, WP-7, WP-9, WP-10, WP-11).
+**CP-2 — "the board explains itself, Opus is free, the day is covered"** (WP-4, WP-6, WP-7, **WP-8b**,
+WP-9, WP-10, WP-11).
 
 Rationale: WP-4 and WP-7 both change what the page says; landing them in the same batch as WP-1 makes a bad
 board unattributable — the exact reason Q5 was dropped from the last close-out.
@@ -429,13 +474,15 @@ board unattributable — the exact reason Q5 was dropped from the last close-out
 4. `fix(verify): a tier preference labels a slip leg, it never deletes it` — WP-2.
 5. `fix(staking): flat N1,000 per selection; the unit system is deleted` — WP-5.
 6. `fix(analyst): DOWNGRADE means halved-or-flagged, never a claim the plan does not keep` — WP-3.
-7. `feat(schedule): daily chain at 06:00 WAT; heartbeats at 09:00 and 11:00` — WP-8 (incl. the
+7. `feat(schedule): daily chain at 06:00 WAT; heartbeats at 09:00 and 11:00` — WP-8a (incl. the
    `ACQUIRE_SLOT_MINUTES` re-base and the stale header in `statsGapFill.ts`).
-8. `feat(analyst): honour SWITCH, capped at 2, with a CLV arm` — WP-4.
-9. `fix(report): cards show every rating, weight, source reason and booking code` — WP-6.
-10. `fix(report): no booked code drawn with fewer legs than it holds` — WP-7.
-11. `fix(pipeline): stream child output; news off the critical path; caption reads bookedCodes` — WP-10.
-12. `chore(contract): regenerate market_types; name the failing trace key` — WP-11.
+8. `feat(schedule): 21:30 early card for the next day's overnight block` — WP-8b (window split, method
+   merge, ledger kind).
+9. `feat(analyst): honour SWITCH, capped at 2, with a CLV arm` — WP-4.
+10. `fix(report): cards show every rating, weight, source reason and booking code` — WP-6.
+11. `fix(report): no booked code drawn with fewer legs than it holds` — WP-7.
+12. `fix(pipeline): stream child output; news off the critical path; caption reads bookedCodes` — WP-10.
+13. `chore(contract): regenerate market_types; name the failing trace key` — WP-11.
 
 ### 4.3 What must NOT move in this plan
 
@@ -481,7 +528,7 @@ very board under review.
 | 1 | WP-1 landed | re-render of 10-22 shows 5 picks, 0 hidden, self-audit green |
 | 2 | WP-2 landed | verifier `slip_legs_summary.DROP == 0` on 10-22 |
 | 3 | WP-3 + WP-5 landed | report money is naira; no "halved" claim the plan does not keep |
-| 4 | WP-8 config landed | cron reads `0 6 * * *`, `ACQUIRE_SLOT_MINUTES = 360`, heartbeats 09:00/11:00 |
+| 4 | WP-8a config landed | cron reads `0 6 * * *`, `ACQUIRE_SLOT_MINUTES = 360`, heartbeats 09:00/11:00 |
 | 5 | Suites green | §5 item 2 |
 
 **Then, in this order:**
@@ -499,8 +546,9 @@ very board under review.
    the implication the 00:05 chain completed) — the correction goes in the same commit.
 
 **Honest limitation, to be stated on the board:** today's 00:00–06:00 WAT block has already kicked off, so
-today's re-run proves only the **06:10→24:00** window. The overnight block is recoverable from tomorrow, and
-only if **D1** says so.
+today's re-run proves only the **06:10→24:00** window. That block is not lost from tomorrow onward: under
+**D1 = B** tonight's 21:30 card serves tomorrow's 00:00–06:00 kick-offs, and tomorrow's 06:00 card merges
+with it into one board per date.
 
 ---
 
@@ -513,14 +561,14 @@ only if **D1** says so.
 | Moving to 06:00 without the `ACQUIRE_SLOT_MINUTES` re-base triggers hourly full acquires at 01:00–05:00 | Same commit as the cron change; a test asserts no acquire fires before the slot |
 | Opus switching could manufacture a post-hoc story | Cap 2, rank order, one switch per record, same-fixture-only, priced-target-only, plus the CLV/Brier arm |
 | Flat ₦1,000 removes the only exposure limit | D4 keeps a guardrail as a **count**; a test asserts it fires at the 17th stake |
-| Two boards/day (if D1 = B) doubles scrape on a box with an OOM history | Phase-in: A first, B only if the owner wants the overnight block; Playwright batches strictly sequential |
+| Two boards/day (**D1 = B**, decided) doubles scrape on a box with an OOM history | Phase-in: WP-8a first; the early run is fenced to 21:30–23:30, stands down if a chain is in flight, and skips the news tier |
 | A 67-file stashed set is merged by accident | Explicitly out of scope; flagged in WP-11 |
 
 ---
 
 ## 8. Approval checklist
 
-- [ ] **D1** schedule/coverage shape *(blocking)*
+- [x] **D1** schedule/coverage shape — **DECIDED: B** (06:00 main + 21:30 early card), recorded above
 - [ ] **D2** enrichment budget
 - [ ] **D3** Opus cap
 - [ ] **D4** exposure guardrail
