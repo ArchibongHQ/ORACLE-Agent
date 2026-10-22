@@ -228,7 +228,17 @@ def _legs(v, kind, eid=None):
 def test_self_slate_seven_passes(full, sidecar, P_w1, norm_w1_derived):
     v = _v(full, sidecar, P_w1, norm_w1_derived)
     assert v["all_checks_pass"], (v["alerts"], [x for x in v["slip_legs"] if x["verdict"] != "PASS"][:3])
-    assert v["slip_legs_summary"]["PASS"] == sum(len(x) for x in full["slips"].values()) > 0
+    # [2026-10-22 owner audit] A display-only kind (XG_BACKED) is drawn and never
+    # booked, so its legs are never parity-checked. They read SAFETY_ONLY, not PASS:
+    # PASS would claim an agreement the verifier did not establish. Every other leg
+    # must read PASS, and nothing is dropped.
+    s = v["slip_legs_summary"]
+    n_legs = sum(len(x) for x in full["slips"].values())
+    assert n_legs > 0 and s["DROP"] == 0
+    assert s["PASS"] + s["SAFETY_ONLY"] == n_legs
+    display = set(P_w1["slips"]["display_only"]["kinds"])
+    mixed = [x for x in v["slip_legs"] if (x["verdict"] == "SAFETY_ONLY") != (x["slip"] in display)]
+    assert mixed == [], mixed[:3]
 
 
 def test_duplicate_and_over_limit(full, sidecar, P_w1, norm_w1_derived):
@@ -254,7 +264,12 @@ def test_slips_mismatch_and_meta(full, sidecar, P_w1, norm_w1_derived):
     s["slips"]["EVENING_KO"] = s["slips"]["EVENING_KO"][:-1]
     s["slips_meta"]["EVENING_KO"]["legs"] -= 1
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(a.startswith("SLIPS_MISMATCH(EVENING_KO: 1 verifier leg(s) missing") for a in v["alerts"])
+    # [2026-10-22 owner audit] "SLIPS_MISMATCH(EVENING_KO: 1 verifier leg(s) missing)"
+    # was the wrong sentence at the wrong severity: the message named legs the ENGINE
+    # had, and the engine's slip being shorter is a ranking difference between two
+    # engines (labelled), while the stale `total_odds` is the hard failure.
+    assert any(n.startswith("SLIPS_FIXTURES_DIFFER(EVENING_KO") for n in v["notes"])
+    assert any(a.startswith("SLIPS_META_MISMATCH(EVENING_KO.total_odds") for a in v["alerts"])
     s = copy.deepcopy(full)
     s["slips_meta"]["BTTS_GG"]["total_odds"] *= 1.01
     s["slips_meta"]["ELITE_BANKERS"]["p_joint"] *= 1.01

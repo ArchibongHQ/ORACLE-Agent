@@ -384,11 +384,28 @@ def _meta_structural(slate, raw, rows, P, kinds):
 
 
 def method(slate, d, P):
-    """Compare every seven slip with the verifier's derive; returns
-    (failures, {(slip, index): [reasons]})."""
+    """Compare every seven slip with the verifier's derive.
+
+    Returns ``(failures, notes, {(slip, index): [reasons]})``.
+
+    [2026-10-22 owner audit] The comparison used to demand that the engine's slip
+    and the verifier's slip hold the SAME legs in the SAME order, and its
+    messages named the two sides backwards ("N verifier leg(s) missing from the
+    engine slip" listed legs the ENGINE had). Both engines are one-leg-per-fixture
+    by contract, so when they rank two eligible legs of one fixture differently
+    the sets can never be equal — the card then showed 6 SLIPS_MISMATCH warnings
+    and a red banner on a board where every leg was checkable and every fixture
+    was covered. The comparison is now what the invariant actually is:
+
+    * coverage  — the same FIXTURES must be in both slips (a real disagreement);
+    * leg count — never above the slip's own maximum (a real failure);
+    * the leg   — when the same fixture is in both, a different MARKET is a
+                  labelled choice disagreement, not a missing leg;
+    * order     — irrelevant for a slip. A permutation is a note, not a failure.
+    """
     raw = slate.get("slips") if isinstance(slate.get("slips"), dict) else {}
     mine = d["slips"] or {}
-    fails, per = [], {}
+    fails, notes, per = [], [], {}
     # [2026-10-21] A contract slip this verifier has no rule for (slip 12
     # `XG_BACKED`) cannot be compared: an empty `ours` would report every engine
     # leg as a SLIPS_MISMATCH, i.e. invent a disagreement. Label instead.
@@ -407,13 +424,16 @@ def method(slate, d, P):
             for i, _ in enumerate(raw.get(k) or []):
                 per.setdefault((k, i), []).append(tag)
             continue
-        theirs = [((x if isinstance(x, dict) else {"eventId": x}).get("eventId"),
-                   (x if isinstance(x, dict) else {}).get("type_key")) for x in raw.get(k) or []]
+        engine = [x if isinstance(x, dict) else {"eventId": x} for x in raw.get(k) or []]
+        theirs = [(x.get("eventId"), x.get("type_key")) for x in engine]
         ours = [(x["eventId"], x["type_key"]) for x in mine.get(k) or []]
+        max_legs = s7.max_legs(P, k)
+        if len(engine) > max_legs:
+            fails.append(f"SLIP_OVER_CAP({k}: {len(engine)} legs, limit {max_legs})")
         if theirs == ours:
             # [§23.7] Same legs: each leg's own numbers must match the verifier's too
             # (a self-consistent p_vote/g edit keeps the joints but is still wrong).
-            for i, (leg, x) in enumerate(zip(raw.get(k) or [], mine.get(k) or [])):
+            for i, (leg, x) in enumerate(zip(engine, mine.get(k) or [])):
                 if not isinstance(leg, dict):
                     continue
                 rs = [f"SLIP_LEG_MISMATCH({k}.{f}: slate {leg.get(f)} vs verifier {x.get(f)})"
@@ -431,14 +451,23 @@ def method(slate, d, P):
                 if f in m and not _rel_ok(_f(m.get(f)), mm.get(f)):
                     fails.append(f"SLIPS_META_MISMATCH({k}.{f}: slate {m.get(f)} vs verifier {mm.get(f)})")
             continue
-        so = set(ours)
-        for i, t in enumerate(theirs):
-            if t not in so:
-                per.setdefault((k, i), []).append(f"SLIPS_MISMATCH({k}: leg {t[0]} {t[1]} not in the verifier's slip)")
-        extra = [t for t in ours if t not in set(theirs)]
-        if extra:
-            fails.append(f"SLIPS_MISMATCH({k}: {len(extra)} verifier leg(s) missing from the engine slip: "
-                         f"{[f'{a} {b}' for a, b in extra[:5]]})")
-        if not extra and all(t in so for t in theirs) and theirs != ours:
-            fails.append(f"SLIPS_MISMATCH({k}: same legs, different order)")
-    return fails, per
+        eng_fx = [e for e, _ in theirs]
+        ver_fx = [e for e, _ in ours]
+        engine_only = [e for e in eng_fx if e not in set(ver_fx)]
+        verifier_only = [e for e in ver_fx if e not in set(eng_fx)]
+        if engine_only or verifier_only:
+            notes.append(
+                f"SLIPS_FIXTURES_DIFFER({k}: engine only {engine_only[:5]}; "
+                f"verifier only {verifier_only[:5]} — the two engines ranked different "
+                f"matches; this is the same fact as METHOD_DISAGREEMENT, not a missing leg)")
+        # Same fixture, different leg: the two engines ranked different eligible
+        # markets of one match. Labelled on the leg, never a missing leg.
+        ver_by = dict(ours)
+        for i, (eid, tkey) in enumerate(theirs):
+            v_tkey = ver_by.get(eid)
+            if v_tkey is not None and v_tkey != tkey:
+                per.setdefault((k, i), []).append(
+                    f"SLIP_LEG_CHOICE({k}: engine {tkey}, verifier {v_tkey} — same match, different market)")
+        if set(theirs) == set(ours):
+            notes.append(f"SLIP_ORDER_INFO({k}: same legs, different order — order is not a slip invariant)")
+    return fails, notes, per

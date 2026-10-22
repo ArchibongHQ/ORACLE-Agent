@@ -143,7 +143,15 @@ def test_rank_order_mismatch(norm_w1_output, sidecar, P_w1, norm_w1_derived):
     s = copy.deepcopy(norm_w1_output)
     s["picks"][0], s["picks"][1] = s["picks"][1], s["picks"][0]
     v = checks.verify(s, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
-    assert any(a.startswith("RANK_ORDER_MISMATCH(K_f order differs at position 1") for a in v["alerts"])
+    # [2026-10-22 owner audit] A tie broken differently is information, not a failure:
+    # 2 of 143 positions differ, both legs ship, so the difference goes to `notes`.
+    assert any(n.startswith("RANK_ORDER(K_f order differs at position 1") for n in v["notes"])
+    assert not any(a.startswith("RANK_ORDER") for a in v["alerts"])
+    # A re-ordering that moves the whole board is still a hard failure.
+    s = copy.deepcopy(norm_w1_output)
+    s["picks"] = list(reversed(s["picks"]))
+    v = checks.verify(s, sidecar, P_w1, NOW, "normative", derived=norm_w1_derived)
+    assert any(a.startswith("RANK_ORDER(") for a in v["alerts"])
     assert not v["all_checks_pass"]
 
 

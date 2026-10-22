@@ -63,6 +63,11 @@ LEG_SAFETY_REASONS = frozenset({
 LEG_PREFERENCE_REASONS = frozenset({
     "FAIR_UNDEFINED", "LABEL_UNKNOWN", "SLIPS_MISMATCH", "SLIP_DISPLAY_ONLY",
     "SLIP_OVER_LIMIT", "SLIP_TYPE_CAP", "SLIP_UNMODELLED", "WRONG_MARKET_FOR_SLIP",
+    # [2026-10-22 owner audit] Two engines that agree on the FIXTURE and rank a
+    # different eligible market of it. That is a preference, not a safety
+    # failure — classifying it as safety deleted 5 booked legs on the first
+    # re-run of the 2026-10-22 board (ELITE_BANKERS, TOP39 x2, DEFENCE x2).
+    "SLIP_LEG_CHOICE", "SLIP_ORDER_INFO", "SLIPS_FIXTURES_DIFFER", "RANK_ORDER",
 })
 
 #: [2026-10-22 WP-2] The one reason family that is both, so the tag alone is not
@@ -116,7 +121,11 @@ def _leg_verdict(reasons, slip, mode: str, display_only_kinds=()) -> str:
     """
     hard = [r for r in reasons if leg_reason_class(r) != "preference"]
     if mode == "NORMAL" and slip in set(display_only_kinds or ()):
-        return "SAFETY_ONLY" if hard else "PASS"
+        # A display-only kind never issues a code, so none of its legs can be deleted.
+        # A leg whose parity was skipped must not read PASS either: the reason that
+        # carries it (`SLIP_DISPLAY_ONLY`) says the check did not run, and PASS would
+        # claim an agreement the verifier never established.
+        return "SAFETY_ONLY" if reasons else "PASS"
     if hard:
         return "DROP"
     if mode in ("SAFETY_ONLY", "ENGINE_MISMATCH"):
@@ -784,9 +793,18 @@ def calibration_check(slate, d, prof) -> list:
     return out
 
 
-def rank_order_check(slate, d) -> list:
-    """§19.6 K_f: the engine's board order (flat `picks` list order, else records' rank.position) must
-    equal the verifier's ranked order over the fixtures both ship."""
+def rank_order_check(slate, d, share_max: float = 0.25, notes: list | None = None) -> list:
+    """§19.6 K_f: the engine's board order must agree with the verifier's ranked order.
+
+    [2026-10-22 owner audit] This compared the two orders position by position
+    and failed on the first difference — on the 2026-10-22 board that was one
+    swap at position 19 of 20 between two legs that both ship, and it turned the
+    whole verifier banner red. Two independent engines that agree on the legs
+    but break a tie differently are not a defect; the invariant is that they
+    RANK alike, within the same tolerance the method-disagreement gate already
+    uses. Material disagreement (share > ``share_max`` of the common board, i.e.
+    a re-ordering that changes which legs are at the top) still fails.
+    """
     eng = []
     if isinstance(slate.get("picks"), list) and slate["picks"]:
         eng = [p.get("eventId") for p in slate["picks"] if isinstance(p, dict)]
@@ -801,10 +819,18 @@ def rank_order_check(slate, d) -> list:
     mine = [r["eventId"] for r in d["ranked"]]
     both = set(eng) & set(mine)
     a, b = [e for e in eng if e in both], [e for e in mine if e in both]
-    if a != b:
-        i = next(i for i, (x, y) in enumerate(zip(a, b)) if x != y)
-        return [f"RANK_ORDER_MISMATCH(K_f order differs at position {i + 1}: engine {a[i]}, verifier {b[i]})"]
-    return []
+    if a == b or not a:
+        return []
+    displaced = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+    share = len(displaced) / len(a)
+    i = displaced[0]
+    msg = (f"RANK_ORDER(K_f order differs at position {i + 1}: engine {a[i]}, "
+           f"verifier {b[i]}; {len(displaced)} of {len(a)} positions differ, share {share:.3f})")
+    if share <= share_max:
+        if notes is not None:
+            notes.append(msg + " — within the disagreement tolerance, both legs ship")
+        return []
+    return [msg + f" > {share_max:.2f}"]
 
 
 def _family_p(v):
@@ -1026,6 +1052,39 @@ def slip_checks(slips, picks_by_id, P, prof) -> dict:
 # Verdict
 # ---------------------------------------------------------------------------
 
+#: Exact money-line equivalents of the Asian Handicap rungs the engine prices.
+#:
+#: [2026-10-22 owner audit, R3 close-out] Three of the board's 37 picks shipped
+#: SAFETY_ONLY ("No second check") because the verifier had no candidate row for
+#: an AH rung — yet an AH rung at 0 or ±0.5 IS one of the money lines it does
+#: price, bet for bet:
+#:
+#:   Home (+0.5) = 1X   Away (+0.5) = X2   Home (0) = DNB Home
+#:   Away (0)    = DNB Away              Home (-0.5) = 1X2 Home   Away (-0.5) = 1X2 Away
+#:
+#: Comparing the two engines' probability for the same event set is a real
+#: second check, not a rubber stamp: the verifier's number comes from its own
+#: grid and its own de-vig. A rung with no equivalent (e.g. +1.5, which is not a
+#: single money line) keeps METHOD_UNMODELLED.
+AH_EQUIVALENT = {
+    "Asian Handicap Home (+0.5)": "Double Chance Home or Draw",
+    "Asian Handicap Away (+0.5)": "Double Chance Draw or Away",
+    "Asian Handicap Home (0)": "Draw No Bet Home",
+    "Asian Handicap Away (0)": "Draw No Bet Away",
+    "Asian Handicap Home (-0.5)": "1X2 Home",
+    "Asian Handicap Away (-0.5)": "1X2 Away",
+}
+
+#: How far apart the two engines' probabilities may sit on an equivalent bet.
+AH_EQUIV_TOL = 0.02
+
+
+def ah_equivalent_type(p) -> str | None:
+    """The money line whose outcome set equals this pick's, or None."""
+    return AH_EQUIVALENT.get(str((p or {}).get("type_key") or "")) or AH_EQUIVALENT.get(
+        str((p or {}).get("label") or ""))
+
+
 def _method_diff(p, vp) -> list:
     """Compare an engine pick with the verifier's pick for the same fixture."""
     if vp is None:
@@ -1140,6 +1199,14 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     events = {e.get("eventId"): e for e in sidecar.get("events") or []}
     picks, nobet, slips, booked = normalise_slate(slate)
     alerts = []
+    # [2026-10-22 owner audit] `notes` are labelled differences that are not
+    # failures: two engines that agree on every fixture and pick different
+    # eligible markets, or the same legs in a different order. They print under
+    # the warnings so the owner sees them, and they never turn the banner red.
+    notes: list[str] = []
+    # [2026-10-22 R3] Asian Handicap rungs verified through their money-line
+    # equivalent (see `AH_EQUIVALENT`). Provenance only; a confirmation is a PASS.
+    ah_checked: list[dict] = []
     # [2026-10-21 parity] Explain a phantom divergence before reporting one: the
     # slate stamps its own NOW and this run may be verifying it at a different clock.
     alerts.extend(clock_skew_alert(slate, now))
@@ -1242,6 +1309,11 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         # gap (`METHOD_UNMODELLED`, label-only), never a disagreement. The pick's own
         # safety checks (not-allowed, restricted, odds, gates) still run and still DROP.
         unmodelled = {r["eventId"]: set(r.get("unmodelled_mids") or []) for r in d["fixtures"]}
+        # [2026-10-22] The verifier's own candidate rows, by market type — the
+        # pool the AH-equivalence check reads when it has no pick of its own.
+        vcands = {r["eventId"]: {str(c.get("type_key")): c for c in (r.get("cands") or [])
+                                 if isinstance(c, dict)}
+                  for r in d["fixtures"]}
         uni_stats = d.get("engine_universe") or {}
         vpicks = {}
         for r in d["fixtures"]:
@@ -1259,6 +1331,34 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
             eid = p.get("eventId")
             eng_ids.add(eid)
             vp = vpicks.get(eid)
+            # [2026-10-22 owner audit, R3] An AH rung at 0 or +-0.5 is a money
+            # line under another name. When the verifier priced that money line
+            # (as its pick, or as a candidate row it chose not to pick), the rung
+            # IS checkable: compare the two probabilities for the same event set.
+            eq = ah_equivalent_type(p)
+            if eq:
+                eq_row = None
+                if vp is not None and vp.get("type_key") == eq:
+                    eq_row = vp
+                if eq_row is None:
+                    # The verifier's own pick may be a different market of the
+                    # same fixture (`BHU No` on sr:match:74173258 where the
+                    # engine booked `AH Away (0)`), so the candidate rows are
+                    # consulted whenever the pick row is not the equivalent.
+                    eq_row = (vcands.get(eid) or {}).get(eq)
+                if eq_row is not None:
+                    pe, pv = _f(p.get("p")), _f(eq_row.get("p"))
+                    if pe is not None and pv is not None and abs(pe - pv) <= AH_EQUIV_TOL:
+                        # A confirmation is a PASS: it must not enter `info`, which
+                        # every pick-level consumer reads as "labelled, not checked".
+                        ah_checked.append({"eventId": eid, "rung": p.get("type_key"),
+                                           "moneyLine": eq, "pEngine": pe, "pVerifier": pv})
+                        continue
+                    if pe is not None and pv is not None:
+                        disagree_ids[eid] = [
+                            f"METHOD_DISAGREE(p on the same bet: engine {pe:.3f} vs verifier {pv:.3f} — "
+                            f"{p.get('type_key')} vs {eq})"]
+                        continue
             if vp is None and _pick_unmodelled(p, unmodelled.get(eid), P, prof):
                 # [2026-10-21] knowledge gap, not a disagreement: see `_pick_unmodelled`.
                 info.append(f"METHOD_UNMODELLED(market {p.get('type_key')}: "
@@ -1273,12 +1373,14 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         if seven:
             # §23: ordered seven-slip legs + the slate stamps (no dc12, no
             # standalone corners block — corners ride the main pool).
-            m_fail, m_per = checks7.method(slate, d, P)
-            m_fail += calibration_check(slate, d, prof) + rank_order_check(slate, d)
+            m_fail, m_notes, m_per = checks7.method(slate, d, P)
+            m_fail += calibration_check(slate, d, prof) + rank_order_check(
+                slate, d, P["disagreement"]["engine_mismatch_share"], m_notes)
             for x in leg_rows:
                 x["reasons"].extend(m_per.get((x["slip"], x["index"]), []))
             report_fail += m_fail
             alerts.extend(m_fail)
+            notes.extend(m_notes)
         elif eleven:
             # §18.5 screen of a DC 'Home or Away' pick is part of the method agreement for that pick.
             fxd = {r["eventId"]: r for r in d["fixtures"]}
@@ -1306,9 +1408,13 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
             alerts.append(f"ENGINE_MISMATCH: disagreement share {share:.3f} > {P['disagreement']['engine_mismatch_share']} "
                           f"({n_dis} of {len(either)} fixtures); safety-passing picks ship labelled ENGINE_MISMATCH (§11.3)")
         elif n_dis:
-            alerts.append(f"METHOD_DISAGREEMENT: {n_dis} fixture(s) disagree (share {share:.3f}); engine picks "
-                          f"ship LABELLED (not dropped): {sorted(disagree_ids)}; "
-                          f"verifier-only picks: {sorted(verifier_only)}")
+            # [2026-10-22 owner audit] A disagreement BELOW the contract threshold
+            # is a labelled difference, not a warning: the picks ship LABELLED
+            # either way, and printing it as a warning made a normal two-engine
+            # day look broken.
+            notes.append(f"METHOD_DISAGREEMENT: {n_dis} fixture(s) disagree (share {share:.3f}); engine picks "
+                         f"ship LABELLED (not dropped): {sorted(disagree_ids)}; "
+                         f"verifier-only picks: {sorted(verifier_only)}")
 
     out = []
     for p, safety, info in per:
@@ -1437,5 +1543,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         "slip_legs_summary": {v: sum(1 for x in legs_out if x["verdict"] == v) for v in ("PASS", "DROP", "SAFETY_ONLY")},
         "summary": summary,
         "alerts": alerts,
+        "notes": notes,
+        "ah_equivalent": ah_checked,
         "all_checks_pass": all_pass,
     }

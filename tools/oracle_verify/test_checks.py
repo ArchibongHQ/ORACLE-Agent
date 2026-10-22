@@ -281,7 +281,10 @@ def test_single_disagreement_labelled_not_dropped(ref_slate, sidecar, P, ref_der
     # [2026-10-22 P1] The pick stays on the board — labelled, never deleted.
     assert v["summary"]["PASS"] == 74
     assert v["summary"]["DROP"] == 0 and v["summary"]["SAFETY_ONLY"] == 1
-    assert any(a.startswith("METHOD_DISAGREEMENT") and "LABELLED" in a for a in v["alerts"])
+    # [2026-10-22 owner audit] A disagreement below the contract threshold is a
+    # labelled NOTE, not a warning: the card prints it and the banner stays green.
+    assert any(a.startswith("METHOD_DISAGREEMENT") and "LABELLED" in a for a in v["notes"])
+    assert not any(a.startswith("METHOD_DISAGREEMENT") for a in v["alerts"])
     assert not any(a.startswith("SAFETY_DROP") for a in v["alerts"])
 
 

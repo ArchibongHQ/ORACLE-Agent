@@ -237,7 +237,10 @@ def test_tampered_odds_and_under(full, sidecar, P_w1, norm_w1_derived):
     v = _v(s, sidecar, P_w1, norm_w1_derived)
     rs = _legs(v)[0]["reasons"]
     assert _legs(v)[0]["verdict"] == "DROP" and "LABEL_MISSING" in rs
-    assert any(r.startswith("SLIPS_MISMATCH(CORNERS_OVER: leg") for r in rs)
+    # [2026-10-22 owner audit] The verifier priced this fixture's Over line where the
+    # engine's leg says Under: that is one engine choosing a different allowed market,
+    # so the leg is told `SLIP_LEG_CHOICE`, not that a verifier leg is missing.
+    assert any(r.startswith("SLIP_LEG_CHOICE(CORNERS_OVER: ") for r in rs)
     assert not v["all_checks_pass"]
 
 
@@ -258,12 +261,19 @@ def test_swapped_leg_order_and_missing_leg(full, sidecar, P_w1, norm_w1_derived)
     assert len(s["slips"]["CORNERS_OVER"]) >= 2
     s["slips"]["CORNERS_OVER"] = list(reversed(s["slips"]["CORNERS_OVER"]))
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(a.startswith("SLIPS_MISMATCH(CORNERS_OVER: same legs, different order") for a in v["alerts"])
+    # [2026-10-22 owner audit] Order is not a slip invariant. The same legs in another
+    # order is a note, and every leg still passes.
+    assert any(n.startswith("SLIP_ORDER_INFO(CORNERS_OVER") for n in v["notes"])
+    assert not any(a.startswith("SLIPS_MISMATCH") for a in v["alerts"])
+    assert all(x["verdict"] == "PASS" for x in _legs(v))
     s = copy.deepcopy(full)
     s["slips"]["CORNERS_OVER"] = s["slips"]["CORNERS_OVER"][1:]
     s["slips_meta"]["CORNERS_OVER"]["legs"] -= 1
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(a.startswith("SLIPS_MISMATCH(CORNERS_OVER: 1 verifier leg(s) missing") for a in v["alerts"])
+    # A leg the engine dropped is a fixture-set difference (note); the meta that still
+    # claims it is the failure.
+    assert any(n.startswith("SLIPS_FIXTURES_DIFFER(CORNERS_OVER") for n in v["notes"])
+    assert any(a.startswith("SLIPS_META_MISMATCH(CORNERS_OVER.total_odds") for a in v["alerts"])
     assert not v["all_checks_pass"]
 
 
@@ -286,16 +296,29 @@ def test_method_mismatch_labels_legs_instead_of_deleting_slips(full, sidecar, P_
     # still a failing audit: the method genuinely disagrees, the card carries the warning
     assert not v["all_checks_pass"]
     # a labelled leg keeps the reason that labelled it (nothing is silently kept).
-    # [2026-10-21 owner ruling] A display-only kind (XG_BACKED) is tagged
-    # SLIP_DISPLAY_ONLY instead: it can never mis-ship money, so its leg parity is
-    # not a safety question. Every leg must still carry one explanation or another,
-    # and the mismatched kinds must still explain themselves as mismatches.
-    display = set((d.get("slips") or {}).get("display_only", {}).get("kinds") or ())
-    assert all(any(r.startswith(("SLIPS_MISMATCH(", "SLIP_DISPLAY_ONLY(")) for r in x["reasons"])
+    # [2026-10-22 owner audit] In ENGINE_MISMATCH the verifier has no slip or pick of
+    # its own, so the reason that explains a leg IS the mode; parity is never computed,
+    # and nothing is dropped. (A display-only kind keeps `SLIP_DISPLAY_ONLY` when parity
+    # IS computed — see test_a_display_only_kind_is_tagged_and_never_dropped.)
+    assert all(any(r.startswith(("ENGINE_MISMATCH", "SLIPS_MISMATCH(", "SLIP_DISPLAY_ONLY("))
+                   for r in x["reasons"])
                for x in v["slip_legs"])
-    assert any(r.startswith("SLIPS_MISMATCH(") for x in v["slip_legs"] for r in x["reasons"])
-    assert all(any(r.startswith("SLIP_DISPLAY_ONLY(") for r in x["reasons"])
-               for x in v["slip_legs"] if x.get("slip") in display)
+    assert any(r.startswith("ENGINE_MISMATCH") for x in v["slip_legs"] for r in x["reasons"])
+
+
+def test_a_display_only_kind_is_tagged_and_never_dropped(full, sidecar, P_w1, norm_w1_derived):
+    """[2026-10-21 owner ruling #2] XG_BACKED is drawn and never booked, so its leg
+    parity is not a safety question: `checks7.method` tags each of its legs
+    `SLIP_DISPLAY_ONLY` and the leg ships SAFETY_ONLY instead of DROP."""
+    s = copy.deepcopy(full)
+    s["slips"]["XG_BACKED"] = [copy.deepcopy(s["slips"]["CORNERS_OVER"][0])]
+    s["slips_meta"]["XG_BACKED"] = {"legs": 1, "total_odds": 2.0, "p_joint": 0.5}
+    v = _v(s, sidecar, P_w1, norm_w1_derived)
+    legs = [x for x in v["slip_legs"] if x["slip"] == "XG_BACKED"]
+    assert legs, "the display-only slip must still be reported leg by leg"
+    for x in legs:
+        assert x["verdict"] == "SAFETY_ONLY", x
+        assert any(r.startswith("SLIP_DISPLAY_ONLY(") for r in x["reasons"]), x
 
 
 def test_wrong_fixture_choice_and_duplicate(full, sidecar, P_w1, norm_w1_derived):
@@ -307,7 +330,9 @@ def test_wrong_fixture_choice_and_duplicate(full, sidecar, P_w1, norm_w1_derived
     leg.update(type_key=other["type_key"], market_id=other["market_id"], cap_type=other["cap_type"],
                odds=other["odds"], book_as=dict(other["book_as"]))
     v = _v(s, sidecar, P_w1, norm_w1_derived)
-    assert any(r.startswith("SLIPS_MISMATCH(CORNERS_OVER: leg") for r in _legs(v)[0]["reasons"])
+    # [2026-10-22 owner audit] Same fixture, another priced corner line: the engines chose
+    # different markets, which is `SLIP_LEG_CHOICE`, not a missing leg.
+    assert any(r.startswith("SLIP_LEG_CHOICE(CORNERS_OVER: ") for r in _legs(v)[0]["reasons"])
     s = copy.deepcopy(full)
     s["slips"]["CORNERS_OVER"].append(copy.deepcopy(s["slips"]["CORNERS_OVER"][0]))
     v = _v(s, sidecar, P_w1, norm_w1_derived)

@@ -1212,15 +1212,88 @@ def test_slip_leg_numbers_are_compared_when_legs_match(P):
     d["slips"]["TOP39"] = [dict(leg)]
     clean = {"slips": {k: [] for k in slips7.kinds(P)}}
     clean["slips"]["TOP39"] = [dict(leg)]
-    fails, per = checks7.method(clean, d, P)
+    fails, notes, per = checks7.method(clean, d, P)
     assert not fails and not per
     bad = copy.deepcopy(clean)
     bad["slips"]["TOP39"][0].update(p_vote=0.62, g=0.10)
-    _, per = checks7.method(bad, d, P)
+    _, _, per = checks7.method(bad, d, P)
     reasons = per[("TOP39", 0)]
     assert any("TOP39.p_vote" in r for r in reasons) and any("TOP39.g" in r for r in reasons)
 
 # --- [2026-10-21] a contract slip this verifier has no rule for ------------------------------
+
+def test_slip_leg_choice_is_a_labelled_note_not_a_missing_leg(P_w1):
+    """[2026-10-22 owner audit] One fixture, two eligible markets, two engines.
+
+    The 2026-10-22 card printed "SLIPS_MISMATCH(... N verifier leg(s) missing
+    from the engine slip ...)" while listing legs the ENGINE had, on the normal
+    consequence of one-leg-per-fixture: two engines rank different eligible legs
+    of the same match. That is a labelled choice, not a missing leg.
+    """
+    kinds = P_w1["slips"]["kinds"]
+    slate = {"slips": {k: [] for k in kinds}}
+    slate["slips"]["TOP39"] = [{"eventId": "e1", "type_key": "Over/Under Over 2.5"}]
+    d = {"slips": {k: [] for k in kinds}, "slips_meta": {}}
+    d["slips"]["TOP39"] = [{"eventId": "e1", "type_key": "Over/Under Over 1.5"}]
+    fails, notes, per = checks7.method(slate, d, P_w1)
+    assert fails == []
+    assert per[("TOP39", 0)] == [
+        "SLIP_LEG_CHOICE(TOP39: engine Over/Under Over 2.5, verifier Over/Under Over 1.5 "
+        "— same match, different market)"]
+    assert not any("missing" in n for n in notes)
+
+
+def test_slip_order_is_not_a_failure(P_w1):
+    """A slip is a set of legs: the same legs in another order are not a defect."""
+    kinds = P_w1["slips"]["kinds"]
+    legs = [{"eventId": "e1", "type_key": "Over/Under Over 2.5"},
+            {"eventId": "e2", "type_key": "GG/NG Yes"}]
+    slate = {"slips": {k: [] for k in kinds}}
+    slate["slips"]["TOP39"] = list(legs)
+    d = {"slips": {k: [] for k in kinds}, "slips_meta": {}}
+    d["slips"]["TOP39"] = list(reversed(legs))
+    fails, notes, per = checks7.method(slate, d, P_w1)
+    assert fails == [] and per == {}
+    assert any(n.startswith("SLIP_ORDER_INFO(TOP39") for n in notes)
+
+
+def test_slip_fixture_difference_is_a_note_not_a_failure(P_w1):
+    """Different fixtures is the same fact as METHOD_DISAGREEMENT, already labelled."""
+    kinds = P_w1["slips"]["kinds"]
+    slate = {"slips": {k: [] for k in kinds}}
+    slate["slips"]["TOP39"] = [{"eventId": "e1", "type_key": "Over/Under Over 2.5"}]
+    d = {"slips": {k: [] for k in kinds}, "slips_meta": {}}
+    d["slips"]["TOP39"] = [{"eventId": "e2", "type_key": "Over/Under Over 2.5"}]
+    fails, notes, per = checks7.method(slate, d, P_w1)
+    assert fails == []
+    assert any(n.startswith("SLIPS_FIXTURES_DIFFER(TOP39") for n in notes)
+
+
+def test_a_slip_above_its_own_maximum_is_still_a_failure(P_w1):
+    """The one structural rule kept hard: never more legs than the slip allows."""
+    kinds = P_w1["slips"]["kinds"]
+    cap = P_w1["slips"]["max_legs"]["RESULTS"]
+    legs = [{"eventId": f"e{i}", "type_key": "1X2 Home"} for i in range(cap + 1)]
+    slate = {"slips": {k: [] for k in kinds}}
+    slate["slips"]["RESULTS"] = legs
+    d = {"slips": {k: [] for k in kinds}, "slips_meta": {}}
+    d["slips"]["RESULTS"] = legs
+    fails, notes, per = checks7.method(slate, d, P_w1)
+    assert any(f.startswith("SLIP_OVER_CAP(RESULTS") for f in fails)
+
+
+def test_an_asian_handicap_rung_is_checked_through_its_money_line():
+    """[2026-10-22 R3 close-out] AH 0 / +-0.5 are money lines under another name."""
+    assert checks.ah_equivalent_type({"type_key": "Asian Handicap Home (+0.5)"}) == "Double Chance Home or Draw"
+    assert checks.ah_equivalent_type({"type_key": "Asian Handicap Away (+0.5)"}) == "Double Chance Draw or Away"
+    assert checks.ah_equivalent_type({"type_key": "Asian Handicap Home (0)"}) == "Draw No Bet Home"
+    assert checks.ah_equivalent_type({"type_key": "Asian Handicap Away (0)"}) == "Draw No Bet Away"
+    assert checks.ah_equivalent_type({"type_key": "Asian Handicap Home (-0.5)"}) == "1X2 Home"
+    assert checks.ah_equivalent_type({"type_key": "Asian Handicap Away (-0.5)"}) == "1X2 Away"
+    # no single money line equals +1.5: it stays honestly unmodelled
+    assert checks.ah_equivalent_type({"type_key": "Asian Handicap Home (+1.5)"}) is None
+    assert checks.ah_equivalent_type({"type_key": "Over/Under Over 2.5"}) is None
+
 
 def test_unmodelled_slip_kind_is_reported_not_raised(P_w1):
     """A contract slip this verifier has no rule for must be skipped, never raise.
@@ -1245,6 +1318,6 @@ def test_unmodelled_slip_legs_are_labelled_not_dropped(P_w1):
     P["slips"]["kinds"] = ["ELITE_BANKERS", "TOP39", "FUTURE_SLIP"]
     slate = {"slips": {"FUTURE_SLIP": [{"eventId": "e1", "type_key": "Over/Under Over 2.5"}]}}
     d = {"slips": {}, "unmodelled_slips": ["FUTURE_SLIP"]}
-    fails, per = checks7.method(slate, d, P)
+    fails, notes, per = checks7.method(slate, d, P)
     assert not fails
     assert per[("FUTURE_SLIP", 0)] == ["SLIP_UNMODELLED(FUTURE_SLIP: verifier has no rule for this slip kind)"]
