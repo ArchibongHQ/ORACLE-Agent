@@ -1,0 +1,17 @@
+{
+ "home": "Bournemouth",
+ "away": "AC Milan",
+ "league": "UEFA Europa League",
+ "kickoff": "2026-10-22T21:00:00+02:00",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [
+  "https://www.acmilan.com/it/match-center/2026-27-uefa-europa-league-afc-bournemouth-ac-milan-e2mq4rd04751zo1nv362agys4"
+ ],
+ "confidence": 0.0,
+ "model": "cloud-routine",
+ "observedAt": "2026-10-22T06:55:00Z"
+}

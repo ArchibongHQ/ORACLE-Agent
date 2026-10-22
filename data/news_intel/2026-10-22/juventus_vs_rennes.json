@@ -1,0 +1,23 @@
+{
+ "home": "Juventus",
+ "away": "Rennes",
+ "league": "UEFA Europa League",
+ "kickoff": "2026-10-22T17:45:00+01:00",
+ "injuries": [
+  "Francisco Conceição (Juventus) — out, dislocated shoulder (suffered vs Lazio)"
+ ],
+ "suspensions": [],
+ "lineupHints": [],
+ "motivationFlags": [],
+ "travelFlags": [
+  "Juventus play Serie A 3 days later: rotation likely",
+  "Rennes face Ligue 1 3 days later"
+ ],
+ "sources": [
+  "https://www.goal.com/en/news/juventus-rennes-uefa-europa-league-preview/bltfb980f9a5591ee68",
+  "https://www.notizie.it/en/Spalletti-loses-Conceicao-shoulder-dislocation-for-the-Portuguese/"
+ ],
+ "confidence": 0.5,
+ "model": "cloud-routine",
+ "observedAt": "2026-10-22T06:55:00Z"
+}

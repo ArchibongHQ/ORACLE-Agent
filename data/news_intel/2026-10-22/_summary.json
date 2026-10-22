@@ -1,0 +1,16 @@
+{
+ "date": "2026-10-22",
+ "slateSize": 5,
+ "attempted": 5,
+ "written": 5,
+ "withNews": 1,
+ "sourcesUsed": {
+  "rss": 0,
+  "transfermarkt": 0,
+  "perplexity": 0,
+  "agentic": 5
+ },
+ "startedAt": "2026-10-22T06:46:00Z",
+ "finishedAt": "2026-10-22T06:55:00Z",
+ "note": "scrapers returned 0 fixtures; partial slate via WebSearch (Europa League MD3 only, 5 of ~18)"
+}
