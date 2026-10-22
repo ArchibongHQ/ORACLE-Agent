@@ -7071,10 +7071,18 @@ Artifacts: `.tmp/regen/{slate,method,verify}_2026-10-22.json`; the page is
 `.tmp/regen/board_2026-10-22.html` (593,728 B, `sha256 51cd273a…`).
 
 **Test runs (this wave):** `tools/oracle_engine` (recommendations, xg_backed_slip,
-specials, report) **110 passed**; `tools/oracle_verify` (whole suite) **1707 passed
-/ 0 failed** (`.tmp/X.out`); `tools/test_render_directive*.py` **154 passed,
-3 skipped, 0 failed** (`.tmp/A3.out`); `apps/worker` vitest **286 passed / 28
-files** (`.tmp/W1.out`).
+specials, report) **110 passed**; the **whole** `tools/oracle_engine` folder —
+**2 637 passed, 4 failed, 1 xfail in 24 min** (`.tmp/E2.out`), where the 4 reds
+are pre-existing and reproduce on `HEAD` with this work stashed
+(`.tmp/HEAD7.out`, 5 failed / 2 passed on the same paths): corners verifier
+parity, AH class-A norm, the `var_ratio` pin, and the 10-18 under-replay
+`RANK_ORDER` parity. Two reds *were* mine — a `§17.4` placeholder summary
+without the vote fields, and the xG slip asserted in `rank_R` order — both fixed
+(`.tmp/FIX1.out`, 137 passed / 1 pre-existing red; `.tmp/FIX2.out`, 1 passed).
+`tools/oracle_verify` (whole suite) **1707 passed / 0 failed**, re-run on the
+final tree (`.tmp/V2.out`); `tools/test_render_directive*.py` **154 passed,
+3 skipped, 0 failed** (`.tmp/R2.out`, also the final tree); `apps/worker` vitest
+**286 passed / 28 files** (`.tmp/W1.out`).
 
 **The three calls, made and applied:**
 

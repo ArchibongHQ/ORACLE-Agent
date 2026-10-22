@@ -157,10 +157,33 @@ contract key is untouched, so nothing downstream changes behaviour.
 | suite | result |
 |---|---|
 | `tools/oracle_engine` (recommendations, xg_backed_slip, specials, report) | **110 passed** |
+| `tools/oracle_engine` (the whole folder, 2 642 tests, 24 min) | **2 637 passed, 4 failed, 1 xfail** — the 4 fail identically on the tree as it stood before this wave (see below) |
 | `tools/oracle_verify` (checks, method_v23 / v23b / v23_11, slips_ws9) | **263 passed** |
 | `tools/oracle_verify` (the whole suite) | **1707 passed, 0 failed** (`tools/oracle_verify` covers the v16–v23 strata, checks7 and slips) |
 | `tools/test_render_directive*.py` (four files) | **154 passed, 3 skipped, 0 failed** |
 | `apps/worker` (`vitest run`, 28 files) | **286 passed** |
+
+### The four engine tests that were already red, and stay red
+
+The folder-wide run is the honest number, so it is the one printed above. Seven
+tests were red on the first full run. Two were caused by this wave and are
+fixed (`§17.4` placeholder summaries now carry the vote fields;
+`test_run_slips_are_sorted_by_R_and_never_padded` asserts the xG slip in the EV
+order it ships). The remaining four fail the same way on the tree as it stood
+before any of today's changes — I stashed the work, re-ran them on `HEAD`, and
+got the same four failures — so they are not regressions, but they are not
+nothing either:
+
+| test | what it says | who decides |
+|---|---|---|
+| `test_corners_wp6.py::test_verifier_parity` | engine and verifier price corner totals to `p_raw` values 0.033 apart (`cor_t_o85`) | a method question: `ENGINE_ROLES.md` promises one shared probability core, so a corners divergence is a real defect in that promise, not a pin |
+| `test_method_amendments_17.py::test_class_a_for_every_ah_rung` | asserts *no candidate is Asian Handicap* — true until AH went live on 2026-10-21, false since | yours: does a live AH rung stay shrink class A (`shrink_class()` still says it does)? |
+| `test_method_amendments_20.py::test_over_only_and_new_lines_included` | pins corner `var_ratio` at 1.2, contract now yields 1.541 | a method change that landed without re-pinning its test |
+| `test_under_env_23_15.py::test_replay_every_shipped_under_is_low_env` | the 2026-10-18 replay's engine order and the verifier's differ at 37 of 38 positions (`RANK_ORDER` share 0.974) | the same core-parity question as above, on a frozen date |
+
+None of them touches the 2026-10-22 board or any number in this report; all
+four are listed as open work rather than quietly re-pinned, because re-pinning
+them would decide a method question by editing an assertion.
 
 The render suite read **152 passed, 3 skipped, 2 failed** before your ruling. Both
 failures were the two tests that assumed Asian Handicap is a restricted market,
