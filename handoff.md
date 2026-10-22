@@ -6853,3 +6853,63 @@ Wired as the FIRST step of `runWeeklyKaggleRefresh`. Present now:
   `artifactBytes 780335`, sha256 `196b6bf8…`.
 
 
+
+## 2026-10-22 — CP-1 landed (WP-1a/1b, 2, 3, 5, 8a)
+
+Owner-review CP-1 is merged in five commits, one per work package. No file
+was touched by two agents; the only file carrying two packages is
+`render_directive.py` (WP-1a and WP-3), and its commit says so.
+
+| commit | package | what changed |
+|---|---|---|
+| `68b97427` | WP-1a + WP-3 | every allowed market renders; money in naira; the Opus sentence counts verdicts |
+| `54cd4b39` | WP-1b + WP-3 | the audit gate audits every pick; count markets resolve to a contract type; `stakeFactor` recorded |
+| `476f0661` | WP-2 | the verifier reports findings, it does not delete legs |
+| `6bd0c7dc` | WP-5 | flat 1,000 naira per single, count guardrails, no balance |
+| `f42ed732` | WP-8a | one 06:00 chain plus a 21:30 early card, with a schedule test |
+
+**Freeze evidence (2026-10-22 board re-rendered from the shipped artifacts)**
+
+| | delivered | CP-1 |
+|---|---|---|
+| pick cards | 3 | **5** |
+| `hidden_not_allowed` in method file | 2 ids | **gone** |
+| audit gate | checked 3 | **checked 5, passed 5, failed 0** |
+| `units` money copy | 18 mentions | **1** (the EV glossary definition) |
+| `naira` | 0 | **17** |
+| "did not lower it" | present | **gone** |
+| STE | — | **0 errors / 0 warnings, 2,155 nodes** |
+| QC | — | **10/10 pass, directive-5, 127,625 bytes** |
+| stakes | — | **5 x 1,000 = 5,000 naira, expected gain 708.26** |
+
+The plan's `H1N7D0` line (1 → 3 legs) is the **CORNERS_OVER booking
+code**: the delivered artifact `.tmp/booking_2026-10-22.json` booked it
+with `legCount: 1, totalOdds: 1.18` while the CP-1 method file puts 3
+legs in `slips.CORNERS_OVER`. The rebuilt booking must show 3 legs. (The
+same code string also appears as a fixture in
+`tools/oracle_verify/checks*.py`, which is why it looked like test data —
+it is both.)
+
+**Gates run**
+
+- pytest (`render_directive` + `render_directive_allowed` + engine
+  `audit_gate` / `analyst` / `directive_select` / `manifest` + verify
+  `checks` + `staking` + `ste_lint`): **355 passed, 1 skipped**.
+- vitest: engine **2072**, runtime **1593**, worker **282**, notify
+  **127**, booking **201**, bot **49**, web **25**, cli **14** — all green.
+- `@oracle/worker` `tsc --noEmit` clean; worker `dist` rebuilt.
+
+**Found on the way**
+
+- `main` was red before CP-1: `test_directive_select.py` asserted `dnb_h`
+  was a retired market, but the 2026-10-21 owner activation put it in
+  `allowed_markets.ids`. Fixed by replacing the example with Correct Score
+  and asserting the contract directly (`54cd4b39`).
+- The pre-commit manifest gate caught the engine hashes — `analyst.py`
+  `1d38ca5e407370bc`, `audit.py` `7a4a8933dbc1331c` — and the changelog
+  entry was written in the same commit, as the gate intends.
+- The 2026-10-22 batch audit (`docs/audits/2026-10-22-daily-batch.md`)
+  records ten findings from the delivered board; the three that matter
+  most are the 16-event acquisition, count-family edges up to +84pp from
+  an unfitted `phi`, and 2 of 5 picks that the verifier cannot model.
+
