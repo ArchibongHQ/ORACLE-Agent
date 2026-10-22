@@ -377,6 +377,38 @@ describe("runWeeklyKaggleRefresh — KAGGLE_API_TOKEN credential recognition (20
   });
 });
 
+/** [2026-10-22 audit R6, review finding] The scrape is now forwarded live, so
+ *  the buffered copy must NOT be written again at exit: every stage line would
+ *  appear twice in the worker log for the whole 25-minute run, which is the
+ *  opposite of the "a silent scrape is a defect" fix R6 asked for. */
+describe("acquireDaily — live stdout forwarding is not re-printed at exit (R6)", () => {
+  beforeEach(() => {
+    runPythonScriptMock.mockClear();
+  });
+
+  it("writes each streamed scrape line once, and still parses the count", async () => {
+    runPythonScriptMock.mockImplementation((...args: unknown[]) => {
+      const opts = args[3] as { onStdout?: (chunk: string) => void } | undefined;
+      opts?.onStdout?.("[acquire_daily] fixtures 116\n");
+      return Promise.resolve({
+        err: null,
+        stdout: "[acquire_daily] fixtures 116\nacquired:116",
+        stderr: "",
+      });
+    });
+    const writeSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      const count = await acquireDaily();
+
+      expect(count).toBe(116);
+      const printed = writeSpy.mock.calls.map((c) => String(c[0])).join("");
+      expect(printed.match(/fixtures 116/g) ?? []).toHaveLength(1);
+    } finally {
+      writeSpy.mockRestore();
+    }
+  });
+});
+
 /** [regression test, 2026-07-16 silent-failure-logging fix, review finding]
  *  acquireDaily() is one of the two "real network-scrape entry points" that
  *  must NOT inherit runPythonScript's shorter 15-minute default timeout (that
@@ -389,7 +421,11 @@ describe("acquireDaily — explicit timeoutMs override (2026-07-16 silent-failur
     runPythonScriptMock.mockClear();
   });
 
-  it("passes a 40-minute timeoutMs, not the runPythonScript default", async () => {
+  it("passes the 30-minute acquire timeout, not the runPythonScript default", async () => {
+    // [2026-10-22 audit R6] 40 -> 30 min. The audit's own §5b run took about
+    // 25 min for a 116-event card, so a 25-min kill would have killed a
+    // healthy run; 30 keeps 10 min of headroom over the scraper's own
+    // 20-min enrich budget (pinned by timeoutLadder.test.ts).
     runPythonScriptMock.mockResolvedValue({ err: null, stdout: "acquired:12", stderr: "" });
 
     const count = await acquireDaily();
@@ -399,7 +435,7 @@ describe("acquireDaily — explicit timeoutMs override (2026-07-16 silent-failur
       expect.any(String),
       expect.any(String),
       [],
-      expect.objectContaining({ timeoutMs: 40 * 60 * 1000 })
+      expect.objectContaining({ timeoutMs: 30 * 60 * 1000 })
     );
   });
 });

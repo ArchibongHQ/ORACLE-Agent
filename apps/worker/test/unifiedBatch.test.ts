@@ -14,20 +14,48 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 let lastBatch: { at?: string } | undefined;
 
-vi.mock("../src/workerUtils.js", () => ({
-  readLastBatch: () => lastBatch,
-  watDateString: (d: Date = new Date()) => d.toISOString().slice(0, 10),
-}));
+// [2026-10-22 audit R6] The card gate reads the day's partition, so this file
+// must not reach the developer's REAL lake: a 116-event lake present on disk
+// changed this suite's timing (and would make it pass or fail by machine).
+// Knobs, not fixtures: each test states whether a partition exists and how big
+// it is, and every other @oracle/runtime export stays real.
+let partitionExists = false;
+let partitionEvents = 0;
+vi.mock("@oracle/runtime", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@oracle/runtime")>();
+  return {
+    ...real,
+    fixturesPartitionExists: () => partitionExists,
+    loadDailyFixtures: async () => ({ events: Array.from({ length: partitionEvents }, () => ({})) }),
+  };
+});
+
+// A partial mock: readLastBatch/watDateString are stubbed for determinism, but
+// everything else (cardSizeVerdict, writeHeartbeat, runPythonScript) stays the
+// REAL implementation. [2026-10-22 audit R6] A hand-written stand-in for
+// cardSizeVerdict would duplicate the 100-event threshold here and drift.
+vi.mock("../src/workerUtils.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/workerUtils.js")>();
+  return {
+    ...real,
+    readLastBatch: () => lastBatch,
+    watDateString: (d: Date = new Date()) => d.toISOString().slice(0, 10),
+  };
+});
 
 // awaitAcquireDailyJobOrTimeout is a no-op here (no acquire job is ever
 // tracked in these tests) — real behavior is covered by acquireChain.test.ts
 // and dailyAcquisition.test.ts's own fixture-report@enriched-followup suite;
 // this file only needs it to resolve immediately so runUnifiedBatchOnce's
 // own sequencing/dedupe/freshness logic is what's under test here.
-vi.mock("../src/dailyAcquisition.js", () => ({
-  ACQUIRE_CHAIN_TIMEOUT_MS: 80 * 60 * 1000,
-  awaitAcquireDailyJobOrTimeout: () => Promise.resolve(),
-}));
+vi.mock("../src/dailyAcquisition.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/dailyAcquisition.js")>();
+  return {
+    ...real,
+    ACQUIRE_CHAIN_TIMEOUT_MS: 80 * 60 * 1000,
+    awaitAcquireDailyJobOrTimeout: () => Promise.resolve(),
+  };
+});
 
 const runOracleBetCandidatesMock = vi.fn().mockResolvedValue(undefined);
 vi.mock("../src/oracleBetCandidates.js", () => ({
@@ -41,6 +69,9 @@ const { runUnifiedBatchOnce, isDailyBatchFreshForToday, _resetUnifiedBatch } = a
 describe("runUnifiedBatchOnce", () => {
   beforeEach(() => {
     lastBatch = undefined;
+    partitionExists = false;      // R6 gate inert unless a test asks for it
+    partitionEvents = 0;
+    delete process.env.ORACLE_ALLOW_SMALL_CARD;
     runOracleBetCandidatesMock.mockClear();
     _resetUnifiedBatch();
   });
@@ -60,9 +91,9 @@ describe("runUnifiedBatchOnce", () => {
     );
 
     const first = runUnifiedBatchOnce("scrape-complete");
-    // Give the first call a microtask turn to actually start (set the
-    // in-flight guard) before the second one races in.
-    await Promise.resolve();
+    // [R6] Wait until the run has actually STARTED (the card gate in front of
+    // the batch body is async) rather than assuming one microtask is enough.
+    while (runOracleBetCandidatesMock.mock.calls.length === 0) await Promise.resolve();
     const second = runUnifiedBatchOnce("cron");
 
     resolveRun();
@@ -97,6 +128,37 @@ describe("runUnifiedBatchOnce", () => {
     expect(runOracleBetCandidatesMock).toHaveBeenCalledTimes(1); // still 1, not 2
   });
 
+  it("REFUSES a partial card: the 100-event gate stops the batch before analysis", async () => {
+    // [2026-10-22 audit R6] A1's 16-event board was a broken scrape, not a thin
+    // card, and nothing downstream said so. Named number, no analysis.
+    partitionExists = true;
+    partitionEvents = 16;
+
+    await runUnifiedBatchOnce("cron");
+
+    expect(runOracleBetCandidatesMock).not.toHaveBeenCalled();
+  });
+
+  it("runs on a full card and honours the ORACLE_ALLOW_SMALL_CARD override", async () => {
+    partitionExists = true;
+    partitionEvents = 116;
+    await runUnifiedBatchOnce("cron");
+    expect(runOracleBetCandidatesMock).toHaveBeenCalledTimes(1);
+
+    _resetUnifiedBatch();
+    runOracleBetCandidatesMock.mockClear();
+    partitionEvents = 16;
+    process.env.ORACLE_ALLOW_SMALL_CARD = "1";
+    await runUnifiedBatchOnce("cron");
+    expect(runOracleBetCandidatesMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not gate when no partition exists — that is the acquire's own failure", async () => {
+    partitionExists = false;
+    await runUnifiedBatchOnce("cron");
+    expect(runOracleBetCandidatesMock).toHaveBeenCalledTimes(1);
+  });
+
   it("dedupes all THREE real trigger points racing simultaneously — only one real run, whichever arrives first wins", async () => {
     let resolveRun!: () => void;
     runOracleBetCandidatesMock.mockImplementationOnce(
@@ -109,7 +171,7 @@ describe("runUnifiedBatchOnce", () => {
     // Mirrors index.ts's real shape: scrape-complete fires first on a normal
     // morning, with cron and back-online racing in behind it.
     const scrapeComplete = runUnifiedBatchOnce("scrape-complete");
-    await Promise.resolve();
+    while (runOracleBetCandidatesMock.mock.calls.length === 0) await Promise.resolve();
     const cron = runUnifiedBatchOnce("cron");
     const backOnline = runUnifiedBatchOnce("back-online");
 

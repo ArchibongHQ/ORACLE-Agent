@@ -192,8 +192,30 @@ let _acquireDailyInFlight: Promise<number> | null = null;
  *  above scrape_fixtures.py's ENRICH_BUDGET_SEC default (1200s) plus listing
  *  and lake-write time, so the scraper's own graceful budget stop fires first.
  *  It was 25 min under a 30-min budget — the kill always won ("timed out after
- *  1500000ms", acquired:0, no lake write). Pinned by timeoutLadder.test.ts. */
-export const ACQUIRE_PY_TIMEOUT_MS = 40 * 60 * 1000; // 40 min
+ *  1500000ms", acquired:0, no lake write). Pinned by timeoutLadder.test.ts.
+ *  [2026-10-22 audit R6] 40 -> 30 min. R6 asked for 25; the audit's own §5b
+ *  measurement says the full card (116 events) takes ~25 min on its own, so 25
+ *  would have killed healthy runs. 30 keeps the ladder's 10-min headroom over
+ *  the scraper's 20-min budget and still bounds the hang the audit saw. */
+export const ACQUIRE_PY_TIMEOUT_MS = 30 * 60 * 1000; // 30 min
+
+/** [2026-10-22 audit R6] The card-size precondition: a board built from a
+ *  handful of events is not a small board, it is a broken scrape (A1: 16 events
+ *  against 132 on the card). The gate warns and refuses to analyse; the owner
+ *  override exists for a genuinely thin day (international break). */
+export const MIN_CARD_EVENTS = 100;
+
+export function cardSizeVerdict(events: number, override = false): { ok: boolean; message: string } {
+  if (events >= MIN_CARD_EVENTS || override) {
+    return { ok: true, message: `card ${events} events (gate: ${MIN_CARD_EVENTS})` };
+  }
+  return {
+    ok: false,
+    message:
+      `card ${events} events is below the ${MIN_CARD_EVENTS}-event gate — the scrape is ` +
+      `partial, not the card. Analysis skipped. Override: ORACLE_ALLOW_SMALL_CARD=1`,
+  };
+}
 
 /** [2026-10-03 A3] Kill timer for the `--enrich-missing` top-up.
  *  [2026-10-12] 15 → 60 min: the top-up is unbounded by default
@@ -277,10 +299,17 @@ export function acquireDaily(): Promise<number> {
     cwd: ROOT,
     retryOnNetworkError: true,
     timeoutMs: ACQUIRE_PY_TIMEOUT_MS,
+    // [R6] Stream the scrape's own stage lines. Without this the log is silent
+    // until exit, which is how a 16-event card shipped with no visible warning.
+    onStdout: (chunk) => process.stdout.write(chunk),
+    onStderr: (chunk) => process.stderr.write(chunk),
   })
-    .then(({ err, stdout, stderr }) => {
-      if (stdout) process.stdout.write(stdout);
-      if (stderr) process.stderr.write(stderr);
+    .then(({ err, stdout }) => {
+      // [R6] The scrape was already forwarded line by line through onStdout /
+      // onStderr above. Writing the buffered copies here as well would print
+      // every stage line twice for the whole run — the live logging fix would
+      // look like a duplicate-line bug. `stdout` is kept only for the
+      // `acquired:N` acceptance count below.
       if (err) process.stderr.write(`acquire_daily error: ${err.message}\n`);
       const m = stdout.match(/acquired:(\d+)/);
       return m ? parseInt(m[1], 10) : 0;

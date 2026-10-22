@@ -14,9 +14,15 @@
  *  the primary one — the batch now starts the moment data is actually
  *  ready, not on a fixed wall-clock guess of when that usually happens. */
 
-import { ACQUIRE_CHAIN_TIMEOUT_MS, awaitAcquireDailyJobOrTimeout } from "./dailyAcquisition.js";
+import {
+  ACQUIRE_CHAIN_TIMEOUT_MS,
+  awaitAcquireDailyJobOrTimeout,
+  cardSizeVerdict,
+  MIN_CARD_EVENTS,
+} from "./dailyAcquisition.js";
+import { fixturesPartitionExists, loadDailyFixtures } from "@oracle/runtime";
 import { runOracleBetCandidatesBatch } from "./oracleBetCandidates.js";
-import { readLastBatch, watDateString } from "./workerUtils.js";
+import { readLastBatch, watDateString, writeHeartbeat } from "./workerUtils.js";
 
 /** Same-day freshness window for a completed unified batch — unchanged from
  *  index.ts's pre-Phase-5 DAILY_BATCH_STALE_MS, moved here since this module
@@ -69,6 +75,32 @@ export function runUnifiedBatchOnce(
   process.stdout.write(`[unified-batch] starting (trigger: ${trigger})\n`);
   const run = (async () => {
     await awaitAcquireDailyJobOrTimeout(ACQUIRE_CHAIN_TIMEOUT_MS);
+    // [2026-10-22 audit R6, owner-approved] Never analyse a card that is not
+    // there. A1's 16-event board was not a small card, it was a broken scrape,
+    // and nothing in the chain said so. The gate names the number and the fix;
+    // ORACLE_ALLOW_SMALL_CARD=1 is the owner override for a genuinely thin day.
+    const today = watDateString();
+    // The gate is about a PARTIAL card, not an absent one: no partition at all
+    // is the acquire's own failure and has its own guards, so this must fail
+    // open (it also keeps the trigger logic testable without a lake).
+    if (fixturesPartitionExists(today)) {
+      let events = 0;
+      try {
+        const idx = await loadDailyFixtures(today);
+        events = idx?.events.length ?? 0;
+      } catch {
+        events = 0;
+      }
+      const verdict = cardSizeVerdict(events, process.env.ORACLE_ALLOW_SMALL_CARD === "1");
+      if (!verdict.ok) {
+        process.stderr.write(`[unified-batch] CARD GATE — ${verdict.message}\n`);
+        writeHeartbeat("unifiedBatchCardGate", {
+          at: new Date().toISOString(), date: today, events, gate: MIN_CARD_EVENTS,
+        });
+        return;
+      }
+      process.stdout.write(`[unified-batch] ${verdict.message}\n`);
+    }
     // [issue #2] The 09:35 unified-batch body is now the oracle-bet-candidates
     // flow (Output A Top 50 + Output B Top 5 Bankers) — replaces the legacy
     // runDailyBatch + runGoalsBatch sequence. Outputs C & D are dropped.

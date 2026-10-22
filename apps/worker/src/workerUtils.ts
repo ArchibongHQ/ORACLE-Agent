@@ -367,11 +367,24 @@ const DEFAULT_PYTHON_TIMEOUT_MS = 15 * 60 * 1000;
  *  orphaned-subprocess reason documented on that helper) and a synthesized
  *  timeout error is resolved, so a hung script always surfaces as a logged
  *  failure instead of stalling its caller forever. */
+export interface PythonRunOptions {
+  cwd: string;
+  retryOnNetworkError?: boolean;
+  timeoutMs?: number;
+  /** [2026-10-22 audit R6] Live line forwarding. Without this a scrape is
+   *  invisible for its whole run: execFile only hands back the piped output at
+   *  completion, so a 20-minute silence and a 20-minute hang look identical in
+   *  the log — the exact defect A7 describes. A caller that passes these sees
+   *  every stage line as it is printed, and the buffered result is unchanged. */
+  onStdout?: (chunk: string) => void;
+  onStderr?: (chunk: string) => void;
+}
+
 export function runPythonScript(
   python: string,
   script: string,
   args: string[],
-  opts: { cwd: string; retryOnNetworkError?: boolean; timeoutMs?: number }
+  opts: PythonRunOptions
 ): Promise<PythonRunResult> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_PYTHON_TIMEOUT_MS;
   const attempt = (): Promise<PythonRunResult> =>
@@ -406,6 +419,11 @@ export function runPythonScript(
         clearTimeout(timer);
         resolve({ err, stdout, stderr });
       });
+      // [R6] Forward output as it arrives. `execFile`'s callback only fires at
+      // exit, so attaching to the streams is the only way a caller can see the
+      // scrape's own `[acquire_daily]` lines while it runs.
+      if (opts.onStdout) child.stdout?.on("data", (d: Buffer | string) => opts.onStdout?.(String(d)));
+      if (opts.onStderr) child.stderr?.on("data", (d: Buffer | string) => opts.onStderr?.(String(d)));
     });
   if (!opts.retryOnNetworkError) return attempt();
   let last: PythonRunResult = { err: null, stdout: "", stderr: "" };
