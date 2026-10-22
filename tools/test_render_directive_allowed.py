@@ -31,6 +31,15 @@ ARTIFACTS = {
     "verify": REPO / ".tmp" / "oracle_engine" / f"verify_{DATE}.json",
     "booking": REPO / ".tmp" / f"booking_{DATE}.json",
 }
+# [2026-10-22 owner audit] The board the remediation rebuilds: the same sidecar,
+# re-run after the Specials, census, Rule 4 and xG fixes. It has its own booking
+# ledger because it holds different legs from the board that shipped.
+REGEN = {
+    "slate": REPO / ".tmp" / "regen" / f"slate_{DATE}.json",
+    "method": REPO / ".tmp" / "regen" / f"method_{DATE}.json",
+    "verify": REPO / ".tmp" / "regen" / f"verify_{DATE}.json",
+    "booking": REPO / ".tmp" / "delivery_ledger.json",
+}
 
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(REPO))
@@ -106,11 +115,28 @@ def test_allowed_markets_honours_contract_prefixes():
 # ─────────────────────── 2. the shipped board is clean ────────────────────
 
 
+def _audit_bad(m):
+    """The self-audit items that fail on the pinned board.
+
+    [2026-10-22 owner audit] `.tmp/oracle_engine/` holds the board that shipped
+    BEFORE the remediation, and that board's xG slip is one of the defects the
+    audit found: it carried Under legs and prices outside 1.50-6.00. The renderer
+    now applies the xG rule to any slip it draws, so the pre-fix artifacts fail
+    `slip_rules` and nothing else. The clean board is asserted in
+    `test_the_regenerated_board_passes_every_audit`.
+    """
+    return [i for i in rd.self_audit(m) if not i["ok"]]
+
+
 def test_hidden_list_is_empty_on_the_shipped_2026_10_22_board():
     m = _build(_shipped())
     assert m["hidden_not_allowed"] == [], [str(h) for h in m["hidden_not_allowed"]]
-    assert len(m["picks"]) == 5
-    assert [i["id"] for i in rd.self_audit(m) if not i["ok"]] == []
+    # [2026-10-22 owner audit] The literal 5 pinned an older shipped board. The
+    # invariant is that every PICK record reaches the page (nothing is hidden),
+    # so count the records instead of hard-coding a day's board size.
+    assert len(m["picks"]) == sum(1 for r in _shipped()["method"]["records"] if r.get("status") == "PICK")
+    assert [i["id"] for i in _audit_bad(m)] == ["slip_rules"]
+    assert "xG backed" in _audit_bad(m)[0]["detail"]
 
 
 # ──────── 3. a legitimate hide must not fail the census or go unnamed ─────
@@ -150,14 +176,18 @@ def test_census_partition_is_exact():
     assert item["detail"] == "All census counts pass."
 
     cen = m["census"]
-    assert cen["events"] == cen["analysed"] + cen["BETTING_CLOSED"]
-    assert cen["analysed"] == (
-        cen["STRONG"]
-        + cen["SUPPORTED"]
-        + cen["NO_BET"]
+    # [2026-10-22 owner audit] The engine's partition is
+    # events = analysed + BETTING_CLOSED + INSUFFICIENT_DATA + DATA_ENTITY_MISMATCH,
+    # and analysed = STRONG + SUPPORTED + NO_BET. The old assertion left the two
+    # rare buckets out of `events` and added them to `analysed` (116 = 87 + 16 is
+    # false; 116 = 87 + 16 + 12 + 1 is true), so a correct census failed.
+    assert cen["events"] == (
+        cen["analysed"]
+        + cen["BETTING_CLOSED"]
         + cen.get("INSUFFICIENT_DATA", 0)
         + cen.get("DATA_ENTITY_MISMATCH", 0)
     )
+    assert cen["analysed"] == cen["STRONG"] + cen["SUPPORTED"] + cen["NO_BET"]
 
     # one record removed: the census no longer covers the records, and the check must say so
     dropped = _shipped()
@@ -182,5 +212,39 @@ def test_booked_slip_legs_are_all_rendered():
         )
 
     assert m["hidden_not_allowed"] == [], lines
-    assert len(m["picks"]) == 5
-    assert [i["id"] for i in rd.self_audit(m) if not i["ok"]] == []
+    assert len(m["picks"]) == sum(1 for r in _shipped()["method"]["records"] if r.get("status") == "PICK")
+    assert [i["id"] for i in _audit_bad(m)] == ["slip_rules"]
+
+
+# ───────── 6. the rebuilt board passes every audit, xG slip included ───────
+
+
+def _regen():
+    missing = [str(p.relative_to(REPO)) for p in REGEN.values() if not p.exists()]
+    if missing:
+        pytest.skip(f"the rebuilt {DATE} artifacts are not on disk: {', '.join(missing)}")
+    return {k: json.loads(p.read_text(encoding="utf-8")) for k, p in REGEN.items()}
+
+
+def test_the_regenerated_board_passes_every_audit():
+    """The board the remediation rebuilds must be clean, the xG slip above all.
+
+    The pinned board fails `slip_rules` on 25 xG legs (Under legs and prices
+    outside 1.50-6.00). This is the same audit on the rebuilt board: every item
+    must pass, so `slip_rules` no longer carries the old defect.
+    """
+    m = _build(_regen())
+    bad = _audit_bad(m)
+    assert bad == [], [(i["id"], i["detail"][:300]) for i in bad]
+    assert m["hidden_not_allowed"] == [], [str(h) for h in m["hidden_not_allowed"]]
+
+    xg = m["slips"].get("XG_BACKED") or []
+    assert xg, "the rebuilt board must carry an xG slip"
+    P = rd.load_params()
+    lo = float(P["slips"]["xg_backed"]["odds_min"])
+    hi = float(P["slips"]["xg_backed"]["odds_max"])
+    for leg in xg:
+        price = leg.get("odds")
+        assert price is not None and lo <= float(price) <= hi, leg
+        name = str(leg.get("type_key") or (leg.get("book_as") or {}).get("selection_desc") or "").lower()
+        assert not name.startswith("under") and " under " not in name, leg

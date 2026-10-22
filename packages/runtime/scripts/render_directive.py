@@ -1329,6 +1329,14 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "slip_rows": slip_rows,
         "leg_candidate": leg_candidate,
         "verdicts": verdicts,
+        # [2026-10-22 audit R4] Money rows the diversity guard refused, named
+        # with the rule that refused them. Read from boardPolicyCensus — the
+        # slate's top level is additionalProperties:false.
+        "diversity_dropped": ((slate.get("boardPolicyCensus") or {}).get("diversityDropped") or []),
+        # [R8] markets the contract cannot name, dropped before selection
+        "unmapped_dropped": ((slate.get("boardPolicyCensus") or {}).get("unmappedDropped") or {}),
+        # [R9] Under legs removed before selection (owner rule 2)
+        "under_leg_banned": ((slate.get("boardPolicyCensus") or {}).get("underLegBanned") or {}),
         "census": census,
         "now": parse_iso(method.get("NOW")),
         "board_count": (slate.get("boardCounts") or {}).get(
@@ -1481,6 +1489,22 @@ def _seven_rule_items(m: dict, add) -> None:
                 t = _ko_minutes(leg.get("kickoff_utc") or rec.get("kickoff_utc"))
                 if t is None or (k == "MORNING_KO" and not lo <= t < hi) or (k == "EVENING_KO" and t < ev_lo):
                     why = "kickoff window"
+            elif k == "XG_BACKED":
+                # [2026-10-22 owner audit] This slip's rule is its own: an xG
+                # fixture, a bet (never an Under), and a price inside the band.
+                # The generic market-list test read `markets.<id>.slip_eligible`,
+                # which names the seven themed slips and never XG_BACKED, so a
+                # correct slip failed the audit on 10 legs.
+                lo = _pget(P, "slips.xg_backed.odds_min", 1.5)
+                hi = _pget(P, "slips.xg_backed.odds_max", 6.0)
+                odds = leg.get("odds")
+                side = str((leg.get("book_as") or {}).get("selection_desc") or (c or {}).get("side") or "")
+                if not rec.get("xg_present"):
+                    why = "no xG pair"
+                elif side.strip().lower().startswith("under") or "_u" in mid:
+                    why = "Under leg"
+                elif not _is_num(odds) or not (lo - _ZERO_TOL <= float(odds) <= hi + _ZERO_TOL):
+                    why = f"odds outside {lo:.2f}-{hi:.2f}"
             elif k in THEMED_SLIPS:
                 # [§23.13 WS9-G] a themed slip draws only the markets the contract names for it
                 blk = (m.get("markets") or {}).get(mid)
@@ -1707,6 +1731,7 @@ def self_audit(m: dict) -> list:
     # 5. flags rule (groups of data sources when the engine wrote them, else families)
     grp_min = _pget(P, "evidence_groups.strong_min_groups", strong_min)
     grp_alt = _pget(P, "evidence_groups.strong_alt_min_groups", 2)
+    grp_sup = _pget(P, "gates.supported_min_green", sup_min)
     bad = []
     for r in picks:
         p = r["pick"]
@@ -1715,14 +1740,23 @@ def self_audit(m: dict) -> list:
             strong_ok = o <= strong_opp and (g >= grp_min or (g >= grp_alt and g == a))
         else:
             strong_ok = g >= strong_min and o <= strong_opp
-        support_ok = p.get("tier") == "SUPPORTED" and a >= sup_min and g == a and o == 0
+        # [2026-10-22 owner audit] The SUPPORTED test used to demand EVERY
+        # applicable group green (`g == a`), the 2026-10-11 family-level rule.
+        # The engine moved to evidence groups on 2026-10-15.2 (D2) where a
+        # neutral group is allowed: `supported_min_applicable` groups must rate
+        # the selection, `supported_min_green` of them must be green, 0 opposing
+        # (directive_select._flags_supported). AC Omonia v Benfica (2 green, 1
+        # neutral, 3 applicable) shipped SUPPORTED and this check called the
+        # board wrong. The audit now reads the same contract the engine reads.
+        support_ok = (p.get("tier") == "SUPPORTED" and a >= sup_min and o == 0
+                      and g >= grp_sup)
         if not (strong_ok or support_ok):
             bad.append(f"{name(r)} ({g} green, {o} opposing, {a} applicable)")
     if any(flag_counts(r["pick"])[3] for r in picks):
         add(
             "flags",
-            f"Each selection has {grp_min} green groups or more and none against, or {grp_alt} green groups when all groups that rate it agree.",
-            "A group is a set of data sources that share their data. A selection with only 2 groups that rate it needs both green.",
+            f"Each selection has {grp_min} green groups or more and none against, or {grp_sup} green groups at the supported tier.",
+            "A group is a set of data sources that share their data. A supported selection needs 2 groups that rate it, 2 of them green, and none against.",
             bad,
             f"{len(picks)} picks",
         )
@@ -1867,20 +1901,25 @@ def self_audit(m: dict) -> list:
         # the 2026-10-11.1 shape: NO_BET is the whole non-PICK population, so the not-analysed
         # rows sit outside `analysed` and must be added back to reach `events`
         whole = nob is not None and nob == n_all and n_all != n_an
+        # [2026-10-22 owner audit] The 2026-10-19.3 shape counts the three
+        # pre-analysis buckets separately (BETTING_CLOSED, INSUFFICIENT_DATA,
+        # DATA_ENTITY_MISMATCH) and `analysed` already excludes all three. The
+        # old check added INSUFFICIENT_DATA + DATA_ENTITY_MISMATCH to `analysed`
+        # AND left them out of `events`, so a correct census (116 = 87 + 16 + 12
+        # + 1) was reported as two failures. Both identities now match the
+        # engine's own partition, and DATA_ENTITY_MISMATCH joins the
+        # not-analysed set for the record-side count above.
+        extra = ins + dem
         if whole:
             if an != (strong or 0) + (sup or 0) + n_an:
                 bad.append(f"ANALYSED: records {n_pick} picks and {n_an} no bets, census {an}")
-            if ev != an + bc + ins + dem:
-                bad.append(f"EVENTS: analysed {an} + {bc} closed + {ins} without data, census {ev}")
         else:
-            # the current shape: analysed = STRONG + SUPPORTED + NO BET (+ the two rare outcomes)
-            if an != (strong or 0) + (sup or 0) + (nob or 0) + ins + dem:
+            if an != (strong or 0) + (sup or 0) + (nob or 0):
                 bad.append(
-                    f"ANALYSED: STRONG {strong} + SUPPORTED {sup} + NO BET {nob} + {ins} without data"
-                    f" + {dem} mismatch, census {an}"
+                    f"ANALYSED: STRONG {strong} + SUPPORTED {sup} + NO BET {nob}, census {an}"
                 )
-            if ev != an + bc:
-                bad.append(f"EVENTS: analysed {an} + {bc} closed, census {ev}")
+        if ev != an + bc + extra:
+            bad.append(f"EVENTS: analysed {an} + {bc} closed + {ins} without data + {dem} mismatch, census {ev}")
     add(
         "census",
         "The census counts equal the counts of the match records.",
@@ -2437,8 +2476,10 @@ def _badge(text) -> str:
     return f'<span class="badge">{esc(text)}</span>'
 
 
-#: NO BET reasons given before any analysis (kickoff gate, hard data minimums).
-_NOT_ANALYSED = ("BETTING_CLOSED", "INSUFFICIENT_DATA")
+#: NO BET reasons given before any analysis (kickoff gate, hard data minimums,
+#: an entity mismatch). [2026-10-22 owner audit] DATA_ENTITY_MISMATCH belongs
+#: here: the engine counts it as its own pre-analysis bucket, never as NO_BET.
+_NOT_ANALYSED = ("BETTING_CLOSED", "INSUFFICIENT_DATA", "DATA_ENTITY_MISMATCH")
 
 
 def _page_title(m: dict) -> str:
@@ -2476,47 +2517,83 @@ def xg_backed_fixtures(slate: dict) -> set:
 
 
 def render_xg_slip(m: dict) -> str:
-    """[2026-10-21 owner] The xG slip: the picks that sit on a fixture with xG
-    for both sides. Display only. It carries no booking code and no stake, so
-    the 4-code set is unchanged."""
-    keys = m.get("xg_backed") or set()
-    if not keys:
-        return ""
-    rows, seen, total = [], set(), 1.0
-    for r in m["picks"]:
-        p = r.get("pick") or {}
-        ev = m["by_event"].get(p.get("eventId")) or {}
-        k = _fx_key(ev.get("home"), ev.get("away"))
-        if k not in keys or k in seen:
-            continue
-        seen.add(k)
-        odds = p.get("odds")
-        if _is_num(odds):
-            total *= odds
-        rows.append(
-            f'<tr><td data-label="Match">{esc(ev.get("home"))} v {esc(ev.get("away"))}</td>'
-            f'<td data-label="Market">{esc(p.get("market") or p.get("label") or "")}</td>'
-            f'<td class="n" data-label="Odds">{_total(p.get("odds"))}</td>'
-            f'<td class="n" data-label="Model chance">{_chance(p.get("p_model"))}</td></tr>'
-        )
-    if not rows:
+    """[2026-10-21 owner] The xG slip: the engine's best bets from fixtures that
+    carry xG for both sides. Display only. It carries no booking code and no
+    stake, so the 4-code set is unchanged.
+
+    [2026-10-22 owner audit] Two defects fixed here. The table read the BOARD
+    picks (`p["market"]`, `p["p_model"]`), fields a method pick does not have, so
+    every row printed an empty market and "—" for the model chance. And it listed
+    the board's picks on xG fixtures rather than the slip the engine built, so the
+    page and the slip disagreed about what the slip holds. It now renders the
+    engine's `XG_BACKED` legs (already ranked by EV, no Unders, inside the odds
+    band) with the fields the leg actually carries.
+    """
+    legs = list(((m.get("slips") or {}).get("XG_BACKED")) or [])
+    if not legs:
         return (
             '<section class="panel" id="xg-slip"><h2>xG slip</h2>'
-            "<p>No pick today sits on a match with xG data for both teams. "
-            "This slip is empty, and no code is booked.</p></section>"
+            "<p>This slip has no selection today. No match with xG data for both teams holds a "
+            "selection. The card gives an empty slip no code.</p></section>"
         )
+    rows, total = [], 1.0
+    for leg in legs:
+        ev = m["by_event"].get(leg.get("eventId")) or {}
+        odds = leg.get("odds")
+        if _is_num(odds):
+            total *= float(odds)
+        book = (leg.get("book_as") or {}).get("selection_desc") or ""
+        market = market_label(leg.get("type_key"), True)
+        rows.append(
+            f'<tr><td data-label="Match">{esc(ev.get("home"))} v {esc(ev.get("away"))}</td>'
+            f'<td data-label="Selection">{esc(market)}{" · " + esc(book) if book else ""}</td>'
+            f'<td class="n" data-label="Odds">{_total(odds)}</td>'
+            f'<td class="n" data-label="Our chance">{_chance(leg.get("p_sel") or leg.get("p"))}</td></tr>'
+        )
+    lo = _pget(m["P"], "slips.xg_backed.odds_min", 1.5)
+    hi = _pget(m["P"], "slips.xg_backed.odds_max", 6.0)
     return (
         '<section class="panel" id="xg-slip"><h2>xG slip</h2>'
-        '<p data-ste="prose">This slip holds the picks that sit on a match with xG data for both teams. '
-        "It is a view only. It has no code and no stake. "
-        "It is not part of the 4 codes above.</p>"
+        '<p data-ste="prose">The engine selects these from matches where both teams '
+        "carry expected goals (xG) data. The engine ranks each leg by expected value, not by price. "
+        f"A leg can enter only if it is not an Under and its price is from {lo:.2f} to {hi:.2f}. "
+        "This slip is a view only. It changes no code and carries no stake, and it is not 1 of "
+        "the 4 codes above.</p>"
         f'<div class="tblwrap"><table class="stack" id="xg-slip-table"><thead><tr>'
-        '<th>Match</th><th>Market</th><th class="n">Odds</th>'
-        f'<th class="n">Model chance</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
+        '<th>Match</th><th>Selection</th><th class="n">Odds</th>'
+        f'<th class="n">Our chance</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
         f'<p class="mut cell" data-ste="data">{len(rows)} pick{"s" if len(rows) != 1 else ""} · '
         f'total odds {_total(total)}</p>'
         "</section>"
     )
+
+
+def _empty_slip_text(m: dict, key: str) -> str:
+    """Why a slip has no leg — named from the data, never a flat "no legs".
+
+    [2026-10-22 owner audit] The Specials row said "no qualifying legs today",
+    which reads as "no such market existed". It was false: the engine priced 97
+    specials legs on the 2026-10-22 slate and refused all 97 on evidence (a
+    count market carries 2 groups, so a specials leg needs both green; none
+    had). An empty slip must say what was priced and what refused it.
+    """
+    if key != "SPECIALS":
+        return "no qualifying legs today"
+    pref = ("cor_t_u", "cor_h_u", "cor_a_u", "cor_hcp", "cor_1x2", "cor_1h",
+            "cards_", "offsides_", "fouls_", "shots_", "sot_", "points_")
+    priced = two_green = 0
+    for rec in m.get("records") or []:
+        for c in rec.get("candidates") or []:
+            if not isinstance(c, dict):
+                continue
+            if str(c.get("market_id") or "").startswith(pref):
+                priced += 1
+                if len(c.get("green_groups") or []) >= 2:
+                    two_green += 1
+    if not priced:
+        return "the engine priced no specials leg today"
+    return (f"the engine priced {priced} specials legs and {two_green} held 2 green groups, "
+            f"so no leg passed the slip rule")
 
 
 def render_book_now(m: dict) -> str:
@@ -2528,7 +2605,7 @@ def render_book_now(m: dict) -> str:
         if not s["legs"]:
             # §23.13 (WS9-G): a themed slip that waits on a promotion shows its evidence bar
             prom = slip_promotion(m, k) if not s["code"] else None
-            what = awaiting_promotion_text(prom) if prom is not None else "no qualifying legs today"
+            what = awaiting_promotion_text(prom) if prom is not None else _empty_slip_text(m, k)
             empty.append(f"{esc(s['label'])}: {esc(what)}")
             continue
         ids = set((m["codes"].get(k) or {}).get("event_ids") or [])
@@ -3206,14 +3283,21 @@ def opus_verdict(m: dict, event_id, type_key, *rows) -> dict | None:
 #: the engine, not an explanation for the reader ("KEEP — STAT_CONTRADICTION"
 #: read as two verdicts at once, so the owner could not tell whether the pick
 #: had been kept or quietly downgraded).
+#:
+#: [2026-10-22 owner audit] Every phrase below is about what the ANALYST read,
+#: never about what the data says. "the stats point the other way" asserted a
+#: fact the chip could not show; on a card of 30 legs it read as engine
+#: commentary against the very numbers printed beside it. A verdict also has to
+#: cite evidence before this clause is printed at all (see `opus_chip`): a
+#: caution with no citable key is a hunch, and a hunch does not get a sentence.
 OPUS_REASON_PLAIN = {
-    "STAT_CONTRADICTION": "the stats point the other way",
-    "DRAW_HEAVY_PROFILE": "both teams' profiles point to a draw",
-    "MOTIVATION": "one side has much more to play for",
-    "NEWS_CONTEXT": "team news changes the picture",
-    "DATA_SANITY": "the input data looks unreliable",
-    "THIN_SAMPLE": "too few matches to trust this price",
-    "GAME_STATE": "a strong favourite may sit back and kill this market",
+    "STAT_CONTRADICTION": "the analyst read the stats against it",
+    "DRAW_HEAVY_PROFILE": "the analyst read a draw-heavy profile",
+    "MOTIVATION": "the analyst read a motivation edge",
+    "NEWS_CONTEXT": "the analyst read team news against it",
+    "DATA_SANITY": "the analyst distrusted the input data",
+    "THIN_SAMPLE": "the analyst found too few matches",
+    "GAME_STATE": "the analyst expects a strong favourite to sit back",
 }
 
 
@@ -3250,7 +3334,10 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
     kind = {"KEEP": "good", "DOWNGRADE": "warn", "VETO": "bad", "SWITCH": "warn"}[action]
     verb = {"KEEP": "kept this pick", "DOWNGRADE": "halved the stake",
             "VETO": "removed this pick", "SWITCH": "moved this pick"}[action]
-    reason = _reason_plain(v.get("reason"))
+    # [2026-10-22 owner audit] No evidence, no claim: a DOWNGRADE that cites
+    # nothing prints only what happened to the stake.
+    cited = v.get("evidence") if isinstance(v.get("evidence"), list) else []
+    reason = _reason_plain(v.get("reason")) if cited else ""
     text = f"Opus {verb}" + (f" — {reason}" if reason else "")
     if action == "SWITCH" and v.get("to"):
         text += f" (now: {v['to']})"
@@ -3869,6 +3956,23 @@ def render_card(m: dict, rec: dict) -> str:
     slips = _slips_of(rec)
     v = m["verdicts"].get(rec.get("eventId"))
     vchip = _chip("Verifier " + str(v.get("verdict")), "good" if v.get("verdict") == "PASS" else "bad", data=True) if v else ""
+    # [2026-10-22 audit R3, owner-approved] A pick the verifier could not model
+    # is not "safe", it is UNCHECKED — say so on the card, in the chip row,
+    # where the owner reads the pick. The full verifier rows for SOT and
+    # corners-under are the modelling half of R3; this chip is the honest half
+    # and it ships first, as the recommendation itself specified.
+    nchip = (_chip("No second check", "warn", data=True)
+             if v and str(v.get("verdict")) != "PASS"
+             and str(v.get("verdict")) != "PASS_WITH_NOTES" else "")
+    # [R1] the claim the unfitted-phi gate withdrew, kept visible instead of
+    # silently rewritten.
+    capchip = (_chip(f"edge {pts(p.get('edge_capped_from'))} to {pts(p.get('edge'))}, no fit",
+                     "warn", data=True) if _is_num(p.get("edge_capped_from")) else "")
+    # [R2] the goal-model gap on the pick itself, not only in the panel.
+    _gg = p.get("goalGap") or rec.get("goalGap") or {}
+    ggchip = (_chip(f"our {num(_gg.get('directive'))} goals, xG {num(_gg.get('xg'))}",
+                    "warn" if abs(float(_gg.get("xg_diff") or 0)) >= 0.5 else "", data=True)
+              if _is_num(_gg.get("directive")) and _is_num(_gg.get("xg")) else "")
     book = p.get("book_as") or {}
     book_txt = f'{book.get("market_name", "")} | {book.get("specifier") or "no line"} | {book.get("selection_desc", "")}'
     dq = rec.get("dq") or {}
@@ -3927,6 +4031,8 @@ def render_card(m: dict, rec: dict) -> str:
         f'<summary><b>#{esc(pos)}</b> {_fx(rec)} {_tier_chip(p.get("tier"))}'
         f'<span class="cell">{esc(market_label(p.get("type_key"), m.get("seven", False)))} @ {num(p.get("odds"))}</span>'
         f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}'
+        f'{nchip}{capchip}{ggchip}'
+
         f'{"" if m.get("seven") else banker_chip(p, rec, P)}{_neg_badge(p, _pget(P, "gates.ev_min", 0.0))}'
         f'{opus_chip(m, rec.get("eventId"), p.get("type_key"), p)}{vchip}</summary>'
     )
@@ -4451,11 +4557,23 @@ def render_verifier(m: dict) -> str:
         )
     s = v.get("summary") or {}
     ok = bool(v.get("all_checks_pass"))
-    banner = (
-        '<div class="banner good"><p>All checks pass. The second engine agrees with each selection.</p></div>'
-        if ok
-        else '<div class="banner bad"><p>Not all checks pass. Read the warnings below.</p></div>'
-    )
+    # [2026-10-22 owner audit] The banner must name the reason it is red, or it
+    # contradicts its own KPI row: on the 2026-10-22 rebuild 37 of 37 selections
+    # passed, nothing was dropped, and the only failing check was the release
+    # level RANK_ORDER line — yet the page said "Not all checks pass. Read the
+    # warnings below." while every verdict chip beside it read PASS.
+    n_bad = sum(1 for p in (v.get("picks") or [])
+                if isinstance(p, dict) and p.get("verdict") in ("DROP", "FAIL"))
+    dropped = int(s.get("DROP") or 0) + int(s.get("FAIL") or 0) + n_bad
+    if ok:
+        banner = ('<div class="banner good"><p>All checks pass. The second engine agrees with each selection.</p></div>')
+    elif dropped:
+        banner = '<div class="banner bad"><p>Not all checks pass. Read the warnings below.</p></div>'
+    else:
+        banner = (
+            '<div class="banner warn"><p>Not all checks pass. Each selection passed its own safety checks. '
+            "1 rule for the whole board did not pass. Read it under warnings.</p></div>"
+        )
     kp = "".join(
         _kpi(s.get(k, 0), lbl)
         for k, lbl in (
@@ -4473,9 +4591,28 @@ def render_verifier(m: dict) -> str:
         if alerts
         else "<p>There are no warnings.</p>"
     )
+    # [2026-10-22 owner audit] Labelled differences: the two engines agree on the
+    # fixtures and disagree about which eligible market is best, or the same legs
+    # in another order. Printed, and never counted as a failure.
+    notes = v.get("notes") or []
+    nt = (
+        f"<h3>Notes</h3><p>We labelled each of these differences, and the board keeps its selection. "
+        "The second engine gave a different answer that the rules allow.</p>"
+        '<div class="tblwrap"><table><thead><tr><th>Note</th></tr></thead><tbody>'
+        + "".join(f"<tr><td>{esc(a)}</td></tr>" for a in notes)
+        + "</tbody></table></div>"
+        if notes
+        else ""
+    )
     rows = []
+    # [2026-10-22 owner audit] A verifier row for a row this page HID would name a market the
+    # contract does not allow, and it would carry a PASS chip beside a selection the reader
+    # cannot find anywhere else. The table keeps the page's own rows; the self-audit names
+    # each hidden row, its market and the reason. On a clean board the hidden set is empty,
+    # so nothing changes.
+    hidden = {(h.get("event_id"), h.get("type_key")) for h in (m.get("hidden_not_allowed") or []) if isinstance(h, dict)}
     for p in v.get("picks") or []:
-        if not isinstance(p, dict):
+        if not isinstance(p, dict) or (p.get("eventId"), p.get("market")) in hidden:
             continue
         rec = m["by_event"].get(p.get("eventId")) or {}
         rows.append(
@@ -4490,6 +4627,7 @@ def render_verifier(m: dict) -> str:
         + banner
         + f'<p class="mono cell">mode {esc(v.get("mode"))} · method {esc(v.get("METHOD_VERSION"))} · engine method {esc(v.get("engine_METHOD_VERSION"))}</p>'
         f'<div class="kpis">{kp}</div><h3>Warnings</h3>{al}'
+        + nt
         + (
             "<details><summary><b>Verdict for each selection</b></summary>"
             '<div class="tblwrap"><table><thead><tr><th>Match</th><th>Market</th><th>Verdict</th><th>Reasons</th></tr></thead><tbody>'
@@ -4578,6 +4716,101 @@ def render_shadow(m: dict) -> str:
     )
 
 
+def render_audit_fixes(m: dict) -> str:
+    """[2026-10-22 audit R1/R2/R4/R3] The four checks this board now applies,
+    stated on the board itself: what the phi gate withdrew, the goal-model gap
+    per fixture, the legs the diversity guard refused, and how much of the
+    stake has no second check. A gate nobody can see is a gate nobody can
+    audit — this panel is the receipt.
+    """
+    P = m["P"]
+    cap_rows = []
+    for rec in m.get("picks") or []:
+        p = rec.get("pick") or {}
+        if _is_num(p.get("edge_capped_from")):
+            cap_rows.append(
+                f'<tr><td>{_fx(rec)}</td><td>{esc(market_label(p.get("type_key"), m.get("seven", False)))}</td>'
+                f'<td class="n">{pts(p.get("edge_capped_from"))}</td><td class="n">{pts(p.get("edge"))}</td>'
+                f'<td>{esc(str(p.get("stat") or ""))}</td></tr>')
+    cap_html = (
+        '<div class="tblwrap"><table class="stack"><thead><tr><th>Match</th><th>Market</th>'
+        '<th class=\"n\">Claimed edge</th><th class=\"n\">Counted edge</th><th>Market group</th></tr></thead><tbody>'
+        + "".join(cap_rows) + "</tbody></table></div>" if cap_rows else
+        "<p>No count market was above the limit.</p>")
+    gap_rows = []
+    # [2026-10-22 owner audit] This panel read `m["raw"]`, a key build_model
+    # never sets, so the table was always empty and the page said "No xG total
+    # was available" on a slate where 87 of 116 records carry a goalGap with an
+    # xG total. It now reads the records — the only place the engine writes
+    # `goalGap` — and computes the gap itself when the engine did not stamp
+    # `xg_diff` (older method files predate that field).
+    for rec in m.get("records") or []:
+        g = (rec or {}).get("goalGap") or {}
+        if not _is_num(g.get("directive")):
+            continue
+        if not _is_num(g.get("xg")):
+            continue
+        diff = g.get("xg_diff")
+        if not _is_num(diff):
+            diff = float(g["xg"]) - float(g["directive"])
+        gap_rows.append(
+            f'<tr><td>{_fx(rec)}</td><td class="n">{num(g.get("directive"))}</td>'
+            f'<td class="n">{num(g.get("xg"))}</td>'
+            f'<td class="n">{"%+.2f" % diff}</td></tr>')
+    gap_html = (
+        '<div class="tblwrap"><table class="stack"><thead><tr><th>Match</th>'
+        '<th class="n">Our total goals</th><th class="n">Expected goals total</th><th class="n">Gap</th></tr></thead><tbody>'
+        + "".join(gap_rows) + "</tbody></table></div>" if gap_rows else
+        "<p>No xG total was available for these matches.</p>")
+    div = []
+    div_html = ""
+    # R8: markets the contract cannot name never reach the board. Before this
+    # rule one such selection cost the whole card (the contract validates the
+    # slate as a unit), so the receipt names the count and the families.
+    un = m.get("unmapped_dropped") or {}
+    un_types = un.get("types") or {}
+    under = m.get("under_leg_banned") or {}
+    under_types = under.get("types") or {}
+    if under_types:
+        un_types = dict(un_types)
+        for t, n in under_types.items():
+            un_types[f"{t} (Under)"] = n
+    def _sel(n: int) -> str:
+        """'1 selection' / '2 selections' — the language gate rejects 'selection(s)'."""
+        return f"{n} selection" if n == 1 else f"{n} selections"
+
+    un_html = ("<ul>" + "".join(
+        f'<li>{esc(t)} — {esc(_sel(int(n)))}</li>' for t, n in un_types.items()) + "</ul>"
+        if un_types else "<p>Every selection carries a market name.</p>")
+    # R3: how much of the money on the board has no independent check.
+    money = [rec for rec in (m.get("picks") or []) if (rec.get("pick") or {}).get("tier")]
+    unchecked = [rec for rec in money
+                 if str(((m.get("verdicts") or {}).get(rec.get("eventId")) or {}).get("verdict") or "PASS") != "PASS"]
+    share = (100.0 * len(unchecked) / len(money)) if money else 0.0
+    return (
+        '<section class="panel" id="audit-fixes"><h2>Board rules</h2>'
+        '<p><b>Rule 1: a count market has no fitted spread.</b> The edge of that '
+        'market stops at 20 points. The board marks that selection as supported and '
+        'not strong. The table shows the claim and the counted edge.</p>'
+        + cap_html
+        + '<p><b>Rule 2: the board shows the goal gap.</b> The table gives 2 numbers '
+        'for each match. One number is our total goals. The other number comes from xG. '
+        'The board reports the gap and it does not change the model.</p>'
+        + gap_html
+        + f'<p><b>Rule 8: the board only shows markets with a name.</b> '
+        f'The board removed {_sel(int(un.get("count") or 0))} for this reason. '
+        f'The Under rule removed {int(under.get("count") or 0)} more. An Under '
+        'selection never goes on the board. A market without a name has '
+        'no label, no price band and no settlement rule. One such selection used '
+        'to stop the whole card.</p>'
+        + un_html
+        + f'<p><b>Rule 3: the board counts the selections with no check.</b> '
+        f'{len(unchecked)} of {len(money)} selections have no second check. The board '
+        'cannot price these markets a second time. Each card shows a warning.</p>'
+        "</section>"
+    )
+
+
 def render_page(m: dict) -> str:
     body = (
         render_header(m)
@@ -4592,6 +4825,7 @@ def render_page(m: dict) -> str:
         + render_pivots(m)
         + render_nobet(m)
         + render_audit(m)
+        + render_audit_fixes(m)
         + render_verifier(m)
         + render_glossary(m["P"], m.get("eleven", False), m.get("seven", False))
     )

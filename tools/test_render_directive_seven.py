@@ -95,8 +95,21 @@ def _corner_candidate(rec):
 def make_seven(m, with_stray=True):
     """Turn the five-slip fixture into a seven-slip method file (in place)."""
     picks = [r for r in m["records"] if r["status"] == "PICK"]
-    # one pick stays a market the seven slips do not allow: the report must hide it and the audit must say so
+    # One pick stays a market the seven slips do not allow: the report must hide it and the audit must
+    # say so. [2026-10-22 owner ruling] The fixture used to borrow `picks[-1]` as the stray, and that
+    # pick is an Asian Handicap rung -- a live contract market (`allowed_markets.ids` 81 rows,
+    # `ah_h_`/`ah_a_` prefixes). The stray is now the contract's own excluded family, half-time /
+    # full-time (`htft`, `tools/oracle_engine/test_method_params.py:449`), and it is set here so this
+    # fixture cannot drift with the real file again.
     stray = picks[-1] if with_stray else None
+    if stray is not None:
+        stray["pick"].update(
+            market_id="htft_home_home", type_key="Half Time / Full Time Home or Home",
+            contract_market_type="htft_home_home", market_name="Half Time / Full Time", specifier="",
+            selection_desc="Home / Home", pivot=None, ah=None,
+            book_as={"market_name": "Half Time / Full Time", "specifier": "", "selection_desc": "Home / Home",
+                     "odds": stray["pick"].get("odds")},
+        )
     body = picks[:-1] if with_stray else picks
     for i, rec in enumerate(body):
         mid = ROTATION[i % len(ROTATION)]
@@ -175,8 +188,8 @@ def make_seven(m, with_stray=True):
     m["analyst"] = {
         "status": "partial", "reviewed": 2,
         "verdicts": {
-            f"{picks[1]['eventId']}|{picks[1]['pick']['type_key']}": {"action": "DOWNGRADE", "reason": "the home side keeps blanking"},
-            f"{picks[2]['eventId']}|{picks[2]['pick']['type_key']}": {"action": "KEEP", "reason": "both attacks are live"},
+            f"{picks[1]['eventId']}|{picks[1]['pick']['type_key']}": {"action": "DOWNGRADE", "reason": "the home side keeps blanking", "evidence": ["stats.recent5.gf_home"]},
+            f"{picks[2]['eventId']}|{picks[2]['pick']['type_key']}": {"action": "KEEP", "reason": "both attacks are live", "evidence": ["stats.recent5.ga_away"]},
         },
     }
     m["_stray"] = stray["eventId"] if stray is not None else None
@@ -316,14 +329,27 @@ def test_no_old_slip_names_and_no_odds_band_text(clean):
 
 
 def test_the_restricted_and_pivot_section_is_hidden(clean):
+    """The pivots section is gone, and with it the prose that sent a pick "to Asian Handicap".
+
+    [2026-10-22 owner ruling] Asian Handicap is a live contract market -- `allowed_markets.ids`
+    carries the 81 static rows and `ah_h_`/`ah_a_` admit every ladder rung -- so the page may
+    NAME it, as a pick label and as a row of the market-type table. What must not come back is
+    the restricted-market section itself, the pivot table and the odds profile.
+    """
     html, text = clean["html"], clean["text"]
     assert 'id="pivots"' not in html and 'href="#pivots"' not in html
     assert "Restricted markets and pivots" not in text and "moved to Asian Handicap" not in text
-    assert "Asian Handicap" not in text and "Restricted" not in text
+    assert "Restricted" not in text
     assert rd.render_pivots(clean["model"]) == ""
     assert rd.render_odds_profile(clean["model"]) == ""
     # the RESTRICTED_NO_PIVOT tile is gone from the no-selection counts
     assert "No Asian Handicap line took its place" not in text
+    # and the removed section's own wording is gone with it
+    assert "Asian Handicap lines" not in text and "Restricted market" not in text
+    # what remains of the words "Asian Handicap" are the market's own labels, never prose about it:
+    # every occurrence is followed by Home/Away and a rung, and the bare word appears nowhere else
+    shaped = len(re.findall(r"Asian Handicap (?:Home|Away) \([-+]?[0-9.]+\)", text))
+    assert shaped > 0 and text.count("Asian Handicap") == shaped
 
 
 def test_only_allowed_markets_are_shown_and_the_audit_names_the_hidden_row(board):
@@ -338,7 +364,20 @@ def test_only_allowed_markets_are_shown_and_the_audit_names_the_hidden_row(board
     # [2026-10-21] Double Chance and Draw No Bet went live with the 98-market contract, so
     # their picks render; the hidden row is the stray's own market, not a family-wide ban.
     assert "Double Chance" in board["text"] and "Draw No Bet" in board["text"]
-    assert "Asian Handicap" not in board["text"].replace("Asian Handicap Away (+1.5)", "")  # only the audit names the hidden row
+    # [2026-10-22 owner ruling] Asian Handicap is a live contract market and renders as a pick
+    # label and as a market-type row, so it is no longer the hidden row. The hidden row is the
+    # contract's excluded half-time / full-time family, and only the self-audit names it.
+    assert "Half Time / Full Time Home or Home" in audit["allowed_markets"]["detail"]
+    assert audit["allowed_markets"]["detail"].count("htft_home_home") == 2   # the pick and its leg
+    panel = re.search(r'<section class="panel" id="audit">.*?</section>', board["html"], re.S)
+    assert panel and "htft_home_home" in panel.group(0)
+    page_elsewhere = board["html"].replace(panel.group(0), "")
+    assert "htft_home_home" not in page_elsewhere
+    assert "Half Time / Full Time" not in rd.visible_text(page_elsewhere)
+    # ...and neither does the verifier table: a verdict row for the hidden market would name it
+    # and show a PASS chip beside a selection the reader cannot find on the page
+    table = re.search(r'<details><summary><b>Verdict for each selection</b></summary>.*?</details>', board["html"], re.S)
+    assert table and "Half Time / Full Time" not in _text(table.group(0))
 
 
 def test_the_self_audit_has_the_seven_slip_items_and_no_odds_or_type_cap_item(clean):
@@ -371,18 +410,29 @@ def test_the_opus_badge_shows_on_the_leg_the_summary_row_and_the_card(board):
 
 
 def test_an_engine_reason_code_never_reaches_the_card():
-    """[2026-10-21 owner ruling] "KEEP — STAT_CONTRADICTION" is two verdicts at once."""
+    """[2026-10-21 owner ruling] "KEEP — STAT_CONTRADICTION" is two verdicts at once.
+
+    [2026-10-22 owner audit] The phrase is now attributed to the analyst and only
+    printed when the verdict cites evidence: "the stats point the other way"
+    asserted a fact the chip could not show, next to numbers that often said the
+    opposite. A caution with no citable key prints only what happened.
+    """
     model, _m = _model()
-    code = rd.opus_chip(model, "e1", "t", {"analyst": {"action": "DOWNGRADE", "reason": "STAT_CONTRADICTION"}})
-    assert "the stats point the other way" in code
+    code = rd.opus_chip(model, "e1", "t", {"analyst": {"action": "DOWNGRADE", "reason": "STAT_CONTRADICTION",
+                                                       "evidence": ["stats.h2h.draws"]}})
+    assert "the analyst read the stats against it" in code
     assert "STAT_CONTRADICTION" not in code
-    unknown = rd.opus_chip(model, "e1", "t", {"analyst": {"action": "KEEP", "reason": "STAT_CONTRADICTION_2027"}})
+    bare = rd.opus_chip(model, "e1", "t", {"analyst": {"action": "DOWNGRADE", "reason": "STAT_CONTRADICTION"}})
+    assert bare == '<span class="chip warn badge">Opus halved the stake</span>'
+    unknown = rd.opus_chip(model, "e1", "t", {"analyst": {"action": "KEEP", "reason": "STAT_CONTRADICTION_2027",
+                                                          "evidence": ["stats.h2h.draws"]}})
     assert "STAT_CONTRADICTION_2027" not in unknown
 
 
 def test_the_opus_verdict_is_read_from_the_leg_when_the_map_has_none():
     model, m = _model(mutate=lambda x: x.update(analyst={"status": "on", "reviewed": 1, "verdicts": {}}))
-    assert rd.opus_chip(model, "e1", "t", {"analyst": {"action": "VETO", "reason": "dead rubber"}}) .count("Opus removed this pick — dead rubber") == 1
+    leg = {"analyst": {"action": "VETO", "reason": "dead rubber", "evidence": ["stats.table.position"]}}
+    assert rd.opus_chip(model, "e1", "t", leg).count("Opus removed this pick — dead rubber") == 1
     assert rd.opus_chip(model, "e1", "t", {"analyst": {}}) == ""
     assert "Opus 5.5 review: reviewed 1 of" in _text(rd.render_codes(model))
 
@@ -732,7 +782,8 @@ def test_h4_no_opus_claim_and_no_opus_column_when_nothing_was_reviewed():
     # a review that read legs keeps the sentence and the column
     model, _ = _model()
     html = rd.render_page(model)
-    assert "The Opus review did not lower it." in _text(html) and "<th>Opus review</th>" in html
+    _t = _text(html)
+    assert "The Opus review read" in _t and "and lowered none." in _t and "<th>Opus review</th>" in html
 
 
 def test_h5_the_slips_params_block_drives_the_notes_and_the_old_key_still_works():
@@ -848,7 +899,11 @@ def test_h9_the_booking_codes_are_the_first_thing_under_the_title(board):
         if s["legs"]:
             assert s["label"] in st
         else:
+            # [2026-10-22 owner audit] An empty Specials row now names what was
+            # priced and what refused it; "no qualifying legs today" read as "no
+            # such market existed" while the engine had priced 97 legs.
             assert (f"{s['label']}: no qualifying legs today" in st
+                    or f"{s['label']}: the engine priced" in st
                     or f"{s['label']}: awaiting promotion:" in st)
     line = re.search(r'<div class="book-line cell" data-bookslip="ELITE_BANKERS">.*?</div>', strip, re.S).group(0)
     t = _text(line)
@@ -1090,4 +1145,6 @@ def test_book_now_strip_shows_awaiting_promotion_for_a_shadow_themed_slip():
     assert "Specials: awaiting promotion: 3/150 settled" in t
     assert "Top 39: no qualifying legs today" in t        # not a themed slip: unchanged
     m["markets"]["cards"]["status"] = "live"               # every member promoted: back to the plain text
-    assert "Specials: no qualifying legs today" in _text(rd.render_book_now(m))
+    # [2026-10-22 owner audit] With no specials candidate in the model the row
+    # says what was priced (nothing) instead of implying the market is missing.
+    assert "Specials: the engine priced no specials leg today" in _text(rd.render_book_now(m))
