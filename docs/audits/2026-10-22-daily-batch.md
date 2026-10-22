@@ -53,8 +53,11 @@ Why it matters: selection quality is bounded by what was scraped. A
 starts after midnight can only see the tail of the previous day's card.
 
 Decision taken (owner D1, 2026-10-22): the main chain moves to 06:00 WAT
-plus a 21:30 early card. WP-8a implements it. The evidence it works is the
-post-CP-1 re-acquisition in section 5.
+plus a 21:30 early card. WP-8a implements it, and the re-acquisition
+measured in section 5b is the evidence it works: the same day, the same
+scraper, **113 events of 132** at 09:38Z against 16 at 00:05. The clock
+was the defect; the scraper was never broken.
+
 
 ### A2 - The count models claim edges that cannot be real, and they are the families that win the ranking
 
@@ -218,6 +221,13 @@ a captcha). The defect is that a blocked enrichment is not surfaced
 anywhere the owner sees - the chain printed one `PARTIAL` line and
 carried on.
 
+That reading is confirmed by the 09:5x re-run in section 5b: the same
+`fetch_injuries_aimode.py` and `fetch_referee_aimode.py` printed `ok`.
+The gap was transient, not structural - which makes it worse, not better,
+because a transient failure that prints one `PARTIAL` line and exits 0 is
+indistinguishable from a clean run.
+
+
 
 ## 3. What CP-1 changed today
 
@@ -234,6 +244,33 @@ Gates run for CP-1: pytest `tools/` selection **355 passed, 1 skipped**;
 vitest **engine 2072 / runtime 1593 / worker 282 / notify 127 / booking
 201 / bot 49 / web 25 / cli 14**, all passing; worker `tsc --noEmit`
 clean.
+
+### 3b - WP-2's fix, measured against the codes that shipped
+
+The delivered artifact held two codes, and both were short:
+
+| slip | the method's own legs | the delivered code |
+|---|---|---|
+| `TOP39` | 5 legs, product **36.972743** | 4 legs @ **20.771204** |
+| `CORNERS_OVER` | 3 legs, product **2.174976** | 1 leg @ **1.18** |
+
+The arithmetic names the missing legs exactly. `36.972743 / 20.771204 =
+1.78` - the leg that vanished from `TOP39` is Santa Fe Corners Under 9.5
+@1.78. In `CORNERS_OVER` two of the three legs vanished, leaving only the
+first, `Away Team Total Corners Over 1.5 @1.18`.
+
+So the pre-fix verifier did not merely "flag" those legs, it removed them
+from the coupon after the board had ranked them. WP-2 inverts that: the
+verifier raises a finding and the leg stays, which is why
+`engine_universe.dropped_candidates` now reads 0 while the two
+`SAFETY_ONLY` picks in A5 are still on the card, labelled.
+
+`packages/runtime/test/directiveBookingCodes.test.ts` pins the new
+behaviour (`legCount === slipIds(...).length`), 23 tests passing. The live
+coupons were **not** re-booked: minting a second set of codes on the
+operator's site for a card already delivered is an action for the owner to
+choose, not one this audit takes on its own.
+
 
 ## 4. Recommendations for owner decision
 
@@ -351,8 +388,51 @@ Recorded at the moment of this audit:
   verifier `dropped_candidates: 0`.
 - Services: restarted under `scripts/supervise.mjs` at 10:06 WAT; bot
   heartbeat refreshed from 09:07Z (stale 60 min) to 10:09Z.
-- Live run: gated on the re-acquisition event count and the post-CP-1
-  chain. Numbers appended below when it completes.
+- WP-5 staking re-run on the frozen method file: 5 singles, 5 full size,
+  0 reduced, **N5,000** in all, expected gain **N+708.26**.
+- `packages/runtime/test/directiveBookingCodes.test.ts`: 23/23 passing.
+
+### 5b - The real chain, run for the first time on this box
+
+`--run-daily-chain` at 10:26 WAT, done in **2018.1s** (33.6 min):
+
+```
+[stats-gapfill]   done in 227.1s (PARTIAL)
+[live-xg]         already refreshed today - skipping
+[acquire_daily]   fetch_injuries_aimode.py ok
+[acquire_daily]   fetch_referee_aimode.py ok
+[acquire_daily]   remerge_sidecar_gaps.py ok
+[acquire_daily]   lake write - fixtures:113 odds:2477 stats:2673
+acquired:113
+[scrape] WARN: SportyBet PARTIAL CARD: 113 events for 2026-10-22
+              vs API totalNum=132 (85.6% coverage)
+[unified-batch]   skip - already fresh for today
+[fixture-report]  skip - already delivered for 2026-10-22
+[daily-run]       chain done in 2018.1s
+```
+
+Three things this settles:
+
+1. **The acquisition gate passes.** 113 events acquired, lake written with
+   113 fixtures / 2,477 odds rows / 2,673 stat rows - against `>100`
+   required, and against the 16 events the 00:05 run scraped for the same
+   day. A1 was a clock problem, and it is now measured rather than argued:
+   8 events at 00:44, 139 at 06:0x, **113 at 09:38**, 16 at 00:05.
+2. **The enrichment gap in A11 was transient, and invisible.** The same
+   injuries and referee fetchers that failed the captcha at 00:05 printed
+   `ok` at 09:5x. Nothing in the log distinguishes a permanent gap from a
+   temporary one - which is A7 and R6, not a second finding.
+3. **The day was already spent.** `unified-batch` and `fixture-report`
+   both no-opped: the 00:05 run had already analysed and delivered
+   2026-10-22. That is the single-run-per-day guard doing its job, and it
+   means the 113-event board cannot be seen until the next 06:00 chain -
+   which is exactly what WP-8a's clock change is for.
+
+The frozen board analysed in sections 1-4 is therefore the 16-event card,
+not the 113-event one. Its findings stand on their own (they are about how
+the model chooses when it has candidates), but the reader should know that
+tomorrow's card will have seven times the fixture pool behind it.
+
 
 
 

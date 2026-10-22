@@ -6885,10 +6885,19 @@ was touched by two agents; the only file carrying two packages is
 The plan's `H1N7D0` line (1 → 3 legs) is the **CORNERS_OVER booking
 code**: the delivered artifact `.tmp/booking_2026-10-22.json` booked it
 with `legCount: 1, totalOdds: 1.18` while the CP-1 method file puts 3
-legs in `slips.CORNERS_OVER`. The rebuilt booking must show 3 legs. (The
-same code string also appears as a fixture in
-`tools/oracle_verify/checks*.py`, which is why it looked like test data —
-it is both.)
+legs in `slips.CORNERS_OVER` (product **2.174976**). (The same code string
+also appears as a fixture in `tools/oracle_verify/checks*.py`, which is
+why it looked like test data - it is both.)
+
+Both delivered codes were short, and the arithmetic names the missing
+legs: `TOP39` shipped 4 legs @20.771204 against a 5-leg slip worth
+36.972743 (36.972743 / 20.771204 = 1.78, i.e. Santa Fe Corners Under 9.5),
+and `CORNERS_OVER` shipped 1 leg of 3. That is what WP-2 changes - the
+verifier now reports the leg instead of deleting it. Pinned by
+`packages/runtime/test/directiveBookingCodes.test.ts` (23 passing). The
+live coupons were not re-booked; minting a second set for a card already
+delivered is the owner's call.
+
 
 **Gates run**
 
@@ -6909,7 +6918,38 @@ it is both.)
   `1d38ca5e407370bc`, `audit.py` `7a4a8933dbc1331c` — and the changelog
   entry was written in the same commit, as the gate intends.
 - The 2026-10-22 batch audit (`docs/audits/2026-10-22-daily-batch.md`)
-  records ten findings from the delivered board; the three that matter
+  records eleven findings from the delivered board; the three that matter
   most are the 16-event acquisition, count-family edges up to +84pp from
   an unfitted `phi`, and 2 of 5 picks that the verifier cannot model.
+
+**The real chain, run end to end (2026-10-22, first time on this box)**
+
+`--run-daily-chain` at 10:26 WAT, **2018.1s** (33.6 min):
+
+| step | result |
+|---|---|
+| stats gap-fill | done in 227.1s (PARTIAL) |
+| live-xG | already refreshed today — skipped |
+| `fetch_injuries_aimode.py` | **ok** (the 00:05 run failed this captcha) |
+| `fetch_referee_aimode.py` | **ok** |
+| `remerge_sidecar_gaps.py` | **ok** |
+| lake write | **fixtures:113 odds:2477 stats:2673** |
+| `acquired:` | **113** — the `>100` acceptance gate **passes** |
+| scrape coverage | 113 of `totalNum=132` (85.6%) |
+| unified-batch | skip — already fresh for today |
+| fixture-report | skip — already delivered for 2026-10-22 |
+
+Two facts settle the open questions. **A1 was a clock, not a scraper**:
+the same day, same scraper, 16 events at 00:05 and 113 at 09:38Z — which
+is WP-8a's premise, measured. **A11 was transient, not structural**: the
+aimode injuries and referee fetchers that exited `rc=3` on a captcha at
+00:05 printed `ok` at 09:5x, and nothing in the log tells the two states
+apart — that is A7/R6, not a separate finding.
+
+The 113-event board itself is not visible today: `unified-batch` and
+`fixture-report` both no-opped because the 00:05 run had already analysed
+and delivered 2026-10-22 (the single-run-per-day guard, working as
+designed). The next 06:00 chain is the first one that will build a board
+from the full card.
+
 
