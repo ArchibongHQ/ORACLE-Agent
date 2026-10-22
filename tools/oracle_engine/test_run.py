@@ -254,10 +254,22 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
     money = [r for r in _board(off) if r["track"] != "supported"]
     if not money:
         pytest.skip("golden board carries no money row to veto")
-    target = money[0]["pickId"]
-    eid = target.split("|")[0]
-    mrec = json.loads((golden_run[2] / f"method_{DATE}.json").read_text(encoding="utf-8"))["records"]
-    tkey = next(r["pick"]["type_key"] for r in mrec if r["eventId"] == eid)
+    meth = json.loads((golden_run[2] / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    mrec = meth["records"]
+    # [2026-10-22 audit R8/R9] A veto can only remove a leg the analyst actually
+    # reviewed, and the id it reviews is the SLIP leg's `type_key` — which is not
+    # always the spelling on the record's pick. This test used to take the board's
+    # first money row and assume that; once the boundary guards changed which
+    # candidate wins a fixture, the first row's spelling never reached the review
+    # and the veto had nothing to act on. The target is now the first reviewed
+    # leg that has a money row, keyed exactly as the review keys it.
+    board_by_eid = {r["pickId"].split("|")[0]: r for r in money}
+    reviewed = [(e, t) for (e, t) in analyst.shortlist_method_legs({"slips": meth["slips"]})
+                if e in board_by_eid]
+    if not reviewed:
+        pytest.skip("no reviewed money leg on the golden board")
+    eid, tkey = reviewed[0]
+    target = board_by_eid[eid]["pickId"]
     leg = f"{eid}|{tkey}"
 
     def call_fn(prompt: str, timeout_s: float) -> str:

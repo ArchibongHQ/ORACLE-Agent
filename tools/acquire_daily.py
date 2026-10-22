@@ -35,6 +35,11 @@ import daily_store as ds
 import scrape_fixtures as sf
 from lib.artifact_health import check_all, format_health_line
 
+try:  # `python tools/acquire_daily.py` (sys.path[0] = tools/)
+    from oracle_engine import recommendations as RC
+except ImportError:  # `python -m tools.acquire_daily` / pytest from the repo root
+    from tools.oracle_engine import recommendations as RC
+
 
 def _maybe_fetch_injuries(quiet: bool = False) -> None:
     """PR-8: refresh per-team season injury features (fetch_injuries.py) when
@@ -606,9 +611,37 @@ def events_to_lake_rows(events: list[dict], date_str: str, scraped_at: str) -> d
     return {"fixtures": fixtures, "odds": odds, "stats": stats}
 
 
+def normalise_event_ids(events: list[dict], quiet: bool = False) -> list[dict]:
+    """[2026-10-22 audit R7] Repair or reject non-``sr:match:<digits>`` ids here,
+    at the scrape boundary, so a placeholder id can never reach the engine,
+    the settlement ledger or the learning loop.
+
+    The 2026-10-22 card carried ``sр:match:111111114530623`` (a Cyrillic "р"):
+    an id that can never settle and therefore can never teach anything. Ids
+    that cannot be repaired are dropped and COUNTED — the count is the alarm,
+    because a scraper inventing ids must be visible, not silent.
+    """
+    kept: list[dict] = []
+    repaired = rejected = 0
+    for ev in events:
+        eid, note = RC.normalise_event_id(ev.get("eventId"))
+        if note == "rejected":
+            rejected += 1
+            continue
+        if note == "repaired":
+            repaired += 1
+            ev = {**ev, "eventId": eid}
+        kept.append(ev)
+    if not quiet and (repaired or rejected):
+        print(f"[acquire_daily] event-id boundary — repaired:{repaired} rejected:{rejected} "
+              f"(kept:{len(kept)}/{len(events)})", flush=True)
+    return kept
+
+
 def acquire(date_str: str, quiet: bool = False, no_playwright: bool = False) -> int:
     """Run acquisition + lake write. Returns the count of fixtures acquired."""
     _merged_cache, events = sf.run_acquisition(date_str, quiet=quiet, no_playwright=no_playwright)
+    events = normalise_event_ids(events, quiet=quiet)
     scraped_at = ds.utc_now_stamp()
     rows = events_to_lake_rows(events, date_str, scraped_at)
     ds.write_table("fixtures", date_str, rows["fixtures"])

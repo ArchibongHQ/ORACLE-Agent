@@ -197,7 +197,38 @@ def test_specials_need_n5_both_sides():
             "fouls_ou_o215", "shots_ou_o225", "sot_ou_o85"} <= ids5
 
 
-def test_first_half_handicap_and_1x2_generate():
+def test_specials_sample_reads_the_block_the_records_actually_carry():
+    """[2026-10-22 owner audit] The slip printed "no qualifying legs today".
+
+    `directive_slips.qualifies("SPECIALS", ...)` read `rec["stats"]["specialsRecent"]`,
+    a key no method record has ever carried (0 of 116 on the 2026-10-22 slate), so
+    every specials candidate failed a bar it could not reach while 97 live specials
+    candidates sat in the pool. The sample the records DO carry is the count
+    block's recent window.
+    """
+    rec = {"corners": {"groups": {"Recent5": {"n_home": 5.0, "n_away": 5.0}}}}
+    assert DS.specials_sample(rec) == {"home": 5.0, "away": 5.0, "source": "corners.Recent5"}
+    assert DS.specials_sample({"corners": {"groups": {"Recent5": {"n_home": 4.0, "n_away": 5.0}}}})["home"] == 4.0
+    legacy = {"stats": {"specialsRecent": {"home": {"n": 7}, "away": {"n": 6}}}}
+    assert DS.specials_sample(legacy) == {"home": 7.0, "away": 6.0, "source": "stats.specialsRecent"}
+    assert DS.specials_sample({}) == {}
+    assert DS.specials_sample({"corners": {"groups": {}}}) == {}
+
+
+def test_specials_leg_needs_the_sample_and_a_member_market():
+    """A live member market with the sample on both sides qualifies; 4 matches does not."""
+    rec = {"eventId": "e1", "corners": {"groups": {"Recent5": {"n_home": 5.0, "n_away": 5.0}}}}
+    c = {"market_id": "cards_ou_o25", "cat": "Cards", "side": "Over 2.5",
+         "type_key": "Cards Over 2.5", "cap_type": "Cards|total=2.5", "odds": 1.9,
+         "fair": 0.5, "p": 0.58, "edge": 0.08, "floor_ok": True, "sop_ok": True,
+         "direction_ok": True, "ev": 0.05,
+         "groups": {"Season": "green", "Recent5": "green"}, "green_groups": ["Season", "Recent5"],
+         "opposing_groups": [], "group_share": 1.0, "group_n": {"Recent5": 5.0}}
+    assert DS.qualifies("SPECIALS", c, rec) is True
+    thin = {"corners": {"groups": {"Recent5": {"n_home": 4.0, "n_away": 5.0}}}}
+    assert DS.qualifies("SPECIALS", c, thin) is False
+    outside = dict(c, market_id="ou_o25")
+    assert DS.qualifies("SPECIALS", outside, rec) is False
     m = list(MARKETS) + [
         dict(name="1st Half - Corner Handicap", specifier="hcp=-0.5",
              outcomes=[dict(desc=MS.hcp_label("home", -0.5), odds="1.9"),

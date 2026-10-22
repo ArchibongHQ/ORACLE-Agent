@@ -53,8 +53,8 @@ DESCRIPTIONS = {
     "HALVES": "Halves: half-time / half-scoped goal legs only (WEH, half totals, half team totals, BH Over/Under, team scores both halves, WBH, HSH, BTTS halves); one leg per fixture, maximum 15, never padded",
     "DEFENCE": "Defence: clean sheet / win-to-nil / BTTS-No legs, or the Asian Handicap rung of a fixture that still holds a live Under signal (an Under is the signal, never the leg: owner rule R4); one leg per fixture, maximum 15, never padded",
     "RESULTS": "Results: 1X2 Home/Away, DNB, DC (and DC12 via its screen), AH rungs only, plus the game-state check; one leg per fixture, maximum 12, never padded",
-    "SPECIALS": "Specials: corner extras, cards, bookings, offsides, fouls, shots, SOT legs only with specialsRecent.n >= 5 both sides; at most 2 legs per fixture, maximum 15, never padded",
-    "XG_BACKED": "xG backed: any eligible leg from a fixture that carries an xG pair (both sides, any tier — understat / fotmob / gismo proxy / Google-AI fallback); maximum 39, never padded, shown but not booked (the card's four codes stay as they are)",
+    "SPECIALS": "Specials: corner extras, cards, bookings, offsides, fouls, shots, SOT legs only with a recent-window sample (corners Recent5) of 5 or more matches on both sides; one leg per fixture, maximum 15, never padded",
+    "XG_BACKED": "xG backed: the engine's best bets from fixtures that carry an xG pair (both sides, any tier). No Under leg, odds from 1.50 to 6.00, EV 0% or more, one leg per fixture, ranked by EV; maximum 39, never padded, shown but not booked (the card's four codes stay as they are)",
 }
 
 #: §23.13 (WS9-G) themed-slip membership by market-id prefix / exact id.
@@ -422,6 +422,95 @@ def xg_backed(rec: dict) -> bool:
     return bool(fam.get("applicable"))
 
 
+def specials_sample(rec: dict) -> dict:
+    """The recent-window sample behind a specials market, per side.
+
+    [2026-10-22 owner audit, R3 close-out] The gate used to read
+    ``rec["stats"]["specialsRecent"]``. No record has ever carried that block —
+    measured on the 2026-10-22 slate: 0 of 116 records — so every specials
+    candidate failed the bar and the card printed "Specials: no qualifying legs
+    today" while 97 live specials candidates sat in the candidate pool. The
+    sample the engine does carry is the count block's recent window
+    (``corners.groups.Recent5.n_home`` / ``n_away``), stamped when the count
+    families were priced. A record that carries neither returns ``{}`` and the
+    leg is refused, never guessed.
+
+    Returns ``{"home": n, "away": n, "source": name}`` or ``{}``.
+    """
+    legacy = ((rec or {}).get("stats") or {}).get("specialsRecent") or {}
+    if isinstance(legacy, dict) and legacy:
+        try:
+            return {"home": float((legacy.get("home") or {}).get("n")),
+                    "away": float((legacy.get("away") or {}).get("n")),
+                    "source": "stats.specialsRecent"}
+        except (TypeError, ValueError, AttributeError):
+            pass
+    groups = ((rec or {}).get("corners") or {}).get("groups") or {}
+    for name in ("Recent5", "Recent10"):
+        g = groups.get(name)
+        if not isinstance(g, dict):
+            continue
+        try:
+            return {"home": float(g["n_home"]), "away": float(g["n_away"]), "source": f"corners.{name}"}
+        except (KeyError, TypeError, ValueError):
+            continue
+    return {}
+
+
+def _is_under_leg(c: dict) -> bool:
+    """True when this candidate's own selection is an Under.
+
+    [2026-10-22 owner audit] The xG slip booked 3 Under legs (Under 4.5,
+    Under 3.5, and a Both-Halves Under) because "any eligible leg of an xG
+    fixture" was read literally. The owner's rule for this slip is a bet list,
+    and an Under is not a bet this engine makes: the Under 3.5/4.5 contract
+    exception exists for the board's own aggregate markets, not for a slip
+    whose whole point is goals the xG pair supports.
+    """
+    side = str((c or {}).get("side") or "").strip().lower()
+    if side.startswith("under"):
+        return True
+    mid = str((c or {}).get("market_id") or "").lower()
+    return "_u" in mid or mid.startswith(("ou_u", "bh_u", "cor_t_u", "cor_h_u", "cor_a_u"))
+
+
+def xg_odds_band() -> tuple[float, float, float]:
+    """``(odds_min, odds_max, ev_min)`` for the xG slip, from ``slips.xg_backed``.
+
+    Defaults are the owner's 2026-10-22 ruling: no price below 1.50 (a 1.07
+    shot is not a selection, it is a bank deposit with a booking code) and no
+    price above 6.00 (that is a lottery ticket, not an analysis).
+    """
+    blk = _S7.get("xg_backed") if isinstance(_S7.get("xg_backed"), dict) else {}
+
+    def num(key: str, default: float) -> float:
+        try:
+            return float(blk.get(key, default))
+        except (TypeError, ValueError):
+            return default
+
+    return num("odds_min", 1.50), num("odds_max", 6.00), num("ev_min", 0.0)
+
+
+def xg_key(c: dict) -> tuple:
+    """Ascending key for an xG-slip leg: highest EV first, then p_sel, then edge.
+
+    [2026-10-22 owner audit] The slip used ``p_sel × r_m`` (the accumulator
+    key), which ranks a 92%-chance 1.07 shot above a 60%-chance 1.90 shot. A
+    bet list ranked by probability is a list of short prices; the xG slip is
+    ranked by expected value, its own objective, and the odds band keeps the
+    two extremes out.
+    """
+
+    def num(v) -> float:
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return 0.0
+
+    return (-num(c.get("ev")), -num(c.get("p_sel")), -num(c.get("edge")), str(c.get("market_id") or ""))
+
+
 def _under_signal_present(rec) -> bool:
     """True when this fixture still holds a live, eligible Under candidate.
 
@@ -488,7 +577,25 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
         return True
     if kind == "XG_BACKED":
         # [2026-10-21] Owner: one more slip, only fixtures with xG data present.
-        return xg_backed(rec)
+        # [2026-10-22 owner audit] ... and only a bet the engine would make: no
+        # Under leg, a price inside the slip's own band, and a positive EV.
+        if not xg_backed(rec):
+            return False
+        if _is_under_leg(c):
+            return False
+        lo, hi, ev_min = xg_odds_band()
+        try:
+            odds = float(c.get("odds"))
+        except (TypeError, ValueError):
+            return False
+        if not (lo <= odds <= hi):
+            return False
+        try:
+            if float(c.get("ev")) < ev_min:
+                return False
+        except (TypeError, ValueError):
+            return False
+        return True
     if kind == "BTTS_GG":
         if mid != "btts_yes":
             return False
@@ -536,8 +643,11 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
             return True
         return False
     if kind == "SPECIALS":
-        # §23.13 WS9-G: specials members only, live only, with
-        # specialsRecent.n >= specials.min_matches on both sides.
+        # §23.13 WS9-G: specials members only, live only, with a recent-window
+        # sample of >= specials.min_matches on both sides.
+        # [2026-10-22 owner audit] The sample is read from where the count
+        # families actually stamp it (`specials_sample` above): the old read of
+        # `stats.specialsRecent` found nothing on any record and emptied the slip.
         if not market_is_live(mid):
             return False
         if not mid.startswith(_SPECIALS_PREFIXES):
@@ -546,20 +656,14 @@ def qualifies(kind: str, c: dict, rec: dict) -> bool:
             need = int((_P.get("specials") or {}).get("min_matches", 5))
         except (TypeError, ValueError):
             need = 5
+        smp = specials_sample(rec)
+        if not smp:
+            return False
         try:
-            sr = ((rec or {}).get("stats") or {}).get("specialsRecent") or {}
-        except (AttributeError, TypeError):
-            sr = {}
-        for side in ("home", "away"):
-            try:
-                n = (sr.get(side) or {}).get("n")
-            except (AttributeError, TypeError):
-                n = None
-            try:
-                if int(n) < need:
-                    return False
-            except (TypeError, ValueError):
+            if float(smp.get("home")) < need or float(smp.get("away")) < need:
                 return False
+        except (TypeError, ValueError):
+            return False
         return True
     if kind == "MORNING_KO":
         t = _ko_minutes(rec)
@@ -583,7 +687,13 @@ def rank_key(kind: str, c: dict, rec: dict, date: str | None = None, idx: int = 
     rank first by ``p_sel × r_m`` (ties: growth, weighted support, then today's
     deterministic rank tail). The core slips keep ``rank_R``: TOP39 must remain
     the board in board order, and the frozen 10-09 golden pins their order.
+
+    [2026-10-22 owner audit] XG_BACKED is the exception: it is a bet list, not
+    an accumulator, so it ranks by expected value (``xg_key``). Ranking it by
+    ``p_sel × r_m`` is what filled it with 1.07 shots.
     """
+    if kind == "XG_BACKED":
+        return xg_key(c)
     if SS.is_cap_exempt(kind):
         return SS.slip_key(rec, c, idx)
     from .directive_select import rank_R  # noqa: PLC0415 - import cycle

@@ -608,6 +608,10 @@ def _to_no_bet(rec: dict, fails: list[str]) -> None:
         closest_candidate=dict(cat=pk["cat"], side=pk["side"], type_key=pk["type_key"], odds=pk["odds"],
                                fair=pk["fair"], p=pk["p"], edge=pk["edge"], green=pk["green"],
                                opposing=pk["opposing"], applicable=pk["applicable"],
+                               # §17.4: the summary carries the vote fields like every other
+                               # closest_candidate, so no reader branches on which path built it
+                               green_groups=list(pk.get("green_groups") or []),
+                               p_vote=pk.get("p_vote", pk["p"]), edge_vote=pk.get("edge_vote", pk["edge"]),
                                why_rejected=[f"AUDIT_FAIL({c})" for c in fails]))
 
 

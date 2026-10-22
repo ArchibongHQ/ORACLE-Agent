@@ -484,6 +484,12 @@
     },
     "goals": { "exclude_cup": true },
     "btts_gg": { "exclude_cup": false },
+    "xg_backed": {
+      "_doc": "[2026-10-22 owner audit] The xG slip is a bet list, not an accumulator: its legs are the engine's best bets from fixtures that carry an xG pair. `odds_min` keeps a 1.07 shot off the list (a price that short is a bank deposit, not a selection); `odds_max` keeps a lottery ticket off it; `ev_min` is the value floor at the slip's own probability. Ranked by EV (`directive_slips.xg_key`), one leg per fixture, maximum `max_legs.XG_BACKED`.",
+      "odds_min": 1.5,
+      "odds_max": 6.0,
+      "ev_min": 0.0
+    },
     "morning": { "start_utc": "10:00", "end_utc": "14:00" },
     "evening": { "start_utc": "14:00" }
   },

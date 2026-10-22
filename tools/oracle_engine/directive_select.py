@@ -41,6 +41,7 @@ from . import count_slip as _COUNTS
 from . import directive_slips as DS
 from . import ev_gate_flip as EF
 from . import market_promotion as MP
+from . import recommendations as RC
 from . import selection_score as SS
 from . import slate_calibration as SC
 from . import source_families as SF
@@ -502,6 +503,57 @@ def benter_c(p: float, f: float, alpha: float, beta: float) -> float:
     num_ = p ** alpha * f ** beta
     den = num_ + (1 - p) ** alpha * (1 - f) ** beta
     return num_ / den if den > 0 else 0.0
+
+
+#: [R8] The closed vocabulary a board row's MarketType must appear in. Read
+#: once: `contract/market_types.json` is the same file the TS pricer mirrors and
+#: `contract/slate.schema.json` validates against, so a type outside this set
+#: cannot be priced, labelled or settled. An unreadable file yields an empty set,
+#: which drops every candidate — the loud failure, not a silent unwatched board.
+try:
+    from .contract import load_market_types as _load_market_types
+    from .contract import is_under_market as _is_under_market
+    _KNOWN_TYPES = frozenset(_load_market_types())
+except Exception:  # noqa: BLE001 - fail closed, never half-open
+    _KNOWN_TYPES = frozenset()
+    _is_under_market = lambda _t: False  # noqa: E731 - guard is inert without the table
+
+
+def apply_boundary_guards(rec: dict, census: dict) -> None:
+    """Drop candidates the contract cannot carry, ONCE, before any pick is made.
+
+    [2026-10-22 audit R8/R9] These two rules are candidate *eligibility*, not a
+    per-pass decoration, and the distinction is not cosmetic: `run_method`
+    settles every fixture twice (a provisional pass feeds the analyst hook, then
+    the real pass). Filtering inside `_settle` meant the analyst reviewed the
+    provisional picks — including markets the contract refuses — while the board
+    was decided from a different candidate list, so a VETO on the eventual board
+    leg could not reach it. Measured: `test_analyst_stub_veto_recomputes_board`
+    failed because the vetoed fixture's board leg was never in the review.
+
+    R8 also stops the whole card dying: `contract/slate.schema.json` +
+    `contractViolations` judge the slate as a unit, so one unmapped marketType
+    or one banned Under leg costs every row. R9 covers owner rule 2 for the
+    derived count families (Under 3.5 / 4.5 excepted). Both read the same
+    `contract/market_types.json` the TS validator reads.
+    """
+    cands = rec.get("_cands") or []
+    kept, unmapped = RC.unmapped_guard(cands, contract_market_type, _KNOWN_TYPES)
+    kept, under = RC.under_leg_guard(kept, contract_market_type, _is_under_market)
+    if not (unmapped or under):
+        return
+    rec["_cands"] = kept
+    rec.setdefault("_low", []).extend(unmapped + under)
+    if unmapped:
+        census["unmapped_market"] += len(unmapped)
+        for _u in unmapped:
+            _t = str(_u.get("unmapped_type") or "(no type)")
+            census["unmapped_types"][_t] = census["unmapped_types"].get(_t, 0) + 1
+    if under:
+        census["under_leg_banned"] += len(under)
+        for _u in under:
+            _t = str(_u.get("under_leg") or "(no type)")
+            census["under_leg_types"][_t] = census["under_leg_types"].get(_t, 0) + 1
 
 
 def contract_market_type(c: dict) -> str | None:
@@ -1505,6 +1557,18 @@ def _cand_record(c: dict) -> dict:
                **({"line": c.get("line"), "subject": c.get("subject")} if c.get("cls") == "N" else {}),
                ah=(dict(ladder_key=c["src_key"], side=c["ah_side"], handicap=c["ah_line"],
                         label=f"Asian Handicap {c['side']}") if c["cat"] == "Asian Handicap" else None))
+    # [2026-10-22 audit R1/R5] Provenance the board and the ledger can read:
+    # which count stat this is, what claim the R1 gate withdrew, and the
+    # candidate's own rejection codes. Absent = nothing applied (goals/AH keep
+    # their existing records byte-identical).
+    if c.get("stat"):
+        out["stat"] = c["stat"]
+    if c.get("edge_capped_from") is not None:
+        out.update(edge_capped_from=c["edge_capped_from"], phi_fitted=c.get("phi_fitted"),
+                   tier_cap=c.get("tier_cap"))
+    if c.get("why_rejected"):
+        out["why_rejected"] = list(c["why_rejected"])[:RC.WHY_MAX]
+
     if "groups" in c:
         out.update(groups=dict(c["groups"]), green_groups=list(c["green_groups"]),
                    opposing_groups=list(c["opposing_groups"]), group_share=c["group_share"],
@@ -1780,13 +1844,26 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         records.append(rec)
         ko = _parse_utc(ev.get("kickoff_utc"))
         if rec["eventId"] in banned_ids:
-            rec["no_bet"] = dict(reason="BETTING_CLOSED", detail="banned by owner", closest_candidate=None)
+            rec["no_bet"] = dict(reason="BETTING_CLOSED", detail="banned by owner",
+                                 closest_candidate=dict(why_rejected=["BANNED"], cat=None, side=None, type_key="(no selection)",
+                                                        # §17.4: every closest_candidate carries the vote fields,
+                                                        # even the placeholder that says nothing was scored
+                                                        green_groups=[], p_vote=None, edge_vote=None,
+                                                        detail="owner-banned fixture"))
             continue
         if ko is None or ko <= cutoff:
+            # [R5] a closed fixture still reports WHY, instead of leaving the
+            # census with a bare NONE: the closest record names the clock.
             rec["no_bet"] = dict(reason="BETTING_CLOSED",
                                  detail="kickoff unparseable" if ko is None else
                                  f"kickoff within {_P['kickoff']['analysis_min_minutes']} min of NOW or started",
-                                 closest_candidate=None)
+                                 closest_candidate=dict(
+                                     why_rejected=["KICKOFF_UNPARSEABLE" if ko is None else "KICKOFF_PASSED"],
+                                     cat=None, side=None, type_key="(no selection)",
+                                     # §17.4: a placeholder still carries the vote fields (empty), so no
+                                     # reader has to know which no_bet path it is looking at
+                                     green_groups=[], p_vote=None, edge_vote=None,
+                                     detail="fixture closed before analysis — no candidate was scored"))
             continue
         if cfg["block_entity"] and _entity_mismatch(ev, cfg["entity_rule"]):
             # §23.10 (D4): possible wrong-team stats -> no pick, never analysed (live only).
@@ -2056,7 +2133,37 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                 rec["_cands"].append(m)
 
     def _settle(rec, ev, fams, census):
+        # [2026-10-22 audit R1, owner-approved] No count family sets the board
+        # on a hand-set overdispersion constant. Edge above the cap is withdrawn
+        # (not hidden: `edge_capped_from` keeps the claim) and the pick can no
+        # longer be STRONG — the two facts the audit asked to be visible.
+        _capped = RC.cap_unfitted_edges(rec["_cands"], RC.phi_fit_cached())
+        if _capped:
+            rec["edge_capped"] = _capped
+        # [R5] every candidate carries up to three rejection codes, not just the
+        # closest one — this is what makes "why was this not picked?" answerable
+        # per candidate instead of per fixture.
+        for _c in rec["_cands"]:
+            if "why_rejected" not in _c:
+                _c["why_rejected"] = RC.why_codes(
+                    _c, lambda _x, _l=rec["labels"]: why_rejected(_x, _l, banker=False))
         ch = choose(rec["_cands"], cfg, rec["labels"], rec)
+        if ch.get("pick") is not None and ch["pick"].get("tier_cap") == "SUPPORTED":
+            ch["tier"] = "SUPPORTED"     # R1: an unfitted count stat cannot be STRONG
+        # [R2] the goal-model gap, on every fixture, every day: the directive's
+        # own total-goal lambda beside the total the sidecar's xG implies. The
+        # audit found this disagreement only by hand (A3); from here it is a
+        # field the board renders. Reporting, not blending — the blend is the
+        # other half of R2 and needs a backtest.
+        try:
+            _lams = [v["lh"] + v["la"] for k, v in (fams or {}).items()
+                     if isinstance(v, dict) and v.get("lh") is not None and v.get("la") is not None
+                     and k != SF.SHOTS_PROXY]
+            if _lams:
+                rec["goalGap"] = RC.goal_gap(sum(_lams) / len(_lams), None,
+                                             RC.xg_total_from_sidecar(ev))
+        except (KeyError, TypeError, ZeroDivisionError):
+            pass
         if "_why_not" in rec:    # analysed record: init families={} must be filled (once)
             rec["families"] = _fam_view(fams, rec.pop("_why_not"))
         rec["calibration"] = dict(H=cal["H"], rho=cal["rho"], S=cal["S"], target_n=cal["target_n"],
@@ -2088,9 +2195,16 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         return {"events": len(events), "BETTING_CLOSED": 0, "INSUFFICIENT_DATA": 0,
                 **({"DATA_ENTITY_MISMATCH": 0} if cfg["block_entity"] else {}), "analysed": len(pre),
                 "STRONG": 0, "SUPPORTED": 0, "NO_BET": 0, "no_bet_reasons": {}, "closest_headline": {},
+                "unmapped_market": 0, "unmapped_types": {},
+                "under_leg_banned": 0, "under_leg_types": {},
                 "pivots": 0}
 
     census = _fresh_census()
+    # [R8/R9] Candidate eligibility is settled ONCE, before the analyst sees a
+    # pick. Filtering inside `_settle` made the analyst review provisional picks
+    # the board later discarded, so a VETO on the real board leg never landed.
+    for rec, _ev, _fams in pre:
+        apply_boundary_guards(rec, census)
     # §23.14 (2026-10-19.1, WS10): stamp every candidate's group sample size
     # before the first selection, then attach the shadow alternative after the
     # real pick so the census can compare rank_R with the two-objective key.
@@ -2127,7 +2241,12 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         if _P["sop"].get("direction_rule", True):      # §23 (E8): P.sop.direction_rule switch
             for rec, ev, fams in pre:
                 apply_direction_rule(rec)
+        _prev_census = census
         census = _fresh_census()
+        # [R8/R9] The reset above is deliberate (counters must not double). The
+        # guard counters must not be thrown away with it: the provisional pass
+        # already removed the unmapped and Under-leg markets.
+        RC.carry_guard_counts(census, _prev_census)
         for rec, ev, fams in pre:
             _settle(rec, ev, fams, census)
     for rec in records:
@@ -2434,6 +2553,14 @@ def select_board(result: dict) -> dict:
     cen = result["census"]
     census = {"analysed": cen["analysed"], "strong": cen["STRONG"], "supported": cen["SUPPORTED"],
               "rows": len(rows), "supported_rows": len(supported), "pivots": cen["pivots"],
+              # [R8/R9] the boundary guards' receipts. This dict is a hand-built
+              # subset of the raw census, so a counter that is not listed here
+              # never reaches the slate and the board reports "0 removed" while
+              # having removed thousands (measured 2026-10-22: 5,747 + 590).
+              "unmapped_market": int(cen.get("unmapped_market") or 0),
+              "unmapped_types": dict(cen.get("unmapped_types") or {}),
+              "under_leg_banned": int(cen.get("under_leg_banned") or 0),
+              "under_leg_types": dict(cen.get("under_leg_types") or {}),
               "no_bet": dict(sorted(cen["no_bet_reasons"].items())), "gated": {}}
     if rows:
         return {"status": "OK", "reason": None, "rows": rows, "supported": supported, "dropped": dropped,

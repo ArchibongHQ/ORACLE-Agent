@@ -1219,7 +1219,13 @@ def test_run_slips_are_sorted_by_R_and_never_padded(run):
             c = rec["candidates"][idx]
             # D1 (2026-10-19.3): a cap-exempt market slip ranks by p_sel x r_m;
             # the core slips stay on rank_R (TOP39 == board).
-            keys.append(SS.slip_key(rec, c, idx) if SS.is_cap_exempt(kind) else D.rank_R(rec, c, idx))
+            # [2026-10-22 owner audit] XG_BACKED is a bet list, not an accumulator:
+            # it ranks by expected value, then edge (directive_slips.xg_key).
+            if kind == "XG_BACKED":
+                keys.append((-float(c["ev"]), -float(c.get("p_sel") or 0.0), -float(c["edge"]),
+                             str(c.get("market_id") or "")))
+            else:
+                keys.append(SS.slip_key(rec, c, idx) if SS.is_cap_exempt(kind) else D.rank_R(rec, c, idx))
         assert keys == sorted(keys), kind
     # no padding: a slip never holds a leg that the pool rules would not qualify
     top = run["slips"]["TOP39"]

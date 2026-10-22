@@ -716,7 +716,12 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         result["noBetCause"] = no_bet_cause
     slate = report.assemble_slate(result, schema_version=contract.contract_version(), date=date,
                                   now_utc=now_iso, inputs_hash=inputs_hash,
-                                  analyst_status=ares["analystStatus"])
+                                  analyst_status=ares["analystStatus"],
+                                  # [R8/R9] the selection census is not part of
+                                  # `result` (that dict is built for the board), so
+                                  # the boundary guards' receipts are passed in
+                                  # explicitly instead of being silently lost.
+                                  guard_census=(method_res or {}).get("census"))
     slate["generatedAt"] = now_iso
     if method_res is not None:
         # [2026-10-10 W3] Every NO BET fixture, with its reason and closest market (directive mode only).

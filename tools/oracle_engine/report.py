@@ -1195,6 +1195,35 @@ def rows_from_selection(select_result: dict, fixtures_by_id: dict) -> tuple[list
 
 
 # ── assembly ─────────────────────────────────────────────────────────────────
+def _contract_safe_rows(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """``(kept, dropped)`` for the shipped board, against the contract table. [R10]
+
+    Mirrors the two content rules of `packages/runtime/src/engineSlate.ts`
+    ``contractViolations`` that the schema cannot express — unknown
+    ``marketType`` and a banned Under leg (Under 3.5 / 4.5 excepted) — because
+    one offending row makes the contract refuse the ENTIRE slate, which the
+    owner then receives as a NO-BET card. Fail-open on an unreadable table:
+    the contract validator downstream still holds the real line.
+    """
+    try:
+        from .contract import load_market_types, is_under_market      # noqa: PLC0415
+        known = load_market_types()
+    except Exception:  # noqa: BLE001 - no table, no opinion
+        return list(rows), []
+    kept: list[dict] = []
+    dropped: list[dict] = []
+    for r in rows:
+        mt = str(r.get("marketType") or "")
+        bad = mt not in known
+        if not bad and mt not in ("under35", "under45"):
+            try:
+                bad = is_under_market(mt)
+            except Exception:  # noqa: BLE001
+                bad = False
+        (dropped if bad else kept).append(r)
+    return kept, dropped
+
+
 def _dedupe(rows: list[dict]) -> list[dict]:
     seen: set[tuple] = set()
     out = []
@@ -1258,6 +1287,7 @@ def assemble_slate(
     inputs_hash: str,
     analyst_status: str = "off",
     engine: str = "python",
+    guard_census: dict | None = None,
 ) -> dict:
     """The full contract slate: envelope + board + report keys. The caller passes
     ``schema_version`` (``contract.contract_version()``), the injected ``now_utc``
@@ -1266,6 +1296,15 @@ def assemble_slate(
     selected = attach_shadow_fields(list(result.get("selected") or []), result.get("fixtures") or [])
     supported_all = attach_shadow_fields(list(result.get("supported") or []), result.get("fixtures") or [])
     reserves = attach_shadow_fields(list(result.get("reserves") or []), result.get("fixtures") or [])
+    # [2026-10-22 owner ruling — RULE 4 RETIRED] The diversity guard is gone.
+    # It kept at most 2 rows per league and 2 per market family, which capped
+    # exactly what this engine exists to do: analyze every scraped fixture and
+    # board every selection that clears the gates. On the 2026-10-22 slate it
+    # removed 17 money rows, 5 of them Europa League corners (< 39 rows, so the
+    # cap was not protecting the ceiling — it was overriding the analysis).
+    # `boardCounts.diversityDropped` stays in the envelope at 0 so the contract
+    # (and any reader pinned to it) keeps its shape, but nothing fills it.
+    diversity_dropped: list[dict] = []
     deduped = list(result["deduped"]) if "deduped" in result else _dedupe(list(result.get("candidates") or []))
     fixtures = list(result.get("fixtures") or [])
     ceiling = int(result.get("ceiling", 39))
@@ -1273,7 +1312,17 @@ def assemble_slate(
     # the schema's 39-row cap (the schema has no separate list key; track='supported'
     # marks them). Money rows are never trimmed here (selection owns that invariant).
     supported = supported_all[: max(0, min(ceiling, 39) - len(selected))]
-    board = selected + supported
+    # [2026-10-22 R10] The last line before the contract. `engineSlate.
+    # contractViolations` refuses the WHOLE slate when one row's marketType is
+    # unknown or carries a banned Under leg, and both failures were measured
+    # today (12:03 and 12:26). The selector now filters both, but a third path
+    # to a row must not be able to cost a card, so the shipped lists are
+    # checked against the same table here. Rows are removed, counted, and named.
+    board_all = selected + supported
+    board, contract_dropped = _contract_safe_rows(board_all)
+    _kept_rows = {id(r) for r in board}
+    selected = [r for r in selected if id(r) in _kept_rows]
+    supported = [r for r in supported if id(r) in _kept_rows]
     # noBet is a statement about MONEY rows: a Supported-only day is still a no-bet day.
     no_bet = len(selected) == 0
     slate: dict[str, Any] = {
@@ -1294,6 +1343,10 @@ def assemble_slate(
             "supportedRows": len(supported),
             "supportedTrimmed": len(supported_all) - len(supported),
             "fixtureReports": len(fixtures),
+            # RETIRED 2026-10-22: Rule 4's diversity guard is gone, so this is
+            # always 0. Kept in the envelope so contract/slate.schema.json and
+            # every reader pinned to boardCounts keep their shape.
+            "diversityDropped": len(diversity_dropped),
         },
         "fixturesAnalyzed": sum(1 for fx in fixtures if _is_analyzed(fx)),
         "viableCount": len(deduped),
@@ -1304,6 +1357,32 @@ def assemble_slate(
         "noBet": no_bet,
         **build_report({**result, "selected": selected, "supported": supported}),
     }
+    # [R8] Markets the contract cannot name are dropped before selection, so the
+    # slate can never carry a MarketType outside contract/market_types.json. The
+    # count lives here for the same reason as R4's: the slate sets
+    # additionalProperties:false, so a new envelope key costs the whole card.
+    _unmapped = {
+        "count": int((guard_census or result.get("census") or {}).get("unmapped_market") or 0),
+        "types": dict((guard_census or result.get("census") or {}).get("unmapped_types") or {}),
+    }
+    if _unmapped["count"]:
+        slate["boardPolicyCensus"]["unmappedDropped"] = _unmapped
+    # [R9] Owner rule 2 applied inside the selector: Under legs (except Under
+    # 3.5/4.5) are removed before the pick, so the fixture can still board a
+    # legal market instead of losing the whole card.
+    _under = {
+        "count": int((guard_census or result.get("census") or {}).get("under_leg_banned") or 0),
+        "types": dict((guard_census or result.get("census") or {}).get("under_leg_types") or {}),
+    }
+    if _under["count"]:
+        slate["boardPolicyCensus"]["underLegBanned"] = _under
+    if contract_dropped:
+        slate["boardPolicyCensus"]["contractDropped"] = {
+            "count": len(contract_dropped),
+            "rows": [{"home": r.get("home"), "away": r.get("away"),
+                      "marketType": r.get("marketType")} for r in contract_dropped],
+        }
+
     if no_bet:
         slate["noBetCause"] = result.get("noBetCause") or (
             "no money-track picks (Supported 0%-stake rows only)" if supported else "no qualifying candidates"

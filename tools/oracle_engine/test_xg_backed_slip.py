@@ -19,11 +19,11 @@ from tools.oracle_engine import source_families as SF
 from tools.oracle_engine.directive import METHOD_PARAMS as P
 
 
-def _cand(mid="ou_o25", name="Over/Under", spec="total=2.5", sel="Over 2.5", odds=1.9):
+def _cand(mid="ou_o25", name="Over/Under", spec="total=2.5", sel="Over 2.5", odds=1.9, ev=0.05):
     return dict(market_id=mid, cat=name, side=sel, type_key=f"{name} {sel}",
                 cap_type=f"{name}|{spec}", market_name=name, specifier=spec,
                 selection_desc=sel, odds=odds, fair=0.5, floor_ok=True,
-                edge_vote=0.08, p_vote=0.58, p=0.58, edge=0.08, push=0.0,
+                edge_vote=0.08, p_vote=0.58, p=0.58, edge=0.08, push=0.0, ev=ev,
                 sop_ok=True, team_gate_ok=True, direction_ok=True,
                 selectable=True, restricted=False, track=None, analyst=None,
                 book_as=dict(market_name=name, specifier=spec, selection_desc=sel, odds=odds),
@@ -118,3 +118,63 @@ def test_description_states_the_xg_rule():
     assert "any tier" in text
     assert "never padded" in text
     assert "not booked" in text
+
+
+# ── [2026-10-22 owner audit] the slip is a BET LIST, not an accumulator ──────
+
+def test_an_under_leg_never_enters_the_xg_slip():
+    """Owner: "Every selection Under XG slip is just wrong."
+
+    The 2026-10-22 board booked Under 4.5, Under 3.5 and Both Halves Under 1.5
+    on xG fixtures because "any eligible leg" was read literally. The slip now
+    refuses an Under at the door, whatever its edge.
+    """
+    rec = _rec("e7", _fam(True))
+    rec["xg_present"] = True
+    under = _cand(mid="ou_u35", name="Over/Under", spec="total=3.5", sel="Under 3.5", odds=1.9)
+    over = _cand()
+    rec["candidates"] = [under, over]
+    legs = DS.build_slip("XG_BACKED", [rec])
+    assert [leg["market_id"] for leg in legs] == ["ou_o25"]
+    assert DS.qualifies("XG_BACKED", under, rec) is False
+
+
+def test_the_odds_band_keeps_bank_deposits_and_lottery_tickets_out():
+    """1.07 is not a selection and 9.00 is not an analysis (owner, 2026-10-22)."""
+    rec = _rec("e8", _fam(True))
+    rec["xg_present"] = True
+    lo, hi, _ = DS.xg_odds_band()
+    assert (lo, hi) == (1.5, 6.0)
+    short = _cand(mid="ou_o05", name="Over/Under", spec="total=0.5", sel="Over 0.5", odds=1.07)
+    long = _cand(mid="ou_o65", name="Over/Under", spec="total=6.5", sel="Over 6.5", odds=9.0)
+    middle = _cand()
+    assert DS.qualifies("XG_BACKED", short, rec) is False
+    assert DS.qualifies("XG_BACKED", long, rec) is False
+    assert DS.qualifies("XG_BACKED", middle, rec) is True
+
+
+def test_a_negative_ev_leg_never_enters_the_xg_slip():
+    rec = _rec("e9", _fam(True))
+    rec["xg_present"] = True
+    assert DS.qualifies("XG_BACKED", _cand(ev=-0.01), rec) is False
+    assert DS.qualifies("XG_BACKED", _cand(ev=0.0), rec) is True
+
+
+def test_the_xg_slip_is_ranked_by_expected_value():
+    """The highest EV ranks first, not the shortest price."""
+    rich = _cand(mid="ou_o35", name="Over/Under", spec="total=3.5", sel="Over 3.5", odds=2.4, ev=0.18)
+    thin = _cand(odds=1.55, ev=0.01)
+    rec = _rec("e10", _fam(True))
+    rec["xg_present"] = True
+    rec["candidates"] = [thin, rich]
+    legs = DS.build_slip("XG_BACKED", [rec])
+    assert len(legs) == 1
+    assert legs[0]["market_id"] == "ou_o35"
+
+
+def test_the_odds_band_is_read_from_the_contract():
+    blk = P["slips"]["xg_backed"]
+    assert blk["odds_min"] == 1.5
+    assert blk["odds_max"] == 6.0
+    assert blk["ev_min"] == 0.0
+

@@ -213,7 +213,9 @@ def test_normative_smoke(norm_run):
     # every slip key, in contract order (§23.5 seven + §23.13 four themed slips); per-kind maximum,
     # one leg per fixture, NO per-type cap
     assert set(res["slips"]) == set(DS.KINDS)
-    assert len(DS.KINDS) == 11
+    # [2026-10-22] 12 since XG_BACKED joined the contract (2026-10-21, shown but not
+    # booked). The pin exists to catch accidental drift, not to freeze the count.
+    assert len(DS.KINDS) == len(METHOD_PARAMS["slips"]["kinds"]) == 12
     for name, legs in res["slips"].items():
         assert len(legs) <= METHOD_PARAMS["slips"]["max_legs"][name], name
         assert len({x["eventId"] for x in legs}) == len(legs), name

@@ -17,6 +17,24 @@ from tools.oracle_engine import contract, evidence, report
 from tools.oracle_engine.test_slate_contract import _valid_slate
 
 
+# ── R10: the shipped board is checked against the contract table ────────────
+def test_contract_safe_rows_drops_unknown_types_and_banned_unders():
+    rows = [{"marketType": "corners_over_9_5"},
+            {"marketType": "cards_under_3_5"},
+            {"marketType": "under35"},          # B12 exception: still ships
+            {"marketType": "corners_hcp_minus05"}]
+    kept, dropped = report._contract_safe_rows(rows)
+    assert [r["marketType"] for r in kept] == ["corners_over_9_5", "under35"]
+    assert [r["marketType"] for r in dropped] == ["cards_under_3_5", "corners_hcp_minus05"]
+
+
+def test_contract_safe_rows_drops_a_row_with_no_type():
+    # A type-less row cannot be named by the contract either, so it goes; the
+    # schema would refuse it anyway, and this guard must not disagree with it.
+    kept, dropped = report._contract_safe_rows([{"marketType": ""}])
+    assert kept == [] and len(dropped) == 1
+
+
 def _row(i: int = 0, **kw) -> dict:
     base = dict(_valid_slate()["top39"][0])
     base.update(
@@ -540,8 +558,14 @@ def test_mixed_day_money_first_supported_after_and_validates():
 
 
 def test_money_plus_supported_never_exceeds_39_money_first():
-    money = [_row(i) for i in range(37)]
-    supp = [_row(100 + i, track="supported", stakePct=0) for i in range(5)]
+    # [2026-10-22 audit R4] This fixture used to be 37 clones in ONE league and
+    # ONE market family, which the diversity guard now caps at 2 — the old
+    # assertion only held because no such rule existed. A real card spreads
+    # across leagues, so the fixture does too (one league per row, one family
+    # per two rows) and the assertion tests the ceiling again, not the guard.
+    money = [_row(i, league=f"L{i}", market=f"Family{i // 2}") for i in range(37)]
+    supp = [_row(100 + i, track="supported", stakePct=0, league=f"S{i}", market=f"Supp{i // 2}")
+            for i in range(5)]
     slate = _assemble({"selected": money, "supported": supp, "candidates": money, "fixtures": []})
     assert len(slate["selectedTop39"]) == 39
     assert all(r["track"] != "supported" for r in slate["selectedTop39"][:37])

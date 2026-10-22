@@ -541,16 +541,16 @@ def test_corner_under_is_not_an_under_leak():
 
 @pytest.mark.skipif(not (METHOD_PATH.exists() and SLATE_PATH.exists()),
                     reason=f"shipped {BOARD_DATE} artifacts are not in this checkout")
-def test_audit_gate_keeps_the_shipped_2026_10_22_board():
-    """The gate must keep all five engine picks on the frozen 2026-10-22 board.
+def test_audit_gate_keeps_every_engine_pick_on_the_2026_10_22_board():
+    """The gate must keep every pick the 2026-10-22 artifact carries.
 
-    The shipped slate was written AFTER the gate had already dropped the two
-    rows, so the board is rebuilt from the method artifact the way a fresh run
-    does: each pick's `contract_market_type` is re-stamped through
-    `directive_select.contract_market_type` (the stamp inside the artifact is
-    the pre-fix `None`), then the five rows go through `audit_slate` with the
-    price trace run.py feeds it (`pick.book_as.odds`). Before WP-1b this test
-    measured selectedRows 3 / quarantinedRows 2.
+    [2026-10-22 owner audit] This test used to pin `len(rows) == 5` and four
+    corner/shot market types. It described the 12:04Z artifact, whose board the
+    gate had cut from 5 rows to 3 — but `.tmp/oracle_engine/` is the LIVE run
+    output, and the later runs of the same day overwrote it (37 picks at 13:30
+    local). A pinned count there measures the clock, not the gate. The claim that
+    matters is count-free: every PICK record must survive the pre-ship gate, and
+    no row may be quarantined for a contract name the selector can resolve.
     """
     method = json.loads(METHOD_PATH.read_text(encoding="utf-8"))
     slate = json.loads(SLATE_PATH.read_text(encoding="utf-8"))
@@ -558,11 +558,13 @@ def test_audit_gate_keeps_the_shipped_2026_10_22_board():
         pk = rec.get("pick")
         if pk:
             pk["contract_market_type"] = directive_select.contract_market_type(pk)
+    n_pick = sum(1 for rec in method["records"] if rec.get("pick"))
+    assert n_pick, "the artifact carries no picks"
     board = directive_select.select_board(method)
     rows = board["rows"] + board["supported"]
-    assert len(rows) == 5, [r["fixture_id"] for r in rows]
-    assert {r["market_type"] for r in rows} >= {"corners_over_10_5", "corners_away_over_5_5",
-                                                "sot_over_9_5", "corners_under_9_5"}
+    assert len(rows) == n_pick, [r["fixture_id"] for r in rows]
+    # every shipped row names a contract market type the selector resolved
+    assert all(r.get("market_type") for r in rows), [r for r in rows if not r.get("market_type")]
 
     catalogue = {(rec["eventId"], rec["pick"]["contract_market_type"]): rec["pick"]["book_as"]["odds"]
                  for rec in method["records"] if rec.get("pick")}
@@ -572,8 +574,8 @@ def test_audit_gate_keeps_the_shipped_2026_10_22_board():
 
     assert census["status"] == "OK", census["quarantined"]
     assert census["quarantined"] == []
-    assert census["checked"] == 5
-    assert out["boardCounts"]["selectedRows"] == 5
+    assert census["checked"] == n_pick
+    assert out["boardCounts"]["selectedRows"] == n_pick
     assert out["boardCounts"]["quarantinedRows"] == 0
     assert [r["fixture_id"] for r in out["selectedTop39"]] == [r["fixture_id"] for r in rows]
 
