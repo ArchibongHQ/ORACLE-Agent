@@ -1007,17 +1007,11 @@
     "path": "contract/method_state.json"
   },
   "staking": {
-    "_doc": "Daily single-bet staking plan (tools/staking/plan.py), read by that tool and the report ONLY. Not read by either engine, so it carries no METHOD_VERSION weight. Flat mode (default): flat_pct of bankroll on every STRONG single with ev_gate >= ev_min; SUPPORTED = 0. Kelly mode (auto-enabled only when method_state.json holds a Benter fit with n >= benter.outcomes_min_n AND the learning panel shows Brier skill > kelly_min_brier_skill over >= kelly_min_settled_picks settled picks): stake = kelly_fraction * (c*o-1)/(o-1), capped at kelly_cap_pct per pick; a stake under min_stake_pct is dropped. Both modes: at most max_daily_pct of bankroll per day (best-ranked picks first); at most same_league_full_max full-size stakes per league per day, extras multiplied by same_league_extra_factor.",
-    "default_bankroll": 100,
-    "flat_pct": 0.005,
-    "kelly_fraction": 0.25,
-    "kelly_cap_pct": 0.01,
-    "max_daily_pct": 0.08,
-    "min_stake_pct": 0.001,
+    "_doc": "Daily single-bet staking plan (tools/staking/plan.py), read by that tool and the report ONLY. Not read by either engine, so it carries no METHOD_VERSION weight. 2026-10-22 (WP-5, owner ruling): a FLAT flat_naira (N1,000) per STRONG single whose pick-gate EV (ev_pick, section 23.11 D1, falling back to ev_gate) is at least gates.ev_min; SUPPORTED = 0. No units and no percent of a balance: 1 unit was DEFINED as 1 percent of 100 units, so the two columns printed the same number, and default_bankroll / flat_pct / min_stake_pct / max_daily_pct are deleted with the balance. The Kelly block is deleted too: its auto-enable gate never fired (Benter n and 300 settled picks are not met). Both guardrails are COUNTS, not money caps (owner decision D4 = A): at most max_daily_stakes stakes per day, best-ranked picks first, the first pick that would exceed the count stops the list; at most same_league_full_max full-size stakes per league per day, later ones in the same league get same_league_extra_naira instead of flat_naira. Output keys are stake_naira / expected_gain_naira / total_stake_naira / uncapped_stake_naira; no _pct or _units key may appear.",
+    "flat_naira": 1000,
+    "max_daily_stakes": 16,
     "same_league_full_max": 3,
-    "same_league_extra_factor": 0.5,
-    "kelly_min_settled_picks": 300,
-    "kelly_min_brier_skill": 0.0
+    "same_league_extra_naira": 500
   },
   "shrink": {
     "_doc": "§17.2 shrink of the value probability toward the market. w_k interim = cap; learned w from method_state.shrink when n >= outcomes_min_n (cap lifted when w-1.96se > 0).",

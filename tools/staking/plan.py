@@ -2,37 +2,36 @@
 
 Plain English: the 5 accumulator slips are long shots at market prices (the 39-acca wins about
 1 time in trillions). The real value is in the single STRONG picks. This tool turns a day's
-`method_<date>.json` into a list of small stakes, one per STRONG single, and writes it to
+`method_<date>.json` into a list of stakes, one per STRONG single, and writes it to
 `.tmp/staking/stakes_<date>.json` for the report.
 
-MODES
------
-flat (default, and the only mode until calibration is proven)
-    stake = `staking.flat_pct` (0.5%) of bankroll on every STRONG single whose pick-gate EV
-    (`ev_pick`, §23.10 D3 / §23.11 D1; `ev_gate` on older method files) is at least
-    `gates.ev_min`. SUPPORTED picks get 0.
+MONEY (owner ruling 2026-10-22, WP-5)
+-------------------------------------
+Every STRONG single whose pick-gate EV (`ev_pick`, §23.10 D3 / §23.11 D1; `ev_gate` on older
+method files) is at least `gates.ev_min` receives a FLAT `staking.flat_naira` (N1,000).
+SUPPORTED picks get 0.
 
-kelly (auto-enabled by `kelly_status`, never by a flag alone)
-    stake = `kelly_fraction` (0.25) x f*, with f* = (c*o - 1) / (o - 1), capped at
-    `kelly_cap_pct` (1%) per pick. A stake below `min_stake_pct` (0.1%) is dropped.
-    `c` is the Benter gate probability (spec section 16.6) conditional on no push, `o` the
-    booked odds. Push-aware: with win chance w = c(1-Q), loss chance l = (1-Q)(1-c) and a
-    returned stake on a push (Q), maximising w ln(1 + f(o-1)) + l ln(1-f) gives
-    f = (w(o-1) - l) / ((o-1)(w+l)) = (c*o - 1)/(o - 1). The push cancels out, so the
-    conditional `c` is the right input. The expected value of a stake is stake x ev_gate,
-    where ev_gate = c(1-Q)o + Q - 1 already counts the push.
-    Enabled ONLY when contract/method_state.json has a Benter fit with n >= benter.outcomes_min_n
-    AND the learning panel (`tools/settlement/panel.py`) shows Brier skill > 0 over >= 300
-    settled picks in .tmp/learning/outcomes.jsonl. Otherwise: flat.
+There are no units and no percent of a balance. The 100-unit balance is deleted, and with it
+`default_bankroll`, `flat_pct`, `min_stake_pct`, `max_daily_pct` and the whole Kelly block.
+Reason: 1 unit was DEFINED as 1 percent of 100 units, so "0.50 units" and "0.50%" were the
+same number printed twice; and the Kelly auto-enable gate never fired (it needed a Benter fit
+with n >= 1500 plus 300 settled picks with positive Brier skill).
 
-BOTH MODES
-----------
+GUARDRAILS (both are counts, not money caps; owner decision D4 = A)
+------------------------------------------------------------------
 * Picks are taken best-rank first (`pick.rank.position`).
 * Correlation guard: at most `same_league_full_max` (3) full-size stakes per league per day;
-  later ones in the same league get `same_league_extra_factor` (0.5) of the stake.
-* Daily cap: total stake at most `max_daily_pct` (8%) of bankroll. The first stake that would
-  break the cap stops the list (so the best-ranked picks are staked, the rest are listed as
-  skipped). Set the param to 1.0 to switch the cap off.
+  a later pick in the same league gets `same_league_extra_naira` (N500) instead of N1,000.
+* Daily cap: at most `max_daily_stakes` (16) stakes per day. The first pick that would exceed
+  the count stops the list: the best-ranked picks are staked and the rest are listed as
+  skipped with reason `DAILY_CAP`.
+
+OUTPUT KEYS (pinned by test_plan.py; do not add a `_pct` or `_units` key)
+------------------------------------------------------------------------
+Per row: `stake_naira`, `expected_gain_naira` = stake_naira x ev_pick.
+Totals: `n_staked`, `n_full_size`, `n_halved`, `n_skipped`, `n_skipped_daily_cap`,
+`total_stake_naira`, `uncapped_stake_naira`, `expected_gain_naira`, `max_daily_stakes`.
+`expected_gain_naira` is summed from the unrounded per-row products, then rounded once.
 
 WP1 (METHOD_VERSION 2026-10-13.1)
 ---------------------------------
@@ -43,14 +42,14 @@ whatever its market, including the new WP1 markets (Total Over 0.5 `ou_o05`, 1st
 
 2026-10-16.1 (§23.11 D1)
 ------------------------
-The staking test and the Kelly probability follow the pick gate: `ev_pick` (EV on
-`p_vote` while `benter.ev_gate_source` = `auto` is unfitted/unapproved, `c` once the approved
-fit is live) replaced the calibrated-on-`p_val` `ev_gate`, and Kelly runs on `p_gate` (falling
-back to `c`). Both the old values are still emitted (`ev_gate_calibrated`) for traceability.
+The staking test follows the pick gate: `ev_pick` (EV on `p_vote` while
+`benter.ev_gate_source` = `auto` is unfitted/unapproved, `c` once the approved fit is live)
+replaced the calibrated-on-`p_val` `ev_gate`. Both values are still emitted
+(`ev_gate_calibrated` for traceability).
 
 Usage:
     python -m tools.staking.plan --method .tmp/oracle_engine/method_2026-10-11.json \
-        --out .tmp/staking/stakes_2026-10-11.json [--bankroll 100] [--mode auto|flat]
+        --out .tmp/staking/stakes_2026-10-11.json
 """
 from __future__ import annotations
 
@@ -67,26 +66,20 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.settlement import panel  # noqa: E402  (stdlib-only module)
-
 PARAMS_PATH = ROOT / "contract" / "method_params.json"
-STATE_PATH = ROOT / "contract" / "method_state.json"
-OUTCOMES_PATH = ROOT / ".tmp" / "learning" / "outcomes.jsonl"
 
-PLAN_VERSION = "staking-1"
+#: 2026-10-22 (WP-5): schema 2 = naira only. `staking-1` was units + percent of a balance.
+PLAN_VERSION = "staking-2"
 
 #: Used only when contract/method_params.json has no `staking` group (old checkout).
+#: 2026-10-22 (WP-5, owner ruling): flat naira per selection and COUNTED guardrails.
+#: `default_bankroll`, `flat_pct`, `max_daily_pct`, `min_stake_pct` and every `kelly_*`
+#: key are deleted on purpose: a balance no longer exists, so a percent of it cannot.
 DEFAULTS: dict[str, Any] = {
-    "default_bankroll": 100,
-    "flat_pct": 0.005,
-    "kelly_fraction": 0.25,
-    "kelly_cap_pct": 0.01,
-    "max_daily_pct": 0.08,
-    "min_stake_pct": 0.001,
+    "flat_naira": 1000,
+    "max_daily_stakes": 16,
     "same_league_full_max": 3,
-    "same_league_extra_factor": 0.5,
-    "kelly_min_settled_picks": 300,
-    "kelly_min_brier_skill": 0.0,
+    "same_league_extra_naira": 500,
 }
 
 
@@ -108,7 +101,9 @@ def _load_json(path: Path) -> Any:
 
 
 def load_params(path: Path = PARAMS_PATH) -> dict:
-    """`{staking: {...}, ev_min, benter_min_n}` with defaults filled in."""
+    """`{staking: {...}, ev_min, method_version}` with defaults filled in.
+
+    2026-10-22 (WP-5): `benter_min_n` is gone with the Kelly block; nothing reads it."""
     doc = _load_json(path)
     doc = doc if isinstance(doc, dict) else {}
     st = dict(DEFAULTS)
@@ -116,92 +111,10 @@ def load_params(path: Path = PARAMS_PATH) -> dict:
     if isinstance(raw, dict):
         st.update({k: v for k, v in raw.items() if not k.startswith("_")})
     gates = doc.get("gates") if isinstance(doc.get("gates"), dict) else {}
-    benter = doc.get("benter") if isinstance(doc.get("benter"), dict) else {}
     return {
         "staking": st,
         "ev_min": _num(gates.get("ev_min")) if _num(gates.get("ev_min")) is not None else 0.0,
-        "benter_min_n": int(_num(benter.get("outcomes_min_n")) or 1500),
         "method_version": doc.get("METHOD_VERSION"),
-    }
-
-
-# ── Kelly ────────────────────────────────────────────────────────────────────
-
-def kelly_full(c: Optional[float], odds: Optional[float]) -> float:
-    """Full-Kelly fraction f* = max(0, (c*o - 1)/(o - 1)); 0 for unusable input.
-
-    `c` is the conditional (no-push) win probability, so a pushed stake needs no extra term
-    (see the module docstring)."""
-    if c is None or odds is None or odds <= 1.0 or not (0.0 < c < 1.0):
-        return 0.0
-    return max(0.0, (c * odds - 1.0) / (odds - 1.0))
-
-
-def read_outcomes(path: Path = OUTCOMES_PATH) -> list[dict]:
-    rows: list[dict] = []
-    try:
-        with Path(path).open(encoding="utf-8") as fh:
-            for line in fh:
-                s = line.strip()
-                if not s:
-                    continue
-                try:
-                    d = json.loads(s)
-                except ValueError:
-                    continue
-                if isinstance(d, dict):
-                    rows.append(d)
-    except OSError:
-        return []
-    return rows
-
-
-def pick_panel(rows: list[dict]) -> dict:
-    """Learning-panel block (Brier skill vs the de-vigged market) over SETTLED PICKS only.
-
-    A settled pick = an outcomes row with `is_pick` true and outcome exactly 1 or 0 (pushes
-    and half results carry no 0/1 outcome and are left out, as in `panel.py`)."""
-    letter = {1: "W", 0: "L"}
-    led = []
-    for r in rows:
-        o = r.get("outcome")
-        if not r.get("is_pick") or isinstance(o, bool) or o not in (1, 0):
-            continue
-        led.append({"date": r.get("date"), "result": letter[o], "p": r.get("p"), "fair": r.get("fair")})
-    return panel.calibration_block(led)
-
-
-def kelly_status(state: Optional[dict], outcome_rows: list[dict], params: dict) -> dict:
-    """Is Kelly staking proven? Returns `{enabled, reasons, benter_n, benter_min_n,
-    settled_picks, brier_skill, min_picks}`; `reasons` lists every unmet condition."""
-    st = params["staking"]
-    min_n = int(params["benter_min_n"])
-    min_picks = int(st["kelly_min_settled_picks"])
-    min_skill = float(st["kelly_min_brier_skill"])
-    benter = (state or {}).get("benter") if isinstance(state, dict) else None
-    b_n = int(_num((benter or {}).get("n")) or 0) if isinstance(benter, dict) else 0
-    cal = pick_panel(outcome_rows)
-    skill = cal.get("brier_skill")
-    n_pick = int(cal.get("n") or 0)
-    reasons = []
-    if not isinstance(benter, dict):
-        reasons.append("no Benter fit in contract/method_state.json")
-    elif b_n < min_n:
-        reasons.append(f"Benter fit has n={b_n}, needs {min_n}")
-    if n_pick < min_picks:
-        reasons.append(f"only {n_pick} settled picks, needs {min_picks}")
-    if skill is None:
-        reasons.append("no Brier skill yet")
-    elif not skill > min_skill:
-        reasons.append(f"Brier skill {skill:+.3f} is not above {min_skill:g}")
-    return {
-        "enabled": not reasons,
-        "reasons": reasons,
-        "benter_n": b_n,
-        "benter_min_n": min_n,
-        "settled_picks": n_pick,
-        "min_picks": min_picks,
-        "brier_skill": skill,
     }
 
 
@@ -230,34 +143,39 @@ def _r(x: Optional[float], nd: int) -> Optional[float]:
     return None if x is None else round(x, nd)
 
 
+def _naira(v: Any) -> Optional[int]:
+    """Whole naira. 2026-10-22 (WP-5): money is an integer count of naira, never a
+    fraction of a balance, so every stake on the board is a number a punter can hand over."""
+    n = _num(v)
+    return None if n is None else int(round(n))
+
+
 def build_plan(
     method: dict,
     params: dict,
-    bankroll: float,
     *,
     date: Optional[str] = None,
-    state: Optional[dict] = None,
-    outcome_rows: Optional[list[dict]] = None,
-    mode: str = "auto",
 ) -> dict:
     """The staking plan for one day. Pure: no I/O.
 
-    `mode` is "auto" (Kelly only when `kelly_status` says proven, else flat) or "flat"."""
+    2026-10-22 (WP-5, owner ruling): a flat `flat_naira` per STRONG selection. There is no
+    `bankroll` argument because no balance exists, no `mode` because Kelly is deleted, and no
+    percent anywhere in the output. Both guardrails are counts, not money caps: at most
+    `same_league_full_max` full-size stakes per league (then `same_league_extra_naira`), and
+    at most `max_daily_stakes` stakes in the day."""
     st = params["staking"]
     ev_min = params["ev_min"]
-    ks = kelly_status(state, outcome_rows or [], params)
-    use_kelly = mode != "flat" and ks["enabled"]
-    flat_pct = float(st["flat_pct"])
-    k_frac, k_cap = float(st["kelly_fraction"]), float(st["kelly_cap_pct"])
-    min_pct, day_cap = float(st["min_stake_pct"]), float(st["max_daily_pct"])
-    full_max, extra_f = int(st["same_league_full_max"]), float(st["same_league_extra_factor"])
+    flat_naira = int(_naira(st["flat_naira"]) or 0)
+    extra_naira = int(_naira(st["same_league_extra_naira"]) or 0)
+    full_max = int(st["same_league_full_max"])
+    max_stakes = int(st["max_daily_stakes"])
 
     stakes: list[dict] = []
     skipped: list[dict] = []
     league_n: dict[str, int] = {}
-    total_pct = 0.0
-    uncapped_pct = 0.0
-    capped = False
+    total_naira = 0
+    uncapped_naira = 0
+    expected_gain = 0.0
 
     def skip(rec: dict, pk: dict, reason: str) -> None:
         skipped.append({
@@ -275,12 +193,11 @@ def build_plan(
         odds = _odds_of(pk)
         # §23.11 (D1, 2026-10-16.1): the staking test reads the pick-gate EV
         # (`ev_pick`, §23.10 D3), falling back to the calibrated `ev_gate` for
-        # older method files. The Kelly probability is `p_gate` (the probability
-        # the gate used) when present, else the calibrated `c`.
+        # older method files. 2026-10-22 (WP-5): no Kelly probability any more -
+        # the stake is a flat amount of naira, so no probability enters the size.
         evg, c = _num(pk.get("ev_gate")), _num(pk.get("c"))
         if pk.get("ev_pick") is not None:
             evg = _num(pk.get("ev_pick"))
-        p_k = _num(pk.get("p_gate")) if pk.get("p_gate") is not None else c
         if odds is None or odds <= 1.0:
             skip(rec, pk, "NO_ODDS")
             continue
@@ -290,28 +207,20 @@ def build_plan(
         if evg < ev_min:
             skip(rec, pk, "EV_GATE_NEGATIVE")
             continue
-        f_full = kelly_full(p_k, odds)
-        if use_kelly:
-            if p_k is None:
-                skip(rec, pk, "NO_C")
-                continue
-            base = min(k_frac * f_full, k_cap)
-        else:
-            base = flat_pct
         lg = str(rec.get("leagueId") or rec.get("league") or "?")
         n_before = league_n.get(lg, 0)
-        factor = 1.0 if n_before < full_max else extra_f
-        pct = base * factor
-        if pct < min_pct - 1e-12:
-            skip(rec, pk, "BELOW_MIN_STAKE")
-            continue
+        # 2026-10-22 (WP-5): the league guardrail is a COUNT of full-size stakes, and the
+        # reduced stake is its own naira amount (500), not a 0.5 multiplier on a percent.
+        factor = 1.0 if n_before < full_max else 0.5
+        stake_naira = flat_naira if factor == 1.0 else extra_naira
         league_n[lg] = n_before + 1          # a qualifying pick counts toward its league even if the cap cuts it
-        uncapped_pct += pct
-        if capped or total_pct + pct > day_cap + 1e-12:
-            capped = True
+        uncapped_naira += stake_naira
+        if len(stakes) >= max_stakes:        # counted daily cap: the best-ranked picks hold the places
             skip(rec, pk, "DAILY_CAP")
             continue
-        total_pct += pct
+        total_naira += stake_naira
+        gain = stake_naira * evg
+        expected_gain += gain
         q = _num(pk.get("push"))
         stakes.append({
             "eventId": rec.get("eventId"),
@@ -334,64 +243,59 @@ def build_plan(
             "ev_gate": _r(evg, 6),
             "ev_gate_source": pk.get("ev_gate_source"),
             "ev_gate_calibrated": _r(_num(pk.get("ev_gate")), 6),
-            "kelly_full": _r(f_full, 6),
             "factor": factor,
             "factor_reason": None if factor == 1.0 else "SAME_LEAGUE_EXTRA",
-            "stake_pct": _r(pct, 6),
-            "stake_units": _r(pct * bankroll, 4),
-            "expected_value_units": _r(pct * bankroll * evg, 4),
+            "stake_naira": stake_naira,
+            "expected_gain_naira": _r(gain, 2),
         })
 
-    total_units = sum(s["stake_units"] for s in stakes)
     n_cap = sum(1 for s in skipped if s["reason"] == "DAILY_CAP")
     return {
         "plan_version": PLAN_VERSION,
         "date": date,
         "method_version": method.get("METHOD_VERSION"),
-        "mode": "kelly" if use_kelly else "flat",
-        "mode_requested": mode,
-        "kelly": ks,
-        "bankroll": bankroll,
         "params": {k: st[k] for k in DEFAULTS if k in st},
         "stakes": stakes,
         "skipped": skipped,
         "totals": {
-            "n_stakes": len(stakes),
+            "n_staked": len(stakes),
             "n_full_size": sum(1 for s in stakes if s["factor"] == 1.0),
             "n_halved": sum(1 for s in stakes if s["factor"] != 1.0),
             "n_skipped": len(skipped),
             "n_skipped_daily_cap": n_cap,
-            "total_stake_units": _r(total_units, 4),
-            "total_stake_pct": _r(total_pct, 6),
-            "uncapped_stake_units": _r(uncapped_pct * bankroll, 4),
-            "expected_value_units": _r(sum(s["expected_value_units"] for s in stakes), 4),
-            "max_daily_pct": day_cap,
+            "total_stake_naira": total_naira,
+            "uncapped_stake_naira": uncapped_naira,
+            # summed from the unrounded products, rounded once (1000 * 0.708256 = 708.26)
+            "expected_gain_naira": _r(expected_gain, 2),
+            "max_daily_stakes": max_stakes,
         },
     }
 
 
+def _flat_of(plan: dict) -> int:
+    """The flat per-selection amount echoed back into the summary line."""
+    return int(_naira(plan.get("params", {}).get("flat_naira")) or 0)
+
+
 def summary_text(plan: dict) -> str:
-    """Short plain-English summary (the CLI prints it)."""
-    t, k = plan["totals"], plan["kelly"]
+    """Short plain-English summary (the CLI prints it). 2026-10-22 (WP-5): naira, no units,
+    no balance. "N" for naira rather than the symbol so a Windows console cannot choke on it."""
+    t = plan["totals"]
     lines = [
-        f"Staking plan {plan.get('date') or ''} - mode {plan['mode']} - bankroll {plan['bankroll']:g} units",
-        f"{t['n_stakes']} singles staked ({t['n_full_size']} full size, {t['n_halved']} halved for the same league), "
-        f"{t['total_stake_units']:g} units in all = {100 * (t['total_stake_pct'] or 0):.2f}% of bankroll "
-        f"(daily cap {100 * t['max_daily_pct']:.0f}%).",
-        f"Expected profit if the gate probability is right: {t['expected_value_units']:+.3f} units.",
+        f"Staking plan {plan.get('date') or ''} - flat N{_flat_of(plan):,} per selection",
+        f"{t['n_staked']} singles staked ({t['n_full_size']} full size, {t['n_halved']} reduced for the same league), "
+        f"N{t['total_stake_naira']:,} in all (daily limit {t['max_daily_stakes']} stakes).",
+        f"Expected gain if the gate probability is right: N{t['expected_gain_naira']:+,.2f}.",
     ]
     if t["n_skipped_daily_cap"]:
         lines.append(
-            f"{t['n_skipped_daily_cap']} more qualifying picks were left out by the daily cap "
-            f"(they would have added up to {t['uncapped_stake_units']:g} units)."
+            f"{t['n_skipped_daily_cap']} more qualifying picks were left out by the daily stake count "
+            f"(they would have added up to N{t['uncapped_stake_naira']:,})."
         )
-    if plan["mode"] == "flat":
-        why = "; ".join(k["reasons"]) or "flat requested"
-        lines.append(f"Flat stakes because Kelly is not proven yet: {why}.")
     for s in plan["stakes"][:10]:
         lines.append(
             f"  #{s['rank']} {s['home']} v {s['away']} | {s['type_key']} @ {s['odds']:g} | "
-            f"{s['stake_units']:g}u | EV {s['expected_value_units']:+.3f}u"
+            f"N{s['stake_naira']:,} | expected gain N{s['expected_gain_naira']:+,.2f}"
         )
     if len(plan["stakes"]) > 10:
         lines.append(f"  ... and {len(plan['stakes']) - 10} more in the JSON file.")
@@ -407,16 +311,13 @@ def _date_of(method_path: Path, method: dict) -> Optional[str]:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
+    """2026-10-22 (WP-5): `--bankroll`, `--mode`, `--state` and `--outcomes` are deleted with
+    the balance and the Kelly block. Nothing to size, so nothing to configure."""
     ap = argparse.ArgumentParser(description="Daily single-bet staking plan.")
     ap.add_argument("--method", required=True, help="method_<date>.json from the engine")
     ap.add_argument("--out", help="output path (default .tmp/staking/stakes_<date>.json)")
     ap.add_argument("--date", help="override the date (default: from the method file name)")
-    ap.add_argument("--bankroll", type=float, help="units (default: env ORACLE_BANKROLL, else params)")
-    ap.add_argument("--mode", choices=("auto", "flat"), default="auto",
-                    help="auto = Kelly only when proven, else flat (default); flat = always flat")
     ap.add_argument("--params", default=str(PARAMS_PATH))
-    ap.add_argument("--state", default=str(STATE_PATH))
-    ap.add_argument("--outcomes", default=str(OUTCOMES_PATH))
     args = ap.parse_args(argv)
 
     mpath = Path(args.method)
@@ -425,20 +326,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"[staking] cannot read method file {mpath}", file=sys.stderr)
         return 2
     params = load_params(Path(args.params))
-    bankroll = args.bankroll
-    if bankroll is None:
-        env = _num(os.environ.get("ORACLE_BANKROLL"))
-        bankroll = env if env is not None and env > 0 else float(params["staking"]["default_bankroll"])
-    if bankroll <= 0:
-        print("[staking] bankroll must be above 0", file=sys.stderr)
-        return 2
     date = args.date or _date_of(mpath, method)
-    state = _load_json(Path(args.state))
-    plan = build_plan(
-        method, params, bankroll, date=date,
-        state=state if isinstance(state, dict) else None,
-        outcome_rows=read_outcomes(Path(args.outcomes)), mode=args.mode,
-    )
+    plan = build_plan(method, params, date=date)
     out = Path(args.out) if args.out else ROOT / ".tmp" / "staking" / f"stakes_{date}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(out.suffix + ".tmp")

@@ -1,6 +1,12 @@
 """Tests for tools/staking/plan.py.
 
 Run: python -m pytest tools/staking -q --basetemp=.tmp/pytest_tmp_sh -p no:cacheprovider
+
+2026-10-22 (WP-5, owner ruling): the plan is money, not units. A STRONG single is staked a
+flat N1,000; the league guardrail drops it to N500 after the third pick in one league; the
+daily guardrail counts 16 stakes and stops. Every stake assertion here reads `stake_naira`.
+The Kelly tests are deleted with the Kelly block (its auto-enable gate never fired: it needed
+a Benter fit with n >= 1500 and 300 settled picks).
 """
 from __future__ import annotations
 
@@ -11,14 +17,16 @@ import pytest
 
 from tools.staking import plan as sp
 
+ROOT = Path(__file__).resolve().parents[2]
+
 PARAMS = {
     "METHOD_VERSION": "t",
     "gates": {"ev_min": 0.0},
-    "benter": {"outcomes_min_n": 1500},
     "staking": {
-        "default_bankroll": 100, "flat_pct": 0.005, "kelly_fraction": 0.25, "kelly_cap_pct": 0.01,
-        "max_daily_pct": 0.08, "min_stake_pct": 0.001, "same_league_full_max": 3,
-        "same_league_extra_factor": 0.5, "kelly_min_settled_picks": 300, "kelly_min_brier_skill": 0.0,
+        "flat_naira": 1000,
+        "max_daily_stakes": 16,
+        "same_league_full_max": 3,
+        "same_league_extra_naira": 500,
     },
 }
 
@@ -27,9 +35,6 @@ def params(**staking):
     p = json.loads(json.dumps(PARAMS))
     p["staking"].update(staking)
     return sp.load_params(_write(p))
-
-
-_TMP: list[Path] = []
 
 
 def _write(obj) -> Path:
@@ -64,233 +69,131 @@ def method(*recs):
     return {"METHOD_VERSION": "t", "NOW": "2026-10-11T08:00:00Z", "records": list(recs)}
 
 
-# ── helpers for the Kelly gate ────────────────────────────────────────────────
+# ── naira stakes (WP-5, 2026-10-22) ──────────────────────────────────────────
 
-def outcome_rows(n, *, good=True, picks=True):
-    """n settled rows. good: model p near truth, market fair flat 0.5 (so skill > 0)."""
-    rows = []
-    for i in range(n):
-        win = 1 if i % 2 == 0 else 0
-        p = (0.8 if win else 0.2) if good else (0.2 if win else 0.8)   # bad = confidently wrong
-        rows.append({"date": "2026-10-01", "is_pick": picks, "outcome": win, "p": p, "fair": 0.5})
-    return rows
+def test_flat_naira_stake_per_selection():
+    """Five STRONG picks over three leagues are all exactly N1,000, in whole naira."""
+    recs = [rec(1, ev_pick=0.05), rec(2, league="L2", ev_pick=0.04),
+            rec(3, league="L3", ev_pick=0.03), rec(4, ev_pick=0.02), rec(5, league="L2", ev_pick=0.01)]
+    pl = sp.build_plan(method(*recs), params())
+    assert [s["stake_naira"] for s in pl["stakes"]] == [1000] * 5
+    assert pl["totals"]["total_stake_naira"] == 5000
+    for s in pl["stakes"]:
+        assert isinstance(s["stake_naira"], int)
+        assert s["stake_naira"] % 1 == 0
 
 
-STATE_OK = {"benter": {"alpha": 0.5, "beta": 0.5, "n": 1500}}
+def test_expected_gain_is_naira_and_summed():
+    """N1,000 x sum(ev_pick), on today's five: 1000 x 0.7082558 = N708.26 (old board: +0.35 units)."""
+    # The five ev_pick values from .tmp/oracle_engine/method_2026-10-22.json, each pick in its
+    # own league so nothing is halved and the pin isolates the arithmetic.
+    today = [0.22581793174624387, 0.13044719115796366, 0.09789590589593011,
+             0.20917976439574315, 0.04491501358921379]
+    recs = [rec(i + 1, league=f"L{i + 1}", ev_pick=ev) for i, ev in enumerate(today)]
+    pl = sp.build_plan(method(*recs), params())
+    assert sum(s["stake_naira"] for s in pl["stakes"]) == 5000
+    assert pl["totals"]["expected_gain_naira"] == pytest.approx(round(1000 * sum(today), 2))
+    assert pl["totals"]["expected_gain_naira"] == 708.26
 
 
-# ── flat mode ─────────────────────────────────────────────────────────────────
+def test_league_cap_in_naira():
+    """The 4th and 5th pick in one league are staked N500 - a naira amount, not a 0.5 factor
+    on a percent of a balance that no longer exists."""
+    recs = [rec(i, league="Same") for i in range(1, 6)]
+    pl = sp.build_plan(method(*recs), params())
+    assert [s["stake_naira"] for s in pl["stakes"]] == [1000, 1000, 1000, 500, 500]
+    assert pl["totals"]["n_full_size"] == 3 and pl["totals"]["n_halved"] == 2
+    assert pl["totals"]["total_stake_naira"] == 4000
+    assert pl["stakes"][3]["factor_reason"] == "SAME_LEAGUE_EXTRA"
 
-def test_flat_stake_is_half_percent_of_bankroll():
-    pl = sp.build_plan(method(rec(1), rec(2, league="L2")), params(), 200.0)
-    assert pl["mode"] == "flat"
-    assert [s["stake_units"] for s in pl["stakes"]] == [1.0, 1.0]
-    assert pl["totals"]["total_stake_units"] == 2.0
-    assert pl["totals"]["total_stake_pct"] == pytest.approx(0.01)
 
+def test_daily_cap_counts_stakes():
+    """16 stakes is the guardrail, whatever they cost: 30 qualifying picks -> 16 staked."""
+    recs = [rec(i, league=f"L{i}") for i in range(1, 31)]
+    pl = sp.build_plan(method(*recs), params())
+    assert pl["totals"]["n_staked"] == 16
+    assert pl["totals"]["n_skipped_daily_cap"] == 14
+    assert pl["totals"]["total_stake_naira"] == 16000
+    assert pl["totals"]["uncapped_stake_naira"] == 30000
+    assert [s["rank"] for s in pl["stakes"]] == list(range(1, 17))
+    assert {s["reason"] for s in pl["skipped"]} == {"DAILY_CAP"}
+
+
+def test_no_units_or_balance_in_the_plan():
+    """Anti-regression (2026-10-22): neither the balance nor a unit/percent key may come back."""
+    pl = sp.build_plan(method(rec(1), rec(2, league="L2")), params())
+    assert "bankroll" not in pl
+    assert "stake_pct" not in pl["stakes"][0]
+    assert "stake_units" not in pl["stakes"][0]
+    assert [k for k in pl["totals"] if k.endswith(("_pct", "_units"))] == []
+    assert [k for k in pl["stakes"][0] if k.endswith(("_pct", "_units"))] == []
+    blob = json.dumps(pl)
+    assert "_pct" not in blob and "_units" not in blob and "bankroll" not in blob
+
+
+def test_params_have_no_flat_pct():
+    """The shipped contract carries naira and counts only: no percent, no Kelly."""
+    doc = json.loads((ROOT / "contract" / "method_params.json").read_text(encoding="utf-8"))
+    st = doc["staking"]
+    assert st["flat_naira"] == 1000
+    assert st["max_daily_stakes"] == 16
+    banned = {"flat_pct", "max_daily_pct", "min_stake_pct", "default_bankroll"}
+    assert [k for k in st if k in banned or k.startswith("kelly_")] == []
+
+
+# ── which picks get a stake ──────────────────────────────────────────────────
 
 def test_supported_gets_zero_and_is_listed_as_skipped():
-    pl = sp.build_plan(method(rec(1), rec(2, tier="SUPPORTED", league="L2")), params(), 100.0)
+    pl = sp.build_plan(method(rec(1), rec(2, tier="SUPPORTED", league="L2")), params())
     assert [s["eventId"] for s in pl["stakes"]] == ["sr:match:1"]
     assert pl["skipped"][0]["reason"] == "NOT_STRONG"
 
 
 def test_negative_or_missing_ev_gate_is_skipped():
-    pl = sp.build_plan(method(rec(1, ev_gate=-0.01), rec(2, ev_gate=0.0, league="B"), rec(3, ev_gate=None, league="C")),
-                       params(), 100.0)
-    assert [s["eventId"] for s in pl["stakes"]] == ["sr:match:2"]  # ev_gate == 0 passes (>= ev_min)
+    pl = sp.build_plan(method(rec(1, ev_gate=-0.01), rec(2, ev_gate=0.0, league="B"),
+                              rec(3, ev_gate=None, league="C")), params())
+    assert [s["eventId"] for s in pl["stakes"]] == ["sr:match:2"]
     assert {s["reason"] for s in pl["skipped"]} == {"EV_GATE_NEGATIVE", "NO_EV_GATE"}
 
 
 def test_pick_gate_ev_decides_the_stake_not_the_calibrated_ev():
-    """§23.11 (D1): a leg that passed the gate on p_vote (`ev_pick` > 0) is staked even
-    when its calibrated `ev_gate` is negative — the 10-15 board's all-zero stakes."""
-    pl = sp.build_plan(method(rec(1, ev_gate=-0.03, ev_pick=0.05, p_gate=0.7)), params(), 100.0)
+    # §23.11 (D1): `ev_pick` wins over the calibrated `ev_gate` (here negative)
+    pl = sp.build_plan(method(rec(1, ev_gate=-0.03, ev_pick=0.05, p_gate=0.7)), params())
     assert [s["eventId"] for s in pl["stakes"]] == ["sr:match:1"]
-    assert pl["skipped"] == []
-    s = pl["stakes"][0]
-    assert s["stake_pct"] == pytest.approx(0.005)          # flat 0.5%, not skipped
-    assert s["ev_gate"] == pytest.approx(0.05)             # the gate value the stake used
-    assert s["ev_gate_calibrated"] == pytest.approx(-0.03)  # kept for traceability
-    assert s["ev_gate_source"] == "p_vote" and s["p_gate"] == pytest.approx(0.7)
-    assert s["expected_value_units"] == pytest.approx(0.5 * 0.05)
-    # A negative pick-gate EV still skips, even with a positive calibrated one.
-    pl2 = sp.build_plan(method(rec(2, ev_gate=0.05, ev_pick=-0.01, p_gate=0.5)), params(), 100.0)
+    assert pl["stakes"][0]["expected_gain_naira"] == pytest.approx(50.0)   # 1000 x 0.05
+    assert pl["stakes"][0]["ev_gate_calibrated"] == pytest.approx(-0.03)
+    # ... and a negative `ev_pick` skips even when the calibrated EV is positive
+    pl2 = sp.build_plan(method(rec(2, ev_gate=0.05, ev_pick=-0.01, p_gate=0.5)), params())
     assert pl2["stakes"] == [] and pl2["skipped"][0]["reason"] == "EV_GATE_NEGATIVE"
 
 
 def test_no_bet_records_and_empty_slate():
-    nb = {"eventId": "x", "status": "NO_BET", "pick": None}
-    pl = sp.build_plan(method(nb), params(), 100.0)
-    assert pl["stakes"] == [] and pl["totals"]["total_stake_units"] == 0
-    assert sp.summary_text(pl)  # no crash on an empty day
+    pl = sp.build_plan({"METHOD_VERSION": "t", "records": [{"eventId": "x", "status": "NO_BET"}]}, params())
+    assert pl["stakes"] == [] and pl["totals"]["total_stake_naira"] == 0
+    assert pl["totals"]["expected_gain_naira"] == 0
 
 
-def test_rank_order_decides_who_is_staked():
-    recs = [rec(i, league=f"L{i}", pos=10 - i) for i in range(1, 4)]
-    pl = sp.build_plan(method(*recs), params(), 100.0)
-    assert [s["rank"] for s in pl["stakes"]] == [7, 8, 9]
+def test_rank_order_decides_who_holds_the_stake_places():
+    """The counted daily cap keeps the best-ranked picks, not the file order."""
+    recs = [rec(1, pos=3), rec(2, pos=1), rec(3, pos=2)]
+    pl = sp.build_plan(method(*recs), params(max_daily_stakes=2))
+    assert [s["eventId"] for s in pl["stakes"]] == ["sr:match:2", "sr:match:3"]
+    assert [s["eventId"] for s in pl["skipped"]] == ["sr:match:1"]
 
 
-# ── correlation guard + daily cap ─────────────────────────────────────────────
+# ── CLI ──────────────────────────────────────────────────────────────────────
 
-def test_same_league_extras_are_halved():
-    recs = [rec(i, league="Same") for i in range(1, 6)]
-    pl = sp.build_plan(method(*recs), params(), 100.0)
-    assert [s["factor"] for s in pl["stakes"]] == [1.0, 1.0, 1.0, 0.5, 0.5]
-    assert [s["stake_units"] for s in pl["stakes"]] == [0.5, 0.5, 0.5, 0.25, 0.25]
-    assert pl["totals"]["n_halved"] == 2 and pl["totals"]["n_full_size"] == 3
-    assert pl["stakes"][3]["factor_reason"] == "SAME_LEAGUE_EXTRA"
-
-
-def test_daily_cap_keeps_best_ranked_and_reports_the_rest():
-    recs = [rec(i, league=f"L{i}") for i in range(1, 31)]  # 30 x 0.5% = 15%
-    pl = sp.build_plan(method(*recs), params(), 100.0)
-    assert len(pl["stakes"]) == 16  # 16 x 0.5% = 8%
-    assert pl["totals"]["total_stake_pct"] == pytest.approx(0.08)
-    assert pl["totals"]["n_skipped_daily_cap"] == 14
-    assert pl["totals"]["uncapped_stake_units"] == pytest.approx(15.0)
-    assert [s["rank"] for s in pl["stakes"]] == list(range(1, 17))
-
-
-def test_cap_stops_at_first_stake_that_does_not_fit():
-    # remaining room 0.4% < next 0.5% stake: later (smaller) stakes must not jump the queue
-    recs = [rec(i, league=f"L{i}") for i in range(1, 16)] + [rec(16, league="L1", pos=16), rec(17, league="L1", pos=17)]
-    pl = sp.build_plan(method(*recs), params(max_daily_pct=0.0775), 100.0)
-    assert len(pl["stakes"]) == 15
-    assert {s["reason"] for s in pl["skipped"]} == {"DAILY_CAP"}
-
-
-def test_min_stake_drops_tiny_stakes():
-    pl = sp.build_plan(method(rec(1)), params(flat_pct=0.0005), 100.0)
-    assert pl["stakes"] == [] and pl["skipped"][0]["reason"] == "BELOW_MIN_STAKE"
-
-
-# ── Kelly maths ───────────────────────────────────────────────────────────────
-
-def test_kelly_full_formula():
-    assert sp.kelly_full(0.6, 2.0) == pytest.approx(0.2)           # (1.2-1)/1
-    assert sp.kelly_full(0.5, 2.0) == 0.0                           # no edge
-    assert sp.kelly_full(0.4, 2.0) == 0.0                           # negative edge floors at 0
-    assert sp.kelly_full(0.6, 1.0) == 0.0 and sp.kelly_full(None, 2.0) == 0.0
-
-
-def test_kelly_push_aware_matches_numerical_optimum():
-    """Exact optimum of w ln(1+f(o-1)) + l ln(1-f) with a returned stake on a push."""
-    import math
-
-    c, o, q = 0.62, 1.8, 0.2
-    w, l = c * (1 - q), (1 - c) * (1 - q)
-    best = max((i / 100000 for i in range(0, 99000)),
-               key=lambda f: w * math.log(1 + f * (o - 1)) + l * math.log(1 - f))
-    assert sp.kelly_full(c, o) == pytest.approx(best, abs=2e-5)
-
-
-def test_kelly_stake_is_quarter_kelly_capped_and_min_dropped():
-    recs = [
-        rec(1, league="A", c=0.60, odds=2.0),   # f*=0.20 -> quarter 0.05 -> capped at 1%
-        rec(2, league="B", c=0.52, odds=2.0),   # f*=0.04 -> quarter 1%  (== cap)
-        rec(3, league="C", c=0.505, odds=2.0),  # f*=0.01 -> quarter 0.25%
-        rec(4, league="D", c=0.5004, odds=2.0),  # f*=0.0008 -> 0.02% < min -> dropped
-    ]
-    pl = sp.build_plan(method(*recs), params(), 100.0, state=STATE_OK, outcome_rows=outcome_rows(300))
-    assert pl["mode"] == "kelly"
-    assert [s["stake_pct"] for s in pl["stakes"]] == [0.01, 0.01, pytest.approx(0.0025)]
-    assert [s["stake_units"] for s in pl["stakes"]] == [1.0, 1.0, 0.25]
-    assert pl["skipped"][0]["reason"] == "BELOW_MIN_STAKE"
-
-
-def test_kelly_uses_p_gate_when_present_and_falls_back_to_c():
-    """Kelly runs on `p_gate` (the probability the gate used), else on the calibrated `c`.
-    Cap and daily cap are lifted so the raw quarter-Kelly shows through."""
-    wide = params(kelly_cap_pct=1.0, max_daily_pct=1.0)
-    pl = sp.build_plan(
-        method(rec(1, league="A", c=0.5, odds=2.0, p_gate=0.7),    # c alone has no edge (f*=0)
-               rec(2, league="B", c=0.6, odds=2.0)),               # no p_gate -> falls back to c
-        wide, 100.0, state=STATE_OK, outcome_rows=outcome_rows(300))
-    assert pl["mode"] == "kelly"
-    gated, fallback = pl["stakes"]
-    assert gated["kelly_full"] == pytest.approx(sp.kelly_full(0.7, 2.0)) == pytest.approx(0.4)
-    assert gated["stake_pct"] == pytest.approx(0.25 * 0.4)
-    assert fallback["p_gate"] is None
-    assert fallback["kelly_full"] == pytest.approx(sp.kelly_full(0.6, 2.0)) == pytest.approx(0.2)
-    assert fallback["stake_pct"] == pytest.approx(0.25 * 0.2)
-
-
-def test_kelly_expected_value_uses_ev_gate_so_push_counts():
-    pl = sp.build_plan(method(rec(1, c=0.52, odds=2.0, ev_gate=0.0312, push=0.2)), params(), 100.0,
-                       state=STATE_OK, outcome_rows=outcome_rows(300))
-    s = pl["stakes"][0]
-    assert s["expected_value_units"] == pytest.approx(1.0 * 0.0312)
-    assert s["push"] == 0.2
-
-
-def test_kelly_daily_cap_and_league_guard_still_apply():
-    recs = [rec(i, league="Same", c=0.6) for i in range(1, 12)]
-    pl = sp.build_plan(method(*recs), params(), 100.0, state=STATE_OK, outcome_rows=outcome_rows(300))
-    # 3 x 1% + 8 x 0.5% = 7% (inside the 8% cap)
-    assert pl["totals"]["total_stake_pct"] <= 0.08 + 1e-9
-    assert [s["factor"] for s in pl["stakes"][:4]] == [1.0, 1.0, 1.0, 0.5]
-
-
-# ── Kelly auto-enable gate ────────────────────────────────────────────────────
-
-def test_kelly_enabled_only_when_both_conditions_hold():
-    ks = sp.kelly_status(STATE_OK, outcome_rows(300), sp.load_params(_write(PARAMS)))
-    assert ks["enabled"] and ks["brier_skill"] > 0 and ks["settled_picks"] == 300 and ks["reasons"] == []
-
-
-@pytest.mark.parametrize("state,rows,needle", [
-    (None, outcome_rows(300), "no Benter fit"),
-    ({"benter": {"n": 1499}}, outcome_rows(300), "needs 1500"),
-    (STATE_OK, outcome_rows(299), "299 settled picks"),
-    (STATE_OK, outcome_rows(400, good=False), "not above"),
-    (STATE_OK, [], "no Brier skill"),
-    (STATE_OK, outcome_rows(400, picks=False), "0 settled picks"),   # non-pick rows do not count
-])
-def test_kelly_stays_off(state, rows, needle):
-    ks = sp.kelly_status(state, rows, sp.load_params(_write(PARAMS)))
-    assert not ks["enabled"]
-    assert any(needle in r for r in ks["reasons"]), ks["reasons"]
-
-
-def test_pushes_and_half_results_do_not_count_as_settled_picks():
-    rows = outcome_rows(300) + [{"is_pick": True, "outcome": "push", "p": 0.7, "fair": 0.5}] * 50
-    assert sp.pick_panel(rows)["n"] == 300
-
-
-def test_flat_mode_forced_even_when_kelly_proven():
-    pl = sp.build_plan(method(rec(1)), params(), 100.0, state=STATE_OK, outcome_rows=outcome_rows(300), mode="flat")
-    assert pl["mode"] == "flat" and pl["stakes"][0]["stake_units"] == 0.5
-
-
-def test_absent_files_mean_flat():
-    pl = sp.build_plan(method(rec(1)), params(), 100.0, state=None, outcome_rows=[])
-    assert pl["mode"] == "flat" and pl["kelly"]["enabled"] is False
-
-
-# ── params + CLI ──────────────────────────────────────────────────────────────
-
-def test_real_params_file_has_staking_group():
-    p = sp.load_params()
-    st = p["staking"]
-    assert st["flat_pct"] == 0.005 and st["kelly_fraction"] == 0.25 and st["kelly_cap_pct"] == 0.01
-    assert st["max_daily_pct"] == 0.08 and st["min_stake_pct"] == 0.001
-    assert st["kelly_min_settled_picks"] == 300 and p["benter_min_n"] >= 1
-
-
-def test_cli_writes_stakes_file_and_honours_env_bankroll(tmp_path, monkeypatch, capsys):
+def test_cli_writes_stakes_file_with_naira(tmp_path, capsys):
     mp = tmp_path / "method_2026-10-11.json"
     mp.write_text(json.dumps(method(rec(1))), encoding="utf-8")
     out = tmp_path / "staking" / "stakes_2026-10-11.json"
-    monkeypatch.setenv("ORACLE_BANKROLL", "1000")
-    rc = sp.main(["--method", str(mp), "--out", str(out), "--state", str(tmp_path / "no.json"),
-                  "--outcomes", str(tmp_path / "no.jsonl")])
-    assert rc == 0
+    assert sp.main(["--method", str(mp), "--out", str(out)]) == 0
     doc = json.loads(out.read_text(encoding="utf-8"))
-    assert doc["date"] == "2026-10-11" and doc["bankroll"] == 1000.0
-    assert doc["stakes"][0]["stake_units"] == 5.0
-    assert "Staking plan 2026-10-11" in capsys.readouterr().out
+    assert doc["date"] == "2026-10-11"
+    assert "bankroll" not in doc
+    assert doc["stakes"][0]["stake_naira"] == 1000
+    text = capsys.readouterr().out
+    assert "Staking plan 2026-10-11" in text and "N1,000" in text and "N1,000 in all" in text
 
 
 def test_cli_bad_method_file_exits_2(tmp_path):
