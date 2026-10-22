@@ -17,9 +17,14 @@ Nothing was ever imported from the fork.
 
 Quarantine rules (a row can hit several; ``reason`` is the first by this priority and
 ``detail`` lists them all):
-  1. ``under_leak``          an Under-goals leg (``gates_policy.is_under_goals`` on the
-                             marketType, or an ``under <n>`` label) reached the board.
-  2. ``unmapped_market``     ``marketType`` missing or not in ``contract/market_types.json``.
+  1. ``under_leak``          an Under-**goals** leg (``gates_policy.is_under_goals`` on the
+                             marketType, or an ``under <n>`` label) reached the board. [2026-10-22
+                             WP-1b] The ban is family-aware: a corner / shots / shots-on-target /
+                             cards / fouls / offsides / booking-points Under is its own family with
+                             its own pivot rule and never raises this finding.
+  2. ``unmapped_market``     ``marketType`` missing, not in ``contract/market_types.json`` and not a
+                             count / specials type the engine DERIVES from ``allowed_markets.prefixes``
+                             (``directive_select.is_count_contract_type``, WP-1b).
   3. ``kickoff_passed``      less than ``KO_BUFFER_MIN`` (10) minutes of lead at ``now_utc``
                              (board_gate / auditGate.ts constant: the leg is no longer bettable);
                              ``kickoff_unreadable`` when missing/unparseable (an unreadable
@@ -94,6 +99,20 @@ _EPS = 1e-12
 _UNDER_LABEL = re.compile(r"\bunder\s*-?\d", re.IGNORECASE)  # safety/underBan.ts:52
 _NORM = re.compile(r"[^a-z0-9]+")
 
+#: [2026-10-22 WP-1b] The Under ban is a GOALS ban (owner rule 2 / §8.1: an
+#: Under-goals leg never ships, it pivots to the handicap ladder). A corner,
+#: shots, shots-on-target, cards, fouls, offsides or booking-points Under is its
+#: own family with its own pivot rule, so it is not a goals Under and must never
+#: raise ``under_leak``. Naming the families is what stops ``_UNDER_LABEL``
+#: reading "Corners - Over/Under Under 9.5" as a goals Under -- the second of the
+#: two false quarantines on the 2026-10-22 board (.tmp/audit/a5-selfaudit.md
+#: §4.3). The market type answers first (machine-readable); the label is the
+#: fallback for a row whose type is absent, which is the state that corner Under
+#: reached the gate in.
+_COUNT_FAMILY_LABEL = re.compile(
+    r"\b(corners?|shots?(?:\s+on\s+target)?|bookings?|cards?|fouls?|offsides?|booking\s+points?)\b",
+    re.IGNORECASE)
+
 #: Reason priority for the single ``reason`` field (``detail`` carries every hit).
 _PRIORITY = (
     "under_leak",
@@ -118,6 +137,38 @@ def _pick(row: Mapping, *keys: str) -> Any:
 
 def _norm_team(v: Any) -> str:
     return _NORM.sub(" ", str(v or "").lower()).strip()
+
+
+def _is_count_family_under(mtype: Any, label: Any) -> bool:
+    """True when the row is a count-family Under, i.e. never a goals Under (§23.13, WP-1b).
+
+    The market type answers first; the label is the fallback for a row whose type
+    is absent or unknown, so the "Corners - Over/Under Under 9.5" label alone
+    still marks the family.
+    """
+    if mtype is not None and str(mtype):
+        from .directive_select import is_count_contract_type   # noqa: PLC0415 - one grammar
+        if is_count_contract_type(str(mtype)):
+            return True
+    return bool(label is not None and _COUNT_FAMILY_LABEL.search(str(label)))
+
+
+def _is_mapped_market(mtype: Any, market_types: Mapping) -> bool:
+    """Whether the row's ``marketType`` traces to the contract vocabulary (WP-1b).
+
+    Two accepted spellings, both closed: a key of ``market_types`` (the contract
+    table, ``contract/market_types.json``) or a count / specials type the engine
+    derives from ``allowed_markets.prefixes`` via
+    ``directive_select.is_count_contract_type``. Anything else -- including a
+    missing type -- is unmapped.
+    """
+    if not mtype:
+        return False
+    s = str(mtype)
+    if s in market_types:
+        return True
+    from .directive_select import is_derived_contract_type    # noqa: PLC0415 - one grammar
+    return is_derived_contract_type(s)
 
 
 def _odds(v: Any) -> float | None:
@@ -214,12 +265,16 @@ def _row_findings(
 
     # "Both Halves Under 1.5 - No" is an Over-type claim (owner market list), not an Under.
     # §23 (2026-10-15.1, B12): Under 3.5 / Under 4.5 are allowed markets — exempt from the Under ban.
-    if (is_under_goals(mtype) and str(mtype) not in ("under35", "under45")) or (
-            label is not None and _UNDER_LABEL.search(str(label))
-            and not _BH_UNDER_NO_LABEL.search(str(label))
-            and "Under 3.5" not in str(label) and "Under 4.5" not in str(label)):
+    # [2026-10-22 WP-1b] ... and the ban is a GOALS ban only: a count-family Under
+    # (corners / shots / shots-on-target / cards / fouls / offsides / booking
+    # points) is its own family and never a goals Under, by type or by label.
+    if not _is_count_family_under(mtype, label) and (
+            (is_under_goals(mtype) and str(mtype) not in ("under35", "under45")) or (
+                label is not None and _UNDER_LABEL.search(str(label))
+                and not _BH_UNDER_NO_LABEL.search(str(label))
+                and "Under 3.5" not in str(label) and "Under 4.5" not in str(label))):
         out.append(("under_leak", f"Under-goals leg on the board ({mtype or label!r}); Unders pivot to AH"))
-    if not mtype or str(mtype) not in market_types:
+    if not _is_mapped_market(mtype, market_types):
         out.append(("unmapped_market", f"marketType {mtype!r} is not in contract/market_types.json"))
 
     if now is not None:

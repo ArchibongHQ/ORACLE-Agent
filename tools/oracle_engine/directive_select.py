@@ -129,6 +129,26 @@ CONTRACT_TYPE = {
     "cs_1h_h": "cs_1h_h", "cs_1h_a": "cs_1h_a",
     "hsh_home_1h": "hsh_home_1h", "hsh_home_2h": "hsh_home_2h", "hsh_home_eq": "hsh_home_eq",
     "hsh_away_1h": "hsh_away_1h", "hsh_away_2h": "hsh_away_2h", "hsh_away_eq": "hsh_away_eq",
+    # [2026-10-22 WP-1b] The allowed ids the table was still missing. Every one
+    # of these is inside `allowed_markets.ids`, so `contract_market_type`
+    # returning None for them would let the pre-ship audit quarantine a legal
+    # pick as `unmapped_market` -- the same failure that removed two picks from
+    # the 2026-10-22 board. Nine resolve to a row `contract/market_types.json`
+    # already carries (the Under complements the two-way de-vig needs and the
+    # 0.5/1.5 team ladders); the rest have no contract row at all, and their
+    # name is the spelling the settlement grader already parses where it parses
+    # one (`grading._team_line` for a team under, `_BH_RE` for
+    # `bh_over05_yes`). `is_derived_contract_type` accepts the eight below that
+    # the contract table does not carry, so the audit can still trace them.
+    "btts_no": "btts_no",
+    "ou_u15": "under15", "ou_u25": "under25", "ou_u2": "under20", "ou_u3": "under30",
+    "tth_u05": "team_home_under05", "tth_u15": "team_home_under15",
+    "tth_u25": "team_home_under25", "tth_u35": "team_home_under35",
+    "tta_u05": "team_away_under05", "tta_u15": "team_away_under15",
+    "tta_u25": "team_away_under25", "tta_u35": "team_away_under35",
+    "bh_o05": "bh_over05_yes",
+    "orh25_no": "home_or_over25_no", "ora25_no": "away_or_over25_no",
+    "ord25_no": "draw_or_over25_no",
 }
 
 
@@ -149,6 +169,176 @@ _GB_TYPE = {("Goal Bounds", "3-5+"): "gb_match_3_5", ("Goal Bounds", "2-5+"): "g
             ("Goal Bounds - Home", "1-3+"): "gb_home_1_3", ("Goal Bounds - Away", "1-3+"): "gb_away_1_3",
             ("Goal Bounds - Home", "2-3+"): "gb_home_2_3", ("Goal Bounds - Away", "2-3+"): "gb_away_2_3",
             ("Goal Bounds - Home", "3+"): "gb_home_3", ("Goal Bounds - Away", "3+"): "gb_away_3"}
+
+
+# ── §23.13 count / specials families: the contract type is DERIVED ───────────
+# [2026-10-22 WP-1b] The method names a count market ``<family>_<o|u><digits>``
+# with the line's decimal point stripped (``cor_t_u95`` = corners total Under
+# 9.5, ``sot_ou_o95`` = shots-on-target total Over 9.5), a team ladder
+# ``<family>_team_<h|a>_<o|u><digits>``, a half ladder ``..._1h_...`` and a
+# "most count" book ``<family>_1x2_<h|a|d>`` (``count_slip._stat_ids`` /
+# ``_ou_cands`` build every one of them). The contract names the same market
+# ``<stem>[_<home|away>]_{over|under}_<int>_<tenth>`` -- the spelling
+# `corners_home_over_4_5` and the settlement grader (`grading._count_line`,
+# which reads the ``over``/``under`` token and the ``_home_``/``_away_``
+# qualifier) already use. So the type is DERIVED from the id, never listed per
+# line: a hand table can only hold the lines somebody remembered to type.
+#
+# The 2026-10-22 board measured the cost of the hand table: `sot_ou_o95` and
+# `cor_t_u95` both resolved to ``None``, so ``audit._row_findings`` quarantined
+# both as ``unmapped_market`` and removed them from a five-pick board before the
+# renderer ever saw them (.tmp/audit/a5-selfaudit.md §4.3).
+#
+# `allowed_markets.prefixes` (31 families) is the closed list this derivation
+# must cover; `test_audit_gate.py` asserts that coverage one representative id
+# per family rather than trusting this table.
+#
+# family -> (contract stem, team side). The stem carries the half scope as the
+# ``fh_`` prefix the goal-half types already use, so a first-half count market
+# settles on its OWN half count rather than the full-time one.
+_COUNT_FAMILY = {
+    "cor_t": ("corners", None), "cor_h": ("corners", "home"), "cor_a": ("corners", "away"),
+    "cor_1h_t": ("fh_corners", None), "cor_1h_h": ("fh_corners", "home"),
+    "cor_1h_a": ("fh_corners", "away"),
+    "cards_ou": ("cards", None), "cards_team_h": ("cards", "home"), "cards_team_a": ("cards", "away"),
+    "cards_1h_ou": ("fh_cards", None), "cards_1h_team_h": ("fh_cards", "home"),
+    "cards_1h_team_a": ("fh_cards", "away"),
+    "offsides_ou": ("offsides", None), "offsides_team_h": ("offsides", "home"),
+    "offsides_team_a": ("offsides", "away"),
+    "fouls_ou": ("fouls", None), "fouls_team_h": ("fouls", "home"), "fouls_team_a": ("fouls", "away"),
+    "shots_ou": ("shots", None), "shots_team_h": ("shots", "home"), "shots_team_a": ("shots", "away"),
+    "sot_ou": ("sot", None), "sot_team_h": ("sot", "home"), "sot_team_a": ("sot", "away"),
+    "points_ou": ("booking_points", None),
+}
+#: family -> contract stem for the "most count" three-way books. The family is
+#: the part BEFORE ``_1x2_`` (``cor_1x2_h`` -> ``cor``, ``cor_1h_1x2_h`` ->
+#: ``cor_1h``), because the regex below strips ``_1x2_<side>`` itself.
+_COUNT_X12_FAMILY = {"cor": "corners", "cor_1h": "fh_corners", "cards": "cards",
+                     "offsides": "offsides", "fouls": "fouls", "shots": "shots",
+                     "sot": "sot"}
+#: ``<family>_<o|u><line digits>``; non-greedy so ``cards_ou_o25`` splits at the
+#: last ``_o``/``_u`` before the digits, which is where the line starts.
+_OU_ID = re.compile(r"^(?P<fam>[a-z0-9_]+?)_(?P<side>[ou])(?P<line>\d+)$")
+_X12_ID = re.compile(r"^(?P<fam>[a-z0-9_]+?)_1x2_(?P<side>[had])$")
+_HCP_ID = re.compile(r"^(?P<fam>cor_(?:1h_)?hcp)_(?P<sign>[mp])(?P<line>\d+)$")
+_AH_ID = re.compile(r"^(?P<fam>ah_[ha])_(?P<line>[^_].*)$")
+
+
+def _line_tokens(digits: str) -> str | None:
+    """``95`` -> ``9_5``, ``125`` -> ``12_5``: the contract's dot-separated line.
+
+    ``_count_line`` in the settlement grader parses exactly this spelling, so
+    the derived type is settleable as well as traceable.
+    """
+    if len(digits) < 2 or not digits.isdigit():
+        return None
+    return f"{int(digits[:-1])}_{digits[-1]}"
+
+
+def count_contract_type(market_id: str) -> str | None:
+    """Contract type of a §23.13 count / specials market id, or None.
+
+    Covers every count family in ``allowed_markets.prefixes`` (the corner Overs
+    keep their own ``_corner_contract_type`` spelling, which this agrees with
+    line for line).
+    """
+    mid = market_id or ""
+    m = _OU_ID.match(mid)
+    if m is not None:
+        fam, line = _COUNT_FAMILY.get(m.group("fam")), _line_tokens(m.group("line"))
+        if fam is not None and line is not None:
+            stem, team = fam
+            side = "over" if m.group("side") == "o" else "under"
+            return f"{stem}{'_' + team if team else ''}_{side}_{line}"
+    m = _X12_ID.match(mid)
+    if m is not None:
+        stem = _COUNT_X12_FAMILY.get(m.group("fam"))
+        if stem:
+            return f"{stem}_1x2_{m.group('side')}"
+    m = _HCP_ID.match(mid)
+    if m is not None:
+        # Corner handicap: the id carries the line only (the side is the
+        # selection), so the type records the market, not a side.
+        stem = "fh_corners_hcp" if m.group("fam").startswith("cor_1h") else "corners_hcp"
+        return f"{stem}_{'minus' if m.group('sign') == 'm' else 'plus'}{m.group('line')}"
+    return None
+
+
+def _ah_contract_type(market_id: str) -> str | None:
+    """§4.3 AH ladder id (``ah_h_-0.5``) -> contract rung, or None.
+
+    The live pipeline resolves an AH candidate from its ``cat`` / ``ah_side`` /
+    ``ah_line``; this covers the bare id (the ladder key IS the line) through the
+    one AH spelling table, ``market_map._ah_type``, so there is still exactly one
+    spelling of ``ah_home_minus05`` in the engine.
+    """
+    m = _AH_ID.match(market_id or "")
+    if m is None:
+        return None
+    key = m.group("line")
+    if "," in key:                               # a split (quarter) feed key is not one rung
+        return None
+    try:
+        line = float(key)
+    except ValueError:
+        return None
+    from .market_map import _ah_type            # noqa: PLC0415 - one spelling table for AH
+    return _ah_type("home" if m.group("fam") == "ah_h" else "away", line)
+
+
+_COUNT_STEMS = frozenset({stem for stem, _ in _COUNT_FAMILY.values()}
+                         | set(_COUNT_X12_FAMILY.values()))
+_STEM_ALT = "|".join(sorted(_COUNT_STEMS, key=len, reverse=True))
+_COUNT_TYPE_RE = re.compile(rf"^(?:{_STEM_ALT})(?:_home|_away)?_(?:over|under)_\d+_\d$")
+_COUNT_X12_TYPE_RE = re.compile(rf"^(?:{_STEM_ALT})(?:_home|_away)?_1x2_[had]$")
+_COUNT_HCP_TYPE_RE = re.compile(r"^(?:fh_corners|corners)_hcp_(?:minus|plus)\d+$")
+
+
+def is_count_contract_type(market_type: str | None) -> bool:
+    """True when `market_type` is a §23.13 count / specials type this module derives.
+
+    ``contract/market_types.json`` enumerates the corner / shots / cards ladders
+    line by line but has no row for the shots-on-target, offsides, fouls,
+    booking-points, team or 1H count families -- and that file is GENERATED from
+    ``packages/engine/src/marketsV3/marketTypes.ts``
+    (``packages/engine/test/marketTypesContract.test.ts`` rewrites it and fails
+    on any hand edit, and each new TS member needs a label/side/bucket/family
+    entry there). So the closed grammar those families resolve to is stated
+    HERE, next to the derivation that produces it, and ``audit.unmapped_market``
+    accepts it.
+
+    This is a grammar, not a wildcard: an arbitrary or missing market type still
+    fails the audit's ``unmapped_market`` rule.
+    """
+    s = str(market_type or "")
+    if not s:
+        return False
+    return bool(_COUNT_TYPE_RE.match(s) or _COUNT_X12_TYPE_RE.match(s)
+                or _COUNT_HCP_TYPE_RE.match(s))
+
+
+#: Contract-shaped types the engine derives that `contract/market_types.json`
+#: does not enumerate: the extended team-under ladder (2.5 / 3.5 goals for one
+#: side), the Both-Halves 0.5 ladder and the three "or Over - No" complements of
+#: `allowed_markets.ids`. Named once, here, so the audit and the engine cannot
+#: disagree about them.
+EXTRA_DERIVED_TYPES = frozenset({
+    "team_home_under25", "team_home_under35", "team_away_under25", "team_away_under35",
+    "bh_over05_yes", "home_or_over25_no", "away_or_over25_no", "draw_or_over25_no",
+})
+
+
+def is_derived_contract_type(market_type: str | None) -> bool:
+    """True when `market_type` is a type this engine derives but the contract
+    table does not enumerate: a §23.13 count / specials type
+    (``is_count_contract_type``) or one of ``EXTRA_DERIVED_TYPES``.
+
+    Used by ``audit.unmapped_market``. NOT to be used for the Under ban: the
+    team-under ladder IS a goals Under, while the count families are not, so
+    that rule asks ``is_count_contract_type`` alone.
+    """
+    s = str(market_type or "")
+    return bool(s) and (s in EXTRA_DERIVED_TYPES or is_count_contract_type(s))
 
 
 # ── small helpers ────────────────────────────────────────────────────────────
@@ -315,11 +505,21 @@ def benter_c(p: float, f: float, alpha: float, beta: float) -> float:
 
 
 def contract_market_type(c: dict) -> str | None:
-    """Contract type of the market actually booked (``book_as``), or None."""
+    """Contract type of the market actually booked (``book_as``), or None.
+
+    [2026-10-22 WP-1b] Order matters: the id-shaped derivations run first
+    (``_corner_contract_type`` for the corner Overs, ``count_contract_type`` for
+    every §23.13 count / specials family, ``_ah_contract_type`` for a bare AH
+    ladder id), then the Goal Bounds twins, then the AH rung from the
+    candidate's own side/line, and only then the static 67-entry
+    ``CONTRACT_TYPE`` table -- which is what returned ``None`` for
+    ``sot_ou_o95`` / ``cor_t_u95`` on the 2026-10-22 board.
+    """
     mid = c.get("market_id") or ""
-    corner = _corner_contract_type(mid)
-    if corner:
-        return corner
+    for derive in (_corner_contract_type, count_contract_type, _ah_contract_type):
+        derived = derive(mid)
+        if derived:
+            return derived
     b = c.get("book_as") or {}
     gb = _GB_TYPE.get((b.get("market_name"), b.get("selection_desc")))
     if gb:
@@ -2249,7 +2449,9 @@ def select_board(result: dict) -> dict:
 __all__ = ["PROFILES", "CEILING", "NO_BET_REASONS", "LEGACY_REASON_MAP", "is_restricted", "run_method",
            "select_board", "choose", "why_rejected", "k_m", "k_f", "best_of", "is_strong", "is_supported",
            "is_eligible", "rank_R", "apply_direction_rule", "apply_analyst_verdicts",
-           "cap_walk", "contract_market_type", "group_votes", "counts", "benter_c", "benter_params",
+           "cap_walk", "contract_market_type", "count_contract_type", "is_count_contract_type",
+           "is_derived_contract_type", "EXTRA_DERIVED_TYPES", "group_votes", "counts", "benter_c",
+           "benter_params",
            "h2h_dropped", "load_method_state", "GROUPS", "METHOD_STATE_PATH", "shrink_weights",
            "shrink_class", "slip_limits", "slips_meta", "LONG_SHOT_SLIPS", "is_goal_market",
            "banker_eligible", "banker_reasons", "ah_best", "BANKER_LOW_IDS", "GOALRICH_OVER"]

@@ -164,6 +164,24 @@ def test_banker_downgrade_never_raises_stake():
     assert kept[0]["stakePct"] == 0.5 and kept[0]["track"] == "value"
 
 
+def test_downgrade_records_the_factor_it_applied():
+    #: [2026-10-22 audit finding a2 §4 / WP-3] A halving that leaves no trace is how the board
+    #: came to say "the Opus review did not lower it" over a row with half the stake. The verdict
+    #: census must carry the factor, so the plan and the card read the same number instead of one
+    #: of them inferring what happened.
+    r = _row("v", stake=1.2)
+    _, _, down = an.apply_verdicts([r], {an.pick_id_of(r): DOWN})
+    assert down[0]["stakeBefore"] == pytest.approx(1.2)
+    assert down[0]["stakeAfter"] == pytest.approx(0.6)
+    assert down[0]["stakeFactor"] == pytest.approx(0.5)
+
+
+def test_no_downgrade_means_no_factor_on_the_row():
+    r = _row("k")
+    kept, _, down = an.apply_verdicts([r], {an.pick_id_of(r): {"action": "KEEP"}})
+    assert down == [] and "stakeFactor" not in kept[0]
+
+
 # ── cache / replay / status ──────────────────────────────────────────────────
 def test_cache_hit_avoids_call(tmp_path):
     rows = [_row("e1"), _row("e2")]

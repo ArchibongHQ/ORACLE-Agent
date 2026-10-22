@@ -932,8 +932,15 @@ def apply_verdicts(rows: list[dict], verdicts: dict[str, dict]) -> tuple[list[di
             else:
                 after = before / 2
             r[sk] = after
+            #: [2026-10-22 owner ruling — WP-3] The halving now reports itself. Before this,
+            #: the x0.5 wrote a new stake and nothing recorded that a halving had happened, so
+            #: the board could say "the review did not lower it" while a row had half the stake,
+            #: and no reader could tell which of the two was true. `stakeFactor` travels with
+            #: the verdict, so the plan and the card read the same number instead of inferring.
+            r["stakeFactor"] = 0.5 if before else None
             downgraded.append({"pickId": pid, "fromTrack": track, "toTrack": r["track"],
-                               "stakeBefore": before, "stakeAfter": after, "reason": v.get("reason")})
+                               "stakeBefore": before, "stakeAfter": after,
+                               "stakeFactor": r["stakeFactor"], "reason": v.get("reason")})
         elif action == "DOWNGRADE":
             v = {**v, "action": "KEEP", "note": (f"DOWNGRADE no-op on {track}: " + (v.get("note") or ""))[:NOTE_MAX]}
         r["analyst"] = {"action": v["action"], "reason": v.get("reason"), "note": v.get("note") or ""}

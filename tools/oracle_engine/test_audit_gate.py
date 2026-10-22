@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
-from tools.oracle_engine import audit, contract
+from tools.oracle_engine import audit, contract, directive_select
 from tools.oracle_engine.audit import audit_board, audit_slate
+
+ROOT = Path(__file__).resolve().parents[2]
 
 NOW = "2026-10-04T09:00:00Z"
 FUTURE = "2026-10-04T15:00:00Z"
@@ -363,3 +366,248 @@ def test_audit_slate_clean_is_identical_and_infra_returns_slate_unchanged():
     assert census["status"] == "OK" and out["top39"] == slate["top39"]
     out2, census2 = audit_slate(slate, catalogue=_ExplodingCatalogue({("E1", "over25"): 2.0}), now_utc=NOW)
     assert census2["status"] == "infrastructure_error" and out2 == slate
+
+
+# ── WP-1b (2026-10-22): every allowed market has a contract type, the Under ban
+#    is family-aware, and the shipped 2026-10-22 board keeps all five picks ───
+#
+# Measured defect (`.tmp/audit/a5-selfaudit.md` §4.3): `contract_market_type`
+# ended at the static 67-entry table, so the count families the §23.13 expansion
+# added (`sot_ou_o95`, `cor_t_u95`) resolved to None; the audit then fired
+# `unmapped_market`, and `_UNDER_LABEL` (family-blind) also read the corner Under
+# as a goals Under. Two of five engine picks were quarantined before the renderer
+# saw them.
+
+BOARD_DATE = "2026-10-22"
+METHOD_PATH = ROOT / ".tmp" / "oracle_engine" / f"method_{BOARD_DATE}.json"
+SLATE_PATH = ROOT / ".tmp" / "oracle_engine" / f"slate_{BOARD_DATE}.json"
+MARKET_TYPES_PATH = ROOT / "contract" / "market_types.json"
+MARKET_TYPES_TS = ROOT / "packages" / "engine" / "src" / "marketsV3" / "marketTypes.ts"
+
+#: One representative market id per `allowed_markets.prefixes` family, taken
+#: from the ids `count_slip` actually builds (``_stat_ids`` / ``_ou_cands`` /
+#: ``_hcp_cands``). The key set is asserted against the contract in
+#: `test_the_prefix_sample_covers_every_allowed_family`, so a NEW prefix family
+#: fails here until somebody names a sample id for it.
+PREFIX_SAMPLE = {
+    "ah_h_": "ah_h_-0.5", "ah_a_": "ah_a_-1",
+    "cor_t_u": "cor_t_u95", "cor_h_u": "cor_h_u45", "cor_a_u": "cor_a_u45",
+    "cor_hcp": "cor_hcp_m05", "cor_1x2": "cor_1x2_h",
+    "cor_1h_t_o": "cor_1h_t_o35", "cor_1h_t_u": "cor_1h_t_u35",
+    "cor_1h_h": "cor_1h_h_o25", "cor_1h_a": "cor_1h_a_u25",
+    "cor_1h_hcp": "cor_1h_hcp_m05", "cor_1h_1x2": "cor_1h_1x2_h",
+    "cards_ou_": "cards_ou_o25", "cards_team_": "cards_team_h_o15",
+    "cards_1h_ou_": "cards_1h_ou_o15", "cards_1h_team_": "cards_1h_team_h_o15",
+    "offsides_ou_": "offsides_ou_o35", "offsides_team_": "offsides_team_h_u15",
+    "fouls_ou_": "fouls_ou_o215", "fouls_team_": "fouls_team_a_u215",
+    "shots_ou_": "shots_ou_o225", "shots_team_": "shots_team_h_u125",
+    "sot_ou_": "sot_ou_o95", "sot_team_": "sot_team_a_o85",
+    "points_ou_": "points_ou_o455",
+    "cards_1x2_": "cards_1x2_h", "offsides_1x2_": "offsides_1x2_a",
+    "fouls_1x2_": "fouls_1x2_h", "shots_1x2_": "shots_1x2_h", "sot_1x2_": "sot_1x2_a",
+}
+#: The three corner-Over families live in `allowed_markets.corner_prefixes`, not
+#: in `prefixes`, and are part of the allowed set too.
+CORNER_OVER_SAMPLE = {"cor_t_o": "cor_t_o105", "cor_h_o": "cor_h_o55", "cor_a_o": "cor_a_o55"}
+
+
+def allowed_markets() -> dict:
+    return json.loads((ROOT / "contract" / "method_params.json").read_text(encoding="utf-8"))["allowed_markets"]
+
+
+#: [2026-10-22 WP-1b] Known residual, NOT introduced by this change and NOT
+#: fixed by it: allowed `ids` whose `CONTRACT_TYPE` value has no row in
+#: `contract/market_types.json` (the contract lacks the clean-sheet /
+#: win-to-nil / highest-scoring-half / half-team families). A pick from one of
+#: these still trips `unmapped_market`. Pinned so the inventory can only shrink:
+#: fixing it means adding the families to `MARKET_TYPES`
+#: (packages/engine/src/marketsV3/marketTypes.ts, a delivery-contract change) or
+#: dropping the ids from `allowed_markets` -- both outside this work package.
+STAMPED_WITHOUT_A_CONTRACT_ROW = {
+    "tth_1h_o05": "fh_team_home_over05", "tta_1h_o05": "fh_team_away_over05",
+    "bh_o15": "bh_over15_yes",
+    "wtn_both_h": "team_scores_both_halves_home", "wtn_both_a": "team_scores_both_halves_away",
+    "wbh_h": "wbh_home", "wbh_a": "wbh_away",
+    "hsh_1h": "hsh_1h", "hsh_2h": "hsh_2h", "hsh_eq": "hsh_equal",
+    "btts_1h": "fh_btts_yes", "btts_2h": "sh_btts_yes",
+    "cs_h": "clean_sheet_home", "cs_a": "clean_sheet_away",
+    "tth_2h_o15": "team_home_2h_over_1_5", "tta_2h_o15": "team_away_2h_over_1_5",
+    "cs_1h_h": "cs_1h_h", "cs_1h_a": "cs_1h_a",
+    "hsh_home_1h": "hsh_home_1h", "hsh_home_2h": "hsh_home_2h", "hsh_home_eq": "hsh_home_eq",
+    "hsh_away_1h": "hsh_away_1h", "hsh_away_2h": "hsh_away_2h", "hsh_away_eq": "hsh_away_eq",
+    "wtn_h": "win_to_nil_home", "wtn_a": "win_to_nil_away",
+}
+
+
+def test_the_prefix_sample_covers_every_allowed_family():
+    am = allowed_markets()
+    assert set(PREFIX_SAMPLE) == set(am["prefixes"])
+    assert set(CORNER_OVER_SAMPLE) == set(am["corner_prefixes"])
+
+
+def test_contract_market_type_is_never_none_for_an_allowed_market():
+    """(a) every allowed id, (b) one id per prefix family -> a contract type.
+
+    Fails on the old code: `sot_ou_o95` and `cor_t_u95` returned None, which is
+    what made the pre-ship audit quarantine two of the five 2026-10-22 picks.
+    "A contract type" also means traceable for the families this change derives
+    -- a row of `contract/market_types.json`, or a type the derivation states a
+    closed grammar for (`directive_select.is_derived_contract_type`).
+    """
+    am = allowed_markets()
+    cases = list(am["ids"]) + list(PREFIX_SAMPLE.values()) + list(CORNER_OVER_SAMPLE.values())
+    missing = {mid: directive_select.contract_market_type({"market_id": mid})
+               for mid in cases
+               if directive_select.contract_market_type({"market_id": mid}) is None}
+    assert missing == {}, f"no contract type for {sorted(missing)}"
+
+    table = contract.load_market_types()
+    derived_cases = list(PREFIX_SAMPLE.values()) + list(CORNER_OVER_SAMPLE.values())
+    types = {directive_select.contract_market_type({"market_id": mid}) for mid in derived_cases}
+    untraceable = sorted(t for t in types
+                         if t not in table and not directive_select.is_derived_contract_type(t))
+    assert untraceable == []
+
+
+def test_the_untraceable_allowed_ids_are_the_pinned_inventory():
+    """The remaining allowed ids whose contract type has no contract row.
+
+    Not this work package's defect, and not silently grown either: if a change
+    adds another allowed id whose type the contract does not carry, this fails
+    and the inventory has to be justified.
+    """
+    table = contract.load_market_types()
+    am = allowed_markets()
+    measured = {mid: directive_select.contract_market_type({"market_id": mid}) for mid in am["ids"]}
+    measured = {mid: t for mid, t in measured.items()
+                if t not in table and not directive_select.is_derived_contract_type(t)}
+    assert measured == STAMPED_WITHOUT_A_CONTRACT_ROW
+
+
+def test_the_derivation_is_a_grammar_not_a_wildcard():
+    for junk in ("", None, "zz_made_up_market", "totally_made_up_market", "cards_ou_x",
+                 "cards_over_two_five", "under25", "corners_under_", "sot_1x2_z"):
+        assert directive_select.contract_market_type({"market_id": junk}) is None, junk
+    assert not directive_select.is_derived_contract_type("totally_made_up_market")
+    assert not directive_select.is_count_contract_type("under25")
+    assert not directive_select.is_count_contract_type("team_home_under25")  # a goals Under
+    assert directive_select.is_derived_contract_type("team_home_under25")
+
+
+def test_count_family_types_are_settleable_spellings():
+    """The derived names are what the settlement grader parses (§23.13)."""
+    assert directive_select.count_contract_type("cor_t_u95") == "corners_under_9_5"
+    assert directive_select.count_contract_type("sot_ou_o95") == "sot_over_9_5"
+    assert directive_select.count_contract_type("cards_team_h_o15") == "cards_home_over_1_5"
+    assert directive_select.count_contract_type("points_ou_o455") == "booking_points_over_45_5"
+    assert directive_select.count_contract_type("cor_1h_t_u35") == "fh_corners_under_3_5"
+    assert directive_select.count_contract_type("sot_1x2_a") == "sot_1x2_a"
+
+
+def test_corner_under_is_not_an_under_leak():
+    """The Under ban is a GOALS ban; a count-family Under is its own family.
+
+    Fails on the old code: `_UNDER_LABEL` matched "Under 9.5" in the corner
+    label and quarantined the row as `under_leak` (the second 2026-10-22
+    false positive), while a genuine goals Under must still be caught.
+    """
+    corner = row(1, mtype="corners_under_9_5", market="Corners - Over/Under Under 9.5")
+    res = run([corner])
+    assert "under_leak" not in reasons(res) and res["status"] == "OK"
+
+    for i, (mtype, market) in enumerate([
+            ("sot_under_9_5", "Shots on Target Over/Under Under 9.5"),
+            ("cards_under_3_5", "Bookings - Over/Under Under 3.5"),
+            ("fouls_away_under_21_5", "Away Team Fouls Over/Under Under 21.5"),
+            ("offsides_over_3_5", "Offsides Over/Under Over 3.5")], start=2):
+        r = row(i, mtype=mtype, market=market)
+        assert "under_leak" not in reasons(run([r])), mtype
+
+    # label-only: an unmapped count Under is still not a goals Under
+    unknown = row(6, mtype="zz_under95", market="Corners - Over/Under Under 9.5")
+    assert reasons(run([unknown])) == ["unmapped_market"]
+
+    # the genuine cases keep working, by type and by label
+    assert reasons(run([row(7, mtype="under25")])) == ["under_leak"]
+    assert reasons(run([row(8, market="Under 2.5 Goals")])) == ["under_leak"]
+    assert reasons(run([row(9, mtype="team_home_under25", market="Home Team Total Goals Under 2.5")])) == [
+        "under_leak"]
+    # ... and the agreed exemptions
+    assert run([row(10, mtype="under35", market="Under 3.5")])["status"] == "OK"
+    assert run([row(11, mtype="under45", market="Under 4.5")])["status"] == "OK"
+    assert run([row(12, mtype="bh_under15_no",
+                    market="Both Halves Under 1.5 - No")])["status"] == "OK"
+
+
+@pytest.mark.skipif(not (METHOD_PATH.exists() and SLATE_PATH.exists()),
+                    reason=f"shipped {BOARD_DATE} artifacts are not in this checkout")
+def test_audit_gate_keeps_the_shipped_2026_10_22_board():
+    """The gate must keep all five engine picks on the frozen 2026-10-22 board.
+
+    The shipped slate was written AFTER the gate had already dropped the two
+    rows, so the board is rebuilt from the method artifact the way a fresh run
+    does: each pick's `contract_market_type` is re-stamped through
+    `directive_select.contract_market_type` (the stamp inside the artifact is
+    the pre-fix `None`), then the five rows go through `audit_slate` with the
+    price trace run.py feeds it (`pick.book_as.odds`). Before WP-1b this test
+    measured selectedRows 3 / quarantinedRows 2.
+    """
+    method = json.loads(METHOD_PATH.read_text(encoding="utf-8"))
+    slate = json.loads(SLATE_PATH.read_text(encoding="utf-8"))
+    for rec in method["records"]:
+        pk = rec.get("pick")
+        if pk:
+            pk["contract_market_type"] = directive_select.contract_market_type(pk)
+    board = directive_select.select_board(method)
+    rows = board["rows"] + board["supported"]
+    assert len(rows) == 5, [r["fixture_id"] for r in rows]
+    assert {r["market_type"] for r in rows} >= {"corners_over_10_5", "corners_away_over_5_5",
+                                                "sot_over_9_5", "corners_under_9_5"}
+
+    catalogue = {(rec["eventId"], rec["pick"]["contract_market_type"]): rec["pick"]["book_as"]["odds"]
+                 for rec in method["records"] if rec.get("pick")}
+    pre_gate = dict(slate, selectedTop39=copy.deepcopy(rows), top39=copy.deepcopy(rows),
+                    boardCounts=dict(slate["boardCounts"], selectedRows=len(rows), quarantinedRows=0))
+    out, census = audit_slate(pre_gate, catalogue=catalogue, now_utc=method["NOW"])
+
+    assert census["status"] == "OK", census["quarantined"]
+    assert census["quarantined"] == []
+    assert census["checked"] == 5
+    assert out["boardCounts"]["selectedRows"] == 5
+    assert out["boardCounts"]["quarantinedRows"] == 0
+    assert [r["fixture_id"] for r in out["selectedTop39"]] == [r["fixture_id"] for r in rows]
+
+
+def _generated_market_types(source: str) -> list[str]:
+    """The members of `export const MARKET_TYPES = [...]` in the TS source.
+
+    That array IS the generator's input: `marketTypesContract.test.ts` writes
+    `contract/market_types.json` from it (with `UPDATE_CONTRACT=1`) and fails
+    when the committed file differs, so comparing against this list is
+    comparing against the generator.
+    """
+    start = source.index("export const MARKET_TYPES = [")
+    end = source.index("\n]", start)
+    out = []
+    for line in source[start:end].splitlines():
+        hit = line.strip()
+        if hit.startswith('"') and hit.rstrip(",").endswith('"'):
+            out.append(hit.rstrip(",").strip('"'))
+    return out
+
+
+@pytest.mark.skipif(not MARKET_TYPES_TS.exists(), reason="the TS market-type source is not in this checkout")
+def test_market_types_contract_count_matches_its_generator():
+    """The committed `count` field equals what the generator produces.
+
+    `contract/market_types.json` is generated, never hand-edited
+    (`packages/engine/test/marketTypesContract.test.ts`). The plan recorded a
+    committed `count` that disagreed with the generated length; this pins the
+    three numbers together so that drift cannot come back.
+    """
+    doc = json.loads(MARKET_TYPES_PATH.read_text(encoding="utf-8"))
+    generated = _generated_market_types(MARKET_TYPES_TS.read_text(encoding="utf-8"))
+    assert generated, "no MARKET_TYPES members parsed out of the TS source"
+    assert doc["count"] == len(doc["marketTypes"]) == len(generated)
+    assert [r["type"] for r in doc["marketTypes"]] == generated
+

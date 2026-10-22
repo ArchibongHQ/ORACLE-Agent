@@ -212,11 +212,19 @@ def test_live_choice_ranks_by_flags_then_edge_not_odds_and_never_pivots():
     flags = _live("ou_o15", "Over/Under Over 1.5", A4, A4, edge=0.04, odds=2.50)
     ch = D.choose([cheap, flags], cfg, rec=rec)
     assert ch["pick"] is flags and ch["tier"] == "STRONG" and ch["pivot"] is None
-    # a retired / banned market is never eligible and never pivots to anything
-    dnb = _live("dnb_h", "Draw No Bet Home", A4, A4)
+    # A market outside `allowed_markets.ids` is never eligible and never pivots
+    # to anything. Correct Score is such a market. [2026-10-22 CP-1] `dnb_h`
+    # stood in this slot and made the test red on main: the 2026-10-21 owner
+    # activation put dnb_h inside `allowed_markets.ids`
+    # (contract/method_params.json, `allowed_markets._doc`), so the "retired /
+    # banned" premise asserted the opposite of the contract. The example is
+    # replaced, and the contract itself is now asserted below so it cannot
+    # drift silently again.
+    cs = _live("cs_2_1", "Correct Score 2-1", A4, A4)
     ah = _live("ah_a1", "Asian Handicap Away (+1)", A4, A4, cat="Asian Handicap")
-    ch = D.choose([dnb, ah], cfg, rec=rec)
+    ch = D.choose([cs, ah], cfg, rec=rec)
     assert ch["pick"] is None and ch["reason"] == "NO_MARKET_PASSES" and ch["closest"] is None
+    assert D._is_allowed_id("dnb_h") and not D._is_allowed_id("cs_2_1")
 
 
 def test_live_under_35_is_pickable_and_veto_gap_reports_data_disagreement():
