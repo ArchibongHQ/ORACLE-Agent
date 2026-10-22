@@ -131,6 +131,10 @@ ALLOWED_IDS_SEVEN = (
     "tth_o15", "tta_o15", "orh25", "ora25", "bhu15_no", "btts_yes",
 )
 CORNER_PREFIXES_SEVEN = ("cor_t_o", "cor_h_o", "cor_a_o")
+#: [audit 2026-10-22, WP-1a] The machine reason a row is off the page. Every entry of
+#: `m["hidden_not_allowed"]` carries one, so the self-audit can name WHY a row was hidden
+#: instead of printing a display string the reader has to interpret.
+HIDDEN_MARKET_NOT_ALLOWED = "MARKET_NOT_ALLOWED"
 
 
 def is_seven_method(method) -> bool:
@@ -192,17 +196,28 @@ def slip_labels_of(kinds, P: dict | None = None) -> dict:
 
 
 def allowed_markets_of(P: dict) -> tuple:
-    """`(ids, corner_prefixes)` a seven-slip file may show, from the params file."""
+    """`((ids), (prefixes), (corner_prefixes))` a seven-slip file may show, from the params file.
+
+    [audit 2026-10-22, WP-1a] The contract ships three lists
+    (`contract/method_params.json` -> `allowed_markets`) and `directiveGuard.ts:202-217` enforces
+    all three. This reader used to drop `prefixes` (31 entries) on the floor, so every legal
+    prefixed market -- `sot_ou_o95`, `cor_t_u95`, the whole shots/cards/fouls/offsides families --
+    read as forbidden and was hidden from a board that then reported itself as broken. The ids and
+    the corner prefixes keep their SEVEN fallbacks; the general prefixes have none, because a
+    mirror of 31 contract entries would drift and an absent list is exactly the old behaviour.
+    """
     am = _pget(P, "allowed_markets", {}) or {}
     ids = tuple(am.get("ids") or ALLOWED_IDS_SEVEN)
-    pre = tuple(am.get("corner_prefixes") or CORNER_PREFIXES_SEVEN)
-    return ids, pre
+    pre = tuple(am.get("prefixes") or ())
+    corner = tuple(am.get("corner_prefixes") or CORNER_PREFIXES_SEVEN)
+    return ids, pre, corner
 
 
 def market_id_allowed(mid, P: dict) -> bool:
-    ids, pre = allowed_markets_of(P)
+    """True when a market id is one of the contract's ids or carries one of its prefixes."""
+    ids, pre, corner = allowed_markets_of(P)
     s = str(mid or "")
-    return bool(s) and (s in ids or s.startswith(pre))
+    return bool(s) and (s in ids or s.startswith(pre + corner))
 
 
 def _rule_values(P: dict) -> dict:
@@ -257,16 +272,44 @@ def slip_notes_eleven(P: dict) -> dict:
     }
 
 
-def slip_notes_seven(P: dict, analyst: dict | None = None) -> dict:
+def elite_keys_here(method: dict) -> list:
+    """The `<eventId>|<type_key>` key of every leg in the Elite slip, which is the only slip
+    whose plain line speaks about the Opus review. Read from `method["slips"]["ELITE_BANKERS"]`,
+    the same rows the slip table renders, so the sentence and the table cannot drift apart."""
+    slips = method.get("slips") if isinstance(method.get("slips"), dict) else {}
+    legs = slips.get("ELITE_BANKERS") if isinstance(slips.get("ELITE_BANKERS"), list) else []
+    out = []
+    for leg in legs:
+        if isinstance(leg, dict) and leg.get("eventId") and leg.get("type_key"):
+            out.append(f"{leg['eventId']}|{leg['type_key']}")
+    return out
+
+
+def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None) -> dict:
     """[§23] One plain line for each of the seven slips. Numbers come from the params file.
     No line names an odds limit: the seven slips have none. The Elite line claims the Opus review
     only when the review read at least 1 leg (`analyst.reviewed`)."""
     reviewed = (analyst or {}).get("reviewed")
-    opus_note = (
-        "The Opus review did not lower it."
-        if isinstance(reviewed, int) and not isinstance(reviewed, bool) and reviewed > 0
-        else "The Opus review did not run on these legs."
-    )
+    _ = reviewed  # kept for the docstring's history; the note is counted, not inferred
+    #: [2026-10-22 audit finding a2 §4] The old line said "The Opus review did not lower it."
+    #: as soon as `reviewed > 0`, and `reviewed > 0` only proves the review READ the legs: the
+    #: x0.5 lives in analyst.apply_verdicts, which the method path never enters (run.py:680-684),
+    #: so nothing checked the claim against an action. It is now counted from `analyst.verdicts`
+    #: (key `<eventId>|<type_key>`), so it cannot be false: no verdict on these legs reads "did not
+    #: run", any DOWNGRADE or VETO is named with its count, and a read-with-no-change says so.
+    verdicts = (analyst or {}).get("verdicts") or {}
+    keys_ = [k for k in (elite_keys or []) if isinstance(k, str)]
+    read_here = [k for k in keys_ if isinstance(verdicts.get(k), dict)]
+    lowered = [k for k in read_here if str((verdicts.get(k) or {}).get("action")) in ("DOWNGRADE", "VETO")]
+    if lowered:
+        opus_note = (
+            f"The Opus review read {len(read_here)} of the {len(keys_)} legs here "
+            f"and lowered {len(lowered)} of them."
+        )
+    elif read_here:
+        opus_note = f"The Opus review read {len(read_here)} of the {len(keys_)} legs here and lowered none."
+    else:
+        opus_note = "The Opus review did not run on these legs."
     s7 = _slips_params(P)
     elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
     mx = s7.get("max_legs", {}) if isinstance(s7, dict) else {}
@@ -783,7 +826,7 @@ def slip_key(text, seven: bool = False) -> str | None:
 
 def _code_entry(raw) -> dict:
     if isinstance(raw, str):
-        return {"code": raw.strip(), "legs": None, "total": None, "event_ids": None, "leg_info": None}
+        return {"code": raw.strip(), "legs": None, "legCount": None, "total": None, "event_ids": None, "leg_info": None}
     if isinstance(raw, dict):
         legs = raw.get("legCount", raw.get("legs"))
         ids = None
@@ -805,11 +848,14 @@ def _code_entry(raw) -> dict:
         return {
             "code": str(code).strip(),
             "legs": legs if isinstance(legs, int) else None,
+            # [audit 2026-10-22, WP-1a] the booking file's own field name, kept beside `legs` so a
+            # check can speak in the artifact's words ("a code holds legCount legs")
+            "legCount": legs if isinstance(legs, int) else None,
             "total": float(total) if _is_num(total) or (isinstance(total, str) and re.fullmatch(r"[\d.]+", total)) else None,
             "event_ids": ids,
             "leg_info": info,
         }
-    return {"code": "", "legs": None, "total": None, "event_ids": None, "leg_info": None}
+    return {"code": "", "legs": None, "legCount": None, "total": None, "event_ids": None, "leg_info": None}
 
 
 def collect_codes(slate: dict, booking, seven: bool = False) -> dict:
@@ -822,7 +868,7 @@ def collect_codes(slate: dict, booking, seven: bool = False) -> dict:
             out[key] = entry
         elif key and key in out and entry["code"] == out[key]["code"]:
             # the same code seen in a second shape: keep the first, fill what it lacks
-            for fld in ("legs", "total", "event_ids", "leg_info"):
+            for fld in ("legs", "legCount", "total", "event_ids", "leg_info"):
                 if out[key][fld] is None and entry[fld] is not None:
                     out[key][fld] = entry[fld]
 
@@ -1134,11 +1180,14 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     seven = is_seven_method(method)
     eleven = kinds == SLIP_ORDER_ELEVEN or seven
     labels = slip_labels_of(kinds, P)
-    notes = slip_notes_seven(P, method.get("analyst")) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
+    notes = slip_notes_seven(P, method.get("analyst"), elite_keys_here(method)) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
     slips = {k: [l for l in (slips_raw.get(k) or []) if isinstance(l, dict)] for k in kinds}
     codes = collect_codes(slate, booking, seven)
     # [§23] A seven-slip file shows allowed markets only. A pick or a slip leg of any other market is
     # kept out of every table and named in the self-audit, so a bad file cannot pass in silence.
+    # [audit 2026-10-22, WP-1a] Each hidden row now carries its market id and a reason CODE, not
+    # only a display string: the self-audit must be able to say why a row is off the page, and the
+    # page-vs-artifact check counts them as rows the slate ledger accounts for.
     hidden: list = []
     if seven:
         keep_picks = []
@@ -1146,7 +1195,17 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             if market_id_allowed(r["pick"].get("market_id"), P):
                 keep_picks.append(r)
             else:
-                hidden.append(f"{r.get('home')} v {r.get('away')} {r['pick'].get('type_key')}")
+                hidden.append(
+                    {
+                        "kind": "pick",
+                        "slip": None,
+                        "event_id": r.get("eventId"),
+                        "market_id": str(r["pick"].get("market_id") or ""),
+                        "type_key": r["pick"].get("type_key"),
+                        "reason": HIDDEN_MARKET_NOT_ALLOWED,
+                        "label": f"{r.get('home')} v {r.get('away')} {r['pick'].get('type_key')}",
+                    }
+                )
         picks = keep_picks
         for k in kinds:
             ok_legs = []
@@ -1154,7 +1213,17 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 if market_id_allowed(l.get("market_id"), P):
                     ok_legs.append(l)
                 else:
-                    hidden.append(f"{labels[k]}: {l.get('type_key')}")
+                    hidden.append(
+                        {
+                            "kind": "slip_leg",
+                            "slip": k,
+                            "event_id": l.get("eventId"),
+                            "market_id": str(l.get("market_id") or ""),
+                            "type_key": l.get("type_key"),
+                            "reason": HIDDEN_MARKET_NOT_ALLOWED,
+                            "label": f"{labels[k]}: {l.get('type_key')}",
+                        }
+                    )
             slips[k] = ok_legs
 
     def leg_candidate(leg):
@@ -1373,7 +1442,7 @@ def _seven_rule_items(m: dict, add) -> None:
     goal_ids = set(am.get("goal_ids") or ALLOWED_IDS_SEVEN)
     over_ids = set(am.get("total_over_ids") or ("ou_o15", "ou_o2", "ou_o25", "ou_o3"))
     under_ids = set(am.get("total_under_ids") or ("ou_u35", "ou_u45"))
-    _ids, corner_pre = allowed_markets_of(P)
+    _ids, _pre, corner_pre = allowed_markets_of(P)
     s7 = _slips_params(P)
     elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
     p_min, g_min = elite.get("p_vote_min", 0.7), elite.get("g_min", 0.05)
@@ -1455,6 +1524,18 @@ def _seven_rule_items(m: dict, add) -> None:
     )
 
 
+def _hidden_line(h) -> str:
+    """One hidden row as a sentence for the self-audit detail: what it was, its market, its reason.
+
+    [audit 2026-10-22, WP-1a] `hidden_not_allowed` holds dicts, not display strings, so the reason
+    is a machine code the reader (and a test) can match on.
+    """
+    if not isinstance(h, dict):
+        return str(h)
+    label = h.get("label") or h.get("type_key") or h.get("event_id") or "a row"
+    return f"{label} (market {h.get('market_id') or 'unknown'}, {h.get('reason') or 'NO_REASON'})"
+
+
 def self_audit(m: dict) -> list:
     """Checklist computed from the data. Each item: id, title, ok, detail, why."""
     P, picks, slips = m["P"], m["picks"], m["slips"]
@@ -1496,16 +1577,27 @@ def self_audit(m: dict) -> list:
             }
         )
 
+    def cint(block, key):
+        """A count out of a block, or None when the block does not name one (never a guess).
+
+        [audit 2026-10-22, WP-1a] The census and the slate ledger both carry counts; a missing or
+        non-integer count must read as "not stated", so a check can say so instead of comparing to 0.
+        """
+        v = (block or {}).get(key) if isinstance(block, dict) else None
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
     # 1. no restricted bet shipped (board picks and every slip leg)
     bad = []
     n_legs = sum(len(v) for v in slips.values())
     if seven:
         # [§23] allowed markets only: the rows the report hid are named here
+        # [audit 2026-10-22, WP-1a] each row is named with its market id and its reason CODE, so a
+        # failure says WHY the row was hidden, not only what it was
         add(
             "allowed_markets",
             "The board and every slip hold allowed markets only.",
             "ORACLE picks the allowed markets only. A row of any other market is not shown and fails this check.",
-            list(m.get("hidden_not_allowed") or []),
+            [_hidden_line(h) for h in (m.get("hidden_not_allowed") or [])],
             f"{len(picks)} picks and {n_legs} slip legs",
         )
     else:
@@ -1739,27 +1831,118 @@ def self_audit(m: dict) -> list:
             f"{len(slips['BANKERS'])} legs of that slip",
         )
 
-    # 10. the census agrees with the records
-    cen = m["census"]
-    n_strong = sum(1 for r in picks if r["pick"].get("tier") == "STRONG")
-    n_sup = sum(1 for r in picks if r["pick"].get("tier") == "SUPPORTED")
+    # 10. the census is a partition of the records, not a recount of the page
+    #
+    # [audit 2026-10-22, WP-1a, D5] This check used to compare the RENDERED board with the engine's
+    # census: 3 rows survived the market filter, `census.STRONG` was 5, and the page told the owner
+    # "Do not use this board" about a board that was correct. The census is a partition of the match
+    # records -- every record is analysed or it is not, and every analysed record is a pick or a no
+    # bet -- so it is checked against the records, which are the thing it counted.
+    # Two shapes are in the wild and the numbers below are read from the records, so both are exact:
+    # METHOD 2026-10-11.1 counted EVERY non-PICK record in `census.NO_BET` (the rows that never
+    # reached an analysis included), 2026-10-19.3 counts the analysed no-bets only. The third
+    # comparison (NO BET) used to be hardwired to `want=None` and could never fail; it is live.
+    cen = m["census"] if isinstance(m["census"], dict) else {}
+    recs = m["records"]
+    pairs = [r for r in recs if r.get("status") != "PICK" and isinstance(r.get("no_bet"), dict)]
+    n_all = len(pairs)
+    n_an = sum(1 for r in pairs if r["no_bet"].get("reason") not in _NOT_ANALYSED)
+    n_pick = sum(1 for r in recs if r.get("status") == "PICK")
+    ev, an, strong, sup, nob = (cint(cen, k) for k in ("events", "analysed", "STRONG", "SUPPORTED", "NO_BET"))
+    bc = cint(cen, "BETTING_CLOSED") or 0
+    ins = cint(cen, "INSUFFICIENT_DATA") or 0
+    dem = cint(cen, "DATA_ENTITY_MISMATCH") or 0
     bad = []
-    for label, have, want in (
-        ("STRONG", n_strong, cen.get("STRONG")),
-        ("SUPPORTED", n_sup, cen.get("SUPPORTED")),
-        ("NO BET", sum(1 for r in m["nobets"] if r.get("no_bet")), None),
-    ):
-        if want is not None and have != want:
-            bad.append(f"{label}: records {have}, census {want}")
+    if nob is None:
+        bad.append("NO BET: the census does not count it")
+    elif nob not in (n_an, n_all):
+        bad.append(f"NO BET: records {n_an} analysed ({n_all} in all), census {nob}")
+    if an is None or ev is None:
+        bad.append("the census does not name its events and its analysed count")
+    else:
+        if strong is None or sup is None:
+            bad.append("the census does not count STRONG and SUPPORTED")
+        elif strong + sup != n_pick:
+            bad.append(f"STRONG + SUPPORTED: records {n_pick} picks, census {strong + sup}")
+        # the 2026-10-11.1 shape: NO_BET is the whole non-PICK population, so the not-analysed
+        # rows sit outside `analysed` and must be added back to reach `events`
+        whole = nob is not None and nob == n_all and n_all != n_an
+        if whole:
+            if an != (strong or 0) + (sup or 0) + n_an:
+                bad.append(f"ANALYSED: records {n_pick} picks and {n_an} no bets, census {an}")
+            if ev != an + bc + ins + dem:
+                bad.append(f"EVENTS: analysed {an} + {bc} closed + {ins} without data, census {ev}")
+        else:
+            # the current shape: analysed = STRONG + SUPPORTED + NO BET (+ the two rare outcomes)
+            if an != (strong or 0) + (sup or 0) + (nob or 0) + ins + dem:
+                bad.append(
+                    f"ANALYSED: STRONG {strong} + SUPPORTED {sup} + NO BET {nob} + {ins} without data"
+                    f" + {dem} mismatch, census {an}"
+                )
+            if ev != an + bc:
+                bad.append(f"EVENTS: analysed {an} + {bc} closed, census {ev}")
     add(
         "census",
         "The census counts equal the counts of the match records.",
-        "2 counts of the same selections must agree.",
+        "Every record ends as a selection, as no selection, or as a match that never reached the analysis. The counts must add up and name what the records hold.",
         bad,
         "census counts",
     )
+    # 11. the page is cross-checked against the artifacts, never against its own filter
+    #
+    # [audit 2026-10-22, WP-1a, D5] `boardCounts.selectedRows` counts the board rows the audit gate
+    # KEPT, and the same block counts the rows it quarantined. A row the slate names is either drawn
+    # on the page or in `hidden_not_allowed` with its reason; it is never silently lost. The second
+    # half is the code file: every booked leg of a code must be drawn. On the 2026-10-22 board
+    # `UNB9DG` held 4 legs and the page drew 3 of them.
+    bad = []
+    lid = (m.get("slate") or {}).get("boardCounts") or {}
+    sel = cint(lid, "selectedRows")
+    hidden_picks = [h for h in (m.get("hidden_not_allowed") or []) if h.get("kind") == "pick"]
+    if sel is not None:
+        if seven:
+            # `selectedRows` counts the rows the audit gate KEPT; its quarantined rows stay in the
+            # method records, so kept + quarantined is the number of picks the engine made. The
+            # page must never show fewer rows than that, and it may show more (a seven-slip file
+            # rendered against a slate written for an older slip family), so the count is a floor,
+            # not an equality; identity is checked row by row below.
+            ledger = sel + (cint(lid, "quarantinedRows") or 0)
+            shown = len(picks) + len(hidden_picks)
+            if ledger > shown:
+                bad.append(f"BOARD ROWS: the slate names {ledger} rows, the page shows {shown}")
+            rows = (m.get("slate") or {}).get("selectedTop39")
+            on_page = {str(r.get("eventId")) for r in picks} | {str(h.get("event_id")) for h in hidden_picks}
+            for row in rows if isinstance(rows, list) else []:
+                eid = str((row or {}).get("eventId") or "")
+                if eid and eid not in on_page:
+                    bad.append(f"BOARD ROWS: the slate names {eid}, the page shows no row for it")
+        else:
+            rows = (m.get("slate") or {}).get("selectedTop39")
+            if isinstance(rows, list) and len(rows) != sel:
+                bad.append(f"BOARD ROWS: the slate lists {len(rows)} rows, its ledger names {sel}")
+    for k, c in (m.get("codes") or {}).items():
+        want = c.get("legCount")
+        if not isinstance(want, int) or isinstance(want, bool):
+            continue
+        drawn = slips.get(k) or []
+        booked = {str(i) for i in (c.get("event_ids") or [])}
+        have = sum(1 for l in drawn if str(l.get("eventId")) in booked) if booked else len(drawn)
+        # with the booked legs named, every one of them must be drawn (and no more); with none
+        # named, the page must not draw fewer legs than the code holds
+        wrong = have != want if booked else have < want
+        if wrong:
+            bad.append(f"{labels.get(k, k)}: {c.get('code')} holds {want} legs, the page draws {have}")
+    add(
+        "page_vs_artifacts",
+        "The page shows every row that the slate and the code file count.",
+        "The slate counts the board rows the audit kept and the rows it took out. The code file counts the legs of each code. A row that is not on the page must carry its reason.",
+        bad,
+        "page counts",
+    )
 
-    # 11. the slate board is the 39-acca (the older five-slip files only)
+
+
+    # 12. the slate board is the 39-acca (the older five-slip files only)
     if not eleven:
         slate_rows = m["slate"].get("selectedTop39") or []
         a = sorted(str(r.get("eventId")) for r in slate_rows)
@@ -2833,6 +3016,14 @@ def _units(v, dp=2) -> str:
     return f"{v:,.{dp}f}" if _is_num(v) else "—"
 
 
+def _naira(v, dp=0) -> str:
+    """[2026-10-22 owner ruling] Stakes are flat naira, so the number is written as naira
+    with no decimal places. The currency is named in the label or in the sentence, never
+    as a symbol: the language gate approves words, and "5,000" with no unit beside it is
+    ambiguous the day the stake currency changes."""
+    return f"{v:,.{dp}f}" if _is_num(v) else "—"
+
+
 #: Why `tools/staking/plan.py` left a selection without a stake: the words after the count,
 #: in the singular ("1 has ...") and the plural ("3 have ...") form. Each reason is 1 active sentence.
 #: Staking reads the calibrated probability (`c`), so the value test is at the calibrated price.
@@ -2882,43 +3073,33 @@ def render_stakes(m: dict) -> str:
         )
     t = plan["totals"]
     stakes = [s for s in (plan.get("stakes") or []) if isinstance(s, dict)]
-    kelly = plan.get("kelly") if isinstance(plan.get("kelly"), dict) else {}
-    br = plan.get("bankroll")
-    if plan.get("mode") == "kelly":
-        mode_txt = (
-            "Kelly stakes are on. The Kelly rule sets each stake by the size of the edge, "
-            "and the plan limits each stake."
-        )
-    else:
-        mode_txt = (
-            "Each selection receives a stake of the same size. "
-            "Kelly stakes stay off until the model proves itself on settled results."
-        )
+    p_ = plan.get("params") if isinstance(plan.get("params"), dict) else {}
+    flat = p_.get("flat_naira", 1000)
+    daily_cap = t.get("max_daily_stakes", p_.get("max_daily_stakes"))
+    #: [2026-10-22 owner ruling] ONE sentence, and it says the same thing the numbers say:
+    #: every selection gets the same flat stake. The old text promised "a small stake" and
+    #: then printed a percentage of a balance that no longer exists in the plan file.
+    mode_txt = (
+        f"Every selection receives the same stake, {_naira(flat)} naira. "
+        "The size of the edge does not change the stake."
+    )
     facts = ""
-    if plan.get("mode") != "kelly" and _is_num(kelly.get("settled_picks")):
-        facts = _facts(
-            [
-                ("Settled selections so far", f"{kelly['settled_picks']} of {kelly.get('min_picks')}"),
-            ]
-        )
     kp = "".join(
         [
-            _kpi(t.get("n_stakes", len(stakes)), "singles staked"),
-            _kpi(_units(t.get("total_stake_units")), "units staked in all"),
-            _kpi(pct(t.get("total_stake_pct"), 2), "of the balance at risk today"),
-            _kpi(f"{t['expected_value_units']:+.2f}" if _is_num(t.get("expected_value_units")) else "—",
-                 "units expected gain"),
-            _kpi(_units(br, 0), "units in the balance"),
+            _kpi(t.get("n_staked", len(stakes)), "singles staked"),
+            _kpi(_naira(t.get("total_stake_naira")), "naira staked in all"),
+            _kpi(_naira(t.get("expected_gain_naira"), 2), "naira expected gain"),
+            _kpi(daily_cap if _is_num(daily_cap) else "—", "is the daily limit on staked singles"),
         ]
     )
     rows = []
     for s in stakes:
         halved = (
             ' <span class="chip warn">half stake: same league</span>'
-            if _is_num(s.get("factor")) and s["factor"] < 1
+            if _is_num(s.get("stake_naira")) and _is_num(flat) and s["stake_naira"] < flat
             else ""
         )
-        ev = s.get("expected_value_units")
+        gain = s.get("expected_gain_naira")
         rows.append(
             f'<tr data-stake="{esc(s.get("eventId"))}">'
             f'<td class="n" data-label="Rank">{esc(s.get("rank"))}</td>'
@@ -2926,17 +3107,16 @@ def render_stakes(m: dict) -> str:
             f'<div class="mut cell">{esc(s.get("league"))} · {esc(fmt_ko(s.get("kickoff_utc")))}</div></td>'
             f'<td data-label="Selection">{esc(s.get("type_key"))}{halved}</td>'
             f'<td class="n" data-label="Odds">{num(s.get("odds"))}</td>'
-            f'<td class="n" data-label="Stake (units)"><b>{_units(s.get("stake_units"))}</b></td>'
-            f'<td class="n" data-label="Stake (% of balance)">{pct(s.get("stake_pct"), 2)}</td>'
-            f'<td class="n" data-label="Expected gain (units)">'
-            f'<span class="{"ok" if _is_num(ev) and ev >= 0 else "no"}">{f"{ev:+.3f}" if _is_num(ev) else "—"}</span></td></tr>'
+            f'<td class="n" data-label="Stake (naira)"><b>{_naira(s.get("stake_naira"))}</b></td>'
+            f'<td class="n" data-label="Expected gain (naira)">'
+            f'<span class="{"ok" if _is_num(gain) and gain >= 0 else "no"}">{_naira(gain, 2)}</span></td></tr>'
         )
     if rows:
         table = (
             '<div class="tblwrap"><table class="stack" id="stakes-table"><thead><tr><th class="n">Rank</th>'
             "<th>Match</th><th>Selection</th>"
-            '<th class="n">Odds</th><th class="n">Stake (units)</th><th class="n">Stake (% of balance)</th>'
-            '<th class="n">Expected gain (units)</th></tr></thead><tbody>'
+            '<th class="n">Odds</th><th class="n">Stake (naira)</th>'
+            '<th class="n">Expected gain (naira)</th></tr></thead><tbody>'
             + "".join(rows)
             + "</tbody></table></div>"
         )
@@ -2945,16 +3125,18 @@ def render_stakes(m: dict) -> str:
     cap = ""
     if t.get("n_skipped_daily_cap"):
         extra = (
-            t["uncapped_stake_units"] - t["total_stake_units"]
-            if _is_num(t.get("uncapped_stake_units")) and _is_num(t.get("total_stake_units"))
+            t["uncapped_stake_naira"] - t["total_stake_naira"]
+            if _is_num(t.get("uncapped_stake_naira")) and _is_num(t.get("total_stake_naira"))
             else None
         )
+        #: [2026-10-22 D4 = A] The limit is a COUNT of stakes, not a share of a balance. A share
+        #: of a balance silently changes size whenever the balance does; a count does not.
         cap = (
             f"<p>{plural(t['n_skipped_daily_cap'], 'more selection', 'more selections')} "
-            f"qualify, but they break the daily limit of {pct(t.get('max_daily_pct'), 0)} of the balance. "
-            f"They have no stake. Together they add {_units(extra)} units.</p>"
+            f"qualify, but they break the daily limit of {daily_cap if _is_num(daily_cap) else '—'} staked singles. "
+            f"They have no stake. Together they add {_naira(extra)} naira.</p>"
         )
-    n_staked = t.get("n_stakes", len(stakes))
+    n_staked = t.get("n_staked", len(stakes))
     if n_staked == 0 and not stakes:
         # nothing is staked: say why, and do not claim a value in the singles
         intro = (
@@ -2968,20 +3150,27 @@ def render_stakes(m: dict) -> str:
             _prose(
                 "A slip needs all of its legs to win, so each slip is a long shot at the market prices. "
                 "The value is in the singles. "
-                "The plan puts a small stake on each strong selection. "
+                f"The plan puts {_naira(flat)} naira on each strong selection. "
                 "A supported selection has no stake."
             )
             + "</p>"
         )
+    full_max = p_.get("same_league_full_max", 3)
+    extra_naira = p_.get("same_league_extra_naira", 500)
     return (
         head
         + "<p>"
         + intro
-        + f"<p>{mode_txt} A unit is 1% of a balance of 100 units. "
+        #: [2026-10-22 owner ruling] The "a unit is 1% of a balance of 100 units" sentence is
+        #: gone with the unit. It was true and unreadable at the same time: on a 100-unit
+        #: balance 0.50 units and 0.50 per cent are the same number written twice, which is
+        #: how "the stake was halved" survived a review nobody could check.
+        + f"<p>{mode_txt} "
         "The expected gain is the stake times the gate value of the selection. "
         "It is only as good as the gate probability.</p>"
         f'<div class="kpis">{kp}</div>{facts}{table}{cap}'
-        "<p>Each league has 3 full stakes in 1 day. After that, each stake in the same league is half size.</p>"
+        f"<p>Each league has {full_max} full stakes in 1 day. After that, each stake in the same league is "
+        f"{_naira(extra_naira)} naira.</p>"
         "</section>"
     )
 

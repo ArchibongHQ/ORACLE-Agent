@@ -639,6 +639,37 @@ def test_bankers_display_name_everywhere_and_no_word_safe(board):
     assert "safe" not in " ".join(rd.slip_notes(rd.load_params()).values()).lower().split()
 
 
+def test_elite_line_counts_the_opus_actions_instead_of_claiming_none():
+    #: [2026-10-22 audit finding a2 §4 / WP-3] "The Opus review did not lower it" was printed
+    #: whenever `reviewed > 0`, which only proves the review READ the legs: the x0.5 lives in
+    #: analyst.apply_verdicts, which the method path never enters (run.py:680-684). The line is
+    #: now counted from `analyst.verdicts`, so it states what happened and nothing more.
+    P = {}
+    keys = ["e1|Over/Under Over 2.5"]
+    # no verdict recorded on this leg -> the review did not run here
+    note = rd.slip_notes_seven(P, {"reviewed": 12}, keys)["ELITE_BANKERS"]
+    assert "did not run on these legs" in note
+    # read, kept -> says "lowered none", not "did not lower it"
+    note = rd.slip_notes_seven(P, {"reviewed": 1, "verdicts": {keys[0]: {"action": "KEEP"}}}, keys)["ELITE_BANKERS"]
+    assert "read 1 of the 1 legs here and lowered none" in note
+    # an actual downgrade is named with its count
+    note = rd.slip_notes_seven(P, {"reviewed": 1, "verdicts": {keys[0]: {"action": "DOWNGRADE"}}}, keys)["ELITE_BANKERS"]
+    assert "lowered 1 of them" in note
+    for a in ({"reviewed": 12}, {"reviewed": 1, "verdicts": {keys[0]: {"action": "KEEP"}}},
+              {"reviewed": 1, "verdicts": {keys[0]: {"action": "DOWNGRADE"}}}):
+        assert "did not lower it" not in rd.slip_notes_seven(P, a, keys)["ELITE_BANKERS"]
+
+
+def test_elite_keys_come_from_the_slip_the_table_renders():
+    method = {"slips": {"ELITE_BANKERS": [
+        {"eventId": "e1", "type_key": "Corners - Over/Under Over 9.5"},
+        {"eventId": "e2", "type_key": "Over/Under Over 2.5"},
+        {"eventId": "e3"},  # no type_key: cannot be matched to a verdict, so it is skipped
+    ]}}
+    assert rd.elite_keys_here(method) == ["e1|Corners - Over/Under Over 9.5", "e2|Over/Under Over 2.5"]
+    assert rd.elite_keys_here({}) == []
+
+
 def test_slip_value_is_computed_from_the_legs():
     # hand numbers: p 0.8 and 0.5 -> 0.40; fair 0.7 and 0.6 -> 0.42; odds 1.4 x 2.0 = 2.8
     cands = {"a": {"p": 0.8, "fair": 0.7}, "b": {"p": 0.5, "fair": 0.6}}
@@ -780,7 +811,8 @@ def _stake_plan(d):
     from tools.staking import plan as sp
 
     method = json.loads((d / f"method_{DATE}.json").read_text(encoding="utf-8"))
-    plan = sp.build_plan(method, sp.load_params(), 100.0, date=DATE)
+    #: [2026-10-22 WP-5] No bankroll argument: the flat stake is naira and the balance is gone.
+    plan = sp.build_plan(method, sp.load_params(), date=DATE)
     (d / f"stakes_{DATE}.json").write_text(json.dumps(plan), encoding="utf-8")
     return plan
 
@@ -822,12 +854,15 @@ def test_stake_plan_numbers_equal_the_stakes_file(tmp_path):
     assert "not generated" not in text
     assert html.count("<tr data-stake=") == len(plan["stakes"])
     t = plan["totals"]
-    assert _kpi(text, "singles staked") == t["n_stakes"]
-    assert f'{t["total_stake_units"]:,.2f} units staked in all' in text
-    assert f'{t["total_stake_pct"] * 100:.2f}% of the balance at risk today' in text
-    assert f'{t["expected_value_units"]:+.2f} units expected gain' in text
+    assert _kpi(text, "singles staked") == t["n_staked"]
+    #: [2026-10-22 owner ruling] Flat naira, not units, and no percentage of a balance:
+    #: on a 100-unit balance "0.50 units" and "0.50 per cent" were the same number twice.
+    assert f'{t["total_stake_naira"]:,} naira staked in all' in text
+    assert "of the balance at risk today" not in text
+    assert "units staked in all" not in text
+    assert f'{t["expected_gain_naira"]:,.2f} naira expected gain' in text
     first = plan["stakes"][0]
-    assert f'{first["stake_units"]:,.2f}' in html and first["type_key"] in html
+    assert f'{first["stake_naira"]:,}' in html and first["type_key"] in html
     _assert_ste_clean(html)
 
 
@@ -847,23 +882,26 @@ def test_stake_plan_explicit_flag_and_staking_subdir(tmp_path):
 
 
 def test_stake_plan_daily_cap_note_and_halved_chip():
+    #: [2026-10-22 owner ruling] The limit is a COUNT of staked singles (16) and the stake is
+    #: flat naira, so the cap note counts and the chip compares against flat_naira. The kelly
+    #: block is gone from the plan file, so the page no longer shows a "settled so far" line.
     plan = {
-        "mode": "flat", "bankroll": 100, "kelly": {"settled_picks": 12, "min_picks": 300},
-        "totals": {"n_stakes": 1, "total_stake_units": 0.25, "total_stake_pct": 0.0025,
-                   "expected_value_units": 0.01, "n_skipped_daily_cap": 3,
-                   "uncapped_stake_units": 1.75, "max_daily_pct": 0.08},
+        "params": {"flat_naira": 1000, "max_daily_stakes": 16,
+                   "same_league_full_max": 3, "same_league_extra_naira": 500},
+        "totals": {"n_staked": 1, "total_stake_naira": 500, "n_skipped_daily_cap": 3,
+                   "uncapped_stake_naira": 1750, "max_daily_stakes": 16},
         "stakes": [{"eventId": "e1", "home": "A", "away": "B", "league": "L", "rank": 1,
-                    "type_key": "Over/Under Over 2.5", "odds": 2.1, "stake_units": 0.25,
-                    "stake_pct": 0.0025, "expected_value_units": 0.01, "factor": 0.5,
+                    "type_key": "Over/Under Over 2.5", "odds": 2.1, "stake_naira": 500,
+                    "expected_gain_naira": 112.91, "factor": 0.5,
+                    "factor_reason": "SAME_LEAGUE_EXTRA",
                     "kickoff_utc": "2026-10-11T15:00:00Z"}],
     }
     html = rd.render_stakes({"stakes": plan})
     text = _text(html)
     assert "half stake: same league" in text
-    assert "3 more selections qualify" in text and "add 1.50 units" in text
-    assert "Settled selections so far" in text and "12 of 300" in text
-    kelly = rd.render_stakes({"stakes": {**plan, "mode": "kelly"}})
-    assert "Kelly stakes are on" in _text(kelly)
+    assert "3 more selections qualify" in text and "add 1,250 naira" in text
+    assert "limit of 16 staked singles" in text
+    assert "Settled selections so far" not in text and "Kelly stakes are on" not in text
     assert "No selection qualifies" in _text(rd.render_stakes({"stakes": {**plan, "stakes": []}}))
 
 

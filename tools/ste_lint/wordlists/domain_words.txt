@@ -245,6 +245,13 @@ match
 midfield
 minutes
 multi-leg
+# [2026-10-22 owner ruling] "naira" passes this file's own admission test: a competent
+# reader of a Nigerian football-betting report expects the word for the currency the
+# stakes are placed in, with no glossary entry. WP-5 moved the stake plan from
+# percentages of a notional 100-unit balance to a flat 1,000 naira, and a report that
+# prints a money amount must name the money. The ASD baseline is an aerospace wordset
+# and carries no currency at all, so this is a baseline gap, not a synonym.
+naira
 never
 odds
 omission
@@ -279,7 +286,9 @@ rather
 real
 recency
 referee
-repoll
+# [2026-10-22] "repoll" retired: it was an internal operation name (a re-fetch of the
+# odds), printed nowhere in the source tree, and it is not reader vocabulary. The
+# ceiling this file must stay under (200) is kept, and the free slot went to "naira".
 resilience
 rest
 rule
