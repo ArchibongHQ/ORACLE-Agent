@@ -4,7 +4,8 @@ Structural (slate + sidecar only; always run, also in safety-only mode): the leg
 row (Under is restricted), market_id / cap_type / book_as match the row, odds verbatim from the sidecar
 (both outcomes priced), no odds floor or window (§23.6), kickoff > analysis_min_minutes
 away, Shin fair of the sidecar two-way book, g = p_vote - fair, g >= g_min, |g| <= veto, >= min_green_groups
-green groups, tier STRONG, and the §23.6 game-state flag on Home/Away team lines.
+green groups, `corners.slip.require_tier` when the contract states one (and only
+for a leg on the §20 slip), and the §23.6 game-state flag on Home/Away team lines.
 Method (NORMAL mode, against the verifier's own derive): the ordered leg list (checks18.method), every
 leg's numbers and flags, and every record's `corners` eligibility / reason / expected_total.
 """
@@ -26,7 +27,20 @@ def _row_of(tk, P):
     return None
 
 
-def leg_structural(leg, ev, P, prof, now) -> list:
+def leg_structural(leg, ev, P, prof, now, slip_kind=None) -> list:
+    """§20 leg structural checks.
+
+    [2026-10-22 WP-2] `slip_kind` is the seven-slip kind whose leg is being
+    checked (checks7 passes it; checks18 omits it because it only ever walks the
+    §20 slip). The §20 *slip policy* — `corners.slip.require_tier` below — is
+    applied only when the leg belongs to the §20 slip, the same scope guard
+    checks18.py:104 has. A `CORNERS_OVER` or display-only `XG_BACKED` leg is
+    judged by its own seven-slip rule (slips7.py:397-398), which is corner-market
+    membership only. The price/gate checks here are not §20 policy: they are the
+    shared corner structural a corner leg needs on any slip, and they stay.
+    """
+    if slip_kind is None:
+        slip_kind = s20.KIND
     S = P["corners"]["slip"]
     G_ = P["gates"]
     tk = str(leg.get("type_key") or "")
@@ -79,8 +93,22 @@ def leg_structural(leg, ev, P, prof, now) -> list:
     gg = leg.get("green_groups")
     if not isinstance(gg, list) or len(gg) < S["min_green_groups"] or not set(gg) <= set(s20.GROUPS):
         out.append(f"TIER_GROUPS(CORNERS green_groups {gg} < {S['min_green_groups']})")
-    if leg.get("tier") != "STRONG":
-        out.append(f"TIER_GROUPS(CORNERS tier {leg.get('tier')!r} != 'STRONG')")
+    # [2026-10-22 WP-2] The tier bar is now a CONTRACT key, not a literal:
+    # `corners.slip.require_tier`. It is absent today, so this check is inert
+    # until the owner writes that policy -- which is the point. The literal it
+    # replaces (`leg.get("tier") != "STRONG"`) existed only inside the verifier,
+    # leaked onto every corner leg of every slip because checks7 had no scope
+    # guard, and on 2026-10-22 deleted three legs for a tier PREFERENCE:
+    # CORNERS_OVER lost two legs and XG_BACKED one, so the delivered code H1N7D0
+    # shipped 1 leg @1.18 where the plan was 3 legs @2.174976. It was also
+    # tautological on the verifier's own §20 output (slips20.py:330 stamps tier
+    # STRONG into every leg it emits), so it could only ever fire on the engine's
+    # seven-slip plan, whose own definitions do not tier-gate
+    # (directive_slips.py:504-505, slips7.py:397-398).
+    req_tier = S.get("require_tier") if slip_kind == s20.KIND else None
+    if isinstance(req_tier, str) and req_tier and leg.get("tier") != req_tier:
+        out.append(f"TIER_GROUPS(CORNERS tier {leg.get('tier')!r} != {req_tier!r})")
+
     # §23.6 game-state flag: a Home/Away team-corners leg must not stand when the
     # backed side is a heavy 1X2 favourite (missing book = na, ok).
     subj = {"Corners - Over/Under": "T", "Home Team Total Corners": "H",

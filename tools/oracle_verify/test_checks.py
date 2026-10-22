@@ -327,3 +327,135 @@ def test_verify_carries_the_clock_alert_but_no_extra_verdict(P):
     assert any(a.startswith("CLOCK_MISMATCH(") for a in far["alerts"]), far["alerts"]
     assert not any(a.startswith("CLOCK_MISMATCH(") for a in near["alerts"]), near["alerts"]
     assert far["summary"] == near["summary"], (far["summary"], near["summary"])
+
+
+# --- WP-2 (2026-10-22): a preference is never a delete -------------------------
+#
+# The delivered 2026-10-22 board dropped three slip legs and none of them carried
+# a safety reason: `TIER_GROUPS(CORNERS tier 'SUPPORTED' != 'STRONG')` -- a
+# hard-coded §20 slip-rule literal (checks20.py:82-83) applied to every corner leg
+# of every kind (checks7.py:159) -- removed two CORNERS_OVER legs and one
+# XG_BACKED leg. The shipped CORNERS_OVER code H1N7D0 was 1 leg at 1.18 where the
+# plan was 3 legs at 2.174976. See `.tmp/audit/a6-verifier.md` §1.3, §4, §5.
+
+def _corner_kind_leg(slate, d, kind="CORNERS_OVER"):
+    """One corner line both sides agree on, returned as (slate leg, verifier leg).
+
+    Chosen from the intersection so a test exercises ONE rule and never a
+    slate-vs-derive disagreement, and mutated on both sides. No fixture id is
+    hard-coded: the 10-09 derive legitimately differs with and without learned
+    method state.
+    """
+    ours = {(x["eventId"], x["type_key"]) for x in d["slips"][kind]}
+    s_leg = next(x for x in slate["slips"][kind] if (x["eventId"], x["type_key"]) in ours)
+    d_leg = next(x for x in d["slips"][kind]
+                 if (x["eventId"], x["type_key"]) == (s_leg["eventId"], s_leg["type_key"]))
+    return s_leg, d_leg
+
+
+def _slip_leg(v, slip, event_id, index=None):
+    legs = [x for x in v["slip_legs"] if x["slip"] == slip and x["eventId"] == event_id]
+    return legs[-1] if index == -1 else legs[0]
+
+
+def test_supported_corner_leg_is_not_dropped_from_corners_over(norm_output, sidecar, P, norm_derived):
+    """A SUPPORTED corner leg on CORNERS_OVER ships: a tier bar is not a safety test."""
+    slate, d = copy.deepcopy(norm_output), copy.deepcopy(norm_derived)
+    s_leg, d_leg = _corner_kind_leg(slate, d)
+    s_leg["tier"] = d_leg["tier"] = "SUPPORTED"
+    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=d)
+    leg = _slip_leg(v, "CORNERS_OVER", s_leg["eventId"])
+    assert leg["verdict"] == "PASS", leg["reasons"]
+    assert v["slip_legs_summary"]["DROP"] == 0, [x for x in v["slip_legs"] if x["verdict"] == "DROP"]
+    assert not any(a.startswith("SLIP_LEG_DROP") for a in v["alerts"]), v["alerts"]
+
+    # ... and the §20 tier bar stays scoped to the §20 slip even when the owner
+    # writes the policy: `corners.slip.require_tier` is the only source (no
+    # literal), it is absent today (so inert), and a CORNERS_OVER leg is not
+    # judged by a CORNERS-slip rule.
+    Q = copy.deepcopy(P)
+    assert "require_tier" not in Q["corners"]["slip"]
+    Q["corners"]["slip"]["require_tier"] = "STRONG"
+    v2 = checks.verify(slate, sidecar, Q, NOW, "normative", derived=d)
+    assert _slip_leg(v2, "CORNERS_OVER", s_leg["eventId"])["verdict"] == "PASS"
+
+
+def test_display_only_leg_never_raises_slip_leg_drop(norm_output, sidecar, P, norm_derived):
+    """XG_BACKED is drawn and never booked: a would-be delete ships as a label."""
+    slate = copy.deepcopy(norm_output)
+    legs = slate["slips"]["XG_BACKED"]
+    legs.append(copy.deepcopy(legs[0]))  # same fixture twice = a real structural reason
+    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived)
+    dup = _slip_leg(v, "XG_BACKED", legs[0]["eventId"], index=-1)
+    assert any(r.startswith("SLIP_DUPLICATE_FIXTURE") for r in dup["reasons"]), dup["reasons"]
+    assert dup["verdict"] == "SAFETY_ONLY", dup
+    assert [x for x in v["slip_legs"] if x["verdict"] == "DROP"] == []
+    assert not any(a.startswith("SLIP_LEG_DROP") for a in v["alerts"]), v["alerts"]
+
+
+def test_slip_leg_safety_reason_still_drops(norm_output, sidecar, P, norm_derived):
+    """The delete side is load-bearing: a proven-unsafe leg still leaves the code."""
+    for reason in ("SLIP_LEG_MISMATCH(TOP39.odds: slate 9.99 vs verifier 2.73)",
+                   "ODDS_NOT_VERBATIM(leg 9.99 vs sidecar 2.73)",
+                   "RESTRICTED_MARKET"):
+        assert checks.leg_reason_class(reason) == "safety", reason
+        assert checks._leg_verdict([reason], "TOP39", "NORMAL") == "DROP", reason
+
+    # End to end on a leg both sides agree on: a value mismatch deletes the leg
+    # and the alert names it, in a sentence rather than a list repr.
+    slate = copy.deepcopy(norm_output)
+    bad = next(x for x in slate["slips"]["TOP39"] if x["type_key"] == "1X2 Away")
+    bad["fair"] = 0.5
+    v = checks.verify(slate, sidecar, P, NOW, "normative", derived=norm_derived)
+    leg = _slip_leg(v, "TOP39", bad["eventId"])
+    assert leg["verdict"] == "DROP" and any(r.startswith("SLIP_LEG_MISMATCH") for r in leg["reasons"]), leg
+    alerts = [a for a in v["alerts"] if a.startswith("SLIP_LEG_DROP")]
+    assert alerts and bad["eventId"] in alerts[0] and "TOP39" in alerts[0], v["alerts"]
+    assert "1X2 Away" in alerts[0] and "[(" not in alerts[0], alerts[0]
+
+
+def test_every_leg_reason_is_classified_once():
+    """Table-driven: a new leg reason cannot silently default to DROP.
+
+    Every reason family the three producers can build must sit in exactly one of
+    `LEG_SAFETY_REASONS` / `LEG_PREFERENCE_REASONS` (or be named in
+    `_LEG_REASON_OVERRIDES`), so the delete/label boundary is a policy rather
+    than the tuple of five prefixes that used to live at the call site.
+    """
+    import inspect
+    import re
+
+    from tools.oracle_verify import checks7, checks20
+
+    sources = [inspect.getsource(checks20.leg_structural), inspect.getsource(checks7._kind_market),
+               inspect.getsource(checks7._leg_gates)]
+    tags = set()
+    for src in sources:
+        tags |= set(re.findall(r"\b([A-Z][A-Z0-9_]{3,})\s*\(", src))   # TAGGED(reason ...)
+        tags |= set(re.findall(r'"([A-Z][A-Z0-9_]{3,})"', src))        # bare "REASON"
+    # Strings in these functions that are not reasons: slip kinds, analyst
+    # actions, and tier VALUES compared against (`tier == "STRONG"`).
+    tags -= {"BTTS_GG", "CORNERS_OVER", "DEFENCE", "ELITE_BANKERS", "EVENING_KO", "GOALS_ONLY",
+             "HALVES", "MORNING_KO", "RESULTS", "SPECIALS", "TOP39", "XG_BACKED",
+             "DOWNGRADE", "KEEP", "VETO", "STRONG", "SUPPORTED", "Home", "Away"}
+    assert tags, sources
+
+    for tag in sorted(tags):
+        classes = [c for c, names in (("safety", checks.LEG_SAFETY_REASONS),
+                                      ("preference", checks.LEG_PREFERENCE_REASONS)) if tag in names]
+        assert len(classes) == 1, (tag, classes)
+        assert checks.leg_reason_class(f"{tag}(example: 1)") == classes[0], tag
+
+    assert not (checks.LEG_SAFETY_REASONS & checks.LEG_PREFERENCE_REASONS)
+    # The one family that is both: the §20 tier bar is a preference, a stated-flag
+    # lie keeps deleting.
+    assert checks.leg_reason_class("TIER_GROUPS(CORNERS tier 'SUPPORTED' != 'STRONG')") == "preference"
+    assert checks.leg_reason_class("TIER_GROUPS(STRONG with 2 of 5 groups green, 0 opposing)") == "safety"
+    # No tier bar is baked into the verifier: the §20 tier preference can only
+    # come from the contract key, so the owner's policy is the only policy.
+    # (Comments are stripped: the explanation above quotes the retired literal.)
+    code20 = "\n".join(ln for ln in inspect.getsource(checks20.leg_structural).splitlines()
+                       if not ln.strip().startswith("#"))
+    assert "require_tier" in code20 and '!= "STRONG"' not in code20, code20
+
+

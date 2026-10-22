@@ -35,6 +35,94 @@ MONEY_SLIPS = ("BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL")
 #: §11.3 method veto still DROP.
 SOFT_PICK_PREFIXES = ("LABEL_UNKNOWN(", "FAIR_UNDEFINED")
 
+#: [2026-10-22 WP-2] Slip-leg reasons that DELETE the leg: facts about the
+#: world. A share code (the SportyBet composite the owner loads) cannot carry an
+#: annotation -- the leg is in the code or it is not -- so a leg we can prove
+#: wrong (price not verbatim, binding mismatch, restricted/not-allowed market,
+#: kickoff inside the gate, unknown event, a value mismatch on a leg both sides
+#: agree on, an analyst VETO, or the leg's own gate failures) must be removed
+#: before the code is built.
+LEG_SAFETY_REASONS = frozenset({
+    "ANALYST_DOWNGRADE", "ANALYST_VETO", "CORNERS_LEG_MISMATCH", "CUP_FIXTURE",
+    "DC12_SCREEN_MISMATCH", "DUPLICATE_FIXTURE", "EDGE_GATE", "EDGE_VOTE_ARITH",
+    "ELITE_EDGE", "ELITE_FLAGS", "ELITE_P", "FAIR_MISMATCH", "GAME_STATE",
+    "KICKOFF_TOO_CLOSE", "LABEL_MISMATCH", "LABEL_MISSING", "NOT_ALLOWED_MARKET",
+    "ODDS_FLOOR_MISUSE", "ODDS_NOT_VERBATIM", "ODDS_WINDOW", "PICK_FLOOR", "P_GATE",
+    "RESTRICTED_MARKET", "SLIPS_META_MISMATCH", "SLIP_DUPLICATE_FIXTURE",
+    "SLIP_KIND_MISSING", "SLIP_KIND_UNEXPECTED", "SLIP_LEG_MISMATCH", "THIN_FIXTURE",
+    "TIER_GROUPS", "TIER_UNKNOWN", "UNKNOWN_EVENT", "VETO_GATE", "WRONG_KICKOFF_WINDOW",
+    "WRONG_MARKET_BOUND",
+})
+
+#: [2026-10-22 WP-2] Slip-leg reasons that only LABEL the leg: facts about us --
+#: membership, tier, ranking position, slip-market preference, and a verifier
+#: knowledge gap. Deleting on one of these silently rewrites the product: on
+#: 2026-10-22 a tier preference alone turned the delivered CORNERS_OVER code
+#: H1N7D0 from the planned 3 legs @2.174976 into 1 leg @1.18, and none of the
+#: three dropped legs carried a safety reason (`.tmp/audit/a6-verifier.md` §1.3).
+LEG_PREFERENCE_REASONS = frozenset({
+    "FAIR_UNDEFINED", "LABEL_UNKNOWN", "SLIPS_MISMATCH", "SLIP_DISPLAY_ONLY",
+    "SLIP_OVER_LIMIT", "SLIP_TYPE_CAP", "SLIP_UNMODELLED", "WRONG_MARKET_FOR_SLIP",
+})
+
+#: [2026-10-22 WP-2] The one reason family that is both, so the tag alone is not
+#: enough. `TIER_GROUPS(CORNERS tier 'SUPPORTED' != 'STRONG')` was a tier
+#: preference typed into the verifier (checks20.py:82-83, a §20 slip rule); the
+#: other `TIER_GROUPS(` forms are a stated-flag lie (`STRONG with 2 of 5 groups
+#: green`, a short `green_groups` list) and keep deleting. Most specific first.
+_LEG_REASON_OVERRIDES = (
+    ("TIER_GROUPS(CORNERS tier ", "preference"),
+)
+
+
+def leg_reason_tag(reason: str) -> str:
+    """The reason family of a leg reason: `EDGE_GATE(x < 0.03)` -> `EDGE_GATE`."""
+    r = str(reason)
+    i = r.find("(")
+    return r[:i] if i > 0 else r
+
+
+def leg_reason_class(reason: str):
+    """`"safety"`, `"preference"`, or None if nobody classified this reason.
+
+    [2026-10-22 WP-2] One policy, named in one place, instead of the hand-typed
+    tuple that used to sit at the call site (a reason that fell outside it was
+    deleted by default, which is how a tier preference re-cut a delivered code).
+    A None still deletes -- a new reason must fail loudly, not ship silently --
+    and `test_every_leg_reason_is_classified_once` pins that every reason
+    `checks20.leg_structural` / `checks7._kind_market` / `checks7._leg_gates`
+    can build is in exactly one of the two sets.
+    """
+    r = str(reason)
+    for prefix, cls in _LEG_REASON_OVERRIDES:
+        if r.startswith(prefix):
+            return cls
+    tag = leg_reason_tag(r)
+    if tag in LEG_PREFERENCE_REASONS:
+        return "preference"
+    if tag in LEG_SAFETY_REASONS:
+        return "safety"
+    return None
+
+
+def _leg_verdict(reasons, slip, mode: str, display_only_kinds=()) -> str:
+    """DELETE or LABEL one slip leg (§11.2 safety vs §11.3 method, WP-2 2026-10-22).
+
+    A leg is deleted only on a SAFETY-class reason. A display-only kind
+    (`slips.display_only.kinds`, today XG_BACKED) never issues a booking code,
+    so in NORMAL mode it can never raise SLIP_LEG_DROP: a would-be delete ships
+    SAFETY_ONLY instead, matching `checks7.method`'s SLIP_DISPLAY_ONLY tag and
+    `docs/PIPELINE_MAP.md` R2.
+    """
+    hard = [r for r in reasons if leg_reason_class(r) != "preference"]
+    if mode == "NORMAL" and slip in set(display_only_kinds or ()):
+        return "SAFETY_ONLY" if hard else "PASS"
+    if hard:
+        return "DROP"
+    if mode in ("SAFETY_ONLY", "ENGINE_MISMATCH"):
+        return "SAFETY_ONLY"
+    return "PASS"
+
 # §10.7(3) observed SportyBet bindings, keyed by universe row id.
 _OBSERVED_BIND = {
     "orh25": ("Home Team or Over 2.5", "Yes"),
@@ -1022,6 +1110,29 @@ def _sha_of(slate):
     return None
 
 
+def _slip_leg_drop_alert(drops, limit: int = 10) -> str:
+    """The SLIP_LEG_DROP sentence: every dropped leg named, and why.
+
+    [2026-10-22 WP-2] The old message printed a Python list repr of `(slip,
+    eventId)` tuples: unreadable on the board, two legs of one fixture
+    collapsed into one entry, and the leg's `type_key` — the only thing that
+    tells two lines of the same market apart — was absent. This keeps every
+    dropped leg identifiable (slip, fixture, market, the reason that deleted
+    it) and says so when the list is truncated.
+    """
+    def _one(x):
+        name = f"{x['slip']} {x['eventId']}"
+        if x.get("type_key"):
+            name += f" ({x['type_key']})"
+        why = next((r for r in x["reasons"] if leg_reason_class(r) == "safety"), "")
+        return f"{name} — {why}" if why else name
+
+    shown = [_one(x) for x in drops[:limit]]
+    more = "" if len(drops) <= limit else f"; {len(drops) - limit} further leg(s) not listed"
+    return (f"SLIP_LEG_DROP: {len(drops)} slip leg(s) failed a safety check and were removed from the "
+            f"code(s) that would have carried them: " + "; ".join(shown) + more)
+
+
 def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "normative", derived=None,
            state_path=None) -> dict:
     prof = resolve_profile(P, profile)
@@ -1260,6 +1371,9 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
     summary = {"total": len(out), "PASS": 0, "DROP": 0, "SAFETY_ONLY": 0}
     for o in out:
         summary[o["verdict"]] += 1
+    # [2026-10-22 WP-2] Kinds that are drawn and never booked (`XG_BACKED` today).
+    # `_leg_verdict` needs them here, not only in checks7.method.
+    display_only_kinds = frozenset(((P.get("slips") or {}).get("display_only") or {}).get("kinds") or ())
     legs_out = []
     for x in leg_rows:
         # [2026-10-21] §11.3 parity: a method disagreement is not a safety failure.
@@ -1280,15 +1394,18 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
         # it cannot check the leg at all. Dropping the leg deleted it from a slip the
         # engine had priced and booked — on 2026-10-21 that is how CORNERS_OVER,
         # RESULTS and EVENING_KO lost legs. Unverifiable ships LABELLED, never deleted.
-        hard = [r for r in x["reasons"]
-                if not r.startswith(("SLIPS_MISMATCH(", "SLIP_UNMODELLED(", "SLIP_DISPLAY_ONLY(",
-                                     "LABEL_UNKNOWN(", "FAIR_UNDEFINED"))]
-        if hard:
-            v_ = "DROP"
-        elif mode in ("SAFETY_ONLY", "ENGINE_MISMATCH"):
-            v_ = "SAFETY_ONLY"
-        else:
-            v_ = "PASS"
+        #
+        # [2026-10-22 WP-2] The tuple that used to live here (a hand-typed list of
+        # five soft prefixes) is now one named policy: `LEG_SAFETY_REASONS` /
+        # `LEG_PREFERENCE_REASONS` / `leg_reason_class` above. Same split, one
+        # authority, and a reason nobody classified still deletes (loud, not
+        # silent). The measured cost of the old tuple: three CORNERS_OVER /
+        # XG_BACKED legs deleted for `TIER_GROUPS(CORNERS tier 'SUPPORTED' !=
+        # 'STRONG')`, which is a tier PREFERENCE, and the delivered code H1N7D0
+        # shipped 1 leg @1.18 where the plan was 3 legs @2.174976.
+        # Display-only kinds never reach a booking code, so in NORMAL mode they
+        # cannot raise SLIP_LEG_DROP at all (see `_leg_verdict`).
+        v_ = _leg_verdict(x["reasons"], x["slip"], mode, display_only_kinds)
         reasons = x["reasons"] if x["reasons"] or mode != "SAFETY_ONLY" else [so_reason]
         if v_ == "SAFETY_ONLY" and not reasons:
             reasons = ["ENGINE_MISMATCH" if mode == "ENGINE_MISMATCH" else so_reason]
@@ -1296,8 +1413,7 @@ def verify(slate: dict, sidecar: dict, P: dict, now_iso: str, profile: str = "no
                          "reasons": reasons})
     leg_drops = [x for x in legs_out if x["verdict"] == "DROP"]
     if leg_drops:
-        alerts.append(f"SLIP_LEG_DROP: {len(leg_drops)} slip leg(s) failed: "
-                      f"{sorted({(x['slip'], str(x['eventId'])) for x in leg_drops})[:10]}")
+        alerts.append(_slip_leg_drop_alert(leg_drops))
     all_pass = (summary["PASS"] == summary["total"] and not verifier_only and mode == "NORMAL" and not report_fail
                 and not leg_drops)
     return {

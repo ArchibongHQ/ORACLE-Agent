@@ -160,7 +160,16 @@ def structural(slate, events, P, prof, now):
                 # Corner legs anywhere (CORNERS_OVER or any other slip): the
                 # corner structural (odds verbatim, no odds floor, Shin fair,
                 # gates, game-state flag) plus the slip's market set.
-                reasons.extend(c20.leg_structural(leg, ev, P, prof, now))
+                #
+                # [2026-10-22 WP-2] The §20 SLIP POLICY in checks20 is scoped to
+                # the §20 slip, which is the guard checks18.py:104 already had:
+                # passing `kind` makes `corners.slip.require_tier` apply only to a
+                # CORNERS leg. Before this, a `CORNERS`-slip rule judged every
+                # corner leg of every kind — the comment above said so out loud —
+                # and on 2026-10-22 deleted CORNERS_OVER and XG_BACKED legs for a
+                # tier preference. `CORNERS_OVER` eligibility is corner-market
+                # membership only (slips7.py:397-398, directive_slips.py:504-505).
+                reasons.extend(c20.leg_structural(leg, ev, P, prof, now, slip_kind=kind))
                 _kind_market(kind, leg, ev, P, reasons)
                 rows.append({"slip": kind, "index": i, "eventId": eid,
                              "type_key": leg.get("type_key"), "odds": _f(leg.get("odds")),
