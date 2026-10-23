@@ -275,3 +275,25 @@ here: at base `59491d31` the same two facts are identical
 (`ou_o35: live`, 0 shadow families, script `.tmp/mp_base.json`). Fixing them
 means giving those tests a fixture contract, which is a test-hygiene change
 of its own — not a rider on a method ruling.
+
+---
+
+## Erratum — 2026-10-23 (later), after the gate re-green
+
+`docs/evidence/2026-10-23-gate.md` is the full record. Three corrections to the above:
+
+1. **"Two known reds" was an undercount.** The gate at `dc1d4c2d` was **32 failed / 6626
+   passed** (run `39923979687`). The other 30 were in files fixed by the 17 commits that
+   landed after that run, or in the settlement/RNG-adjacent suites triaged that day.
+2. **The two `test_auto_gates` reds named above are fixed**, exactly as this section
+   predicted they would have to be: `tools/settlement/conftest.py` gives the suite a fixture
+   contract (`shadow_family`, `unbooked_slips`), mutated **in place** on
+   `directive.METHOD_PARAMS` and restored in teardown. Proven against a *mutated real*
+   contract (`ou_o35` excluded, every slip booked): 45 passed, contract restored
+   byte-for-byte.
+3. **`test_ci_lock_20261009[normative]` is not a pricing red.** Measured: 113/122 engine picks
+   and 78/143 verifier picks cross-price with **zero** numeric disagreement; the divergence is
+   the market **universe** (9 AH rungs only on the engine side, 65 picks from families absent
+   from the 191-type `contract/market_types.json`). The lock now asserts the core and
+   `xfail(strict=True)`s pick-set equality, so the convergence cannot land silently.
+
