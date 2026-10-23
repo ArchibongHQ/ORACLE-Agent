@@ -50,8 +50,10 @@ mapped through `pick.contract_market_type` == the row's `marketType`, then keyed
 review keys it — **and by vetoing only a leg the review actually sends a packet for** (the target
 set is intersected with the batch's `pickId`s inside `call_fn`; no money-row packet ⇒ loud skip),
 with the review's answer asserted (`verdicts[leg].action == "VETO"`) before any board claim, so a
-stub naming an unreviewed leg can no longer look like a green run. Verified: 47.6 s in the clean
-worktree, 187 s in the dev tree, whole module 30 passed (352 s).
+stub naming an unreviewed leg can no longer look like a green run. Robustness from the review pass:
+the choice is made under a lock (the stub runs on a 4-thread pool) and `exit == 0` is asserted
+before the skip. Verified: 47.6 s in the clean worktree, 187 s in the dev tree, whole module 30
+passed (352 s); post-review 96.6 s clean / 88.5 s dev, both suites running at once.
 
 **CI run 39983123781 (`b7af63e7`): `python-tools` green, `Lint` green, `verify` red** — the red
 is `turbo run typecheck test build`, the TS track, not this gate.

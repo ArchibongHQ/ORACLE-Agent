@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 from datetime import timedelta, timezone
 from pathlib import Path
 
@@ -289,16 +290,22 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
     # `review_method_legs` ("leg with no scored candidate: unreviewed KEEP"), so a
     # target picked from the slips alone can no-op — measured in the phi_fit
     # state, where the board's own pick got no packet. Choose from the packets.
+    #
+    # [2026-10-23 review] The stub runs on the review's thread pool, so the choice
+    # is made under a lock and is the smallest candidate id in the batch: without
+    # the lock two batches can both see an empty `chosen`, both veto, and
+    # `vetoCensus.total == 1` then flakes.
     chosen: dict[str, str] = {}
+    pick_lock = threading.Lock()
 
     def call_fn(prompt: str, timeout_s: float) -> str:
         packets = json.loads(prompt[len(analyst._PROMPT_HEAD):])
-        if not chosen:
-            for pid in packets:
-                if pid in wanted:
-                    chosen["leg"] = pid
-                    break
-        veto = chosen.get("leg")
+        with pick_lock:
+            if not chosen:
+                hits = sorted(p for p in packets if p in wanted)
+                if hits:
+                    chosen["leg"] = hits[0]
+            veto = chosen.get("leg")
         vs = []
         for pid in packets:
             if pid == veto:
@@ -309,12 +316,13 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
         return json.dumps({"verdicts": vs})
 
     res = R.run(DATE, None, SIDECAR, NOW, tmp_path, analyst="on", call_fn=call_fn, stdout=io.StringIO())
+    assert res["exit"] == 0          # a crashed run is a failure, never a skip
     if not chosen:
         pytest.skip("the review sent no packet for any money row's own pick")
     leg = chosen["leg"]
     eid, tkey = leg.split("|", 1)
-    assert res["exit"] == 0
     s = res["slate"]
+
     contract.validate_slate(s)
     board = _board(s)
     assert len(board) <= len(_board(off))                 # the fixture may be re-picked on its next candidate
