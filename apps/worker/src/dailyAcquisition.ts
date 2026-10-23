@@ -205,7 +205,10 @@ export const ACQUIRE_PY_TIMEOUT_MS = 30 * 60 * 1000; // 30 min
  *  override exists for a genuinely thin day (international break). */
 export const MIN_CARD_EVENTS = 100;
 
-export function cardSizeVerdict(events: number, override = false): { ok: boolean; message: string } {
+export function cardSizeVerdict(
+  events: number,
+  override = false
+): { ok: boolean; message: string } {
   if (events >= MIN_CARD_EVENTS || override) {
     return { ok: true, message: `card ${events} events (gate: ${MIN_CARD_EVENTS})` };
   }

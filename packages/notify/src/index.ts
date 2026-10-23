@@ -12,9 +12,9 @@ export {
   ledgerPath,
   pruneLedger,
   readLedger,
+  recordDelivery,
   redeliveryGate,
   redeliveryReasonOk,
-  recordDelivery,
 } from "./deliveryLedger.js";
 export { EmailNotifier } from "./email.js";
 export { OpenClawNotifier } from "./openclaw.js";

@@ -26,7 +26,9 @@ vi.mock("@oracle/runtime", async (importOriginal) => {
   return {
     ...real,
     fixturesPartitionExists: () => partitionExists,
-    loadDailyFixtures: async () => ({ events: Array.from({ length: partitionEvents }, () => ({})) }),
+    loadDailyFixtures: async () => ({
+      events: Array.from({ length: partitionEvents }, () => ({})),
+    }),
   };
 });
 
@@ -69,7 +71,7 @@ const { runUnifiedBatchOnce, isDailyBatchFreshForToday, _resetUnifiedBatch } = a
 describe("runUnifiedBatchOnce", () => {
   beforeEach(() => {
     lastBatch = undefined;
-    partitionExists = false;      // R6 gate inert unless a test asks for it
+    partitionExists = false; // R6 gate inert unless a test asks for it
     partitionEvents = 0;
     delete process.env.ORACLE_ALLOW_SMALL_CARD;
     runOracleBetCandidatesMock.mockClear();

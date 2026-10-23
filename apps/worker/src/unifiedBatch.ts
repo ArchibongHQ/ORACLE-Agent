@@ -14,13 +14,13 @@
  *  the primary one — the batch now starts the moment data is actually
  *  ready, not on a fixed wall-clock guess of when that usually happens. */
 
+import { fixturesPartitionExists, loadDailyFixtures } from "@oracle/runtime";
 import {
   ACQUIRE_CHAIN_TIMEOUT_MS,
   awaitAcquireDailyJobOrTimeout,
   cardSizeVerdict,
   MIN_CARD_EVENTS,
 } from "./dailyAcquisition.js";
-import { fixturesPartitionExists, loadDailyFixtures } from "@oracle/runtime";
 import { runOracleBetCandidatesBatch } from "./oracleBetCandidates.js";
 import { readLastBatch, watDateString, writeHeartbeat } from "./workerUtils.js";
 
@@ -95,7 +95,10 @@ export function runUnifiedBatchOnce(
       if (!verdict.ok) {
         process.stderr.write(`[unified-batch] CARD GATE — ${verdict.message}\n`);
         writeHeartbeat("unifiedBatchCardGate", {
-          at: new Date().toISOString(), date: today, events, gate: MIN_CARD_EVENTS,
+          at: new Date().toISOString(),
+          date: today,
+          events,
+          gate: MIN_CARD_EVENTS,
         });
         return;
       }

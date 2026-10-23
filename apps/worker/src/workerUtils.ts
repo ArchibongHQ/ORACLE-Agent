@@ -422,8 +422,10 @@ export function runPythonScript(
       // [R6] Forward output as it arrives. `execFile`'s callback only fires at
       // exit, so attaching to the streams is the only way a caller can see the
       // scrape's own `[acquire_daily]` lines while it runs.
-      if (opts.onStdout) child.stdout?.on("data", (d: Buffer | string) => opts.onStdout?.(String(d)));
-      if (opts.onStderr) child.stderr?.on("data", (d: Buffer | string) => opts.onStderr?.(String(d)));
+      if (opts.onStdout)
+        child.stdout?.on("data", (d: Buffer | string) => opts.onStdout?.(String(d)));
+      if (opts.onStderr)
+        child.stderr?.on("data", (d: Buffer | string) => opts.onStderr?.(String(d)));
     });
   if (!opts.retryOnNetworkError) return attempt();
   let last: PythonRunResult = { err: null, stdout: "", stderr: "" };

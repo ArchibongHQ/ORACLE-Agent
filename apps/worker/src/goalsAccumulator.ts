@@ -105,7 +105,7 @@ function scrapeFixtures(): Promise<number> {
     retryOnNetworkError: true,
     // [2026-10-03] 25 → 40 min, matching dailyAcquisition.ts's ACQUIRE_PY_TIMEOUT_MS
     // (must exceed scrape_fixtures.py's 1200s enrich budget + listing).
-    timeoutMs: 30 * 60 * 1000,   // [2026-10-22 audit R6] same kill timer as ACQUIRE_PY_TIMEOUT_MS
+    timeoutMs: 30 * 60 * 1000, // [2026-10-22 audit R6] same kill timer as ACQUIRE_PY_TIMEOUT_MS
   }).then(({ err, stdout, stderr }) => {
     if (stdout) process.stdout.write(stdout);
     if (stderr) process.stderr.write(stderr);
