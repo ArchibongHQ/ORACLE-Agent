@@ -47,9 +47,23 @@ the board keys a row `"<eventId>|<marketType>"` with the contract key. On the go
 stayed, and line 291 fired. Reproduced byte-identically in a clean worktree at `869e998`
 (56.9 s) with the same board repr CI printed. Fixed by targeting the row's **own** pick —
 mapped through `pick.contract_market_type` == the row's `marketType`, then keyed the way the
-review keys it — and by asserting the review **answered** with a VETO for that id, so a stub
-naming an unreviewed leg can no longer look like a green run. Verified: the single test (52.8 s)
-and the whole module (30 passed) in the clean worktree.
+review keys it — **and by vetoing only a leg the review actually sends a packet for** (the target
+set is intersected with the batch's `pickId`s inside `call_fn`; no money-row packet ⇒ loud skip),
+with the review's answer asserted (`verdicts[leg].action == "VETO"`) before any board claim, so a
+stub naming an unreviewed leg can no longer look like a green run. Verified: 47.6 s in the clean
+worktree, 187 s in the dev tree, whole module 30 passed.
+
+**CI run 39983123781 (`b7af63e7`): `python-tools` green, `Lint` green, `verify` red** — the red
+is `turbo run typecheck test build`, the TS track, not this gate.
+
+**Why the dev tree and CI disagree about the board at all:** `recommendations.py:140` loads
+`<repo>/.tmp/oracle_engine/phi_fit.json`, which exists here and not in a worktree. In that state
+the board's own pick `sr:match:72961028|Away O/U Over 0.5` sits on the slips (94 legs) yet gets
+**no packet** — `review_method_legs` only builds one for a leg with a candidate of the same
+`type_key`, so the leg is dropped and its verdict stays `{}` (silent KEEP, census `total: 0`).
+Recorded as open: it is the same two-spelling family, now as a runtime gap, and it needs a count
+before anything is pinned.
+
 
 **Correction to the section below.** Its "known reds = 2" undercounted: at `dc1d4c2d` the gate
 was **32** red. The two it names are fixed by the conftest above.

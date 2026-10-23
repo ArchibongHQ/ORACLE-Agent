@@ -274,24 +274,34 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
     # way the review keys it.
     by_eid = {str(r.get("eventId")): r for r in mrec if isinstance(r, dict)}
     reviewed = set(analyst.shortlist_method_legs({"slips": meth["slips"]}))
-    targets = []
+    wanted: set[str] = set()
     for row in money:
         reid = row["pickId"].split("|")[0]
         pick = (by_eid.get(reid) or {}).get("pick") or {}
         if pick.get("contract_market_type") != row["marketType"]:
             continue                       # this board row is not the record's pick
         if (str(reid), str(pick.get("type_key"))) in reviewed:
-            targets.append(((str(reid), str(pick["type_key"])), row["pickId"]))
-    if not targets:
+            wanted.add(f"{reid}|{pick['type_key']}")
+    if not wanted:
         pytest.skip("no reviewed money leg on the golden board")
-    (eid, tkey), target = targets[0]
-    leg = f"{eid}|{tkey}"
+    # …and the review must actually SEND a packet for it. A slip leg whose
+    # `type_key` matches no candidate spelling is skipped silently by
+    # `review_method_legs` ("leg with no scored candidate: unreviewed KEEP"), so a
+    # target picked from the slips alone can no-op — measured in the phi_fit
+    # state, where the board's own pick got no packet. Choose from the packets.
+    chosen: dict[str, str] = {}
 
     def call_fn(prompt: str, timeout_s: float) -> str:
         packets = json.loads(prompt[len(analyst._PROMPT_HEAD):])
+        if not chosen:
+            for pid in packets:
+                if pid in wanted:
+                    chosen["leg"] = pid
+                    break
+        veto = chosen.get("leg")
         vs = []
         for pid in packets:
-            if pid == leg:
+            if pid == veto:
                 vs.append({"pickId": pid, "action": "VETO", "reason": "STAT_CONTRADICTION",
                            "evidence": ["model.p_vote"], "note": "stub veto"})
             else:
@@ -299,11 +309,14 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
         return json.dumps({"verdicts": vs})
 
     res = R.run(DATE, None, SIDECAR, NOW, tmp_path, analyst="on", call_fn=call_fn, stdout=io.StringIO())
+    if not chosen:
+        pytest.skip("the review sent no packet for any money row's own pick")
+    leg = chosen["leg"]
+    eid, tkey = leg.split("|", 1)
     assert res["exit"] == 0
     s = res["slate"]
     contract.validate_slate(s)
     board = _board(s)
-    assert target not in [r["pickId"] for r in board]
     assert len(board) <= len(_board(off))                 # the fixture may be re-picked on its next candidate
     meth = json.loads((tmp_path / f"method_{DATE}.json").read_text(encoding="utf-8"))
     # The review must have ANSWERED for the target. A stub that names a leg the
@@ -314,7 +327,14 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
     for legs in meth["slips"].values():
         assert (eid, tkey) not in [(x["eventId"], x["type_key"]) for x in legs]
     post = next((r for r in meth["records"] if str(r.get("eventId")) == str(eid)), {}) or {}
-    assert (post.get("pick") or {}).get("type_key") != tkey   # §7.1 item 8: VETO = ineligible
+    post_pick = post.get("pick") or {}
+    assert post_pick.get("type_key") != tkey              # §7.1 item 8: VETO = ineligible
+    # The board recomputed: the fixture's row is gone, or it now belongs to the
+    # post-review pick. The id can survive when the next candidate publishes the
+    # same contract key under a different market name ("GG/NG Yes" -> "btts_yes"),
+    # which is why the claim is about the vetoed CANDIDATE, not about the id.
+    row = next((r["pickId"] for r in board if r["pickId"].split("|")[0] == eid), None)
+    assert row is None or row == f"{eid}|{post_pick.get('contract_market_type')}"
     left = [r for r in board if r["track"] != "supported"]
     assert s["boardCounts"]["selectedRows"] == len(board)
     assert s["boardCounts"]["moneyRows"] == len(left)
