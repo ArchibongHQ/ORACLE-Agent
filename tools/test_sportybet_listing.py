@@ -163,7 +163,8 @@ class TestListingParse(unittest.TestCase):
         p["data"]["tournaments"][0]["events"].append("not-a-dict")
         records, tel = sf.sportybet_parse_listing_pages([p], TODAY)
         self.assertEqual(len(records), 10)
-        self.assertEqual(tel["malformedSkipped"], 2)
+        self.assertEqual(tel["malformedSkipped"], 1)        # the non-dict row
+        self.assertEqual(tel["noIdentitySkipped"], 1)      # [2026-10-23] cause named
 
     def test_srl_virtual_events_never_enter_the_sidecar(self):
         p = _page(1, 4, 4)
@@ -173,7 +174,14 @@ class TestListingParse(unittest.TestCase):
         }
         records, tel = sf.sportybet_parse_listing_pages([p], TODAY)
         self.assertEqual(len(records), 3)
-        self.assertEqual(tel["malformedSkipped"], 1)  # dropped by the SRL gate
+        # [2026-10-23 audit] A banned feed is not a broken record: it gets its own
+        # counter so a 14%-short coverage line can be read for what it is.
+        self.assertEqual(tel["srlVirtualSkipped"], 1)
+        self.assertEqual(tel["malformedSkipped"], 0)
+        cov = sf.sportybet_coverage(tel, 4)
+        self.assertEqual(cov["srlVirtualSkipped"], 1)
+        self.assertEqual(cov["coveragePct"], 75.0)
+        self.assertEqual(cov["coveragePctBannedFeedRemoved"], 100.0)
 
 
 class TestCoverage(unittest.TestCase):

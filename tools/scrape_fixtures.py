@@ -936,20 +936,35 @@ class BetExplorerScraper:
 # Timestamps are UTC Unix ms — no timezone conversion needed.
 # todayGames=true limits to today; pageSize=100 with pagination covers all matches.
 
-def _sportybet_event_to_record(ev: dict, league: str, league_id: str = "") -> Optional[dict]:
+def _sportybet_event_to_record(ev: dict, league: str, league_id: str = "",
+                               skip: dict | None = None) -> Optional[dict]:
     """Map a pcUpcomingEvents event to a sidecar record, or None if malformed
     OR if the fixture is SRL/virtual OR youth/reserve/women (Phase 8 — those
-    are filtered at SCRAPE time so they never enter the sidecar/lake at all)."""
+    are filtered at SCRAPE time so they never enter the sidecar/lake at all).
+
+    [2026-10-23 audit] ``skip`` is an out-parameter: when the event is dropped
+    the caller gets the REASON in ``skip["reason"]`` instead of one undifferentiated
+    "malformed" count. Measured on the 2026-10-22 card: listing 135 events, 116
+    shipped, 73 dropped — and the sidecar printed every one of those 73 as
+    "malformedSkipped", which reads like data loss when most of them are the
+    SRL/virtual feed the method bans by design. A coverage line that cannot tell
+    a banned simulation from a broken record is not coverage evidence.
+    Callers that pass nothing keep the old signature and behaviour.
+    """
     home = ev.get("homeTeamName", "")
     away = ev.get("awayTeamName", "")
     ts_ms = ev.get("estimateStartTime")
     if not (home and away and ts_ms):
+        if skip is not None:
+            skip["reason"] = "no_identity"
         return None
     # [2026-09-05 Phase 8] Token-anchored SRL/virtual + youth/reserve/women
     # exclusion at the conversion boundary — the very start of the pipeline.
     # The old "esports?" substring classed D(esport)ivo Aves / (Esport)e Clube
     # Bahia / Desportivo Brasil as e-sports and silently dropped real fixtures.
     if _SRL_VIRTUAL_RE.search(league) or _SRL_VIRTUAL_RE.search(home) or _SRL_VIRTUAL_RE.search(away):
+        if skip is not None:
+            skip["reason"] = "srl_virtual"
         return None
     # [2026-09-07 owner — Step 4] U21/U23/youth/reserve/women leagues are REAL
     # fixtures with REAL scraped data — NEVER dropped at scrape time. The engine
@@ -961,6 +976,8 @@ def _sportybet_event_to_record(ev: dict, league: str, league_id: str = "") -> Op
             "%Y-%m-%dT%H:%M:%SZ"
         )
     except Exception:
+        if skip is not None:
+            skip["reason"] = "bad_start_time"
         return None
     # marketCount is remote-controlled web content — a bad value must not
     # abort the parse loop, just degrade to 0 for this event
@@ -6283,6 +6300,13 @@ def sportybet_parse_listing_pages(
         "duplicatesSkipped": 0,
         "otherDatesSkipped": 0,
         "malformedSkipped": 0,
+        # [2026-10-23 audit] The 73 drops on the 2026-10-22 card were one number
+        # and three causes. Split so the coverage block names which one it is:
+        # a banned SRL/virtual simulation is not data loss, and a record with no
+        # teams or no start time is.
+        "srlVirtualSkipped": 0,
+        "noIdentitySkipped": 0,
+        "badStartTimeSkipped": 0,
         "eventsForDate": 0,
         # The API's own total EVENT count for the query — the ground truth the
         # sidecar `coverage` block compares eventsForDate against. Taken from
@@ -6319,9 +6343,20 @@ def sportybet_parse_listing_pages(
                 if not isinstance(ev, dict):
                     telemetry["malformedSkipped"] += 1
                     continue
-                record = _sportybet_event_to_record(ev, league, league_id)
+                why: dict = {}
+                record = _sportybet_event_to_record(ev, league, league_id, skip=why)
                 if record is None:
-                    telemetry["malformedSkipped"] += 1
+                    reason = why.get("reason")
+                    if reason == "srl_virtual":
+                        # Banned feed, not a broken record: counted apart so the
+                        # coverage block stops calling it data loss.
+                        telemetry["srlVirtualSkipped"] += 1
+                    elif reason == "no_identity":
+                        telemetry["noIdentitySkipped"] += 1
+                    elif reason == "bad_start_time":
+                        telemetry["badStartTimeSkipped"] += 1
+                    else:
+                        telemetry["malformedSkipped"] += 1
                     continue
                 if record["kickoff_utc"][:10] != date_str:
                     telemetry["otherDatesSkipped"] += 1
@@ -6344,9 +6379,20 @@ def sportybet_coverage(telemetry: dict, api_total: int) -> dict:
     `apiTotalNum` is the strongest available ground truth for how big the card
     should be; `eventsForDate` is what we actually hold. A ratio well below 1.0
     is the exact signal that used to pass silently as a healthy card.
+
+    [2026-10-23 audit] The drop reasons are reported separately (``srlVirtualSkipped``
+    = the banned SRL/virtual feed, ``noIdentitySkipped`` = a record with no teams
+    or no id, ``badStartTimeSkipped`` = a record with no parseable kickoff, and
+    ``malformedSkipped`` = a row that is not an object at all), so a card can be
+    audited line by line instead of accepting one "malformed" number.
+    ``coveragePctBannedFeedRemoved`` is the same ratio with the banned feed taken
+    out of the denominator — the number that actually measures scraping health.
     """
     total_for_date = telemetry.get("eventsForDate", 0)
     pct = round(100.0 * total_for_date / api_total, 1) if api_total > 0 else None
+    srl = telemetry.get("srlVirtualSkipped", 0)
+    real_total = max(0, api_total - srl)
+    pct_real = round(100.0 * total_for_date / real_total, 1) if real_total > 0 else None
     return {
         "apiTotalNum": api_total,
         "eventsForDate": total_for_date,
@@ -6356,6 +6402,10 @@ def sportybet_coverage(telemetry: dict, api_total: int) -> dict:
         "duplicatesSkipped": telemetry.get("duplicatesSkipped", 0),
         "otherDatesSkipped": telemetry.get("otherDatesSkipped", 0),
         "malformedSkipped": telemetry.get("malformedSkipped", 0),
+        "srlVirtualSkipped": srl,
+        "noIdentitySkipped": telemetry.get("noIdentitySkipped", 0),
+        "badStartTimeSkipped": telemetry.get("badStartTimeSkipped", 0),
+        "coveragePctBannedFeedRemoved": pct_real,
     }
 
 
