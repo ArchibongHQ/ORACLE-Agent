@@ -41,6 +41,14 @@ regression directly: state-less = 1.2 even though the file on disk says 1.541213
 corners are still priced at 1.541213 on tonight's card. Only the *invisible*
 read is gone.
 
+**No schema change was needed, and that is checked rather than assumed.**
+`contract/slate.schema.json` is `additionalProperties: false`, but it describes
+the TS engine's slate (`top39`, `verdictTable`, `boardPolicyCensus`, …) — it has
+no `corners` property at all, and the Python `method_*.json` record is not
+validated by it. So `phi_source` is an additive report field on a document no
+schema governs; adding it to the slate schema would have described the wrong
+file.
+
 ---
 
 ## 2. `test_method_amendments_17::test_class_a_for_every_ah_rung` — decided: AH keeps R
