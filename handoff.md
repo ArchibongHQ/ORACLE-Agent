@@ -1,3 +1,71 @@
+# SESSION — 2026-10-23: THE FOUR REDS RULED AND CLOSED
+
+Owner asked for a professional ruling on the four engine tests the 2026-10-22
+audit left red, then for the open todo list. Report:
+`docs/audits/2026-10-23-four-rulings.md`.
+
+**The four reds were two defects.**
+
+| # | test | ruling | code |
+|---|---|---|---|
+| 1 | `test_corners_wp6::test_verifier_parity` | one shared core (owner's call): the dispersion fit is an **input**, never a file read | `corners_slip.corner_phi(state=None)` (was `_phi()` reading `contract/method_state.json` itself), state threaded from `directive_select` → `score_corners` → `count_slip._corner_extras`; `phi_source` stamped on the corner block |
+| 2 | `test_method_amendments_17::test_class_a_for_every_ah_rung` | **AH keeps R.** Class A means "no calibrated mapping"; an AH rung is calibrated as R by `market_scorer`, and `n_by_class` has no A bucket, so the 0.10 cap could never lift | `contract/method_params.json → shrink.ah_class: false`, read by `directive_select` **and** `oracle_verify/data.py` |
+| 3 | `test_method_amendments_20::test_over_only_and_new_lines_included` | the fit is the rule when n ≥ 200, the contract prior (1.2) otherwise — never a silent read | same fix as #1 |
+| 4 | `test_under_env_23_15::test_replay_every_shipped_under_is_low_env` | the check measured the wrong thing: across **different bets** | `checks.rank_order_check` compares same-market legs only and names what it set aside (`RANK_SCOPE`); `replay_board.verifier_parity` reports `labelled: SAFETY_ONLY=n` instead of `DIFF` |
+
+**Measured, not assumed.**
+- Corners: `cor_t_o85` engine `p_raw` 0.7104 vs verifier 0.7437 (0.033 apart) → identical after the fix.
+- AH: the 2026-10-18 replay's 14 `SAFETY_DROP`s were **all AH rungs**, every one
+  `SHRINK_CLASS_MISMATCH(slate R vs A)` + `SHRINK_W_MISMATCH(0.15 vs 0.1)` → `DROP=0`.
+- Rank: `RANK_ORDER 37/38, share 0.974` came from 8 of 39 fixtures where the two
+  sides picked a different bet (verifier kept `ou_u3`, an Under 3, where the
+  engine shipped `cor_t_o95`). Restricted to the 31 fixtures both priced the same
+  way, the two orders were **identical — 0 of 31**.
+- Reproducing the engine's own board: recomputed `rank_R` from the slate's pick
+  rows is byte-identical to `pick.rank.position` order, so the engine was never
+  the one out of order.
+
+**New guards.** `test_corner_phi_parity_with_the_verifier` (seven state shapes),
+`test_score_corners_prices_the_state_it_is_given_not_the_file_on_disk`,
+`test_rank_order_ignores_a_pick_difference_and_names_it`,
+`test_rank_order_still_fails_a_real_reordering_of_the_same_legs`.
+
+**Open list, worked.**
+- **R2 xG blend** — `tools/settlement/xg_blend_backtest.py` (new) joins method
+  files to `.tmp/learning/outcomes.jsonl`, takes the xG total from `goalGap.xg`
+  or the archived sidecar, and scores `(1-w)λ + w·xG` on two proper rules.
+  n = 261 (10-19…10-21): every weight beats w = 0 on **both** rules, monotone to
+  w ≈ 0.75 (d_ll +0.029, d_ou25 +0.036). All 261 rows take xG from the
+  **sidecar** — `goalGap.xg` is only stamped from 10-22 and those days have no
+  graded outcomes yet — so the report names which field carried the number
+  (`xg_from`) instead of leaving it implicit. Below the 1 500-row promotion bar
+  → the xG total stays report-only, and the harness re-runs in one command.
+- **Contract vocabulary** — quantified, **not half-landed** (the JSON is generated
+  from `marketTypes.ts` by the TS contract test; a type needs array member +
+  class + label + meta + a grader rule). Tonight: 6 775 unnamed candidate rows,
+  244 labels; per-family table and a landing order in the report.
+- **Scrape gap** — the 2026-10-22 "116 of 135, malformedSkipped 73" was **one
+  number covering three causes**. `_sportybet_event_to_record(skip=...)` now
+  reports `srl_virtual` / `no_identity` / `bad_start_time`, the sidecar coverage
+  block carries `srlVirtualSkipped` / `noIdentitySkipped` / `badStartTimeSkipped`
+  and `coveragePctBannedFeedRemoved`. Pinned by
+  `test_malformed_events_are_counted_not_fatal` + `test_srl_virtual_events_…`.
+
+**Verification (this session).** engine files touched (17/20/23/corners_wp6)
+**138 passed** (`.tmp/A2.out`); v19+v23 **116 passed** (`.tmp/V4.out`); rank-order
+units **2 passed** (`.tmp/D3.out`); listing/SRL **31 passed** (`.tmp/S2.out`);
+the new xG tests **8 passed** (`.tmp/X1.out`); replayed 2026-10-18 under-env +
+parity **1 passed** (`.tmp/R3.out`, 185 s); verifier suite **1709 passed**
+(`.tmp/V5.out`, 7:24); engine suite **2643 passed, 1 xfailed** (`.tmp/E3.out`,
+27:37); xG backtest `.tmp/xg4.out` + `.tmp/xg_blend.json`.
+
+Commits: `63361a53` engine (phi input + AH class R), `dd5c38ad` verifier
+(rank scope + ah_class from the contract), `9d1fba52` replay parity labelling,
+then scrape counters, the xG backtest and this report.
+
+---
+
+
 # SESSION — 2026-10-21 (late): SEVEN OWNER RULINGS LANDED
 
 Base `14c6b997`. Each ruling below is in the tree with its evidence; the
