@@ -67,10 +67,10 @@ and 0 — both tests read the real `contract/method_params.json` at import). The
 same two facts hold at base `59491d31`, so this is pre-existing, not a rider on
 tonight's rulings; the fix is a fixture contract for those tests.
 
-Commits: `63361a53` engine (phi input + AH class R), `dd5c38ad` verifier
-(rank scope + ah_class from the contract), `9d1fba52` replay parity labelling,
-`aa5abf0b` scrape counters, `9ded44b8` xG backtest, `377f5950` this report;
-the docs follow-up carries the R4 counts and the known-red note.
+Commits: `134c0b05` engine (phi input + AH class R), `8b672402` verifier
+(rank scope + ah_class from the contract), `846fb8db` replay parity labelling,
+`7380b54e` scrape counters, `015ff546` xG backtest, `651716f5` the report,
+`36b36e05` its corrections (R4 counts, the known-red note).
 
 ---
 
