@@ -56,7 +56,10 @@ before the skip. Verified: 47.6 s in the clean worktree, 187 s in the dev tree, 
 passed (352 s); post-review 96.6 s clean / 88.5 s dev, both suites running at once.
 
 **CI run 39983123781 (`b7af63e7`): `python-tools` green, `Lint` green, `verify` red** — the red
-is `turbo run typecheck test build`, the TS track, not this gate.
+is `turbo run typecheck test build`, the TS track, not this gate. **That TS red is since gone:**
+run **40004421593 at `bd7b5cbb` is green in full** — `verify` (Lint + Typecheck + test + build) and
+`python-tools` (pytest `tools/`, docs render smoke gate, STE ratchet) all success, 35 min in the
+queue before it started.
 
 **Why the dev tree and CI disagree about the board at all:** `recommendations.py:140` loads
 `<repo>/.tmp/oracle_engine/phi_fit.json`, which exists here and not in a worktree. In that state
