@@ -25,6 +25,57 @@ def _event(sidecar, eid):
     return next(e for e in sidecar["events"] if e["eventId"] == eid)
 
 
+# --- §19.6 rank order: an ORDER difference, not a PICK difference ------------
+
+def test_rank_order_ignores_a_pick_difference_and_names_it():
+    """[2026-10-23 owner ruling] The check compares the legs both sides AGREE on.
+
+    The engine refuses a market the contract cannot name (R8) and an Under leg
+    other than Under 3.5/4.5 (R9) before it picks, so on those fixtures it takes
+    its next eligible market while the verifier's own selection keeps the refused
+    one. Comparing positions across different bets produced a 0.974 share on the
+    2026-10-18 replay on a card where the two orders were identical on the 31
+    fixtures both priced the same way. A pick difference is the pick-level
+    checks' business; here it must be SET ASIDE AND NAMED.
+    """
+    slate = {"records": [
+        {"eventId": "e1", "pick": {"market_id": "ou_o25", "rank": {"position": 1}}},
+        # e2: the engine shipped the corner Over; the verifier wanted ou_u3.
+        {"eventId": "e2", "pick": {"market_id": "cor_t_o95", "rank": {"position": 2}}},
+        {"eventId": "e3", "pick": {"market_id": "ou_o15", "rank": {"position": 3}}},
+    ]}
+    d = {"ranked": [
+        {"eventId": "e1", "pick": {"market_id": "ou_o25"}},
+        {"eventId": "e2", "pick": {"market_id": "ou_u3"}},
+        {"eventId": "e3", "pick": {"market_id": "ou_o15"}},
+    ]}
+    notes: list = []
+    assert checks.rank_order_check(slate, d, 0.25, notes) == []
+    assert not any(n.startswith("RANK_ORDER") for n in notes)      # no order dispute
+    scope = [n for n in notes if n.startswith("RANK_SCOPE")]
+    assert scope and "1 of 3" in scope[0] and "different market" in scope[0]
+
+
+def test_rank_order_still_fails_a_real_reordering_of_the_same_legs():
+    """The narrowing must not swallow a genuine order disagreement."""
+    slate = {"records": [
+        {"eventId": "e1", "pick": {"market_id": "ou_o25", "rank": {"position": 1}}},
+        {"eventId": "e2", "pick": {"market_id": "ou_o15", "rank": {"position": 2}}},
+        {"eventId": "e3", "pick": {"market_id": "ou_o35", "rank": {"position": 3}}},
+        {"eventId": "e4", "pick": {"market_id": "ou_o45", "rank": {"position": 4}}},
+        {"eventId": "e5", "pick": {"market_id": "ou_o55", "rank": {"position": 5}}},
+    ]}
+    d = {"ranked": [
+        {"eventId": "e5", "pick": {"market_id": "ou_o55"}},
+        {"eventId": "e4", "pick": {"market_id": "ou_o45"}},
+        {"eventId": "e3", "pick": {"market_id": "ou_o35"}},
+        {"eventId": "e2", "pick": {"market_id": "ou_o15"}},
+        {"eventId": "e1", "pick": {"market_id": "ou_o25"}},
+    ]}
+    out = checks.rank_order_check(slate, d, 0.25, [])
+    assert out and out[0].startswith("RANK_ORDER(K_f order differs at position 1")
+
+
 # --- happy paths --------------------------------------------------------------
 
 def test_myindep_slate_all_checks_pass(ref_slate, sidecar, P, ref_derived):

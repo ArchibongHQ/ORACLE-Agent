@@ -59,7 +59,16 @@ def resolve_profile(params: dict, profile: str) -> dict:
             "method_state": True,
             # §17 (METHOD_VERSION 2026-10-12.1)
             "shrink_to_market": True,
-            "ah_class": True,
+            # [2026-10-23 owner ruling] Asian Handicap rungs keep the §16.4 class
+            # they were calibrated with (R) instead of being forced into A. The
+            # switch is the CONTRACT's (`shrink.ah_class`), not this file's, so the
+            # engine and the verifier cannot disagree about a live AH rung again:
+            # they did on the 2026-10-18 replay, where 14 of 39 board legs came
+            # back `SHRINK_CLASS_MISMATCH(slate R vs A)` + `SHRINK_W_MISMATCH(0.15
+            # vs 0.1)` and the verifier's own ranking (tier first) then diverged
+            # from the engine's on 37 of 38 positions. Reference keeps its own
+            # `reference_profile.ah_class` (false since 2026-10-09).
+            "ah_class": bool((params.get("shrink") or {}).get("ah_class", False)),
             # §18 (METHOD_VERSION 2026-10-12.2)
             # §23 (2026-10-15.1): resolved from the `seven` switch alone; the
             # retired keys (slips.eleven/twelve, dc12, gates.odds_min_goalrich_over)

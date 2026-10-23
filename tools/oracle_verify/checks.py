@@ -793,6 +793,52 @@ def calibration_check(slate, d, prof) -> list:
     return out
 
 
+def _pk_ident(p) -> tuple:
+    """``(market_id, label)`` of a pick row, whichever it carries.
+
+    The verifier's own output rows carry a label (``market`` / ``type_key``)
+    while the derived records carry a ``market_id``, so comparing "the same bet"
+    needs both halves: ids when both sides have one, labels when they do not.
+    """
+    p = p if isinstance(p, dict) else {}
+    mid = p.get("market_id")
+    label = p.get("type_key") or p.get("market")
+    return (mid or None, label or None)
+
+
+def _same_bet(a: tuple, b: tuple) -> bool:
+    """True when two pick rows are the same bet (or cannot be told apart)."""
+    am, al = a
+    bm, bl = b
+    if am and bm:
+        return am == bm
+    if al and bl:
+        return al == bl
+    return True
+
+
+def _slate_picks(slate) -> list[tuple]:
+    """``[(eventId, (market_id, label))]`` in the engine's board order.
+
+    The identity is needed to tell an ORDER difference from a PICK difference; a
+    slate that carries no market identity at all (the shape the v19 unit tests
+    build) yields ``(None, None)`` and the check falls back to positional
+    comparison.
+    """
+    if isinstance(slate.get("picks"), list) and slate["picks"]:
+        return [(p.get("eventId"), _pk_ident(p))
+                for p in slate["picks"] if isinstance(p, dict)]
+    pos = []
+    for r in slate.get("records") or []:
+        if not isinstance(r, dict):
+            continue
+        pk = r.get("pick") if isinstance(r.get("pick"), dict) else {}
+        rp = pk.get("rank") if isinstance(pk.get("rank"), dict) else None
+        if isinstance(rp, dict) and rp.get("position") is not None:
+            pos.append((rp["position"], r.get("eventId"), _pk_ident(pk)))
+    return [(e, ident) for _, e, ident in sorted(pos, key=lambda t: t[0])]
+
+
 def rank_order_check(slate, d, share_max: float = 0.25, notes: list | None = None) -> list:
     """§19.6 K_f: the engine's board order must agree with the verifier's ranked order.
 
@@ -804,22 +850,40 @@ def rank_order_check(slate, d, share_max: float = 0.25, notes: list | None = Non
     RANK alike, within the same tolerance the method-disagreement gate already
     uses. Material disagreement (share > ``share_max`` of the common board, i.e.
     a re-ordering that changes which legs are at the top) still fails.
+
+    [2026-10-23 owner ruling] The comparison ALSO has to be between the same
+    bets. The engine refuses a market the contract cannot name (R8) and an Under
+    leg other than Under 3.5/4.5 (R9) before it picks, so on those fixtures it
+    takes its next eligible market; the verifier's independent selection never
+    learnt those two guards and keeps the refused leg (measured on the
+    2026-10-18 replay: it wanted `ou_u3`, an Under 3, where the engine shipped
+    `cor_t_o95`). Comparing positions across DIFFERENT bets reported 37 of 38
+    positions differing — a 0.974 share — on a card where, restricted to the 31
+    fixtures both sides priced the same way, the two orders were IDENTICAL (0 of
+    31 differing). A pick difference belongs to the pick-level checks
+    (`_method_diff` / `ENGINE_MISMATCH`), which compare the engine's own pick;
+    an order difference belongs here. So: compare the legs both sides agree on,
+    and SAY how many were set aside and why — never silently.
     """
-    eng = []
-    if isinstance(slate.get("picks"), list) and slate["picks"]:
-        eng = [p.get("eventId") for p in slate["picks"] if isinstance(p, dict)]
-    else:
-        pos = []
-        for r in slate.get("records") or []:
-            pk = r.get("pick") if isinstance(r, dict) else None
-            rp = (pk or {}).get("rank") if isinstance(pk, dict) else None
-            if isinstance(rp, dict) and rp.get("position") is not None:
-                pos.append((rp["position"], r.get("eventId")))
-        eng = [e for _, e in sorted(pos)]
+    eng_rows = _slate_picks(slate)
+    eng = [e for e, _ in eng_rows]
+    vpick = {r["eventId"]: (r.get("pick") or {}) for r in d["ranked"] if isinstance(r, dict)}
     mine = [r["eventId"] for r in d["ranked"]]
     both = set(eng) & set(mine)
-    a, b = [e for e in eng if e in both], [e for e in mine if e in both]
-    if a == b or not a:
+    same = {e for e, ident in eng_rows if e in both and _same_bet(ident, _pk_ident(vpick.get(e)))}
+    same &= both
+    a = [e for e in eng if e in same]
+    b = [e for e in mine if e in same]
+    if not a:
+        return []
+    set_aside = len(both - same)
+    if set_aside and notes is not None:
+        notes.append(
+            f"RANK_SCOPE: {set_aside} of {len(both)} common fixture(s) picked a different "
+            f"market on each side (the engine takes the next market the contract allows, the "
+            f"verifier keeps the refused leg); order compared on the {len(a)} same-market leg(s) "
+            f"and those picks are judged by the pick-level checks")
+    if a == b:
         return []
     displaced = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
     share = len(displaced) / len(a)
