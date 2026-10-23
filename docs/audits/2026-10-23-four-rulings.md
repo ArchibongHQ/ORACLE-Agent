@@ -92,8 +92,11 @@ already believes about the AH rungs it books.
 `RANK_ORDER(... 37 of 38 positions differ, share 0.974)`. Both sides were
 ordering by the same key — the engine's board is *exactly* its `rank_R` order
 (recomputed from the slate's own pick rows: identical), and `slips7.rank_key`
-mirrors `rank_R` term for term. The divergence was that on 8 of 39 fixtures the
-two sides picked **a different bet**:
+mirrors `rank_R` term for term. The divergence was that on a handful of board
+fixtures the two sides picked **a different bet** — the shipped check now
+measures it itself and prints `RANK_SCOPE: 5 of 38 common fixture(s) picked a
+different market on each side ... order compared on the 33 same-market leg(s)`
+(`.tmp/replay_18b/arm_A/verify.json` → `notes`):
 
 | fixture | engine shipped | verifier wanted |
 |---|---|---|
@@ -103,8 +106,9 @@ two sides picked **a different bet**:
 engine refuses it before it picks and takes the next eligible market; the
 verifier's independent selection never learnt those two guards, so it keeps the
 refused leg. Comparing positions across *different bets* produced a 0.974 share
-on a card where, restricted to the **31 fixtures both sides priced the same
-way**, the two orders were **identical (0 of 31 positions differing)**.
+on a card where, restricted to the **33 fixtures both sides priced the same
+way**, the two orders were **identical (0 differing)**, and the replayed run
+raises **no `RANK_ORDER` alert at all** (`alerts: []`).
 
 **The ruling.** A pick difference belongs to the pick-level checks
 (`_method_diff`, `ENGINE_MISMATCH`), which compare the engine's own pick and
@@ -226,15 +230,27 @@ is narrow, not only because the card is thin.
 | suite | result | evidence |
 |---|---|---|
 | engine files touched (17, 20, 23, corners_wp6) | **138 passed** | `.tmp/A2.out` |
-| listing / SRL counters | **36 passed** | `tools/test_sportybet_listing.py tools/test_srl_exclusion.py` |
-| verifier suite | `.tmp/V3.out` | run of record |
-| replayed 2026-10-18 under-env + parity | `.tmp/R3.out` | run of record |
-| xG blend backtest | 261 rows, table above | `.tmp/xg4.out`, `.tmp/xg_blend.json` |
+| `test_method_v19.py` + `test_method_v23.py` | **116 passed** | `.tmp/V4.out` |
+| rank-order units (`-k rank_order`) | **2 passed** | `.tmp/D3.out` |
+| listing / SRL counters | **31 passed** | `.tmp/S2.out` |
+| xG backtest arithmetic | **9 passed** | `.tmp/X7.out` |
+| verifier suite (whole) | **1709 passed** in 7:24 | `.tmp/V5.out` |
+| engine suite (whole) | **2643 passed, 1 xfailed** in 27:37 | `.tmp/E3.out` |
+| replayed 2026-10-18 (arm A) | under-env invariant green | `.tmp/R3.out` (185 s) |
+| replayed 2026-10-18, counts | `PASS=152 DROP=0 SAFETY_ONLY=3`, parity `labelled: SAFETY_ONLY=3`, `RANK_SCOPE` note, no `RANK_ORDER` | `.tmp/R4.out` |
+| xG blend backtest | 261 rows, table above | `.tmp/xg7.out`, `.tmp/xg_blend.json` |
 
-1 500-row bar the recalibration fits use, so `verdict` reports this as a
-measurement, not a mandate, and the xG total stays report-only. Re-running it as
-days settle is one command, and the day it clears 1 500 rows the same table
-decides the contract change.
+**Known reds, recorded not fixed (Q7).** `tools/settlement/test_auto_gates.py`
+has two failures — `test_zero_n_families_are_not_promoted` (it wants
+`shadow_families > 50`, the live contract has 0) and
+`test_qualifying_shadow_family_is_promoted_and_goes_live` (it wants `markets.ou_o35.status ==
+"shadow"`, the live contract has `live`). Both tests read the **real**
+`contract/method_params.json` at import, and the live promotion gates have
+since promoted every shadow family. Verified pre-existing rather than caused
+here: at base `59491d31` the same two facts are identical
+(`ou_o35: live`, 0 shadow families, script `.tmp/mp_base.json`). Fixing them
+means giving those tests a fixture contract, which is a test-hygiene change
+of its own — not a rider on a method ruling.
 
 
 ---

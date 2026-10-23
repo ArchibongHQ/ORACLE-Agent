@@ -17,10 +17,11 @@ audit left red, then for the open todo list. Report:
 - Corners: `cor_t_o85` engine `p_raw` 0.7104 vs verifier 0.7437 (0.033 apart) → identical after the fix.
 - AH: the 2026-10-18 replay's 14 `SAFETY_DROP`s were **all AH rungs**, every one
   `SHRINK_CLASS_MISMATCH(slate R vs A)` + `SHRINK_W_MISMATCH(0.15 vs 0.1)` → `DROP=0`.
-- Rank: `RANK_ORDER 37/38, share 0.974` came from 8 of 39 fixtures where the two
-  sides picked a different bet (verifier kept `ou_u3`, an Under 3, where the
-  engine shipped `cor_t_o95`). Restricted to the 31 fixtures both priced the same
-  way, the two orders were **identical — 0 of 31**.
+- Rank: `RANK_ORDER 37/38, share 0.974` came from comparing positions across
+  **different bets**: on 5 of 38 common board fixtures the two sides picked a
+  different market (verifier kept `ou_u3`, an Under 3, where the engine shipped
+  `cor_t_o95`). Restricted to the 33 same-market legs, the two orders were
+  **identical — 0 differing**, `alerts: []` (`.tmp/replay_18b/arm_A/verify.json`).
 - Reproducing the engine's own board: recomputed `rank_R` from the slate's pick
   rows is byte-identical to `pick.rank.position` order, so the engine was never
   the one out of order.
@@ -54,14 +55,22 @@ audit left red, then for the open todo list. Report:
 **Verification (this session).** engine files touched (17/20/23/corners_wp6)
 **138 passed** (`.tmp/A2.out`); v19+v23 **116 passed** (`.tmp/V4.out`); rank-order
 units **2 passed** (`.tmp/D3.out`); listing/SRL **31 passed** (`.tmp/S2.out`);
-the new xG tests **8 passed** (`.tmp/X1.out`); replayed 2026-10-18 under-env +
-parity **1 passed** (`.tmp/R3.out`, 185 s); verifier suite **1709 passed**
-(`.tmp/V5.out`, 7:24); engine suite **2643 passed, 1 xfailed** (`.tmp/E3.out`,
-27:37); xG backtest `.tmp/xg4.out` + `.tmp/xg_blend.json`.
+the new xG tests **9 passed** (`.tmp/X7.out`); replayed 2026-10-18 under-env +
+parity **1 passed** (`.tmp/R3.out`, 185 s) and the counts `.tmp/R4.out`;
+verifier suite **1709 passed** (`.tmp/V5.out`, 7:24); engine suite **2643
+passed, 1 xfailed** (`.tmp/E3.out`, 27:37); xG backtest `.tmp/xg7.out` +
+`.tmp/xg_blend.json`.
+
+**Known reds, recorded not fixed.** `tools/settlement/test_auto_gates.py` fails
+2 (wants `ou_o35` shadow and > 50 shadow families; the live contract has `live`
+and 0 — both tests read the real `contract/method_params.json` at import). The
+same two facts hold at base `59491d31`, so this is pre-existing, not a rider on
+tonight's rulings; the fix is a fixture contract for those tests.
 
 Commits: `63361a53` engine (phi input + AH class R), `dd5c38ad` verifier
 (rank scope + ah_class from the contract), `9d1fba52` replay parity labelling,
-then scrape counters, the xG backtest and this report.
+`aa5abf0b` scrape counters, `9ded44b8` xG backtest, `377f5950` this report;
+the docs follow-up carries the R4 counts and the known-red note.
 
 ---
 
