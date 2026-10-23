@@ -55,7 +55,8 @@ audit left red, then for the open todo list. Report:
 **Verification (this session).** engine files touched (17/20/23/corners_wp6)
 **138 passed** (`.tmp/A2.out`); v19+v23 **116 passed** (`.tmp/V4.out`); rank-order
 units **2 passed** (`.tmp/D3.out`); listing/SRL **31 passed** (`.tmp/S2.out`);
-the new xG tests **9 passed** (`.tmp/X7.out`); replayed 2026-10-18 under-env +
+the new xG tests **9 passed** (`.tmp/X7.out`); post-commit smoke over
+listing + xG + `test_checks` + `corners_wp6` **81 passed** (`.tmp/F2.out`); replayed 2026-10-18 under-env +
 parity **1 passed** (`.tmp/R3.out`, 185 s) and the counts `.tmp/R4.out`;
 verifier suite **1709 passed** (`.tmp/V5.out`, 7:24); engine suite **2643
 passed, 1 xfailed** (`.tmp/E3.out`, 27:37); xG backtest `.tmp/xg7.out` +

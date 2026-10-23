@@ -239,6 +239,7 @@ is narrow, not only because the card is thin.
 | replayed 2026-10-18 (arm A) | under-env invariant green | `.tmp/R3.out` (185 s) |
 | replayed 2026-10-18, counts | `PASS=152 DROP=0 SAFETY_ONLY=3`, parity `labelled: SAFETY_ONLY=3`, `RANK_SCOPE` note, no `RANK_ORDER` | `.tmp/R4.out` |
 | xG blend backtest | 261 rows, table above | `.tmp/xg7.out`, `.tmp/xg_blend.json` |
+| post-commit smoke (listing, xG, `test_checks`, `corners_wp6`) | **81 passed** in 34 s | `.tmp/F2.out` |
 
 **Known reds, recorded not fixed (Q7).** `tools/settlement/test_auto_gates.py`
 has two failures — `test_zero_n_families_are_not_promoted` (it wants
