@@ -51,7 +51,7 @@ review keys it — **and by vetoing only a leg the review actually sends a packe
 set is intersected with the batch's `pickId`s inside `call_fn`; no money-row packet ⇒ loud skip),
 with the review's answer asserted (`verdicts[leg].action == "VETO"`) before any board claim, so a
 stub naming an unreviewed leg can no longer look like a green run. Verified: 47.6 s in the clean
-worktree, 187 s in the dev tree, whole module 30 passed.
+worktree, 187 s in the dev tree, whole module 30 passed (352 s).
 
 **CI run 39983123781 (`b7af63e7`): `python-tools` green, `Lint` green, `verify` red** — the red
 is `turbo run typecheck test build`, the TS track, not this gate.
