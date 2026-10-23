@@ -371,7 +371,7 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
 
 # ── (d2) the review is about the slips that SHIP, not the pre-rebuild ones ────
 def test_analyst_reviews_the_slips_that_ship(golden_run, tmp_path):
-    # [2026-10-23 gate, §7.6] §7.6 step 10 builds the shipped slips AFTER the
+    # [2026-10-23 gate §7] §7.6 step 10 builds the shipped slips AFTER the
     # review, from the pool the verdicts just changed. A single pass therefore
     # ships legs nobody was asked about — measured on the frozen artifacts at
     # 23/108 slip legs and 4/39 board rows (`docs/evidence/2026-10-23-gate.md`).

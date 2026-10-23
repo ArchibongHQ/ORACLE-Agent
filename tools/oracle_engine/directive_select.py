@@ -1645,7 +1645,7 @@ def _cand_record(c: dict) -> dict:
 #: §7.6 step 10 rebuilds the slips AFTER the review, from the vetoed candidate
 #: pool (§23), so one pass can ship legs nobody was asked about — measured on the
 #: frozen 2026-10-23 gate artifacts at 23/108 slip legs and 4/39 board rows
-#: (`docs/evidence/2026-10-23-gate.md` §7.6). The review therefore runs again over
+#: (gate evidence §7; plan §7.6 step 10). The review therefore runs again over
 #: the REBUILT set while the rebuild keeps producing legs no verdict names, at
 #: most ``REVIEW_PASSES`` times. This is cheap by construction: a leg already
 #: reviewed is a cache hit inside `analyst.review_method_legs`, so a repeat pass
@@ -2404,7 +2404,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         strong = supp = []
         # [2026-10-23 gate] These are the slips that SHIP, built after the last
         # review pass — so the pass cap can still have left legs no verdict names
-        # (measured: 23/108 legs, 4/39 rows, §7.6 of the gate evidence). State
+        # (measured: 23/108 legs, 4/39 rows, §7 of the gate evidence). State
         # that in the artifact instead of letting an unreviewed leg read as
         # "reviewed, kept". A status that claims full coverage ("on") is re-derived
         # from the shipped set; a hook's own vocabulary ("ok", "replay") is left
