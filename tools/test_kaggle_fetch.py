@@ -64,8 +64,13 @@ def test_is_fresh_respects_cadence(tmp_path):
     assert kf.is_fresh(ds, tmp_path, max_age_hours=72) is True
 
 
-def test_download_command_fetches_one_file(tmp_path):
+def test_download_command_fetches_one_file(tmp_path, monkeypatch):
     """-f (not the whole ~800 MB dataset) and -p pinned to the tool's dir."""
+    # [2026-10-23] The entry point is environment-dependent: a box with the `kaggle`
+    # script on PATH gets `[kaggle, datasets, ...]`, CI has none and gets
+    # `[python, -m, kaggle, datasets, ...]`. These tests are about the ARGUMENT SHAPE,
+    # so pin the resolver (`test_kaggle_cli_*` below owns the branch itself).
+    monkeypatch.setattr(kf, "kaggle_cli", lambda: ["kaggle"])
     ds = kf.REGISTRY["player-scores"]
     cmd = kf.download_command(ds, "games.csv", tmp_path)
     assert cmd[1:4] == ["datasets", "download", "-d"]
@@ -176,13 +181,25 @@ def test_beat_the_bookie_is_whole_dataset_and_optional():
     assert "odds_series*.csv.gz" in ds.file_globs
 
 
-def test_whole_download_command_has_no_file_flag(tmp_path):
+def test_whole_download_command_has_no_file_flag(tmp_path, monkeypatch):
+    monkeypatch.setattr(kf, "kaggle_cli", lambda: ["kaggle"])  # never assert on the box
     ds = kf.REGISTRY["beat-the-bookie"]
     cmd = kf.whole_download_command(ds, tmp_path)
     assert cmd[1:4] == ["datasets", "download", "-d"]
     assert ds.slug in cmd
     assert "-f" not in cmd
     assert cmd[cmd.index("-p") + 1] == str(tmp_path / ds.dest)
+
+
+def test_kaggle_cli_prefers_the_path_script_and_falls_back_to_the_module(monkeypatch):
+    """[2026-10-23] Both branches of `kaggle_cli()`, pinned: the PATH script when there
+    is one, `python -m kaggle` when there is not (CI, fresh containers). The argv tests
+    above used to assert `cmd[1:4]`, which silently encoded "this box has kaggle on PATH"
+    and went red on the runner."""
+    monkeypatch.setattr(kf.shutil, "which", lambda _name: "/usr/local/bin/kaggle")
+    assert kf.kaggle_cli() == ["/usr/local/bin/kaggle"]
+    monkeypatch.setattr(kf.shutil, "which", lambda _name: None)
+    assert kf.kaggle_cli() == [kf.sys.executable, "-m", "kaggle"]
 
 
 def test_missing_files_reports_unmatched_globs(tmp_path):

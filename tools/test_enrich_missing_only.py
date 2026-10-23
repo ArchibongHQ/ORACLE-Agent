@@ -28,7 +28,13 @@ def _ev(i: int, enriched: bool) -> dict:
 def sidecar(tmp_path, monkeypatch):
     path = tmp_path / "sportybet_today.json"
     monkeypatch.setattr(sf, "SPORTYBET_SIDECAR", path)
+    # [2026-10-23] `_utc_today` is the UTC-keyed helper; the pipeline's day is the WAT one
+    # (`_wat_today`, the 2026-10-22 00:05 incident), and `enrich_missing_only` / the
+    # past-date guards key off it. Pinning only the UTC helper left "today" as the real
+    # clock date, so every sidecar this fixture wrote was refused as a past-date re-enrich.
     monkeypatch.setattr(sf, "_utc_today", lambda: TODAY)
+    monkeypatch.setattr(sf, "_wat_today", lambda *a, **k: TODAY)
+
     for name in ("_load_xg_table", "_load_availability_table", "_load_referee_assignments_table",
                  "_load_injuries_table"):
         monkeypatch.setattr(sf, name, lambda *a, **k: {})
@@ -122,6 +128,8 @@ def test_on_checkpoint_default_behaviour_unchanged(monkeypatch):
     monkeypatch.setattr(sf.dns_bootstrap, "ensure", lambda hosts: None)
     monkeypatch.setattr(sf, "apply_xg_proxy", lambda row: None)
     monkeypatch.setattr(sf, "_utc_today", lambda: TODAY)
+    # [2026-10-23] the checkpoint's past-date guard compares against `_wat_today()`
+    monkeypatch.setattr(sf, "_wat_today", lambda *a, **k: TODAY)
     monkeypatch.setattr(sf, "_fetch_fixture_detail", lambda *a, **k: {"odds": None, "stats": None, "statscoverage": None})
     writes: list[int] = []
     monkeypatch.setattr(sf, "write_sportybet_sidecar", lambda d, evs, coverage=None: writes.append(len(evs)))
