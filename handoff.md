@@ -61,8 +61,13 @@ is `turbo run typecheck test build`, the TS track, not this gate.
 the board's own pick `sr:match:72961028|Away O/U Over 0.5` sits on the slips (94 legs) yet gets
 **no packet** — `review_method_legs` only builds one for a leg with a candidate of the same
 `type_key`, so the leg is dropped and its verdict stays `{}` (silent KEEP, census `total: 0`).
-Recorded as open: it is the same two-spelling family, now as a runtime gap, and it needs a count
-before anything is pinned.
+
+**Measured, and bigger than one leg:** the review reads the *provisional* seven and the board and
+slips are rebuilt after it (§7.6 step 10), so ~1 shipped slip leg in 5 and ~1 board row in 10 ship
+with a market no verdict was asked about — clean worktree **23/108 legs, 4/39 rows**; dev tree
+**21/94, 5/39**; an all-KEEP stub, so no veto is involved. All the blind rows are post-review
+re-picks with edge 0.0098–0.0179. Recorded as product work (`.tmp/veto_probe4.py`), because the
+fix changes what ships.
 
 
 **Correction to the section below.** Its "known reds = 2" undercounted: at `dc1d4c2d` the gate
