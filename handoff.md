@@ -119,6 +119,28 @@ is staged, not what you wrote: read `git log --stat` before pushing, and never `
 of noticing was one amended message; the cost of not noticing would have been a branch whose history
 claims a market activation it does not carry.
 
+**Where the gate stands after this pass.** Run
+[40014171179](https://github.com/ArchibongHQ/ORACLE-Agent/actions/runs/40014171179) at `ad1d9ab8`:
+`verify` **success** (Lint, then Typecheck + test + build, 10.8 min) and `python-tools` in flight when
+this paragraph was written (`pytest tools/` started 19:59Z). Local evidence for the three commits, on
+this box and with the dev-tree `phi_fit.json` present:
+
+| suite | result |
+|---|---|
+| `test_run.py` + `test_analyst.py` + `test_directive_select.py` | **110 passed** (371 s) |
+| amendments 16/17/18/20/23/23b + `test_method_params` + `_guard` + `test_reproduce_20261009` + `test_wp_data_wiring` + `test_audit_gate` | **583 passed** (864 s) |
+| `tools/test_ci_lock_20261009.py` | **3 passed, 1 xfailed** (173 s) — the normative pick-set xfail still failing as designed, so `fh_o05` did not accidentally converge the universes |
+| `tools/test_calibration_class_parity.py`, `test_manifest.py` | 2 passed, 3 passed |
+| docs render (`html,docx`) on the four edited/added `.md` | 0 failed, 0 warnings |
+
+The run the previous session was waiting on, **40009582776 (`36222639`), was cancelled** by the newer
+push before it concluded — it was docs-only and that content is in this branch.
+
+Run 40014171179's `verify` job had already passed when this was written; pushing the three close-out
+commits supersedes its `python-tools` job with a fresh run on the tip (this repo cancels superseded
+runs by design, so the tip's run is the one to read).
+
+
 
 
 
