@@ -145,6 +145,40 @@ class TestLedgerContract:
             reason = grading.unsettled_reason(c.market_type, mr, c.line)
             assert reason is None, f"{mid}/{sel} -> {c.market_type}: {reason}"
 
+    def test_the_second_half_1x2_is_graded_on_the_second_half_score(self):
+        """[2026-10-23] marketId 83 ("2nd Half - 1X2") was refused by the market table
+        while the engine was already shipping it (one live ledger row on 2026-10-23).
+
+        The contract it must resolve to is the half-scoped 1X2, and that scoping is
+        the whole point: the leg settles on the SECOND-half score, so a fixture won
+        2-1 after leading 2-1 at the break is a LOSS on the 2nd-half home leg.
+        """
+        c = ledger_mod.contract_for_row(
+            _row(marketId="83", marketName="2nd Half - 1X2", specifier=None, selection="Home"))
+        assert c.ok, c.reason
+        assert c.market_type == "sh_home"
+        # FT 2-1 with HT 1-1 -> second half 1-0: the home leg wins.
+        won = grading.grade_leg(c.market_type, grading.MatchResult(2, 1, 1, 1), 1.46)
+        assert won is not None and won.outcome == "win"
+        # FT 2-1 with HT 2-1 -> second half 0-0: the same leg LOSES on the 2H score
+        # though it won on the FT score. This is the assertion that proves the scoping.
+        lost = grading.grade_leg(c.market_type, grading.MatchResult(2, 1, 2, 1), 1.46)
+        assert lost is not None and lost.outcome == "loss"
+        for sel, mt in (("Draw", "sh_draw"), ("Away", "sh_away")):
+            row = ledger_mod.contract_for_row(
+                _row(marketId="83", marketName="2nd Half - 1X2", specifier=None, selection=sel))
+            assert row.ok and row.market_type == mt, row.reason
+
+    def test_a_half_scoped_1x2_whose_name_disagrees_is_refused(self):
+        """The marketName cross-checks the half; it never supplies the contract."""
+        c = ledger_mod.contract_for_row(
+            _row(marketId="83", marketName="1X2", specifier=None, selection="Home"))
+        assert c.refused and "2nd half" in c.reason
+
+    def test_an_unknown_market_id_is_refused(self):
+        c = ledger_mod.contract_for_row(_row(marketId="999", selection="Home"))
+        assert c.refused and "999" in c.reason
+
     def test_resolves_every_row_of_the_real_185_row_ledger(self):
         """The whole point: 185/185, where before this module 185/185 were null."""
         src = ROOT.parent / "wt-mae"  # placeholder, replaced below

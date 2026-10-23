@@ -234,6 +234,12 @@ _BY_FAMILY: dict[str, dict[str, str]] = {
             "away": "dnb_away", "away or draw no bet": "dnb_away"},
     "btts": {"yes": "btts_yes", "gg": "btts_yes", "both teams to score": "btts_yes",
              "no": "btts_no", "ng": "btts_no"},
+    # [2026-10-23] 2nd-half 1X2 (marketId 83). The grader already grades the
+    # `sh_`-scoped stems from the SECOND-HALF score (`grading._grade`: `mt.startswith("sh_")`
+    # -> `_grade_full(sh[0], sh[1], mt[3:])`), so the contract is `sh_home` / `sh_away` /
+    # `sh_draw` — the same three words as the full-time 1X2, scoped to the half.
+    "sh_1x2": {"home": "sh_home", "1": "sh_home", "away": "sh_away", "2": "sh_away",
+               "draw": "sh_draw", "x": "sh_draw"},
 }
 
 #: marketId -> the family it may carry. A row whose marketId is absent here is
@@ -247,6 +253,7 @@ _MID_FAMILY: dict[str, str] = {
     "29": "btts",
     "68": "fh_total", "69": "fh_team_total", "70": "fh_team_total",
     "90": "sh_total", "91": "sh_team_total", "92": "sh_team_total",
+    "83": "sh_1x2",
 }
 
 #: `hcp=H:A` — SportyBet's colon form, as the VALUE (the `hcp=` key is already
@@ -377,6 +384,16 @@ def contract_for_row(row: dict) -> LedgerContract:
         half = "fh" if mid in ("69", "70") else "sh"
         return _total_type(f"{half}_team_{team}_", side, line,
                            what=f"marketId {mid}", team_scoped=True)
+
+    # ── 2nd-half 1X2 (marketId 83): the NAME must agree it is the second half ──
+    # The grader settles `sh_*` from the 2nd-half score, so a row whose own
+    # marketName says something else would be graded against the wrong 45
+    # minutes. The name is a cross-check here, never the source of the contract.
+    if mid_family == "sh_1x2" and name and "2nd half" not in name:
+        return _no(
+            f"marketId {mid} carries marketName {row.get('marketName')!r}, which does not say "
+            f"2nd half - refusing to grade a half-scoped 1X2 against the wrong half"
+        )
 
     # ── the selection IS the contract: 1X2 / DC / DNB / BTTS ──────────────────
     table = _BY_FAMILY.get(mid_family)
