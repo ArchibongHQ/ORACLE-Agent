@@ -71,6 +71,18 @@ with a market no verdict was asked about — clean worktree **23/108 legs, 4/39 
 re-picks with edge 0.0098–0.0179. Recorded as product work (`.tmp/veto_probe4.py`), because the
 fix changes what ships.
 
+**The `edge` question (§5) is now ruled: the engine is behind WP1, not wrong about pricing.** On the
+frozen artifacts, 5246 shared candidates agree on `odds`, `fair`, `p`, `p_raw`, `ev`, `edge_val` to
+1e-9; **`p_vote` differs on exactly 106 rows, all `1st Half - Over/Under Over 0.5`**. Both sides
+define `edge = p_vote − fair`, so the class is the whole answer: the verifier's `HALF_ROW_IDS`
+(`method.py:41`) contains `fh_o05` under the WP1 amendment (*"1st Half Over 0.5 reads the F grid
+too"*), the engine's `market_scorer.HALF_MARKET_IDS` does not — the sets differ by that one id. So
+the verifier recalibrates it as H (identity, `p_vote = p_raw`), the engine as G
+(`sigmoid(0.906587·logit(0.749845)) = 0.730121` = its printed `0.730122`). Δ`p_vote` −0.022…+0.013,
+`edge` sign flips on 7. Not landed: moving the id moves gating on ~106 candidates a slate ⇒
+promotion checklist. Full numbers: §8 of the evidence doc.
+
+
 
 **Correction to the section below.** Its "known reds = 2" undercounted: at `dc1d4c2d` the gate
 was **32** red. The two it names are fixed by the conftest above.
