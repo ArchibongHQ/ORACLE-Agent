@@ -16,18 +16,17 @@ recalibrates with the G curve (b=0.906587) where the verifier uses H
 measured on the frozen 2026-10-09 artifacts as **106 candidates, and only those**
 (`docs/evidence/2026-10-23-gate.md` §8). Nothing else in 5246 shared rows differs.
 
-`test_the_engine_takes_every_half_market_the_verifier_does` is the tripwire:
-`xfail(strict=True)` while the engine has not taken WP1, so the day the id lands
-the test XPASSES, the strict marker fails the gate, and the marker comes off with
-the fix — the same shape as the universe xfail in `test_ci_lock_20261009.py`.
-
-The pricing change itself is deliberately NOT here: moving `fh_o05` to class H
-zeroes the recalibration on a shipped line and moves `gate_edge`/`gate_veto` on
-~106 candidates a slate, so it belongs in `docs/PROMOTION_CHECKLIST.md`.
+`test_the_engine_and_the_verifier_agree_on_every_half_market_they_share` was the
+tripwire while the engine was behind: `xfail(strict=True)`, so the day the id
+landed the test XPASSED, the strict marker failed the gate, and the marker came
+off with the fix — the same shape as the universe xfail in
+`test_ci_lock_20261009.py`. **It landed on 2026-10-23** (gate evidence §8, with
+`docs/PROMOTION_CHECKLIST.md`): `fh_o05` is in the engine's set, the sets are
+equal, and the equality is now asserted outright. Both halves stay, because the
+two failures they catch are different: a shared id that disagrees (silent
+re-pricing) and a set that shrank (a WP1 row quietly reverting).
 """
 from __future__ import annotations
-
-import pytest
 
 from tools.oracle_engine import market_scorer as MS
 from tools.oracle_verify import method as mt
@@ -35,38 +34,44 @@ from tools.oracle_verify import method as mt
 ENGINE_HALF_IDS = frozenset(MS.HALF_MARKET_IDS)
 VERIFIER_HALF_IDS = frozenset(mt.HALF_ROW_IDS)
 
-#: Why the sets are not equal yet (§8 of the gate evidence).
-WP1_XFAIL = (
-    "the engine has not taken WP1 (METHOD_VERSION 2026-10-13.1, §4.8 row 33): "
-    "`fh_o05` (1st Half - Over/Under Over 0.5) is class H on the verifier and class G "
-    "on the engine, which moves p_vote/edge on 106 candidates of the frozen 2026-10-09 "
-    "slate. Adding the id changes what ships, so it goes through "
-    "docs/PROMOTION_CHECKLIST.md; this xfail is the tripwire that fails when it lands."
+#: Why the sets were not equal until 2026-10-23 (§8 of the gate evidence) — kept
+#: as the reason the equality is asserted at all, not as a skip.
+WP1_NOTE = (
+    "WP1 (METHOD_VERSION 2026-10-13.1, §4.8 row 33) made `fh_o05` (1st Half - "
+    "Over/Under Over 0.5) class H on the verifier while the engine kept the G curve, "
+    "which moved p_vote/edge on 106 candidates of the frozen 2026-10-09 slate."
 )
 
 
 def test_the_engine_and_the_verifier_agree_on_every_half_market_they_share():
     """Every id the engine classes H must be class H on the verifier too.
 
-    This half passes today: the drift is one-directional (the verifier moved a row
-    the engine never had), so a shared id may never disagree.
+    This half passed even during the drift (it was one-directional: the verifier
+    moved a row the engine never had), so a shared id may never disagree — that
+    is silent re-pricing, not a decision.
     """
     shared = ENGINE_HALF_IDS & VERIFIER_HALF_IDS
     assert shared == ENGINE_HALF_IDS, (
         "an id the engine treats as a half market is not class H on the verifier: "
         f"{sorted(ENGINE_HALF_IDS - VERIFIER_HALF_IDS)}"
     )
-    assert len(shared) >= 7, f"the shared half-market set shrank to {sorted(shared)}"
+    assert len(shared) >= 8, f"the shared half-market set shrank to {sorted(shared)}"
 
 
-@pytest.mark.xfail(strict=True, reason=WP1_XFAIL)
 def test_the_engine_takes_every_half_market_the_verifier_does():
-    """The sets must be identical; today the engine is one id behind (§8)."""
+    """The sets must be identical.
+
+    Landed 2026-10-23 (gate evidence §8, via `docs/PROMOTION_CHECKLIST.md`): the
+    engine took `fh_o05`. If this fails, the two sides are recalibrating the same
+    row with different curves and `p_vote` — hence `edge`, hence the gate on that
+    market — is decided by which file you read.
+    """
     missing = sorted(VERIFIER_HALF_IDS - ENGINE_HALF_IDS)
     extra = sorted(ENGINE_HALF_IDS - VERIFIER_HALF_IDS)
     assert not missing and not extra, (
         "recalibration class H disagrees between the engine and the verifier — "
         f"the engine is missing {missing}, the verifier is missing {extra}. "
-        "One line of drift here is enough to move p_vote and edge on a whole market "
-        "(docs/evidence/2026-10-23-gate.md §8)."
+        f"{WP1_NOTE} One line of drift here is enough to move p_vote and edge on a "
+        "whole market (docs/evidence/2026-10-23-gate.md §8)."
     )
+

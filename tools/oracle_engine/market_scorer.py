@@ -510,7 +510,15 @@ _BTTS_YES = lambda g, F, S: (g[1:, 1:].sum(), 0)  # noqa: E731
 
 #: §16.4 recalibration class "H": markets read off the half grids (half-time /
 #: 2nd-half markets). Every other row keeps its §3.10 class (R / G / C).
-HALF_MARKET_IDS = frozenset(("weh_h", "weh_a", "bhu15_no", "sh_d", "shdc_12", "shdc_1x", "shdc_x2"))
+#:
+#: [2026-10-23 gate §8, WP1 landed] `fh_o05` (1st Half - Over/Under Over 0.5) is
+#: class H, not G: its settlement reads the F grid (`_fh_over05` above, spec §4.8
+#: row 33 declared H) and WP1 (METHOD_VERSION 2026-10-13.1) moved it on the
+#: verifier while the engine kept the G curve — the only divergence the parity
+#: harness found, on exactly 106 candidates (`p_vote`, and with it `edge`).
+HALF_MARKET_IDS = frozenset(("weh_h", "weh_a", "bhu15_no", "sh_d", "shdc_12", "shdc_1x", "shdc_x2",
+                             "fh_o05"))
+
 
 
 def recal_class(market_id: str, cls: str) -> str:
