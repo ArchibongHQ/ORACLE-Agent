@@ -351,9 +351,71 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
         assert s["noBetCause"]
     vc = s["vetoCensus"]["analyst"]
     assert vc["total"] == 1 and vc["vetoes"][0]["pickId"] == leg
-    assert s["engineMeta"]["analystStatus"] == "on"
+    # [2026-10-23 gate] This used to demand `analystStatus == "on"`, which the
+    # analyst only reports when the review covered its WHOLE shortlist
+    # (`analyst.py`: covered == shortlisted). That is a property of the fixture,
+    # not of the veto: a leg whose market no candidate can spell never gets a
+    # packet, so a perfectly working review is `partial` (measured — §7 of
+    # `docs/evidence/2026-10-23-gate.md`). The claim this test needs is that the
+    # review RAN, answered THIS leg, and reported what it left out.
+    _an = meth["analyst"]
+    assert _an["status"] in {"on", "partial"}
+    assert _an["reviewed"] == len(_an["verdicts"]) >= 1
+    assert leg in _an["verdicts"]
+    assert s["engineMeta"]["analystStatus"] in {"on", "partial"}
+    assert s["engineMeta"]["analystUnreviewed"] == len(_an.get("unreviewed") or [])
+
     card = next(c for c in s["fixtureReports"] if c["key"] == eid)
     assert card["analystVerdict"]["action"] == "VETO"
+
+
+# ── (d2) the review is about the slips that SHIP, not the pre-rebuild ones ────
+def test_analyst_reviews_the_slips_that_ship(golden_run, tmp_path):
+    # [2026-10-23 gate, §7.6] §7.6 step 10 builds the shipped slips AFTER the
+    # review, from the pool the verdicts just changed. A single pass therefore
+    # ships legs nobody was asked about — measured on the frozen artifacts at
+    # 23/108 slip legs and 4/39 board rows (`docs/evidence/2026-10-23-gate.md`).
+    # The review now repeats over the rebuilt set while the rebuild keeps naming
+    # new legs, and whatever is still unanswered is REPORTED.
+    #
+    # The property pinned here is the accounting, not the number: a shipped leg
+    # the review was OFFERED always has a verdict, and every shipped leg it was
+    # never offered appears in `analyst.unreviewed` (and in the slate's
+    # `engineMeta.analystUnreviewed`) instead of passing as a reviewed KEEP.
+    offered: set[str] = set()
+    calls: list[set[str]] = []
+    lock = threading.Lock()
+
+    def call_fn(prompt: str, timeout_s: float) -> str:
+        packets = json.loads(prompt[len(analyst._PROMPT_HEAD):])
+        with lock:
+            offered.update(packets)
+            calls.append(set(packets))
+        return json.dumps({"verdicts": [{"pickId": p, "action": "KEEP", "evidence": [], "note": ""}
+                                        for p in packets]})
+
+    res = R.run(DATE, None, SIDECAR, NOW, tmp_path, analyst="on", call_fn=call_fn, stdout=io.StringIO())
+    assert res["exit"] == 0            # a crashed run is a failure, never a skip
+    s = res["slate"]
+    contract.validate_slate(s)
+    meth = json.loads((tmp_path / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    an = meth["analyst"]
+    shipped = {f"{leg['eventId']}|{leg['type_key']}"
+               for legs in (meth["slips"] or {}).values() for leg in legs}
+    assert shipped, "the golden fixture ships slip legs"
+    assert an["unreviewed"] is not None                       # the field exists: silence was the bug
+    assert set(an["unreviewed"]) == shipped - offered         # blind legs are named, not kept by default
+    assert (shipped & offered) <= set(an["verdicts"])         # every shipped leg that was offered is answered
+    assert s["engineMeta"]["analystUnreviewed"] == len(an["unreviewed"])
+    assert an["status"] in {"on", "partial"}
+    assert an["status"] == ("on" if not an["unreviewed"] else "partial")
+    # …and the pass really repeats: whenever the rebuild named a shipped leg the
+    # first pass never saw, a second pass has to have run. (On a fixture whose
+    # first pass already covered the shipped set the loop stops at one pass — the
+    # condition, not a fixed count, is the claim.)
+    assert 1 <= an["passes"] <= 2
+    if calls and (shipped - calls[0]):
+        assert an["passes"] >= 2, "the rebuild named legs after pass 1 and no second pass ran"
 
 
 # ── (e) exit codes ───────────────────────────────────────────────────────────

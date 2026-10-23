@@ -570,6 +570,9 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     if mode_warning:
         warnings.append(mode_warning)
     method_res = None
+    # [2026-10-23 gate] shipped slip legs with no analyst verdict (§7.6 step 10);
+    # stays 0 in legacy mode, where the review is board-level, not leg-level.
+    _unrev: list[str] = []
     if mode == "directive":
         # [2026-10-09 W2] The ORACLE method decides the directive board from the
         # RAW sidecar (slate-wide mu + calibration need every event). The legacy
@@ -590,6 +593,15 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
             warnings.append(f"analyst {_an.get('status')}: reviewed {_an.get('reviewed', 0)} of "
                             f"{_an.get('shortlisted', '?')} legs"
                             + (f" ({_an['reason']})" if _an.get("reason") else ""))
+        # [2026-10-23 gate] §7.6 step 10 rebuilds the slips after the review, so the
+        # multi-pass loop in `run_method` can still stop before every shipped leg
+        # has a verdict. Say so here — an unreviewed leg is a KEEP by default and
+        # silence is what made it look reviewed.
+        _unrev = list(_an.get("unreviewed") or [])
+        if _unrev and analyst_mode in ("on", "replay"):
+            warnings.append(f"analyst: {len(_unrev)} shipped leg(s) carry no verdict "
+                            f"(unreviewed, counted as KEEP): {', '.join(_unrev[:3])}"
+                            + (" ..." if len(_unrev) > 3 else ""))
         # [2026-10-10 W3] Self-audit BEFORE the board is cut: a pick that fails an
         # arithmetic/provenance check becomes NO BET AUDIT_FAIL(<check>) here.
         aud_m = directive_audit.audit_method(method_res, live_ev, profile)
@@ -717,6 +729,7 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     slate = report.assemble_slate(result, schema_version=contract.contract_version(), date=date,
                                   now_utc=now_iso, inputs_hash=inputs_hash,
                                   analyst_status=ares["analystStatus"],
+                                  analyst_unreviewed=len(_unrev),
                                   # [R8/R9] the selection census is not part of
                                   # `result` (that dict is built for the board), so
                                   # the boundary guards' receipts are passed in

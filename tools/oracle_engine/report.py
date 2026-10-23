@@ -1286,6 +1286,7 @@ def assemble_slate(
     now_utc: str,
     inputs_hash: str,
     analyst_status: str = "off",
+    analyst_unreviewed: int = 0,
     engine: str = "python",
     guard_census: dict | None = None,
 ) -> dict:
@@ -1334,6 +1335,11 @@ def assemble_slate(
             "engine": engine,
             "schemaVersion": schema_version,
             "analystStatus": analyst_status,
+            # [2026-10-23 gate] Shipped slip legs the review never answered (§7.6:
+            # step 10 rebuilds the slips AFTER the review). `engineMeta` is
+            # additionalProperties:true, so this is additive for both validators;
+            # 0 means every shipped leg carries a verdict.
+            "analystUnreviewed": analyst_unreviewed,
             "inputsHash": inputs_hash,
         },
         "boardCounts": {

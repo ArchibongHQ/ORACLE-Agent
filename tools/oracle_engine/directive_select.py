@@ -1642,6 +1642,35 @@ def _cand_record(c: dict) -> dict:
 
 
 # ── the run ──────────────────────────────────────────────────────────────────
+#: §7.6 step 10 rebuilds the slips AFTER the review, from the vetoed candidate
+#: pool (§23), so one pass can ship legs nobody was asked about — measured on the
+#: frozen 2026-10-23 gate artifacts at 23/108 slip legs and 4/39 board rows
+#: (`docs/evidence/2026-10-23-gate.md` §7.6). The review therefore runs again over
+#: the REBUILT set while the rebuild keeps producing legs no verdict names, at
+#: most ``REVIEW_PASSES`` times. This is cheap by construction: a leg already
+#: reviewed is a cache hit inside `analyst.review_method_legs`, so a repeat pass
+#: pays only for the legs the rebuild added. Whatever the cap still leaves
+#: unreviewed is REPORTED (`analyst.unreviewed`), never silently recorded as a
+#: kept pick.
+REVIEW_PASSES = 2
+
+
+def _leg_ids(slips: dict | None) -> list[str]:
+    """``"<eventId>|<type_key>"`` for every leg of every slip, de-duplicated in
+    slip order — the key space `analyst.review_method_legs` reviews in."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for _kind, legs in (slips or {}).items():
+        for leg in legs or []:
+            if not isinstance(leg, dict) or leg.get("eventId") is None or leg.get("type_key") is None:
+                continue
+            lid = f"{leg['eventId']}|{leg['type_key']}"
+            if lid not in seen:
+                seen.add(lid)
+                out.append(lid)
+    return out
+
+
 def _review_off(result: dict) -> dict:
     """Default analyst hook: review off (no verdicts, unreviewed legs count as KEEP)."""
     return {"status": "off", "reviewed": 0, "verdicts": {}}
@@ -2235,37 +2264,61 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         # on the candidates; provisional board + seven slips feed the analyst
         # hook; verdicts (item 8) and the direction rule (§6.3, step 9) apply to
         # the final eligible set; the board and slips are rebuilt (step 10).
+        #
+        # [2026-10-23 gate] Step 10 rebuilds from the pool the review just
+        # touched, so it can promote a candidate the review never saw. One pass
+        # therefore is not enough for the review to be about what SHIPS: the pass
+        # repeats over the rebuilt set while the rebuild keeps naming legs no
+        # verdict covers (`REVIEW_PASSES` cap; earlier legs are cache hits).
         _prov_date = date or now.date().isoformat()
-        _prov_slips = DS.build_seven(records, _prov_date)
-        _prov = dict(METHOD_VERSION=METHOD_VERSION, profile=profile, seven=True,
-                     slips=_prov_slips, slips_meta=DS.slips_meta(_prov_slips),
-                     records=records, analyst=analyst_out)
-        try:
-            hook = review_fn if review_fn is not None else _review_off
-            got = hook(_prov)
+        hook = review_fn if review_fn is not None else _review_off
+        _served: set[str] = set()
+        for _pass in range(REVIEW_PASSES):
+            _prov_slips = DS.build_seven(records, _prov_date)
+            _prov_ids = set(_leg_ids(_prov_slips))
+            if _pass and not (_prov_ids - _served):
+                break                    # the rebuild shipped nothing new: no second pass to pay for
+            _served |= _prov_ids
+            _prov = dict(METHOD_VERSION=METHOD_VERSION, profile=profile, seven=True,
+                         slips=_prov_slips, slips_meta=DS.slips_meta(_prov_slips),
+                         records=records, analyst=analyst_out)
+            try:
+                got = hook(_prov)
+            except Exception as err:     # a broken hook never takes the run down
+                got = {"status": "unavailable", "reviewed": 0, "verdicts": {},
+                       "reason": f"{type(err).__name__}: {err}"[:200]}
             if isinstance(got, dict):
-                analyst_out = {"status": got.get("status", "off"), "reviewed": got.get("reviewed", 0),
-                               "verdicts": got.get("verdicts") or {}}
+                _was = analyst_out.get("status")
+                _now = got.get("status", "off")
+                # verdicts ACCUMULATE across passes: a second pass may only ever
+                # add legs, and a leg reviewed in pass 1 keeps its verdict.
+                analyst_out["verdicts"] = {**(analyst_out.get("verdicts") or {}),
+                                           **(got.get("verdicts") or {})}
+                # a pass that came back short never upgrades an earlier pass's
+                # coverage claim (and vice versa): coverage is worst-of.
+                analyst_out["status"] = ("partial" if _was in ("on", "partial")
+                                         and _now in ("partial", "unavailable") else _now)
+                analyst_out["reviewed"] = len(analyst_out["verdicts"])
                 # why the review was short, and how many legs it was meant to read
                 # (the report's "reviewed N of M" and "not available (reason)")
                 for extra in ("reason", "shortlisted"):
                     if got.get(extra) is not None:
                         analyst_out[extra] = got[extra]
-        except Exception as err:
-            analyst_out = {"status": "unavailable", "reviewed": 0, "verdicts": {},
-                           "reason": f"{type(err).__name__}: {err}"[:200]}
-        apply_analyst_verdicts([r for r, _, _ in pre], analyst_out.get("verdicts"))
-        if _P["sop"].get("direction_rule", True):      # §23 (E8): P.sop.direction_rule switch
+            apply_analyst_verdicts([r for r, _, _ in pre], analyst_out.get("verdicts"))
+            if _P["sop"].get("direction_rule", True):      # §23 (E8): P.sop.direction_rule switch
+                for rec, ev, fams in pre:
+                    apply_direction_rule(rec)
+            _prev_census = census
+            census = _fresh_census()
+            # [R8/R9] The reset above is deliberate (counters must not double). The
+            # guard counters must not be thrown away with it: the provisional pass
+            # already removed the unmapped and Under-leg markets.
+            RC.carry_guard_counts(census, _prev_census)
             for rec, ev, fams in pre:
-                apply_direction_rule(rec)
-        _prev_census = census
-        census = _fresh_census()
-        # [R8/R9] The reset above is deliberate (counters must not double). The
-        # guard counters must not be thrown away with it: the provisional pass
-        # already removed the unmapped and Under-leg markets.
-        RC.carry_guard_counts(census, _prev_census)
-        for rec, ev, fams in pre:
-            _settle(rec, ev, fams, census)
+                _settle(rec, ev, fams, census)
+            if analyst_out["status"] in ("off", "replay", "unavailable"):
+                break                    # nothing was reviewed: another pass cannot differ
+
     for rec in records:
         if rec["no_bet"] and rec["no_bet"]["reason"] in ("BETTING_CLOSED", "INSUFFICIENT_DATA",
                                                          "DATA_ENTITY_MISMATCH"):
@@ -2349,6 +2402,24 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         board = list(slips["TOP39"])
         board_pos = {leg["eventId"]: i + 1 for i, leg in enumerate(board)}
         strong = supp = []
+        # [2026-10-23 gate] These are the slips that SHIP, built after the last
+        # review pass — so the pass cap can still have left legs no verdict names
+        # (measured: 23/108 legs, 4/39 rows, §7.6 of the gate evidence). State
+        # that in the artifact instead of letting an unreviewed leg read as
+        # "reviewed, kept". A status that claims full coverage ("on") is re-derived
+        # from the shipped set; a hook's own vocabulary ("ok", "replay") is left
+        # exactly as it came back.
+        _shipped = _leg_ids(slips)
+        _verdicts = analyst_out.get("verdicts") or {}
+        analyst_out["unreviewed"] = [lid for lid in _shipped if lid not in _verdicts]
+        analyst_out["reviewed"] = len(_verdicts)
+        # how many review passes the shipped set took: 1 = the first pass already
+        # covered it, 2 = the rebuild named legs the first pass never saw.
+        analyst_out["passes"] = _pass + 1
+        analyst_out.setdefault("shortlisted", len(_shipped))
+        if analyst_out.get("status") in ("on", "partial"):
+            analyst_out["status"] = ("on" if _shipped and not analyst_out["unreviewed"]
+                                     else ("partial" if _verdicts else "unavailable"))
     else:
         for rec in records:
             if rec.get("_pick_cand") is not None:
