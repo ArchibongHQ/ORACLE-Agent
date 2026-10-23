@@ -135,16 +135,32 @@ def test_interim_day_census(interim_run):
 
 # ── §17.2 shrink weights ─────────────────────────────────────────────────────
 def test_class_a_for_every_ah_rung(interim_run):
-    # The helper keeps the AH class mapping (reference_profile.ah_class); the 2026-10-15.1 live profile
-    # scores no AH rung at all (plan §1B B1), so the run-level check becomes "no candidate is class A".
+    """[2026-10-23 owner ruling] AH is live (2026-10-21) and a live AH rung keeps
+    the class it was calibrated with — R, not A.
+
+    The old body asserted "no candidate is class A" and shipped AH as A. That was
+    written when the live profile scored no AH rung at all (§1B B1), so the
+    override was inert; AH going live made the assertion false *and* made the
+    override load-bearing in the worst way: an AH rung is calibrated with the
+    class-R mapping (`market_scorer` stamps `cls="R"`), then shrunk with the
+    class-A cap of 0.10, and `method_state.n_by_class` has no A bucket — so
+    nothing could ever lift it. The ruling: `contract/method_params.json →
+    shrink.ah_class` is false, so A is reserved for a number that reaches the
+    value path with no calibrated class. The helper still maps AH to A when
+    asked (legacy/reference path).
+    """
     assert D.shrink_class({"cat": "Asian Handicap", "recal_class": "R"}) == "A"
     assert D.shrink_class({"cat": "Asian Handicap", "recal_class": "R"}, ah_class=False) == "R"
     assert D.shrink_class({"cat": "Over/Under", "recal_class": "G"}) == "G"
     assert D.shrink_class({"cat": "2nd Half - 1X2", "recal_class": "H"}) == "H"
     cands = [c for r in interim_run["records"] for c in r["candidates"]
              if c.get("track") != "shadow"]          # §23.13: shadow rows carry class N, no fit
-    assert cands and not [c for c in cands if c["cat"] == "Asian Handicap"]
-    assert all(c["shrink_class"] == c["recal_class"] and c["w"] == SH["w_cap_default"] for c in cands)
+    assert cands
+    ahs = [c for c in cands if c["cat"] == "Asian Handicap"]
+    assert ahs, "AH is live since 2026-10-21; the interim run scores rungs"
+    assert all(c["shrink_class"] == "R" == c["recal_class"] for c in ahs)
+    assert all(c["shrink_class"] == c["recal_class"] for c in cands)
+    assert all(c["w"] == SH["w_cap_default"] for c in cands)   # no class-A leg left at 0.10
 
 
 def test_interim_weights_and_stamp(interim_run):
@@ -152,7 +168,7 @@ def test_interim_weights_and_stamp(interim_run):
     assert w == {k: dict(w_used=SH["w_cap_ah"] if k == "A" else SH["w_cap_default"], source="interim", n=0)
                  for k in SH["classes"]}
     assert interim_run["shrink"] == w
-    assert interim_run["method"]["shrink_to_market"] is True and interim_run["method"]["ah_class"] is True
+    assert interim_run["method"]["shrink_to_market"] is True and interim_run["method"]["ah_class"] is False
 
 
 def test_cap_lift_rule():

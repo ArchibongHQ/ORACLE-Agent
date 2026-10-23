@@ -1021,6 +1021,8 @@
   },
   "shrink": {
     "_doc": "§17.2 shrink of the value probability toward the market. w_k interim = cap; learned w from method_state.shrink when n >= outcomes_min_n (cap lifted when w-1.96se > 0).",
+    "_ah_class_doc": "Owner ruling 2026-10-23: ah_class false. An Asian Handicap rung is priced from the goal-difference model and then calibrated with the class-R mapping (market_scorer stamps cls=R), so forcing it into class A contradicted the calibration it received and pinned it to w_cap_ah 0.10 for good: method_state.n_by_class has no A bucket, so no fit can ever lift that cap. A live AH rung now keeps R; class A is reserved for a candidate that reaches the value path with no calibrated class. reference_profile.ah_class stays false (it always was), so the 2026-10-09 replay is unchanged.",
+    "ah_class": false,
     "w_cap_default": 0.15,
     "w_cap_ah": 0.1,
     "outcomes_min_n": 1500,

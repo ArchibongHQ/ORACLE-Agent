@@ -559,13 +559,18 @@ def _corner_weights(ev: dict) -> dict:
     return {g: v.get("w", 1.0) for g, v in CS.corner_groups(ev).items()}
 
 
-def _corner_extras(ev, am, idx, devig, ab, w_c, benter) -> list[dict]:
+def _corner_extras(ev, am, idx, devig, ab, w_c, benter, method_state=None) -> list[dict]:
     """Corner Unders (FT total + team), 1H corners (total + team, Over and
-    Under), corner handicap and corners 1X2."""
+    Under), corner handicap and corners 1X2.
+
+    ``method_state`` is the run's parsed state (`score_counts` already receives
+    it): it decides the NB dispersion, passed down to `CS.corner_phi` so the
+    count families use the same phi the corner Overs use (2026-10-23).
+    """
     out: list[dict] = []
     ft = _corner_groups(ev)
     if ft:
-        phi = CS._phi()
+        phi = CS.corner_phi(method_state)
         wts = _corner_weights(ev)
         for kind, ids in (("total", dict(over="cor_t_o", under=CORNER_ID["t_u"])),
                           ("home", dict(over="cor_h_o", under=CORNER_ID["h_u"])),
@@ -578,7 +583,7 @@ def _corner_extras(ev, am, idx, devig, ab, w_c, benter) -> list[dict]:
         out += _x12_cands(ft, phi, devig, idx, am, benter, ab, w_c, wts, _X12_NAMES, CORNER_ID["x12"])
     h1 = _stat_groups(ev, "corners_1h")
     if h1:
-        phi1 = SP.phi_for("corners")
+        phi1 = SP.phi_for("corners", method_state)
         for kind in ("total", "home", "away"):
             out += _ou_cands("corners_1h", kind, h1, phi1, ab, w_c, devig, idx, am, benter, {})
         out += _hcp_cands(h1, phi1, devig, idx, am, benter, ab, w_c, {}, _HCP1H_NAMES, CORNER_ID["hcp1h"])
@@ -737,7 +742,7 @@ def score_counts(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
     idx = _book_index(am)
     ab = (recal_c["a"], recal_c["b"]) if recal_c else (0.0, 1.0)
     cands: list[dict] = []
-    cands += _corner_extras(ev, am, idx, devig, ab, w_c, benter)
+    cands += _corner_extras(ev, am, idx, devig, ab, w_c, benter, method_state)
     specials, na = _specials(ev, am, idx, devig, benter)
     cands += specials
     return dict(candidates=cands, not_applicable=na)

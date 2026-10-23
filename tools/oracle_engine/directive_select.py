@@ -400,10 +400,19 @@ def _profile_cfg(profile: str) -> dict:
         # §23.14a (2026-10-18): automatic evidence-based flip + emergency override (live only).
         ev_gate_flip_mode="off" if ref else str(_BENTER.get("ev_gate_flip_mode") or "auto"),
         ev_gate_flip_auto=None if ref else _BENTER.get("ev_gate_flip_auto"),
-        # §17 switches: p_val shrunk toward the market, class A for AH rungs,
-        # the §17.3 slip caps + slips_meta (normative only; reference unchanged).
+        # §17 switches: p_val shrunk toward the market, the §17.2 class of an AH
+        # rung, the §17.3 slip caps + slips_meta (normative only; reference
+        # unchanged).
         shrink=not ref or bool(_REF["shrink_to_market"]),
-        ah_class=not ref or bool(_REF["ah_class"]),
+        # [2026-10-23 owner ruling] AH rungs keep the class they were scored
+        # with (R) instead of being forced into A. An AH rung is priced from the
+        # goal-difference model and then calibrated with the class-R mapping
+        # (`market_scorer` stamps `cls="R"`), so stamping A contradicted the
+        # calibration it had just received and welded it to `w_cap_ah` 0.10 for
+        # good: `method_state.n_by_class` has no A bucket, so no fit could ever
+        # lift it. Live reads `shrink.ah_class`; the reference replay keeps
+        # `reference_profile.ah_class` (already false).
+        ah_class=(bool(_REF["ah_class"]) if ref else bool(_SHRINK.get("ah_class", False))),
         slips17=not ref,
         # §23 (2026-10-15.1): the live profile is ``P.seven``; the pre-2026-10-15
         # switches (caps.goal_markets_uncapped, slips.eleven / twelve, dc12) are
@@ -493,8 +502,16 @@ def shrink_weights(state: dict | None) -> dict:
 
 
 def shrink_class(c: dict, ah_class: bool = True) -> str:
-    """§17.2 value-path class: every Asian Handicap rung is class A; every other
-    candidate keeps its §16.4 recalibration class (R / G / H / C)."""
+    """§17.2 value-path class: every Asian Handicap rung is class A when
+    ``ah_class`` is on; every other candidate keeps its §16.4 recalibration
+    class (R / G / H / C).
+
+    [2026-10-23 owner ruling] The live profile now sets ``ah_class`` false
+    (``contract/method_params.json → shrink.ah_class``), so a live AH rung
+    keeps its R class: it was calibrated as R, and A is the bucket for a number
+    that reached the value path WITHOUT a calibrated mapping. The helper keeps
+    the override for the legacy/reference path and for the day a market really
+    arrives uncalibrated."""
     return "A" if ah_class and c.get("cat") == "Asian Handicap" else c["recal_class"]
 
 
@@ -2082,7 +2099,7 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         for rec, ev, fams in pre:
             rec["corners"] = CS.score_corners(ev, cfg["devig"], (recal or {}).get("C"),
                                               shrink["C"]["w_used"] if shrink else None,
-                                              benter=benter)
+                                              benter=benter, method_state=state)
     if seven:
         # §23 (§7.2, §7.6 step 6): corner candidates join the main pool (their
         # votes are already computed — never through votes()/recalibration).

@@ -11,10 +11,13 @@ on which rows happen to clear the green-group bar.
 """
 from __future__ import annotations
 
+import pytest
+
 from . import corners_slip as CS
 from .directive import METHOD_PARAMS
 
 MAXF = 0.60
+CSP = METHOD_PARAMS["corners"]["slip"]
 
 
 def _mk(name, line, over, under):
@@ -102,6 +105,51 @@ def test_k_c_has_no_odds_term():
     base = dict(green_groups=["Recent5", "SeasonTable"], group_share=1.0, g=0.05, p_vote=0.6)
     assert CS.k_c(dict(base, odds=1.3)) == CS.k_c(dict(base, odds=3.0))
     assert CS.k_c(dict(base, g=0.08)) > CS.k_c(dict(base, g=0.05, odds=1.1))     # bigger edge beats lower odds
+
+
+def test_corner_phi_parity_with_the_verifier():
+    """[2026-10-23 owner ruling: one shared core] The engine's `corner_phi` and
+    the verifier's `slips20.corner_phi` are two implementations of one rule, and
+    the rule is the only thing standing between them: the engine used to read
+    `contract/method_state.json` off disk by itself while the verifier took the
+    state as an argument, so the same fixture priced 0.033 apart when one side
+    was handed `None`. This test pins the rule against the verifier for every
+    state shape the contract allows, so a future edit to either side fails here
+    instead of on a board.
+    """
+    from tools.oracle_verify import slips20 as s20
+
+    P = METHOD_PARAMS
+    cases = [None, {},
+             {"corners_var_ratio": {"phi": 1.45, "n": 199}},   # below the fit floor
+             {"corners_var_ratio": {"phi": 1.45, "n": 200}},   # at the fit floor
+             {"corners_var_ratio": {"phi": 9.0, "n": 500}},    # clamped high
+             {"corners_var_ratio": {"phi": 0.4, "n": 500}},    # clamped low
+             {"corners_var_ratio": {"phi": 1.541213, "n": 246}}]
+    for state in cases:
+        mine, theirs = CS.corner_phi(state), s20.corner_phi(P, state)
+        assert mine == pytest.approx(theirs, abs=1e-12), state
+    assert CS.corner_phi(None) == CSP["var_ratio"] == 1.2
+    assert CS.phi_source(None) == "default"
+    assert CS.phi_source(cases[-1]) == "fit"
+
+
+def test_score_corners_prices_the_state_it_is_given_not_the_file_on_disk():
+    """The regression: `contract/method_state.json` carries a fitted phi
+    (1.541213, n=246), so a state-less call used to price at 1.541213 while the
+    verifier priced at 1.2. A run's numbers must not depend on a file nobody
+    handed it — the fit arrives through `method_state` only."""
+    ev = _ev([_mk("Home Team Total Corners", 4.5, 1.40, 2.9),
+              _mk("Away Team Total Corners", 3.5, 1.50, 2.6),
+              _mk("Corners - Over/Under", 8.5, 1.55, 2.5)])
+    without = CS.score_corners(ev, "shin", None, None)
+    assert without["phi"] == CSP["var_ratio"] == 1.2 and without["phi_source"] == "default"
+    st = {"corners_var_ratio": {"phi": 1.541213, "n": 246}}
+    with_fit = CS.score_corners(ev, "shin", None, None, method_state=st)
+    assert with_fit["phi"] == pytest.approx(1.541213) and with_fit["phi_source"] == "fit"
+    a = {c["market_id"]: c["p_raw"] for c in without["candidates"]}
+    b = {c["market_id"]: c["p_raw"] for c in with_fit["candidates"]}
+    assert a and set(a) == set(b) and all(a[k] != b[k] for k in a)   # phi reaches the price
 
 
 def test_verifier_parity():

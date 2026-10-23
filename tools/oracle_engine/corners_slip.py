@@ -57,13 +57,27 @@ def _fav_max() -> float:
         return 0.60
 
 
-def _phi() -> float:
-    """§23 (2026-10-15.1) NB dispersion: fitted ``phi`` when
-    ``method_state.json → corners_var_ratio`` has ``n >= var_ratio_fit_min_n``,
-    else ``corners.slip.var_ratio``, clamped to ``var_ratio_clamp``.
+def corner_phi(state: dict | None = None) -> float:
+    """§23.6 NB dispersion: fitted ``phi`` when ``state → corners_var_ratio``
+    has ``n >= var_ratio_fit_min_n``, else ``corners.slip.var_ratio``, clamped
+    to ``var_ratio_clamp``. Never raises (bad state → default).
 
-    The state file is absent until WS8 writes the first fit, so today this
-    returns the ``1.20`` default. Never raises (bad state → default)."""
+    [2026-10-23 owner ruling: one shared core] This used to read
+    ``contract/method_state.json`` off disk by itself, so the engine priced
+    corners with the fitted ``phi`` (1.541213, n=246) even when the caller
+    passed ``method_state=None`` — while the verifier's ``slips20.corner_phi``
+    took the state as an argument and priced the same fixture at the contract
+    default. Measured on ``cor_t_o85``: engine ``p_raw`` 0.7104 against the
+    verifier's 0.7437, a 0.033 gap on the same book, and two tests stood red
+    for it (`test_corners_wp6::test_verifier_parity`, and the 1.2 pin in
+    `test_method_amendments_20`).
+
+    The dispersion fit is an INPUT, not a global: the run loads
+    ``method_state`` once (`directive_select.load_method_state`) and passes it
+    down, exactly as the verifier does. Called without a state this is the
+    contract default, which is what a reference run must get — so a run's
+    numbers no longer depend on a file that nobody handed it.
+    """
     try:
         slip = (_P.get("corners") or {}).get("slip") or {}
         default = float(slip.get("var_ratio", 1.20))
@@ -80,32 +94,39 @@ def _phi() -> float:
         need = 200
     phi = default
     try:
-        from pathlib import Path as _Path
-        state_path = None
-        try:
-            from .directive import METHOD_PARAMS_PATH as _MPP
-            mpath = (_MPP.parents[1] / (_P.get("method_state") or {}).get("path",
-                                                                      "contract/method_state.json"))
-            state_path = mpath
-        except (AttributeError, TypeError, ValueError):
-            state_path = None
-        if state_path is not None:
-            try:
-                import json as _json
-                raw = _Path(state_path).read_bytes()
-                st = _json.loads(raw.decode("utf-8"))
-                cv = (st or {}).get("corners_var_ratio") or {}
-                if isinstance(cv, dict) and cv.get("phi") is not None and int(cv.get("n") or 0) >= need:
-                    phi = float(cv["phi"])
-            except (OSError, ValueError, TypeError):
-                pass
-    except (ImportError, AttributeError):
+        cv = (state or {}).get("corners_var_ratio") or {}
+        if isinstance(cv, dict) and cv.get("phi") is not None and int(cv.get("n") or 0) >= need:
+            phi = float(cv["phi"])
+    except (TypeError, ValueError, AttributeError):
         pass
     try:
         phi = float(phi)
     except (TypeError, ValueError):
         phi = default
     return min(chi, max(clo, phi))
+
+
+#: Back-compat name: the pre-2026-10-23 call sites spelled it ``_phi()``.
+_phi = corner_phi
+
+
+def phi_source(state: dict | None = None) -> str:
+    """``"fit"`` when the run's own state carries a usable fit, else ``"default"``.
+
+    Stamped onto the record's corners block so a reader can tell a fitted
+    dispersion from the contract prior without re-deriving the rule.
+    """
+    try:
+        need = int(((_P.get("corners") or {}).get("slip") or {}).get("var_ratio_fit_min_n", 200))
+    except (TypeError, ValueError):
+        need = 200
+    try:
+        cv = (state or {}).get("corners_var_ratio") or {}
+        if isinstance(cv, dict) and cv.get("phi") is not None and int(cv.get("n") or 0) >= need:
+            return "fit"
+    except (TypeError, ValueError, AttributeError):
+        pass
+    return "default"
 
 
 def _distribution() -> str:
@@ -324,12 +345,17 @@ def why_not(c: dict, eligible: bool) -> str | None:
 
 
 def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
-                  benter: dict | None = None) -> dict:
+                  benter: dict | None = None, method_state: dict | None = None) -> dict:
     """§20.2-§20.7 record block ``corners`` for one analysed fixture.
 
     ``recal_c`` = the slate's class-C ``{a, b}`` (None = identity); ``w_c`` the
     §17.2 class-C shrink weight (None = no shrink, ``p = p_vote``); ``benter``
     = the run's §16.6 ``{alpha, beta}`` (``directive_select.benter_params``;
+
+    ``method_state`` = the parsed ``contract/method_state.json`` the caller
+    loaded (None = no learned overlay). It decides the NB dispersion
+    (``corner_phi``) and nothing else, and it is passed rather than read so the
+    engine and the verifier agree on the same fixture (2026-10-23).
     None = ``c`` None and ``ev_gate`` reads ``p``, as in ``run_method``).
 
     §23 (E10): every candidate also carries the general-candidate fields the
@@ -360,7 +386,7 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
     eligible = reason is None
     ab = (recal_c["a"], recal_c["b"]) if recal_c else (0.0, 1.0)
     am = MS.market_book(ev)
-    phi = _phi()
+    phi = corner_phi(method_state)
     dist = _distribution()
     evg_applies = _ev_gate_applies()
     fav_home, fav_away = _fav_fairs(ev)
@@ -420,7 +446,9 @@ def score_corners(ev: dict, devig: str, recal_c: dict | None, w_c: float | None,
         reason = "no corner market"
     fh, fa = fav_home, fav_away
     return dict(eligible=eligible, reason=reason, expected_total=E, groups=grp, candidates=cands,
-                fav_fair_home=fh, fav_fair_away=fa, phi=phi, distribution=dist)
+                fav_fair_home=fh, fav_fair_away=fa, phi=phi, phi_source=phi_source(method_state),
+                distribution=dist)
+
 
 
 def k_c(c: dict) -> tuple:
@@ -486,5 +514,6 @@ def build_corners_slip(records: list[dict]) -> list[dict]:
 GAME_STATE = "GAME_STATE"
 
 
-__all__ = ["KIND", "DESCRIPTION", "GROUPS", "corner_groups", "pois_over", "nb_over", "why_not", "score_corners", "k_c",
-           "rank_key", "build_corners_slip", "GAME_STATE"]
+__all__ = ["KIND", "DESCRIPTION", "GROUPS", "corner_groups", "pois_over", "nb_over", "why_not",
+           "score_corners", "k_c", "corner_phi", "phi_source", "rank_key", "build_corners_slip",
+           "GAME_STATE"]
