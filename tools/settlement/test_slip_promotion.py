@@ -91,8 +91,12 @@ def test_a_slip_with_no_declared_members_is_never_ready():
     assert any("no market" in r for r in out["DEFENCE"]["reasons"])
 
 
-def test_stamp_round_trip_then_engine_reads_it(tmp_path):
+def test_stamp_round_trip_then_engine_reads_it(tmp_path, unbooked_slips):
+    # [2026-10-23] `unbooked_slips` puts the contract back to "no themed slip booked yet".
+    # The engine reads the LIVE `METHOD_PARAMS` (not this suite's `_P()`), so without it the
+    # test would be pinning whatever the nightly auto-gates had already booked.
     P = _P()
+
     slips = PR.slip_promotion(_all_ok(), P)
     state_path = tmp_path / "method_state.json"
     assert PR.write_slip_promotion(state_path, slips, P, _rep()) is True
@@ -110,7 +114,7 @@ def test_stamp_round_trip_then_engine_reads_it(tmp_path):
     assert SS.booked_by_default("HALVES") is False
 
 
-def test_engine_fails_safe_on_a_broken_stamp():
+def test_engine_fails_safe_on_a_broken_stamp(unbooked_slips):
     good = {"sha256": "abc", "data_window": {"from": "a", "to": "b"},
             "slips": {"HALVES": {"ready": True, "n_members": 2, "n_ready": 2}}}
     for bad in (
@@ -146,7 +150,9 @@ def test_verifier_accepts_only_a_consistent_stamp():
     assert res["ok"] is False and any("inconsistent" in r for r in res["reasons"])
 
 
-def test_verifier_and_engine_agree_on_the_same_stamp():
+def test_verifier_and_engine_agree_on_the_same_stamp(unbooked_slips):
+    # The engine reads the live contract, the verifier is handed `P`: they only agree if
+    # the contract this box would run on is the one the fixture describes.
     P = _P()
     state = {"slip_promotion": {"sha256": "abc", "data_window": {"from": "a", "to": "b"},
                                 "slips": {"HALVES": {"ready": True, "n_members": 2, "n_ready": 2}}}}

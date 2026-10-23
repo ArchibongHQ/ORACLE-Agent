@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tools.oracle_engine import directive as D
 from tools.oracle_engine import market_promotion as MP
 from tools.oracle_engine import market_scorer as MS
 from tools.oracle_engine import selection_score as SS
@@ -15,10 +16,18 @@ from tools.oracle_verify import slips7
 from tools.settlement import auto_gates as AG
 from tools.settlement import fit_method_state as F
 
-PARAMS = json.loads((Path(__file__).resolve().parents[2] / "contract" / "method_params.json")
-                    .read_text(encoding="utf-8"))
+# [2026-10-23] The contract the ENGINE reads, not a private copy of the file. The
+# statuses these rules turn on (``markets[*].status``, ``slips.booked``) are mutated in
+# place by the ``shadow_family`` fixture, and a private ``json.loads`` copy would have
+# silently kept the day's promoted statuses - which is how this module went red on
+# 2026-10-22 the night the auto-gates finished promoting every family.
+PARAMS = D.METHOD_PARAMS
 SEL = PARAMS["selection"]
 TS1, TS2, TS3 = "2026-10-18T10:20:00Z", "2026-10-19T10:20:00Z", "2026-10-20T10:20:00Z"
+
+#: Every test here describes a promotion rule, so it needs a family left to promote.
+pytestmark = pytest.mark.usefixtures("shadow_family")
+
 
 def _blk(**over):
     """A stamped block that clears every 2026-10-19.3 bar unless overridden."""
@@ -160,7 +169,12 @@ def test_zero_n_families_are_not_promoted(tmp_path):
     assert AG.build_block([], PARAMS) is None
     rec = AG.evaluate(None, None, [], PARAMS, path=tmp_path / "a.jsonl", ts=TS1)[1]
     assert rec["decision"] == [] and rec["transition"] is False
-    assert "max settled n=0" in rec["reason"] and rec["numbers"]["shadow_families"] > 50
+    # [2026-10-23] The census (50+ shadow families) is DATA and moves with promotion; the
+    # rule is what is pinned: not one shadow family has settled rows, so nothing qualifies.
+    assert "max settled n=0" in rec["reason"]
+    assert rec["numbers"]["shadow_families"] >= 1
+    assert rec["numbers"]["shadow_with_rows"] == 0
+
 
 
 def test_qualifying_shadow_family_is_promoted_and_goes_live(tmp_path):
