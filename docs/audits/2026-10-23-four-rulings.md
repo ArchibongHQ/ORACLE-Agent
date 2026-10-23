@@ -86,6 +86,21 @@ already believes about the AH rungs it books.
 
 ---
 
+## 3. `test_method_amendments_20::test_over_only_and_new_lines_included` — decided: the fit is the rule, 1.2 is the prior
+
+The assertion (`phi == CSP["var_ratio"] == 1.2`) is correct *as written for a
+state-less call* and was only failing because of §1's hidden read. Ruled, and
+now true: **empirical dispersion when the sample supports it (n ≥
+`var_ratio_fit_min_n` = 200 settled legs), the contract prior otherwise**, and
+never a silent read. Tonight's card has n = 246, so it ships at 1.541213 and its
+record says `phi_source: "fit"`.
+
+Why not hard-code 1.541213 into the contract? Because 246 settled legs is a thin
+sample for a variance ratio, and a contract that hard-codes today's fit would
+have to be hand-edited every re-fit. The state file exists for exactly this.
+
+---
+
 ## 4. `test_under_env_23_15::test_replay_every_shipped_under_is_low_env` — decided: the check was measuring the wrong thing
 
 **What was wrong (measured, not assumed).** The alert read
@@ -252,19 +267,3 @@ here: at base `59491d31` the same two facts are identical
 (`ou_o35: live`, 0 shadow families, script `.tmp/mp_base.json`). Fixing them
 means giving those tests a fixture contract, which is a test-hygiene change
 of its own — not a rider on a method ruling.
-
-
----
-
-## 3. `test_method_amendments_20::test_over_only_and_new_lines_included` — decided: the fit is the rule, 1.2 is the prior
-
-The assertion (`phi == CSP["var_ratio"] == 1.2`) is correct *as written for a
-state-less call* and was only failing because of §1's hidden read. Ruled, and
-now true: **empirical dispersion when the sample supports it (n ≥
-`var_ratio_fit_min_n` = 200 settled legs), the contract prior otherwise**, and
-never a silent read. Tonight's card has n = 246, so it ships at 1.541213 and its
-record says `phi_source: "fit"`.
-
-Why not hard-code 1.541213 into the contract? Because 246 settled legs is a thin
-sample for a variance ratio, and a contract that hard-codes today's fit would
-have to be hand-edited every re-fit. The state file exists for exactly this.
