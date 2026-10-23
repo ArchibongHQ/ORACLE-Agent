@@ -257,19 +257,34 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
     meth = json.loads((golden_run[2] / f"method_{DATE}.json").read_text(encoding="utf-8"))
     mrec = meth["records"]
     # [2026-10-22 audit R8/R9] A veto can only remove a leg the analyst actually
-    # reviewed, and the id it reviews is the SLIP leg's `type_key` — which is not
-    # always the spelling on the record's pick. This test used to take the board's
-    # first money row and assume that; once the boundary guards changed which
-    # candidate wins a fixture, the first row's spelling never reached the review
-    # and the veto had nothing to act on. The target is now the first reviewed
-    # leg that has a money row, keyed exactly as the review keys it.
-    board_by_eid = {r["pickId"].split("|")[0]: r for r in money}
-    reviewed = [(e, t) for (e, t) in analyst.shortlist_method_legs({"slips": meth["slips"]})
-                if e in board_by_eid]
-    if not reviewed:
+    # reviewed, so the target must be a reviewed leg — not whatever the board's
+    # first money row happens to be.
+    #
+    # [2026-10-23 gate] …and it must be the BOARD ROW'S OWN leg. Two key spaces
+    # meet here and they do not share a spelling: the review keys a leg
+    # `"<eventId>|<type_key>"` with the market NAME ("GG/NG Yes"), the board keys
+    # a row `"<eventId>|<marketType>"` with the contract key ("btts_yes"). The
+    # previous version took the first reviewed money leg and asserted that the
+    # board row for its fixture disappeared — i.e. it asked for a DIFFERENT market
+    # to vanish. On the golden slate `sr:match:72499068` carries the slip leg
+    # "Over/Under Over 1.5" while its board row is "btts_yes" (= "GG/NG Yes"), so
+    # the veto landed on a leg the board never held and the row stayed. The target
+    # is now the row's own pick, mapped through the method record
+    # (`pick.contract_market_type` == the row's `marketType`) and then keyed the
+    # way the review keys it.
+    by_eid = {str(r.get("eventId")): r for r in mrec if isinstance(r, dict)}
+    reviewed = set(analyst.shortlist_method_legs({"slips": meth["slips"]}))
+    targets = []
+    for row in money:
+        reid = row["pickId"].split("|")[0]
+        pick = (by_eid.get(reid) or {}).get("pick") or {}
+        if pick.get("contract_market_type") != row["marketType"]:
+            continue                       # this board row is not the record's pick
+        if (str(reid), str(pick.get("type_key"))) in reviewed:
+            targets.append(((str(reid), str(pick["type_key"])), row["pickId"]))
+    if not targets:
         pytest.skip("no reviewed money leg on the golden board")
-    eid, tkey = reviewed[0]
-    target = board_by_eid[eid]["pickId"]
+    (eid, tkey), target = targets[0]
     leg = f"{eid}|{tkey}"
 
     def call_fn(prompt: str, timeout_s: float) -> str:
@@ -291,8 +306,15 @@ def test_analyst_stub_veto_recomputes_board(golden_run, tmp_path):
     assert target not in [r["pickId"] for r in board]
     assert len(board) <= len(_board(off))                 # the fixture may be re-picked on its next candidate
     meth = json.loads((tmp_path / f"method_{DATE}.json").read_text(encoding="utf-8"))
+    # The review must have ANSWERED for the target. A stub that names a leg the
+    # review never saw no-ops into KEEP, and every assertion below then describes
+    # the un-vetoed board — which is how this test went red on CI with a message
+    # that said nothing about the real cause.
+    assert (meth["analyst"]["verdicts"].get(leg) or {}).get("action") == "VETO"
     for legs in meth["slips"].values():
         assert (eid, tkey) not in [(x["eventId"], x["type_key"]) for x in legs]
+    post = next((r for r in meth["records"] if str(r.get("eventId")) == str(eid)), {}) or {}
+    assert (post.get("pick") or {}).get("type_key") != tkey   # §7.1 item 8: VETO = ineligible
     left = [r for r in board if r["track"] != "supported"]
     assert s["boardCounts"]["selectedRows"] == len(board)
     assert s["boardCounts"]["moneyRows"] == len(left)

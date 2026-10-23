@@ -37,6 +37,20 @@ everywhere but `edge` differs on 106 `1st half - Over/Under total=0.5 Over 0.5` 
 `-0.01244` vs verifier `+0.00248` on `sr:match:72478616`); which side is right per §16.6 is the
 next measurement, so nothing was pinned.
 
+**The last red — `test_analyst_stub_veto_recomputes_board` — was the test, not the engine.**
+`1 failed / 6721 passed / 55 skipped / 3 xfailed` at `869e998`. It vetoed the first *reviewed*
+money leg and asserted the board row of that fixture disappeared, but the review and the board
+do not share a spelling: the review keys a leg `"<eventId>|<type_key>"` with the market NAME,
+the board keys a row `"<eventId>|<marketType>"` with the contract key. On the golden slate
+`sr:match:72499068` carries the slip leg `Over/Under Over 1.5` while its board row is
+`btts_yes` (= `GG/NG Yes`), so the veto landed on a market the board never held, the row
+stayed, and line 291 fired. Reproduced byte-identically in a clean worktree at `869e998`
+(56.9 s) with the same board repr CI printed. Fixed by targeting the row's **own** pick —
+mapped through `pick.contract_market_type` == the row's `marketType`, then keyed the way the
+review keys it — and by asserting the review **answered** with a VETO for that id, so a stub
+naming an unreviewed leg can no longer look like a green run. Verified: the single test (52.8 s)
+and the whole module (30 passed) in the clean worktree.
+
 **Correction to the section below.** Its "known reds = 2" undercounted: at `dc1d4c2d` the gate
 was **32** red. The two it names are fixed by the conftest above.
 
