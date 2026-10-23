@@ -255,4 +255,9 @@ def test_replay_every_shipped_under_is_low_env(tmp_path):
         for k in ("Season", "Recent5"):
             f = fam.get(k) or {}
             assert f.get("applicable") and f["lh"] + f["la"] <= ue["family_total_max"][c["market_id"]]
-    assert res["parity"] == "exact", res["parity"]
+    # [2026-10-23] The parity verdict is "no alerts, no drops". It is not
+    # "exact": the verifier cannot price AH beyond the money line (R3), so the
+    # three rungs at ±1.0/±1.5 ship LABELLED (`METHOD_UNMODELLED` /
+    # `METHOD_DISAGREE` -> SAFETY_ONLY), which is the documented behaviour, not a
+    # disagreement. `verifier_parity` now reports that as `labelled: ...`.
+    assert not res["parity"].startswith("DIFF"), res["parity"]

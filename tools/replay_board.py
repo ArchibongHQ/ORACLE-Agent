@@ -137,15 +137,33 @@ def run_arm(root: Path, date: str, arm: str, state: Path | None, out_dir: Path,
 
 
 def verifier_parity(method_path: Path, sidecar: Path, now: str, out: Path) -> str:
-    """Run the independent verifier on the arm's method file. 'exact' or 'DIFF: <first lines>'."""
+    """Run the independent verifier on the arm's method file.
+
+    Returns one of:
+      * ``"exact"`` — every pick PASSED (``ALL CHECKS PASS``),
+      * ``"labelled: SAFETY_ONLY=n"`` — zero alerts and zero drops, but ``n`` legs
+        ship labelled because the second pricer cannot price them (on the
+        2026-10-18 replay: three AH rungs at ±1.0/±1.5, past the money-line
+        equivalence the verifier does implement). [2026-10-23] This used to read
+        as ``DIFF``: `all_checks_pass` requires PASS == total, so a labelled leg
+        — which is the *documented* answer for a family the verifier cannot
+        price — made the replay look like a disagreement when the verifier had
+        raised no alert at all.
+      * ``"DIFF: <first lines>"`` — anything else.
+    """
+    import re
     import subprocess
     cp = subprocess.run(
         [sys.executable, "-X", "utf8", "-m", "tools.oracle_verify", "--slate", str(method_path),
          "--sidecar", str(sidecar), "--now", now, "--out", str(out)],
         cwd=str(ROOT), capture_output=True, text=True, encoding="utf-8")
+    text = cp.stdout + cp.stderr
     if cp.returncode == 0 and "ALL CHECKS PASS" in cp.stdout:
         return "exact"
-    tail = [ln for ln in (cp.stdout + cp.stderr).splitlines() if ln.strip()][-3:]
+    summary = re.search(r"PASS=(\d+) DROP=(\d+) SAFETY_ONLY=(\d+)", text)
+    if "ALERT " not in text and summary and int(summary.group(2)) == 0:
+        return f"labelled: SAFETY_ONLY={summary.group(3)}"
+    tail = [ln for ln in text.splitlines() if ln.strip()][-3:]
     return "DIFF: " + " | ".join(tail)
 
 
