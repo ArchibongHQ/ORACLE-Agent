@@ -74,18 +74,51 @@ with a market no verdict was asked about — clean worktree **23/108 legs, 4/39 
 re-picks with edge 0.0098–0.0179. Recorded as product work (`.tmp/veto_probe4.py`), because the
 fix changes what ships.
 
-**The `edge` question (§5) is now ruled: the engine is behind WP1, not wrong about pricing.** On the
-frozen artifacts, 5246 shared candidates agree on `odds`, `fair`, `p`, `p_raw`, `ev`, `edge_val` to
-1e-9; **`p_vote` differs on exactly 106 rows, all `1st Half - Over/Under Over 0.5`**. Both sides
-define `edge = p_vote − fair`, so the class is the whole answer: the verifier's `HALF_ROW_IDS`
+**The `edge` question (§5) is ruled AND landed: the engine was behind WP1, not wrong about pricing.**
+On the frozen artifacts, 5246 shared candidates agree on `odds`, `fair`, `p`, `p_raw`, `ev`, `edge_val`
+to 1e-9; **`p_vote` differed on exactly 106 rows, all `1st Half - Over/Under Over 0.5`**. Both sides
+define `edge = p_vote − fair`, so the class was the whole answer: the verifier's `HALF_ROW_IDS`
 (`method.py:41`) contains `fh_o05` under the WP1 amendment (*"1st Half Over 0.5 reads the F grid
-too"*), the engine's `market_scorer.HALF_MARKET_IDS` does not — the sets differ by that one id. So
-the verifier recalibrates it as H (identity, `p_vote = p_raw`), the engine as G
-(`sigmoid(0.906587·logit(0.749845)) = 0.730121` = its printed `0.730122`). Δ`p_vote` −0.022…+0.013,
-`edge` sign flips on 7. Not landed: moving the id moves gating on ~106 candidates a slate ⇒
-promotion checklist. Full numbers: §8 of the evidence doc. The drift is now guarded —
-`tools/test_calibration_class_parity.py` compares the two class sets (shared-id half passes, equality
-half `xfail(strict=True)` until the engine takes WP1).
+too"*), the engine's `market_scorer.HALF_MARKET_IDS` did not. Landed: `fh_o05` is in the engine's set,
+and the engine re-run on the same frozen sidecar now agrees with the verifier on **`p_vote` 0 of
+5246** (was 106) and **`edge` 0** — the recal H bucket's `n` is 880 on both sides (engine was 774).
+The parity tripwire XPASSed on landing and its marker came off, exactly as designed
+(`tools/test_calibration_class_parity.py`, **2 passed**).
+
+**The review blind spot (§7.6) is closed as a rule, and its residue is now reported.** §7.6 step 10
+rebuilds the board and slips AFTER the review, so a single pass shipped ~1 slip leg in 5 with no
+verdict (clean worktree **23/108 legs, 4/39 rows**; dev tree 21/94, 5/39; all-KEEP stub, so no veto
+involved). `run_method` now repeats the review over the **rebuilt** set while the rebuild keeps naming
+legs no verdict covers (`REVIEW_PASSES = 2`; already-reviewed legs are cache hits, so the second pass
+pays only for the new legs), verdicts accumulate, and coverage is re-derived from the slips that
+actually ship. Whatever is left is named, not silently KEEP: `analyst.unreviewed` in
+`method_<date>.json`, `engineMeta.analystUnreviewed` in the slate, and a run warning. Pinned by
+`test_run.py::test_analyst_reviews_the_slips_that_ship` (every shipped leg the review was *offered*
+has a verdict; `unreviewed == shipped − offered`; and a second pass must have run whenever the
+rebuild named a leg pass 1 never saw).
+
+**Analyst status, fixed at the test:** `test_analyst_stub_veto_recomputes_board` asserted
+`analystStatus == "on"`, which the analyst only reports when it covered its WHOLE shortlist
+(`analyst.py:1206`) — so a working review on any slate with an unspellable leg reds the test. It now
+asserts `{"on","partial"}`, that the review answered *this* leg, and that
+`engineMeta.analystUnreviewed` matches `analyst.unreviewed`.
+
+**The universe gap (§5) is now measured, not remembered** — `docs/evidence/2026-10-23-universe-gap.md`.
+4415 unmapped rows over 12 families (`hsh_*` alone 1281, team-scores-both-halves 484, corner unders
+394, clean sheet 312 …), and of the **65** verifier picks the engine cannot price, only **18** are a
+coverage gap: **47 are the Under-leg ban** (the engine prices the Under as the de-vig partner and
+never ships it; the verifier ships it). So convergence is a rule decision first (do we ship Under
+legs?), then twelve rows, then delete the strict xfail. Not landed: it changes the board's
+composition.
+
+**Workspace hazard, met today:** a concurrent process in this checkout committed the *staged index*
+under a message describing a "23.3 market set activation" that appears nowhere in the diff — the
+commit (`b20c342a`, message amended to `a0b7cfc8`) contains only the analyst fix, and the described
+activation is not on this branch. Two writers share one index here, so `git commit` commits whatever
+is staged, not what you wrote: read `git log --stat` before pushing, and never `git add -A`. The cost
+of noticing was one amended message; the cost of not noticing would have been a branch whose history
+claims a market activation it does not carry.
+
 
 
 
