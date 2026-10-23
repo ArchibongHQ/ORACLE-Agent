@@ -80,7 +80,9 @@ too"*), the engine's `market_scorer.HALF_MARKET_IDS` does not — the sets diffe
 the verifier recalibrates it as H (identity, `p_vote = p_raw`), the engine as G
 (`sigmoid(0.906587·logit(0.749845)) = 0.730121` = its printed `0.730122`). Δ`p_vote` −0.022…+0.013,
 `edge` sign flips on 7. Not landed: moving the id moves gating on ~106 candidates a slate ⇒
-promotion checklist. Full numbers: §8 of the evidence doc.
+promotion checklist. Full numbers: §8 of the evidence doc. The drift is now guarded —
+`tools/test_calibration_class_parity.py` compares the two class sets (shared-id half passes, equality
+half `xfail(strict=True)` until the engine takes WP1).
 
 
 
