@@ -17,6 +17,18 @@
  *  enrichment of the NEXT scrape (see liveXgRefresh.ts), so a stale prior is a
  *  data-health line, not a reason to re-book a card that already shipped.
  *
+ *  [2026-10-23] The STATS GAP-FILL is now reported on the same line, and on
+ *  exactly the same terms — visible, never escalating on its own. On 2026-10-23
+ *  the checkpoint printed `xg=MISSING scrape=ok analysis=ok report=ok` and
+ *  confirmed a night whose gap-fill had never run at all (injuries/referee
+ *  14/347), because the line simply had no field for it: the one measurement
+ *  that says "the analysis was fed complete data" was not on the dashboard.
+ *  It still must not escalate: once the card has shipped, re-running the chain
+ *  cannot change what the owner was given, it can only re-deliver a second card.
+ *  The cause is fixed where it happens instead — `planChainPreamble` runs a
+ *  missed gap-fill BEFORE the scrape — and what remains after that is a
+ *  data-health fact the line now states out loud.
+ *
  *  Pure: no I/O, no clock — the caller reads the files and passes the state in.
  */
 
@@ -25,6 +37,12 @@ export interface DailyNightState {
   date: string;
   /** `.tmp/live_xg_heartbeat.json` says the FotMob xG prior refreshed today. */
   xgOk: boolean;
+  /** `isStatsGapFillFreshForToday()` — the pre-analysis data-completeness pass
+   *  ran today AND completed. Omitted by callers that do not read it. */
+  gapFillOk?: boolean;
+  /** The gap-fill ran today but ended PARTIAL (named fetchers with gaps).
+   *  Distinct from "never ran" — the difference decides who to page. */
+  gapFillPartial?: boolean;
   /** Today's `dt=` fixtures partition exists (any age inside the lake window). */
   lakeOk: boolean;
   /** ...and it holds at least one fixture (false on a legitimately empty day). */
@@ -46,6 +64,9 @@ export interface DailyHeartbeatVerdict {
   line: string;
   /** Why a re-run is needed (empty when confirmed). */
   reason: string;
+  /** Data-quality facts that do NOT escalate but must not be silent — the
+   *  heartbeat record carries them so "confirmed" never reads as "complete". */
+  warnings: string[];
 }
 
 /** Decide whether the 09:30 heartbeat confirms the night or re-runs it. */
@@ -54,27 +75,43 @@ export function dailyHeartbeatVerdict(s: DailyNightState): DailyHeartbeatVerdict
   const withheldNoFixtures =
     s.reportPlaceholderDate === s.date && s.reportPlaceholderReason === "no-fixtures";
   const nothingToDeliver = s.lakeOk && !s.lakePopulated;
+  // `undefined` = this caller does not measure it, so print nothing rather than
+  // a misleading ok/MISSING.
+  const gapFillSegment =
+    s.gapFillOk === undefined && s.gapFillPartial === undefined
+      ? ""
+      : ` gapfill=${s.gapFillOk ? "ok" : s.gapFillPartial ? "partial" : "MISSING"}`;
   const line =
-    `[daily-heartbeat] ${s.date}: xg=${s.xgOk ? "ok" : "MISSING"} ` +
+    `[daily-heartbeat] ${s.date}: xg=${s.xgOk ? "ok" : "MISSING"}${gapFillSegment} ` +
     `scrape=${s.lakeOk ? "ok" : "MISSING"} ` +
     `analysis=${s.batchOk ? "ok" : "MISSING"} ` +
     `report=${reportOk ? "ok" : withheldNoFixtures ? "withheld (no-fixtures)" : "MISSING"}`;
+  const warnings: string[] = [];
+  if (s.gapFillOk === false) {
+    warnings.push(
+      s.gapFillPartial
+        ? "stats gap-fill ended PARTIAL today (named fetchers with gaps)"
+        : "stats gap-fill did not run today (analysis used whatever was on disk)"
+    );
+  }
+  if (!s.xgOk) warnings.push("live-xG prior is stale — it enriches the next scrape, not this card");
 
   // Nothing landed at all: the machine was off / the daemon died across midnight.
   if (!s.lakeOk) {
-    return { confirmed: false, line, reason: "no fixtures partition for today" };
+    return { confirmed: false, line, reason: "no fixtures partition for today", warnings };
   }
   // A real day: a DELIVERED card is the strongest evidence the night ran (the
   // deliverable is the report, and a manual re-render deliberately does not
   // stamp the analysis heartbeat). Only a missing card escalates.
-  if (nothingToDeliver) return { confirmed: true, line, reason: "" };
-  if (reportOk) return { confirmed: true, line, reason: "" };
+  if (nothingToDeliver) return { confirmed: true, line, reason: "", warnings };
+  if (reportOk) return { confirmed: true, line, reason: "", warnings };
   if (!s.batchOk) {
     return {
       confirmed: false,
       line,
       reason: "today's slate was never analysed and no report was delivered",
+      warnings,
     };
   }
-  return { confirmed: false, line, reason: "today's report was never delivered" };
+  return { confirmed: false, line, reason: "today's report was never delivered", warnings };
 }

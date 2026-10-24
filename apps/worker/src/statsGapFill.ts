@@ -169,16 +169,27 @@ export async function runStatsGapFill(): Promise<void> {
  *  missing heartbeat is reported as NOT fresh, making the gap visible. Because
  *  the check is advisory, returning false here cannot stall the pipeline; it
  *  only surfaces the gap. */
-export function isStatsGapFillFreshForToday(): boolean {
+/** Today's gap-fill heartbeat, split into the two facts the verdict needs:
+ *  did it run at all today, and did it finish partial? `isStatsGapFillFreshForToday`
+ *  collapses both into one boolean, which is right for a freshness gate but
+ *  loses the difference between "never ran" (a reachability defect — see
+ *  chainPreamble.ts) and "ran but some fetchers had gaps" (a data-coverage
+ *  fact). The 09:00/11:00 heartbeat reports the distinction. */
+export function statsGapFillStateForToday(): { ranToday: boolean; partial: boolean } {
   try {
-    if (!existsSync(STATS_GAPFILL_HEARTBEAT)) return false; // never ran — not fresh
-    const raw = readFileSync(STATS_GAPFILL_HEARTBEAT, "utf8");
-    const state = JSON.parse(raw) as { statsGapFill?: { date?: string; partial?: boolean } };
+    if (!existsSync(STATS_GAPFILL_HEARTBEAT)) return { ranToday: false, partial: false };
+    const state = JSON.parse(readFileSync(STATS_GAPFILL_HEARTBEAT, "utf8")) as {
+      statsGapFill?: { date?: string; partial?: boolean };
+    };
     const gap = state.statsGapFill;
-    if (!gap?.date) return false; // heartbeat exists but no gap-fill record — not fresh
-    // Fresh only when it ran today and completed (not partial).
-    return gap.date === watDateString() && gap.partial !== true;
+    return { ranToday: gap?.date === watDateString(), partial: gap?.partial === true };
   } catch {
-    return false; // unreadable heartbeat — treat as not fresh so the gap is visible
+    return { ranToday: false, partial: false };
   }
+}
+
+export function isStatsGapFillFreshForToday(): boolean {
+  const state = statsGapFillStateForToday();
+  // Fresh only when it ran today and completed (not partial).
+  return state.ranToday && !state.partial;
 }

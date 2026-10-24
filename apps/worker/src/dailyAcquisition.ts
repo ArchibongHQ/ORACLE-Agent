@@ -51,6 +51,8 @@ import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
 import { alertAnalystOutage } from "./analystAlert.js";
 import { withBookingCodes } from "./captionCodes.js";
+import { buildFixtureFeeds } from "./fixtureFeed.js";
+import { persistGapManifestFromBoard } from "./gapManifest.js";
 import {
   minutesToKickoff,
   type SharpSweepCandidate,
@@ -941,6 +943,18 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
         botToken: hasCreds ? (env.TELEGRAM_BOT_TOKEN as string) : undefined,
         chatId: hasCreds ? (env.TELEGRAM_CHAT_ID as string) : undefined,
       });
+      // [2026-10-23] The board the owner is about to receive is on disk NOW, so
+      // this — not the candidates step — is where the "board side outputs" are
+      // stamped, for every delivery path (06:00 chain, scrape-complete hook,
+      // back-online retry, daily heartbeat): the machine-readable feeds
+      // (.tmp/feeds, see ./fixtureFeed.ts) are rebuilt from the same sidecar,
+      // and the engine gap manifest is re-read from the board that actually
+      // shipped (see ./gapManifest.ts). Both are best-effort by construction and
+      // both used to be nobody's job: `.tmp/feeds` was frozen at 2026-09-04, and
+      // the manifest heartbeat was written from a display read that ran four
+      // minutes BEFORE the engine wrote the board.
+      await buildFixtureFeeds(today);
+      persistGapManifestFromBoard(today, "report-pipeline");
       // [2026-09-17 E10b — QUARANTINE rollout, owner Option B] A ROW-scope
       // failure does NOT block the board: the card must always arrive. The
       // withheld rows are already excluded from the HTML table, the Strength

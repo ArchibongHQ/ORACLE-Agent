@@ -48,13 +48,18 @@ import {
   sendDailyFixtureReport,
 } from "./dailyAcquisition.js";
 import { runDailyBatch } from "./dailyBatch.js";
+import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
 import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
 import { LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
 import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
-import { runStatsGapFill } from "./statsGapFill.js";
+import {
+  runStatsGapFill,
+  isStatsGapFillFreshForToday,
+  statsGapFillStateForToday,
+} from "./statsGapFill.js";
 // [Audit 2026] BatchTriggerPolicy extraction (deferred item #8) — the shared
 // slot-floor/6h-repeat/crash-loop gate for both back-online triggers below.
 import { TriggerGate } from "./triggerGate.js";
@@ -492,6 +497,18 @@ const dailyBatchTriggerGate = new TriggerGate({
   repeatMs: DAILY_BATCH_TRIGGER_REPEAT_MS,
 });
 
+// [2026-10-23] Chain-preamble catch-up gate (see ./chainPreamble.ts for the
+// measured defect). Same slot floor as the acquire trigger — before 06:00 a
+// missing gap-fill is simply "not due yet" — and a 6h repeat cap so a failing
+// gap-fill cannot re-spend 13 minutes of fetches on every hourly tick. No
+// re-arm on failure: unlike an acquisition (which returns nothing and must be
+// retried), a partial gap-fill already stamped its heartbeat with the reason,
+// and the next honest attempt is the next chain run.
+const chainPreambleGate = new TriggerGate({
+  slotMinutes: ACQUIRE_SLOT_MINUTES,
+  repeatMs: 6 * 60 * 60 * 1000,
+});
+
 // readFixtureReportState/isLakeFreshForToday live in ./workerUtils.js — both
 // read the same HEARTBEAT_FILE imported above.
 
@@ -603,9 +620,15 @@ async function runDailyHeartbeat(): Promise<void> {
   const reportState = readFixtureReportState();
   const lakeOk = isLakeFreshForToday();
   const lakePopulated = lakeOk ? await isLakePopulatedForToday() : false;
+  // Distinguishes "the gap-fill never ran" from "it ran and finished partial" —
+  // see statsGapFillStateForToday's comment. Both are advisory in the verdict,
+  // both are printed on the line, and the WARN lines say which one.
+  const gapFill = statsGapFillStateForToday();
   const verdict = dailyHeartbeatVerdict({
     date: today,
     xgOk: isLiveXgFreshForToday(),
+    gapFillOk: gapFill.ranToday && !gapFill.partial,
+    gapFillPartial: gapFill.ranToday && gapFill.partial,
     lakeOk,
     lakePopulated,
     batchOk: isDailyBatchFreshForToday(readLastBatch()?.at),
@@ -614,11 +637,18 @@ async function runDailyHeartbeat(): Promise<void> {
     reportPlaceholderReason: reportState.placeholderReason,
   });
   process.stdout.write(`${verdict.line}\n`);
+  if (verdict.warnings.length) {
+    for (const w of verdict.warnings) process.stderr.write(`[daily-heartbeat] WARN — ${w}\n`);
+  }
   writeHeartbeat("dailyHeartbeat", {
     date: today,
     at: new Date().toISOString(),
     confirmed: verdict.confirmed,
     reason: verdict.reason || undefined,
+    // "confirmed" answers "did the board ship"; warnings answer "was it built on
+    // complete data". Keeping them apart is the point — 2026-10-23 was confirmed
+    // with a gap-fill that had never run.
+    warnings: verdict.warnings.length ? verdict.warnings : undefined,
     reran: false,
   });
   if (verdict.confirmed) {
@@ -659,6 +689,8 @@ async function runDailyHeartbeat(): Promise<void> {
     confirmed: dailyHeartbeatVerdict({
       date: today,
       xgOk: isLiveXgFreshForToday(),
+      gapFillOk: statsGapFillStateForToday().ranToday && !statsGapFillStateForToday().partial,
+      gapFillPartial: statsGapFillStateForToday().ranToday && statsGapFillStateForToday().partial,
       lakeOk: isLakeFreshForToday(),
       lakePopulated: await isLakePopulatedForToday(),
       batchOk: isDailyBatchFreshForToday(readLastBatch()?.at),
@@ -717,6 +749,45 @@ async function checkHeartbeatFreshness(): Promise<void> {
     process.stderr.write(
       `[worker] WARN heartbeat unreadable (${String(err)}) — evaluating back-online triggers anyway\n`
     );
+  }
+
+  // ── Chain-preamble catch-up (2026-10-23) ───────────────────────────────────
+  // Runs BEFORE the acquire/batch triggers below, on purpose: the measured
+  // 2026-10-23 defect was a morning whose scrape, analysis and report all
+  // succeeded while the two steps that FEED the analysis (stats gap-fill,
+  // live-xG) never ran at all, because they had exactly one caller — the 06:00
+  // chain — and the daemon had started after 06:00. Enriching after the scrape
+  // is enriching too late: `onScrapeComplete` fires the unified batch the
+  // moment fixtures land. So the missing preamble is awaited here first, and
+  // only then is the scrape allowed to start. Bounded by DEFAULT_PREAMBLE_BUDGET_MS
+  // so a hung browser cannot cost the day's card (the work keeps running in the
+  // background; the scrape proceeds).
+  // See ./chainPreamble.ts for the full evidence trail and the four rules that
+  // decide when this must NOT run (pre-slot, chain in flight, card already
+  // shipped, no-fixtures day).
+  {
+    const preambleState = {
+      gapFillFresh: isStatsGapFillFreshForToday(),
+      xgFresh: isLiveXgFreshForToday(),
+      minutesSinceMidnight: watMinutesSinceMidnight(),
+      slotMinutes: ACQUIRE_SLOT_MINUTES,
+      reportDeliveredToday: readFixtureReportState().deliveredDate === watDateString(),
+      noFixturesToday:
+        readFixtureReportState().placeholderDate === watDateString() &&
+        readFixtureReportState().placeholderReason === "no-fixtures",
+      chainInFlight: dailyChainInFlight,
+    };
+    const preamblePlan = planChainPreamble(preambleState);
+    if (
+      (preamblePlan.runGapFill || preamblePlan.runXg) &&
+      chainPreambleGate.shouldFire(Date.now(), crashLoopCooldownUntil)
+    ) {
+      chainPreambleGate.markFired();
+      await runChainPreambleCatchUp(preambleState, {
+        runGapFill: runStatsGapFill,
+        runXg: runLiveXgRefresh,
+      });
+    }
   }
 
   // Checked before any lastBatch-related early return below, so a healthy

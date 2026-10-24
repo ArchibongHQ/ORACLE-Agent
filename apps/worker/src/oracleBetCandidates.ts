@@ -34,6 +34,7 @@ import {
   teamSlug,
 } from "@oracle/runtime";
 import { env, STORE_PATH } from "./workerContext.js";
+import { gapManifestFromSlate, persistGapManifest } from "./gapManifest.js";
 import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -115,6 +116,12 @@ export async function buildOracleBetCandidates(): Promise<{
    *  sole writer and loads its own index to persist rawFixtures, so this field is
    *  for the batch's own telemetry/summary readers only. */
   index: NonNullable<Awaited<ReturnType<typeof loadSportyBetIndex>>>;
+  /** [2026-10-23] The display read found NO board on disk (engine failure card).
+   *  Callers must not treat this as "an analysis happened": no freshness stamp,
+   *  no gap manifest. See the block above `outputA`. */
+  engineFailed: boolean;
+  /** The engine's own failure detail, for the log line ("" when not failed). */
+  failureDetail: string;
 } | null> {
   const today = watDateString();
   const index = await loadSportyBetIndex(today);
@@ -186,6 +193,18 @@ export async function buildOracleBetCandidates(): Promise<{
   // consensus, Gate-12 base rates) are not consumed here any more.
   const slate = await runDisplaySlate({ date: today });
 
+  // [2026-10-23] `runDisplaySlate` is a DISPLAY read of the board Python wrote.
+  // When there is no board on disk yet (the 06:00 chain starts the analysis
+  // after this step) it returns `engineFailureSlate(...)`, which is a NO-BET card
+  // with `viableCount: 0`, an empty `selectedTop39` and NO gapManifest. Treating
+  // that object as a finding is how this step came to log "0 actionable of 0
+  // viable" every morning and to persist an empty gap manifest over a real one
+  // (285 entries on 2026-10-23). See ./gapManifest.ts for the evidence.
+  const engineFailed = Boolean((slate as { engineFailure?: unknown }).engineFailure);
+  const failureDetail = engineFailed
+    ? String((slate as { engineFailure?: { detail?: string } }).engineFailure?.detail ?? "unknown")
+    : "";
+
   const outputA = slate.selectedTop39;
   const outputB = buildTopBankers(outputA.map(toBetCandidate));
 
@@ -202,6 +221,8 @@ export async function buildOracleBetCandidates(): Promise<{
     outputA,
     outputB,
     slate,
+    engineFailed,
+    failureDetail,
     topPicksSummary,
     topBankersSummary: formatTopBankers(outputB),
     fixtureCount: index.events.length,
@@ -300,9 +321,12 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   const today = watDateString();
 
   process.stdout.write(
-    `[oracle-bet-candidates] analysed ${slate.fixtureCount} fixtures, ` +
-      `${slate.outputA.length} actionable of ${slate.slate.viableCount} viable ` +
-      `(slate persistence is runTop39Pipeline's job — one writer)\n`
+    slate.engineFailed
+      ? `[oracle-bet-candidates] WARN no board on disk (${slate.failureDetail.slice(0, 160)}) — ` +
+          "this step only READS Python's board; the report path runs the engine and writes it\n"
+      : `[oracle-bet-candidates] analysed ${slate.fixtureCount} fixtures, ` +
+          `${slate.outputA.length} actionable of ${slate.slate.viableCount} viable ` +
+          `(slate persistence is runTop39Pipeline's job — one writer)\n`
   );
 
   // [2026-08-26 #11 / 2026-09-13] SINGLE-DELIVERY LAW — single-render: the one
@@ -359,40 +383,45 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   // re-invoking the analysis and later runs clobbering the good top39 JSON
   // with an empty slate. "lastOracleBetCandidates" is kept as an alias for
   // telemetry/back-compat with anything reading the old key.
-  writeHeartbeat("lastBatch", {
-    trigger: "unified-batch",
-    fixtures: slate.fixtureCount,
-    records: slate.outputA.length,
-    halted: false,
-  });
-  writeHeartbeat("lastOracleBetCandidates", {
-    date: today,
-    fixtures: slate.fixtureCount,
-    outputA: slate.outputA.length,
-    outputB: slate.outputB.length,
-  });
-  // [Phase 5 hybrid flow] Persist the engine's per-fixture gap manifest so the
-  // 07:00 stats gap-fill job consumes it on its next run — closing the
-  // worker → engine(gap manifest) → worker(second-pass fill) → final-analysis
-  // loop. Fail-open: a heartbeat write failure never blocks delivery.
-  try {
-    const manifest = slate.slate.gapManifest ?? [];
-    const gapTally: Record<string, number> = {};
-    for (const g of manifest) for (const m of g.missing) gapTally[m] = (gapTally[m] ?? 0) + 1;
-    writeHeartbeat("oracleGapManifest", {
-      date: today,
-      fixturesWithGaps: manifest.length,
-      gaps: manifest,
-      tally: gapTally,
-    });
-    process.stdout.write(
-      `[oracle-bet-candidates] gap manifest persisted: ${manifest.length} fixture(s) ` +
-        `with missing inputs (${
-          Object.entries(gapTally)
-            .map(([k, v]) => `${k}×${v}`)
-            .join(", ") || "none"
-        })\n`
+  // [2026-10-23] A FAILED display read must not stamp freshness. `lastBatch` is
+  // what `isDailyBatchFreshForToday` (and therefore every back-online batch
+  // trigger) reads, and on 2026-10-23 it was stamped at 06:51:42Z by a run that
+  // had read no board at all (`records: 0`) - four minutes before Python wrote
+  // the board it was supposedly reporting. Leaving the stamp alone on failure
+  // means the day stays "not analysed yet" and the 6h-gated back-online trigger
+  // gets its honest retry once the engine is healthy again; stamping it means
+  // the worker believes a NO-BET failure card is a finished analysis.
+  if (slate.engineFailed) {
+    process.stderr.write(
+      "[oracle-bet-candidates] WARN engine board unavailable - NOT stamping lastBatch " +
+        `(freshness stays open for a real run): ${slate.failureDetail.slice(0, 200)}\n`
     );
+  } else {
+    writeHeartbeat("lastBatch", {
+      trigger: "unified-batch",
+      fixtures: slate.fixtureCount,
+      records: slate.outputA.length,
+      halted: false,
+    });
+    writeHeartbeat("lastOracleBetCandidates", {
+      date: today,
+      fixtures: slate.fixtureCount,
+      outputA: slate.outputA.length,
+      outputB: slate.outputB.length,
+    });
+  }
+  // [Phase 5 hybrid flow] Persist the engine's per-fixture gap manifest so the
+  // stats gap-fill consumes it on its next run - closing the worker ->
+  // engine(gap manifest) -> worker(second-pass fill) -> final-analysis loop.
+  // [2026-10-23 F-04] Guarded: `persistGapManifest` refuses a failure slate, so
+  // a read that found no board can no longer overwrite a real manifest with an
+  // empty one (285 entries were lost to exactly that on 2026-10-23). The
+  // authoritative writer is the report path (dailyAcquisition), which persists
+  // the manifest of the board it just shipped. Fail-open either way.
+  try {
+    persistGapManifest(gapManifestFromSlate(slate.slate, today, "display-slate"), {
+      reason: "display read returned no board (engine failure, or no slate on disk yet)",
+    });
   } catch (err) {
     process.stderr.write(
       `[oracle-bet-candidates] WARN gap-manifest heartbeat failed: ${String(err)}\n`

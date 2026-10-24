@@ -75,6 +75,36 @@ describe("dailyHeartbeatVerdict", () => {
     expect(v.confirmed).toBe(true);
     expect(v.line).toContain("xg=MISSING");
   });
+
+  // [2026-10-23] The gap-fill is on the line and in warnings, and still never
+  // escalates: on 2026-10-23 the checkpoint said "confirmed" for a night whose
+  // gap-fill had never run (injuries/referee 14/347). Re-running after delivery
+  // would ship a second card, so the fix is visibility here plus
+  // planChainPreamble doing the work before the scrape.
+  it("reports a gap-fill that never ran without re-running a delivered card", () => {
+    const v = dailyHeartbeatVerdict({ ...base, gapFillOk: false, gapFillPartial: false });
+    expect(v.confirmed).toBe(true);
+    expect(v.line).toContain("gapfill=MISSING");
+    expect(v.warnings.join(" ")).toContain("did not run today");
+  });
+
+  it("separates a PARTIAL gap-fill from a missing one", () => {
+    const v = dailyHeartbeatVerdict({ ...base, gapFillOk: false, gapFillPartial: true });
+    expect(v.line).toContain("gapfill=partial");
+    expect(v.warnings.join(" ")).toContain("PARTIAL");
+  });
+
+  it("prints gapfill=ok and no warnings on a complete night", () => {
+    const v = dailyHeartbeatVerdict({ ...base, gapFillOk: true, gapFillPartial: false });
+    expect(v.line).toContain("gapfill=ok");
+    expect(v.warnings).toEqual([]);
+  });
+
+  it("stays quiet about the gap-fill when the caller does not measure it", () => {
+    const v = dailyHeartbeatVerdict(base);
+    expect(v.line).not.toContain("gapfill=");
+    expect(v.warnings.join(" ")).not.toContain("gap-fill");
+  });
 });
 
 // [2026-10-22] The cron-slot assertions that used to sit here (00:05 chain,
