@@ -2,7 +2,7 @@
 
 Follows the same day's §2.1a correction (`cf5b59fc`): that pass established *what* the 10-24 CI verdict
 actually was; this pass stops the ambiguity from recurring. Full record: `docs/evidence/CLOSEOUT_2026_10_24.md`
-§2.1b (mechanism + measurements), §3 (gates), §4 item 9 (the blind spot this does not close).
+§2.1b (mechanism + measurements), §3 (gates), §4 items 9–10 (the blind spots this does not close).
 
 | Item | State | Evidence |
 |---|---|---|
@@ -13,7 +13,9 @@ actually was; this pass stops the ambiguity from recurring. Full record: `docs/e
 | Reproduction on the incident box | **tool, not Event Viewer** | `--preflight` at 20:16Z: `1672 MB RAM, 24 GB free disk, up since 2026-10-24T19:50:37Z`; `12 unclean shutdown / BugCheck event(s) in the last 24h (ids [41, 6008])`; no `1001`. Twelve hard resets, ids 41/6008 and no BSOD dump — §2.1a's hand reconstruction, on demand |
 | Lifecycle | **all four states exercised live** | unclosed → next preflight names it; `--diagnose --job-status success` → `run_passed`, one line, marker closed; following preflight silent; `--diagnose` → `environment_healthy` + "treat this failure as a code failure" |
 | First live run | **both edges green on the real runner** | Run **40129364190** (this branch), `verify` 4m30s: step 7 preflight ✓, step 12 post-mortem ✓ *after* `Lint` X, and it printed the sentence 10-24 never had — "box was healthy (1312 MB free RAM, 24.1 GB free disk, up since 19:50:36Z) — **treat this failure as a code failure**" — beside "12 unclean shutdown event(s) in the last 24h" and the actual lint error, three separable claims in one job. It did not change the conclusion (exit 0, `continue-on-error`) |
+| Second live run | **the marker now outlives the sibling job** | Run **40130683104**, the first with the derived path: both jobs ran preflight ✓ and post-mortem ✓ (exit 0), and afterwards `ci-health/runner-health-{verify,python-tools}.json` both sat on the runner — outside the checkout — `closed=True`, `verdict=environment_healthy`. Each survives the other job's `git clean -ffdx`, which is the half that was broken. Both preflights were silent, but for the uninteresting reason: they were the first to write at that path, so there was nothing to read yet. The read path on the new location is exercised separately, with a planted open marker, and recorded below |
 | Does it change any verdict? | **no** | No §1 criterion depends on it and neither subcommand can alter a job conclusion. Low memory alone is still not proof (`verify` passed at 0.2 GB on 10-24) |
+| Full `tools/` suite, first CI execution | **7030 passed, 5 failed — all 5 pre-existing** | Run 40130683104 `python-tools` step 8, 29m45s: `5 failed, 7030 passed, 73 skipped, 3 xfailed`. The five are content-hash freshness gates — four in `tools/oracle_engine/test_market_gates_contract.py` (`contract/market_gates.json`'s recorded `provenance.sourceSha256` vs a fresh fold of the fixture) and one in `tools/test_ste_inventory.py` (`docs/evidence/STE_INVENTORY.md` one count stale). `cf5b59fc` (main) in a clean worktree reproduces the identical five in 0.87 s, so they are CRLF-sensitivity on a Linux checkout, not this branch. Queued as §4 item 10 rather than fixed inside a docs PR |
 
 Gate: `python -m pytest tools/test_ci_runner_health.py -q` → **39 passed** (24 from the in-flight draft,
 11 that pin the marker pair: unclosed ≠ closed, success quiet, cancel named, died-before-preflight said
@@ -23,6 +25,15 @@ trip at the derived path). `.github/workflows/ci.yml` parses and both jobs carry
 **Not closed by this pass (§4 item 9):** the marker lives on the runner's disk, so it only speaks when the
 same box picks up the next run and keeps its `_work/` folder. A re-imaged or replaced runner shows
 nothing; that needs the marker uploaded as an artefact and a back-comparison instead of a local file.
+**Decision:** the artefact upload stays on the list, but its job narrowed. It no longer buys same-box
+survival (the path is outside the checkout now, so `git clean -ffdx` cannot reach it) — it buys
+*cross-runner* comparison, i.e. noticing that a run happened on a box whose predecessor never finished.
+Nothing about a same-box reset needs it.
+
+**Also queued (§4 item 10):** `pytest tools/` cannot go green on *any* branch yet — four market-gates
+assertions and one STE-inventory assertion fail on `main` at `cf5b59fc` because the gates hash file content
+without normalising line endings. A full-suite CI gate that is red for reasons unrelated to the branch is a
+gate people learn to ignore, which is the same failure mode this pass exists to remove from the CI verdict.
 
 **Next real measurement is unchanged: `pVote` calibration** — the shipped edge is entirely `pVote`'s
 (+10.84 % value vs −3.75 % model) and nothing measures whether `pVote` is calibrated.
