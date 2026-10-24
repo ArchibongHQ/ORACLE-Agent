@@ -24,6 +24,10 @@ is the only probe that can still see it. That is why the post-mortem step is
 `if: always()` rather than `if: failure()`: a run that passed closes its marker
 silently, which is what makes an unclosed one mean something.
 
+The marker is per job and lives *outside* the checkout (see `default_state_path`):
+inside the tree it is deleted by the next job's `git clean -ffdx` before any
+preflight can read it, which silently turns the pair into a no-op.
+
 Neither subcommand changes the job conclusion. `--diagnose` always exits 0: a
 diagnostic that could fail a job would just be a new way to lose the verdict.
 """
@@ -282,6 +286,30 @@ def snapshot(path: str = ".", now: Optional[float] = None) -> Dict[str, Any]:
     }
 
 
+def default_state_path() -> str:
+    """Marker path used when `--state` is not given.
+
+    Deliberately OUTSIDE `GITHUB_WORKSPACE`. `actions/checkout` runs `git clean
+    -ffdx` in the checkout at the start of every job, and `.tmp/` is gitignored,
+    so a marker kept inside the tree is deleted by the *next* job's checkout —
+    before that job's preflight could ever read it, and the pair silently
+    degrades to "no previous marker" forever. Caught on run 40129364190 by
+    listing the runner's workspace mid-job: `runner-health-python-tools.json`
+    present, `runner-health-verify.json` already gone.
+
+    `GITHUB_WORKSPACE/..` is the repo's parent inside `_work/`: no checkout
+    touches it, and it survives across jobs and runs of the same runner.
+    """
+    job = (os.environ.get("GITHUB_JOB") or "").strip() or "local"
+    safe = "".join(ch if (ch.isalnum() or ch in "-_") else "-" for ch in job)
+    workspace = os.environ.get("GITHUB_WORKSPACE") or ""
+    if workspace:
+        base = os.path.join(os.path.dirname(os.path.abspath(workspace)), "ci-health")
+    else:  # local run: nothing is going to git-clean an ignored directory
+        base = os.path.join(".tmp", "ci")
+    return os.path.join(base, f"runner-health-{safe}.json")
+
+
 def write_state(state: Dict[str, Any], state_path: str) -> None:
     parent = os.path.dirname(os.path.abspath(state_path))
     os.makedirs(parent, exist_ok=True)
@@ -527,8 +555,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument(
         "--state",
-        default=os.path.join(".tmp", "ci", "runner-health.json"),
-        help="run-start marker, written by --preflight",
+        default=None,
+        help="run-start marker, written by --preflight (default: a per-job path outside "
+        "the checkout — see default_state_path)",
     )
     parser.add_argument(
         "--job-status",
@@ -550,11 +579,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument("--json", action="store_true", help="also print the full result as JSON")
     args = parser.parse_args(argv)
+    state_path = args.state or default_state_path()
 
     if args.preflight:
-        result = preflight(args.state, disk_path=args.disk_path)
+        result = preflight(state_path, disk_path=args.disk_path)
         state = result["state"]
-        write_state(state, args.state)
+        write_state(state, state_path)
         print(
             "runner health: {mem} RAM, {disk} GB free disk, up since {boot}, host {host}".format(
                 mem=_fmt_num(state["mem_mb"], " MB"),
@@ -578,9 +608,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2 if (args.strict and result["below_floor"]) else 0
 
     result = diagnose(
-        args.state, args.run_started, disk_path=args.disk_path, job_status=args.job_status
+        state_path, args.run_started, disk_path=args.disk_path, job_status=args.job_status
     )
-    closed = close_state(args.state, result["verdict"], time.time(), result["sentence"])
+    closed = close_state(state_path, result["verdict"], time.time(), result["sentence"])
     quiet = result["verdict"] in (VERDICT_PASSED, VERDICT_CANCELLED)
     if quiet:
         print(f"runner health verdict: {result['verdict']} — {result['sentence']}")

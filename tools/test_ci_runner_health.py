@@ -7,6 +7,7 @@ shutdowns that day. GitHub calls that `failure`; it is not a verdict about the
 code, and `classify()` is the thing that must never let it look like one.
 """
 import json
+import os
 import sys
 import time
 
@@ -190,6 +191,54 @@ def test_unclean_shutdowns_unreadable_is_none(monkeypatch):
 
     monkeypatch.setattr(h.subprocess, "run", _boom)
     assert h.unclean_shutdowns(NOW) is None  # did not read it
+
+
+def test_default_state_path_is_outside_the_checkout(monkeypatch, tmp_path):
+    """A marker inside the checkout is deleted by the next job's `git clean -ffdx`
+    (`actions/checkout` runs it at every job start), so the unclosed-marker probe
+    could never fire. Run 40129364190 lost `runner-health-verify.json` that way:
+    only the running job's marker was left in the workspace."""
+    workspace = tmp_path / "ORACLE-Agent" / "ORACLE-Agent"
+    workspace.mkdir(parents=True)
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(workspace))
+    monkeypatch.setenv("GITHUB_JOB", "python-tools")
+    path = os.path.abspath(h.default_state_path())
+    assert not path.startswith(os.path.abspath(str(workspace)) + os.sep)
+    assert path.startswith(os.path.abspath(str(workspace.parent)) + os.sep)
+    assert os.path.basename(path) == "runner-health-python-tools.json"
+
+
+def test_default_state_path_separates_parallel_jobs(monkeypatch, tmp_path):
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path / "repo" / "repo"))
+    monkeypatch.setenv("GITHUB_JOB", "verify")
+    first = h.default_state_path()
+    monkeypatch.setenv("GITHUB_JOB", "python-tools")
+    second = h.default_state_path()
+    assert first != second
+    assert os.path.dirname(first) == os.path.dirname(second)  # one box, one directory
+
+
+def test_default_state_path_without_ci_env_is_local(monkeypatch):
+    monkeypatch.delenv("GITHUB_WORKSPACE", raising=False)
+    monkeypatch.delenv("GITHUB_JOB", raising=False)
+    assert h.default_state_path().endswith("runner-health-local.json")
+
+
+def test_preflight_then_diagnose_round_trip_on_the_default_path(monkeypatch, tmp_path):
+    """The pair has to work through `main()` with no `--state`, i.e. at the path the
+    workflow actually uses: preflight creates the directory, diagnose closes it."""
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path / "repo" / "repo"))
+    monkeypatch.setenv("GITHUB_JOB", "verify")
+    _healthy(monkeypatch)
+    path = h.default_state_path()
+    assert h.main(["--preflight"]) == 0
+    opened = h.read_state(path)
+    assert opened is not None and "closed_epoch" not in opened
+    assert h.main(["--diagnose", "--job-status", "success"]) == 0
+    closed = h.read_state(path)
+    assert closed["verdict"] == h.VERDICT_PASSED
+    assert "closed_epoch" in closed
+
 
 
 def test_state_roundtrip(tmp_path):

@@ -61,13 +61,19 @@ jobs:
       # unfit box and must never red a PR by itself. The named verdict comes from
       # the post-mortem step at the end of this job.
       #
-      # The marker is per job (`github.job` in the filename): `verify` and
-      # `python-tools` run in parallel on the same box, and one shared file let
-      # either job's post-mortem close the other's marker — which would silently
-      # erase exactly the evidence this exists to keep.
-      # See tools/ci_runner_health.py, docs/evidence/CLOSEOUT_2026_10_24.md 2.1a.
+      # The marker is per job (`GITHUB_JOB` in the filename) and lives outside the
+      # checkout: `verify` and `python-tools` run in parallel on the same box, and
+      # one shared file let either job's post-mortem close the other's marker —
+      # which would silently erase exactly the evidence this exists to keep.
+      #
+      # No `--state` is passed: the tool derives the path (default_state_path) and
+      # always puts it outside `GITHUB_WORKSPACE`, because `actions/checkout` runs
+      # `git clean -ffdx` at every job start — a marker in the gitignored `.tmp/`
+      # was deleted by the next job's checkout before its preflight could read it
+      # (caught on run 40129364190, mid-job, on the runner itself).
+      # See tools/ci_runner_health.py, docs/evidence/CLOSEOUT_2026_10_24.md 2.1b.
       - name: Runner health (preflight, warn-only)
-        run: python tools/ci_runner_health.py --preflight --state .tmp/ci/runner-health-${{ github.job }}.json
+        run: python tools/ci_runner_health.py --preflight
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -102,7 +108,7 @@ jobs:
       - name: Runner health (post-mortem)
         if: always()
         continue-on-error: true
-        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }} --state .tmp/ci/runner-health-${{ github.job }}.json
+        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }}
 
   # tools/ pytest suite — the implementation-plan DoD gate ("tools tests pass:
   # N passed") that the Node turbo pipeline above does not cover. Runs in
@@ -143,7 +149,7 @@ jobs:
       # measurement behind — and if it kills the runner, the marker stays open and
       # the next run's preflight names it.
       - name: Runner health (preflight, warn-only)
-        run: python tools/ci_runner_health.py --preflight --state .tmp/ci/runner-health-${{ github.job }}.json
+        run: python tools/ci_runner_health.py --preflight
 
       - name: Install (requirements + test deps)
         run: |
@@ -271,4 +277,4 @@ jobs:
       - name: Runner health (post-mortem)
         if: always()
         continue-on-error: true
-        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }} --state .tmp/ci/runner-health-${{ github.job }}.json
+        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }}

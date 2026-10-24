@@ -6,20 +6,23 @@ actually was; this pass stops the ambiguity from recurring. Full record: `docs/e
 
 | Item | State | Evidence |
 |---|---|---|
-| `tools/ci_runner_health.py` | **new, 35 tests** | `--preflight` records free RAM / free disk / boot time / host and writes a per-job marker; `--diagnose` names one of `run_passed`, `run_cancelled`, `runner_rebooted_mid_run`, `unclean_shutdown_in_run_window`, `bugcheck_in_run_window`, `resources_below_floor`, `environment_healthy`, `unmeasurable`. Exits 0 in every case, warn-only by construction (`--strict` is the one-line policy change left to the owner) |
+| `tools/ci_runner_health.py` | **new, 39 tests** | `--preflight` records free RAM / free disk / boot time / host and writes a per-job marker; `--diagnose` names one of `run_passed`, `run_cancelled`, `runner_rebooted_mid_run`, `unclean_shutdown_in_run_window`, `bugcheck_in_run_window`, `resources_below_floor`, `environment_healthy`, `unmeasurable`. Exits 0 in every case, warn-only by construction (`--strict` is the one-line policy change left to the owner) |
 | The case that actually happened | **made visible, and it cannot be seen any other way** | Run 40110204112's `python-tools` died with step 7 `in_progress` and no log. Nothing survives inside that run to diagnose it — so the **unclosed marker** is the probe: the next run's preflight names it ("previous run on this box started … and never wrote a post-mortem … its `failure` is not a verdict about the code"). That is why the post-mortem step is `if: always()`: a passing run closes its marker silently, which is what makes an open one mean something |
-| Two jobs, one marker | **fixed before it shipped** | `verify` and `python-tools` run in parallel on the same box. The in-flight version used one `.tmp/ci/runner-health.json` for both, so either job's post-mortem would have closed the other's marker — erasing the evidence. Markers are now `.tmp/ci/runner-health-${{ github.job }}.json` |
+| Two jobs, one marker | **fixed** | `verify` and `python-tools` run in parallel on the same box. The in-flight version used one `.tmp/ci/runner-health.json` for both, so either job's post-mortem would have closed the other's marker — erasing the evidence. Now one file per job, named from `GITHUB_JOB` |
+| Marker inside the checkout | **shipped broken, caught on the first live run, fixed** | `.tmp/` is gitignored and `actions/checkout` runs `git clean -ffdx` at every job start, so a marker there is deleted by the *next* job's checkout before its preflight can read it — the unclosed-marker probe would have been a silent no-op forever. Found by listing the runner's workspace mid-run 40129364190: `runner-health-python-tools.json` present (job still running), `runner-health-verify.json` already gone. State moved to `<parent of GITHUB_WORKSPACE>/ci-health/runner-health-<job>.json`, derived in `default_state_path()` — outside every checkout, still per job, and pinned by 4 tests instead of a YAML convention |
 | Reproduction on the incident box | **tool, not Event Viewer** | `--preflight` at 20:16Z: `1672 MB RAM, 24 GB free disk, up since 2026-10-24T19:50:37Z`; `12 unclean shutdown / BugCheck event(s) in the last 24h (ids [41, 6008])`; no `1001`. Twelve hard resets, ids 41/6008 and no BSOD dump — §2.1a's hand reconstruction, on demand |
 | Lifecycle | **all four states exercised live** | unclosed → next preflight names it; `--diagnose --job-status success` → `run_passed`, one line, marker closed; following preflight silent; `--diagnose` → `environment_healthy` + "treat this failure as a code failure" |
+| First live run | **both edges green on the real runner** | Run **40129364190** (this branch), `verify` 4m30s: step 7 preflight ✓, step 12 post-mortem ✓ *after* `Lint` X, and it printed the sentence 10-24 never had — "box was healthy (1312 MB free RAM, 24.1 GB free disk, up since 19:50:36Z) — **treat this failure as a code failure**" — beside "12 unclean shutdown event(s) in the last 24h" and the actual lint error, three separable claims in one job. It did not change the conclusion (exit 0, `continue-on-error`) |
 | Does it change any verdict? | **no** | No §1 criterion depends on it and neither subcommand can alter a job conclusion. Low memory alone is still not proof (`verify` passed at 0.2 GB on 10-24) |
 
-Gate: `python -m pytest tools/test_ci_runner_health.py -q` → **35 passed** (24 from the in-flight draft +
+Gate: `python -m pytest tools/test_ci_runner_health.py -q` → **39 passed** (24 from the in-flight draft,
 11 that pin the marker pair: unclosed ≠ closed, success quiet, cancel named, died-before-preflight said
-plainly). `.github/workflows/ci.yml` parses and both jobs carry preflight + post-mortem.
+plainly, and 4 that pin where the marker may live — outside the checkout, per job, with a `main()` round
+trip at the derived path). `.github/workflows/ci.yml` parses and both jobs carry preflight + post-mortem.
 
 **Not closed by this pass (§4 item 9):** the marker lives on the runner's disk, so it only speaks when the
-same box picks up the next run. A re-imaged or replaced runner shows nothing; that needs the marker
-uploaded as an artefact and a back-comparison instead of a local file.
+same box picks up the next run and keeps its `_work/` folder. A re-imaged or replaced runner shows
+nothing; that needs the marker uploaded as an artefact and a back-comparison instead of a local file.
 
 **Next real measurement is unchanged: `pVote` calibration** — the shipped edge is entirely `pVote`'s
 (+10.84 % value vs −3.75 % model) and nothing measures whether `pVote` is calibrated.
