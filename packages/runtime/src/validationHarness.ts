@@ -1051,6 +1051,147 @@ export function runPreFinalGate(input: PreFinalGateInput): PreFinalFailure[] {
   return out;
 }
 
+/** [V-3 made real — §4.6 of docs/plans/FINAL_CLOSEOUT_PLAN_2026_10_24.md]
+ *
+ *  The 2026-10-24 defect, stated exactly: the harness passed a board that ships
+ *  39 STRONG rows at a mean EV of −3.15 % (`qcPass: true`, 10/10 checks), because
+ *  no check had ever asked what the shipped rows were *worth*. STRONG was a
+ *  label, not a claim anything could falsify.
+ *
+ *  This gate makes it falsifiable. It is deliberately pure and unwired from the
+ *  delivery path: it runs in CI (its red/green proof is
+ *  `test/valueGate.test.ts`) and, per the plan, becomes a delivery gate only
+ *  once the value probability is calibrated — wiring a floor the board cannot
+ *  yet clear would withhold the card, not improve it.
+ *
+ *  Two rules, both about the basis rather than about optimism:
+ *   1. A STRONG row must be justified on a RECORDED basis — a value probability
+ *      (or a value EV). A STRONG row whose only number is the model basis is
+ *      unjustified, because nothing on the artefact contradicts the model.
+ *   2. The recorded basis must clear the floor: no negative STRONG row, and no
+ *      mean below `evFloor`. */
+export interface ValueGateRow {
+  /** ROW identity `${home}|${away}::${market}` — the quarantine unit. */
+  rowId: string;
+  market?: string;
+  tier?: string | null;
+  odds?: number | null;
+  modelProb?: number | null;
+  /** The probability the board prices and selects with (`pVote`). */
+  valueProb?: number | null;
+  /** A recorded value-basis EV. Takes precedence over `valueProb × odds − 1`
+   *  so the gate judges the number the pipeline actually shipped. */
+  ev?: number | null;
+}
+
+export interface ValueGateInput {
+  rows: readonly ValueGateRow[];
+  /** Minimum mean value-basis EV across STRONG rows. 0 = fair price; the plan's
+   *  criterion is 0 (zero negative-EV STRONG rows). */
+  evFloor?: number;
+  /** Minimum share of STRONG rows that must carry a recorded value basis.
+   *  Default 1 — every STRONG row, per the plan's wording. */
+  minBasisShare?: number;
+}
+
+export interface ValueGateFailure {
+  code: "unjustified_strong" | "basis_coverage" | "negative_strong_ev" | "mean_ev_below_floor";
+  rowIds: string[];
+  detail: string;
+}
+
+const vgNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+/** The value-basis EV of one row, or null when the row records no value basis.
+ *  Never falls back to `modelProb` — that fallback is the defect this gate
+ *  exists to catch. */
+function valueBasisEv(r: ValueGateRow): number | null {
+  if (vgNum(r.ev)) return r.ev;
+  if (vgNum(r.valueProb) && vgNum(r.odds) && r.odds > 0) return r.valueProb * r.odds - 1;
+  return null;
+}
+
+/** Model-basis EV, used ONLY to describe what the model alone says in the
+ *  failure text — never to decide the verdict. */
+function modelBasisEv(r: ValueGateRow): number | null {
+  if (vgNum(r.modelProb) && vgNum(r.odds) && r.odds > 0) return r.modelProb * r.odds - 1;
+  return null;
+}
+
+const pct = (v: number): string => `${(v * 100).toFixed(2)}%`;
+
+/** Judge the shipped STRONG rows. Returns every failure — none is dropped and
+ *  none is downgraded to a note. Empty array ⇒ the board's STRONG rows are
+ *  justified and clear the floor. */
+export function runValueGate(input: ValueGateInput): ValueGateFailure[] {
+  const evFloor = vgNum(input.evFloor) ? input.evFloor : 0;
+  const minBasisShare = vgNum(input.minBasisShare) ? input.minBasisShare : 1;
+  const strong = input.rows.filter((r) => r.tier === "STRONG");
+  if (strong.length === 0) return [];
+
+  const judged = strong.map((r) => ({ row: r, ev: valueBasisEv(r) }));
+  const justified = judged.filter((j): j is { row: ValueGateRow; ev: number } => j.ev != null);
+  const unjustified = judged.filter((j) => j.ev == null);
+  const out: ValueGateFailure[] = [];
+
+  const modelEvs = unjustified
+    .map((j) => modelBasisEv(j.row))
+    .filter((v): v is number => v != null);
+  const modelMean = modelEvs.length ? modelEvs.reduce((a, b) => a + b, 0) / modelEvs.length : null;
+
+  if (unjustified.length > 0) {
+    out.push({
+      code: "unjustified_strong",
+      rowIds: unjustified.map((j) => j.row.rowId),
+      detail:
+        `${unjustified.length} of ${strong.length} STRONG rows record no value basis ` +
+        `(no value probability and no value EV), so only the model basis speaks for them` +
+        (modelMean == null
+          ? ""
+          : ` — and it says ${pct(modelMean)} mean EV, i.e. the board is shipping rows ` +
+            `its own model prices below fair`),
+    });
+  }
+
+  const share = justified.length / strong.length;
+  if (share < minBasisShare) {
+    out.push({
+      code: "basis_coverage",
+      rowIds: [],
+      detail:
+        `${(share * 100).toFixed(1)}% of STRONG rows carry a value basis ` +
+        `(floor ${(minBasisShare * 100).toFixed(1)}%) — the floor cannot be judged on the rest`,
+    });
+  }
+
+  const negative = justified.filter((j) => j.ev < 0);
+  if (negative.length > 0) {
+    const mean = justified.reduce((a, b) => a + b.ev, 0) / justified.length;
+    out.push({
+      code: "negative_strong_ev",
+      rowIds: negative.map((j) => j.row.rowId),
+      detail:
+        `${negative.length} of ${justified.length} STRONG rows are negative on the value ` +
+        `basis (mean ${pct(mean)}; worst ${pct(Math.min(...negative.map((j) => j.ev)))} )`,
+    });
+  }
+
+  if (justified.length > 0) {
+    const mean = justified.reduce((a, b) => a + b.ev, 0) / justified.length;
+    if (mean < evFloor) {
+      out.push({
+        code: "mean_ev_below_floor",
+        rowIds: [],
+        detail:
+          `mean value-basis EV across ${justified.length} STRONG rows is ${pct(mean)}, ` +
+          `below the ${pct(evFloor)} floor`,
+      });
+    }
+  }
+
+  return out;
+}
+
 export function runValidationHarness(input: HarnessInput): HarnessResult {
   const checks: HarnessCheck[] = [];
   const v1mismatches: string[] = [];

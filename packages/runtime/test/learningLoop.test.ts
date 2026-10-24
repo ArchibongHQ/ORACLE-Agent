@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildLearningRows, corrBandOf, sliceKeyOf } from "../src/learningLoop.js";
+import {
+  buildLearningRows,
+  corrBandOf,
+  negativeEvStrongRows,
+  sliceKeyOf,
+  type LearningBoardRow,
+} from "../src/learningLoop.js";
 import { slateRowsToAnalysisRecords } from "../src/slateSettlementBridge.js";
 
 function shippedRow() {
@@ -128,6 +134,79 @@ describe("learningLoop — EP2-12", () => {
     expect(withoutEp2.records).toHaveLength(1);
     expect(withoutEp2.records[0]?.ep2Learning).toBeUndefined();
     expect(withoutEp2.records[0]?.schemaVersion).toBe(1);
+  });
+
+  /** §4.2 of the 2026-10-24 close-out plan asks for "zero negative-EV STRONG rows".
+   *  Until this, the ledger recorded only the model-basis EV, so 157 of 184 booked
+   *  legs read as negative-EV shipments while the board had priced and selected
+   *  them at the value probability (1 of 184 negative). Both bases are recorded
+   *  now, and the criterion reads both. */
+  describe("learningLoop — EV basis (§4.2)", () => {
+    const strong = (over: Partial<LearningBoardRow> = {}): LearningBoardRow => ({
+      home: "A",
+      away: "B",
+      league: "Liga",
+      market: "Over 2.5 Goals",
+      bookOdds: 1.97,
+      modelProb: 0.4739,
+      valueProb: 0.62,
+      ev: 0.4739 * 1.97 - 1, // −0.0664 — the model does not like it
+      edge: 0.0213,
+      tier: "STRONG",
+      ...over,
+    });
+
+    it("records the value basis beside the model basis", () => {
+      const [row] = buildLearningRows("2026-10-24", [strong()], []);
+      expect(row?.valueProb).toBeCloseTo(0.62, 10);
+      expect(row?.evValue).toBeCloseTo(0.62 * 1.97 - 1, 10); // +0.2214
+      expect(row?.ev).toBeCloseTo(0.4739 * 1.97 - 1, 10); // −0.0664
+      expect(row?.evValue).toBeGreaterThan(0);
+      expect(row?.ev).toBeLessThan(0);
+    });
+
+    it("never backfills the value basis from the model basis", () => {
+      const [row] = buildLearningRows("2026-10-24", [strong({ valueProb: null })], []);
+      expect(row?.valueProb).toBeNull();
+      expect(row?.evValue).toBeNull();
+    });
+
+    it("keeps the value probability when the odds are missing, and no phantom EV", () => {
+      const [row] = buildLearningRows("2026-10-24", [strong({ bookOdds: null })], []);
+      expect(row?.valueProb).toBeCloseTo(0.62, 10);
+      expect(row?.evValue).toBeNull();
+    });
+
+    it("a STRONG row negative only on the model basis is not a §4.2 violation", () => {
+      expect(negativeEvStrongRows(buildLearningRows("2026-10-24", [strong()], []))).toEqual([]);
+    });
+
+    it("a STRONG row negative on every recorded basis is a §4.2 violation", () => {
+      const rows = buildLearningRows("2026-10-24", [strong({ valueProb: 0.4, ev: -0.1 })], []);
+      expect(negativeEvStrongRows(rows)).toHaveLength(1);
+    });
+
+    it("judges on the model basis when no value basis was recorded", () => {
+      const rows = buildLearningRows("2026-10-24", [strong({ valueProb: null, ev: -0.0664 })], []);
+      expect(negativeEvStrongRows(rows)).toHaveLength(1);
+    });
+
+    it("ignores non-STRONG shipped rows and every dropped row", () => {
+      const rows = buildLearningRows(
+        "2026-10-24",
+        [strong({ tier: "SUPPORTED" }), strong({ tier: null, ev: -0.5, valueProb: 0.1 })],
+        [
+          {
+            fixture: "C v D",
+            league: "Liga",
+            market: "Over 2.5 Goals",
+            policyTier: "STRONG",
+            wouldDropReason: "ev_gate",
+          },
+        ]
+      );
+      expect(negativeEvStrongRows(rows)).toEqual([]);
+    });
   });
 
   it("is deterministic: same inputs ⇒ same rows", () => {

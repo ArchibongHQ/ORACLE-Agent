@@ -3361,6 +3361,10 @@ export async function runTop39Pipeline(
           marketType: (cr.marketType as string | undefined) ?? null,
           bookOdds: num(cr.bookOdds) ?? num(cr.odds),
           modelProb: num(cr.modelProb),
+          // [2026-10-24] The value basis the board prices with — without this
+          // the ledger could only record the model-basis EV and every shipped
+          // STRONG row looked negative-EV (see learningLoop.ts docblock).
+          valueProb: num(cr.pVote),
           marketFair: num(cr.marketFair),
           ev: num(cr.ev),
           edge: num(cr.edge),

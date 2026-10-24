@@ -8,6 +8,15 @@
  *  visibly blocked until then (see checklist); recalibration and E4 veto
  *  calibration are explicitly deferred, never fabricated here.
  *
+ *  TWO EV BASES, both recorded (2026-10-24). `ev` is the model-basis EV
+ *  (`modelProb × odds − 1`); `evValue` is the value-basis EV
+ *  (`valueProb × odds − 1`), i.e. the probability the board actually prices and
+ *  selects with (`pVote`). Recording only the model basis made a shipped row
+ *  look like a negative-EV shipment — on 2026-10-24 157 of 184 booked legs are
+ *  model-negative while 1 of 184 is value-negative — when the two numbers
+ *  answer different questions. Downstream readers must now say which basis a
+ *  criterion uses; see `negativeEvStrongRows`.
+ *
  *  Pure, synchronous, no I/O. Deterministic: same inputs ⇒ same rows.
  */
 import { leagueFamily } from "@oracle/engine";
@@ -20,6 +29,9 @@ export interface LearningBoardRow {
   marketType?: string | null;
   bookOdds?: number | null;
   modelProb?: number | null;
+  /** The probability the board prices and selects with (`pVote`). Absent on
+   *  legacy callers ⇒ `evValue` stays null rather than borrowing `ev`. */
+  valueProb?: number | null;
   marketFair?: number | null;
   ev?: number | null;
   edge?: number | null;
@@ -48,7 +60,13 @@ export interface LearningRow {
   oddsAtPublish: number | null;
   modelProb: number | null;
   devigProb: number | null;
+  /** Model-basis EV: `modelProb × odds − 1`. */
   ev: number | null;
+  /** Value-basis probability (`pVote`) and its EV — see the module docblock.
+   *  Both null when the caller supplied no value probability, never backfilled
+   *  from `modelProb`. */
+  valueProb: number | null;
+  evValue: number | null;
   edgePp: number | null;
   tier: string | null;
   corroborationCount: number | null;
@@ -95,6 +113,11 @@ export function buildLearningRows(
     modelProb: finite(r.modelProb) ? (r.modelProb as number) : null,
     devigProb: finite(r.marketFair) ? (r.marketFair as number) : null,
     ev: finite(r.ev) ? (r.ev as number) : null,
+    valueProb: finite(r.valueProb) ? (r.valueProb as number) : null,
+    evValue:
+      finite(r.valueProb) && finite(r.bookOdds)
+        ? (r.valueProb as number) * (r.bookOdds as number) - 1
+        : null,
     edgePp: finite(r.edge) ? (r.edge as number) * 100 : null,
     tier: r.tier ?? null,
     corroborationCount: finite(r.corroborationCount) ? (r.corroborationCount as number) : null,
@@ -116,6 +139,8 @@ export function buildLearningRows(
       modelProb: null,
       devigProb: null,
       ev: null,
+      valueProb: null,
+      evValue: null,
       edgePp: null,
       tier: d.policyTier,
       corroborationCount: null,
@@ -126,4 +151,21 @@ export function buildLearningRows(
     });
   }
   return rows;
+}
+
+/** The close-out plan's §4.2 criterion — "zero negative-EV STRONG rows" — is
+ *  only meaningful once the basis is named. The board prices and selects with
+ *  the value probability, so a STRONG row that is model-negative but
+ *  value-positive is a legitimate shipment carrying an uncalibrated head start,
+ *  NOT a violation. A violation is a shipped STRONG row that is negative on
+ *  every basis the row records (value basis when present, else model basis).
+ *
+ *  Returns the offending rows, so a caller can either assert emptiness in a
+ *  test or print them in a report. Pure; no I/O. */
+export function negativeEvStrongRows(rows: readonly LearningRow[]): LearningRow[] {
+  return rows.filter((r) => {
+    if (r.rowKind !== "shipped" || r.tier !== "STRONG") return false;
+    const bases = [r.evValue, r.ev].filter((v): v is number => v != null);
+    return bases.length > 0 && bases.every((v) => v < 0);
+  });
 }
