@@ -7680,3 +7680,45 @@ number rather than quietly swapping the digits. The two dated evidence pages
 (`DEAD_TYPES_2026-10-24.md`, `CORNERS_COVERAGE_2026-10-24.md`) keep their original
 measurements and carry a "superseded count, same day" note pointing at
 PIPELINE_MAP — history is annotated, not rewritten.
+
+### F. The five async runs: where each one landed
+
+`run_00025` `census-labels` (task_0006) — D7/D5 in `build_market_census.py`:
+every coverage count is now a set difference off `named` (a size subtraction can
+go negative), two fields added (`unshippable`, `gradeable`), and an empty census
+raises `EmptyCensus` so `run.py`'s existing `except Exception` arm prints
+`census unavailable (<file>: EmptyCensus)` instead of a flattering zero. Landed,
+committed. Its one cross-file warning — `test_coverage_exit_path.py:135-137`
+pinning the old literal — was closed the durable way: that test now *asks*
+`coverage_line()` for the string instead of re-typing it, so the next reword
+cannot break it.
+
+`run_00026` `delivery-probe` (task_0007) — `docs/evidence/DELIVERY_PROBE_2026-10-24.md`.
+The finding that reframed the question: the board **did** reach Telegram at
+12:17:04Z, confirmed through `recordDelivery` being reachable only from
+`sendWithRetry === true` (`telegramDocument.ts:224-243`), not inferred from a log
+line. Committed.
+
+`run_00027` `ci-hardening` (task_0008) — `ci.yml` now installs `pytest-timeout`
+non-fatally (:113-114), runs the suite under `--timeout=180 --timeout-method=thread`
+(:158-159) with a `faulthandler_timeout=180 / exit_on_timeout` fallback (:164).
+That is what bounds the historically-unfinishable `pytest tools/` step; the
+queued run `40102084808` is the first one to exercise it.
+
+`run_00029` `shots-upper-rungs` (task_0010) — 217 -> 221, `shots_*` = 28, contract
+regenerated only through `UPDATE_CONTRACT=1`. It correctly stopped at its
+ownership boundary with the exact five failing assertions named; the lead applied
+all five, and item 3 of the task (add `CATALOGUE_COMPLEMENT` entries for the new
+rungs) was **not** done because its premise was stale — there are zero `shots_*`
+pairings to add, and the pricer refuses the family at :6309-6322.
+
+`run_00028` `runtime-sot` (task_0009) — **died on `Unauthorized` (Cline auth), so
+that run contributed nothing.** The substance was already in the tree, and it is
+re-proved here rather than assumed: `slateSettlementBridge.ts:143` resolves
+`sot_*` to `SOT_FAMILY`, and `test/slateSettlementBridge.test.ts` prints
+`[SOT] 22 contract types` and passes (measured in this session: 1 file passed,
+exit 0). The
+test pins all 22 types, the `deterministicTopPick.family` of a `sot_over_7_5`
+record (:232) and the skip accounting for a family with no settled legs (:244).
+Nothing from task_0009 is outstanding except that no agent session can be cited
+for it.
