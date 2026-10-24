@@ -27,6 +27,27 @@ export interface BriefingResult {
 
 const TEMPERATURES = [0.4, 0.8, 1.2] as const;
 
+/** Google rejects a bad key with HTTP 400 `API_KEY_INVALID` (the SDK surfaces it
+ *  as "API key not valid. Please pass a valid API key."). That is a
+ *  configuration fault, not a transient one, so paying it once per fixture is
+ *  pure waste: on 2026-10-24 an invalid key burned roughly five hours of a slate
+ *  in `400 API_KEY_INVALID` retries (one attempt per fixture × three
+ *  temperatures) before anyone read the stderr line. Pure, no I/O — exported for
+ *  its test. */
+export function isApiKeyInvalidMessage(msg: string): boolean {
+  return /API_KEY_INVALID|API key not valid|invalid[ _-]?api[ _-]?key/i.test(msg);
+}
+
+/** Latched the first time a key is *proven* bad; every later briefing call in
+ *  this process then skips the Gemini tier instead of re-paying the same 400s.
+ *  Process-global by design — the key does not change mid-run. */
+let geminiKeyInvalid = false;
+
+/** Test seam for the process-global latch above. */
+export function resetGeminiKeyLatch(): void {
+  geminiKeyInvalid = false;
+}
+
 function majority(picks: string[]): string | null {
   const counts: Record<string, number> = {};
   for (const p of picks) counts[p] = (counts[p] ?? 0) + 1;
@@ -77,6 +98,12 @@ async function geminiEnsembleBriefing(
   ctx: LLMCallContext,
   flags: string[]
 ): Promise<string> {
+  if (geminiKeyInvalid) {
+    throw new Error("Gemini briefing ensemble: skipped (API key already rejected this run)");
+  }
+  if (!ctx.config.geminiApiKey) {
+    throw new Error("Gemini briefing ensemble: no API key configured");
+  }
   const ai = new GoogleGenAI({ apiKey: ctx.config.geminiApiKey });
   const results = await Promise.allSettled(
     TEMPERATURES.map((temp) =>
@@ -94,9 +121,10 @@ async function geminiEnsembleBriefing(
 
   results.forEach((r, i) => {
     if (r.status === "rejected") {
-      _fail(
-        `temperature ensemble T=${TEMPERATURES[i]}: ${_sanitizeForLog(r.reason instanceof Error ? r.reason.message : String(r.reason))}`
-      );
+      const msg = r.reason instanceof Error ? r.reason.message : String(r.reason);
+      // Prove the key bad once, then stop paying for it on every later fixture.
+      if (isApiKeyInvalidMessage(msg)) geminiKeyInvalid = true;
+      _fail(`temperature ensemble T=${TEMPERATURES[i]}: ${_sanitizeForLog(msg)}`);
     }
   });
 
