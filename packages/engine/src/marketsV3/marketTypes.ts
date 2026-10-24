@@ -193,6 +193,18 @@ export const MARKET_TYPES = [
   // catalogue 4.5-13.5). Same owner rule ② as corners: over legs
   // only enter the DELIVERY pool; the under types exist for the de-vig pair,
   // never as candidates.
+  //
+  // [2026-10-23 SOT / shots separation] THIS BLOCK IS THE NAMING DEFECT, kept
+  // not deleted. It carries the shots-on-target line set under a prefix that
+  // reads as total shots, which is why SportyBet ids 900393 (shots on target)
+  // and 900394 (shots) were one word. The SoT ladder is now `sot_*` (below);
+  // these members stay because `oracleBetMarketEngine.ts`'s
+  // `SHOTS_LINE_TO_TYPE` still emits them (that file is outside this change),
+  // and because removing a union member is a build break in every exhaustive
+  // `Record<MarketType, …>`. They are no longer produced by the Python mapping
+  // layer (`tools/oracle_engine/market_map.py`); the follow-up that retires
+  // them is the same edit that renames `SHOTS_LINE_TO_TYPE`'s targets to
+  // `sot_*`.
   "shots_over_4_5",
   "shots_over_5_5",
   "shots_over_6_5",
@@ -213,6 +225,75 @@ export const MARKET_TYPES = [
   "shots_under_11_5",
   "shots_under_12_5",
   "shots_under_13_5",
+  // [2026-10-23 SOT / shots separation] `sot_*` is SHOTS ON TARGET — SportyBet
+  // id 900393 "Shots on Target Over/Under". The lines below are what that id
+  // actually prices, read off the pinned 2026-10-23 archive
+  // (`.tmp/fixtures/archive/sportybet_2026-10-23.json.gz`, sha256-pinned, 347
+  // events, 144 market instances / 288 outcome instances), NOT a remembered
+  // ladder. Outcome instances per line: 3.5:2 4.5:7 5.5:12 6.5:12 7.5:20
+  // 8.5:22 9.5:20 10.5:16 11.5:16 12.5:12 13.5:5.
+  //
+  // Why this prefix and not a new invention: the rest of the Python engine
+  // already names the shots-on-target count `sot`
+  // (`directive_select._COUNT_FAMILY["sot_ou"]`, `count_slip._OU_STATS`), and
+  // `count_contract_type("sot_ou_o95")` already derives `sot_over_9_5` — a
+  // string that resolved to no contract type until this block existed.
+  "sot_over_3_5",
+  "sot_over_4_5",
+  "sot_over_5_5",
+  "sot_over_6_5",
+  "sot_over_7_5",
+  "sot_over_8_5",
+  "sot_over_9_5",
+  "sot_over_10_5",
+  "sot_over_11_5",
+  "sot_over_12_5",
+  "sot_over_13_5",
+  "sot_under_3_5",
+  "sot_under_4_5",
+  "sot_under_5_5",
+  "sot_under_6_5",
+  "sot_under_7_5",
+  "sot_under_8_5",
+  "sot_under_9_5",
+  "sot_under_10_5",
+  "sot_under_11_5",
+  "sot_under_12_5",
+  "sot_under_13_5",
+  // [2026-10-23 SOT / shots separation] `shots_*` at the lines id 900394
+  // "Shots Over/Under" actually prices: a DIFFERENT quantity (total shots, not
+  // shots on target), on a DIFFERENT ladder. Measured on the same pinned
+  // archive: 148 market instances / 296 outcome instances, lines 19.5-32.5,
+  // instances per line 19.5:1 20.5:2 21.5:5 22.5:9 23.5:11 24.5:14 25.5:17
+  // 26.5:18 27.5:20 28.5:16 29.5:13 30.5:11 31.5:8 32.5:3.
+  //
+  // The contract stops at 30.5 (the plan's stated ceiling). 31.5 and 32.5 are
+  // priced by the feed but are stated refusals in `market_map`, not silently
+  // widened vocabulary — same rule the card ladder follows for `2+`/`8+`.
+  "shots_over_19_5",
+  "shots_over_20_5",
+  "shots_over_21_5",
+  "shots_over_22_5",
+  "shots_over_23_5",
+  "shots_over_24_5",
+  "shots_over_25_5",
+  "shots_over_26_5",
+  "shots_over_27_5",
+  "shots_over_28_5",
+  "shots_over_29_5",
+  "shots_over_30_5",
+  "shots_under_19_5",
+  "shots_under_20_5",
+  "shots_under_21_5",
+  "shots_under_22_5",
+  "shots_under_23_5",
+  "shots_under_24_5",
+  "shots_under_25_5",
+  "shots_under_26_5",
+  "shots_under_27_5",
+  "shots_under_28_5",
+  "shots_under_29_5",
+  "shots_under_30_5",
   // [2026-10-07 — WS3 §3c cards contract] Match-total card lines (SportyBet
   // id 800063 "Match Cards", outcome descs `3+` … `9+`, i.e. "N or more cards",
   // which on an integer count is the half line N-0.5 — `4+` IS Over 3.5). The
@@ -1555,6 +1636,338 @@ export const MARKET_TYPE_CLASS: Record<MarketType, MarketTypeClass> = {
   },
   shots_under_13_5: {
     label: "Shots on Target Under 13.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  // [2026-10-23 SOT / shots separation] Shots on target, at the lines id 900393
+  // prices. `bucket: "physical"` matches the rest of the count ladders (they are
+  // priced by the corners/shots engines, never off the goals grid), and the
+  // `underLeg` flags follow `isUnderDesc(label)` exactly as the contract test
+  // requires — Under never ships, but the pair is what the de-vig needs.
+  sot_over_3_5: {
+    label: "Shots on Target Over 3.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_4_5: {
+    label: "Shots on Target Over 4.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_5_5: {
+    label: "Shots on Target Over 5.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_6_5: {
+    label: "Shots on Target Over 6.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_7_5: {
+    label: "Shots on Target Over 7.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_8_5: {
+    label: "Shots on Target Over 8.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_9_5: {
+    label: "Shots on Target Over 9.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_10_5: {
+    label: "Shots on Target Over 10.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_11_5: {
+    label: "Shots on Target Over 11.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_12_5: {
+    label: "Shots on Target Over 12.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_over_13_5: {
+    label: "Shots on Target Over 13.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sot_under_3_5: {
+    label: "Shots on Target Under 3.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_4_5: {
+    label: "Shots on Target Under 4.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_5_5: {
+    label: "Shots on Target Under 5.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_6_5: {
+    label: "Shots on Target Under 6.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_7_5: {
+    label: "Shots on Target Under 7.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_8_5: {
+    label: "Shots on Target Under 8.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_9_5: {
+    label: "Shots on Target Under 9.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_10_5: {
+    label: "Shots on Target Under 10.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_11_5: {
+    label: "Shots on Target Under 11.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_12_5: {
+    label: "Shots on Target Under 12.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  sot_under_13_5: {
+    label: "Shots on Target Under 13.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  // [2026-10-23 SOT / shots separation] TOTAL SHOTS — the quantity id 900394
+  // prices. The label says "Shots", never "Shots on Target": a label is what a
+  // reader is shown, and naming a total-shots leg after the on-target count is
+  // the confusion this block exists to end. Same bucket/under rules as the rest
+  // of the count ladders.
+  shots_over_19_5: {
+    label: "Shots Over 19.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_20_5: {
+    label: "Shots Over 20.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_21_5: {
+    label: "Shots Over 21.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_22_5: {
+    label: "Shots Over 22.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_23_5: {
+    label: "Shots Over 23.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_24_5: {
+    label: "Shots Over 24.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_25_5: {
+    label: "Shots Over 25.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_26_5: {
+    label: "Shots Over 26.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_27_5: {
+    label: "Shots Over 27.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_28_5: {
+    label: "Shots Over 28.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_29_5: {
+    label: "Shots Over 29.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_over_30_5: {
+    label: "Shots Over 30.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  shots_under_19_5: {
+    label: "Shots Under 19.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_20_5: {
+    label: "Shots Under 20.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_21_5: {
+    label: "Shots Under 21.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_22_5: {
+    label: "Shots Under 22.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_23_5: {
+    label: "Shots Under 23.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_24_5: {
+    label: "Shots Under 24.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_25_5: {
+    label: "Shots Under 25.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_26_5: {
+    label: "Shots Under 26.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_27_5: {
+    label: "Shots Under 27.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_28_5: {
+    label: "Shots Under 28.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_29_5: {
+    label: "Shots Under 29.5",
+    side: "neutral",
+    bucket: "physical",
+    varianceBand: "med",
+    underLeg: true,
+  },
+  shots_under_30_5: {
+    label: "Shots Under 30.5",
     side: "neutral",
     bucket: "physical",
     varianceBand: "med",

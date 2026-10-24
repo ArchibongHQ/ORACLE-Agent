@@ -903,8 +903,15 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
             print("shrink: " + "; ".join(f"{k}=(w={v['w_used']:.3f}, {v['source']}, n={v['n']})"
                                          for k, v in method_res["shrink"].items()), file=stdout)
     print(census_line(census), file=stdout)
+    # [2026-10-24 plan §1b item 7] The market coverage line, composed from the
+    # SCRAPE census -- see market_coverage's docstring for why the candidate
+    # census cannot produce it (its uncomputableTotal reads 0 on a slate whose
+    # real refusal count was 4,743).
+    cov_line, cov_block = market_coverage(date)
+    print(cov_line, file=stdout)
     print(f"wrote {path}", file=stdout)
-    return {"slate": slate, "path": path, "exit": 0, "census": census}
+    return {"slate": slate, "path": path, "exit": 0, "census": census,
+            "coverage": cov_block}
 
 
 def _stamp_odds_open(method_res: dict, store: Path, mpath: Optional[Path] = None) -> int:
@@ -996,6 +1003,61 @@ def _stamp_cards(slate: dict, kept: list[dict], vetoes: list[dict]) -> None:
     for card in slate.get("fixtureReports") or []:
         if card.get("key") in by_event:
             card["analystVerdict"] = by_event[card["key"]]
+
+
+# ── market coverage line (plan §1b item 7) ───────────────────────────────────
+def market_coverage(date: str, *,
+                    tmp_dir: Optional[Path] = None) -> tuple[str, Optional[dict]]:
+    """The board's coverage line for ``date``, or an explicit "unavailable".
+
+    WHY THE SCRAPE CENSUS AND NOT THE CANDIDATE CENSUS: the candidate census's
+    ``uncomputableTotal`` reads 0 on the 2026-10-23 slate, because it counts only
+    the legs that reached a directive before being refused. The 4,743 refused
+    legs, the 224,617 unnamed outcomes and the 55 dead types are all visible only
+    in the scrape walk (``tools/build_market_census.py``), so that is the artefact
+    this line reads. Composing it from candidates would print a flattering zero.
+
+    Never raises. A live delivery must not die because a report artefact is
+    missing or half-written, so every failure path returns a line that says what
+    was missing and why -- a silently absent coverage line is the defect this
+    function exists to end.
+    """
+    try:
+        from tools.build_market_census import coverage_line
+    except Exception as exc:                      # noqa: BLE001 - report, never die
+        return (f"coverage: census unavailable (import {type(exc).__name__})", None)
+    base = Path(tmp_dir) if tmp_dir is not None else Path(".tmp")
+    try:
+        files = sorted(base.glob(f"market_census_{date}*.json"),
+                       key=lambda p: p.stat().st_mtime)
+    except OSError as exc:                        # noqa: BLE001
+        return (f"coverage: census unavailable ({base.as_posix()}: "
+                f"{type(exc).__name__})", None)
+    if not files:
+        return (f"coverage: census unavailable (no market_census_{date}*.json "
+                f"in {base.as_posix()})", None)
+    path = files[-1]                              # newest walk of that slate
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        line = coverage_line(doc)
+    except Exception as exc:                      # noqa: BLE001
+        return (f"coverage: census unavailable ({path.name}: "
+                f"{type(exc).__name__})", None)
+    gates = doc.get("gates") or {}
+    totals = doc.get("totals") or {}
+    block = {
+        "line": line,
+        "date": doc.get("date"),
+        "named": totals.get("named"),
+        "outcomes": totals.get("outcomes"),
+        "modelled": len(gates.get("modelled") or []),
+        "gradeable": len(gates.get("gradeable") or []),
+        "shippable": len(gates.get("shippable") or []),
+        "dead": len(gates.get("dead") or []),
+        "aliasCollisions": len((gates.get("violations") or {}).get("aliasCollisions") or []),
+        "sourceFile": path.as_posix(),
+    }
+    return line, block
 
 
 def census_line(c: dict) -> str:

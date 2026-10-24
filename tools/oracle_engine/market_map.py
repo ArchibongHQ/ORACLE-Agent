@@ -264,7 +264,20 @@ _GOALS_LINES = (0.5, 1.0, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 4.0, 
 _HALF_LINES = (0.5, 1.5, 2.5)
 _TEAM_LINES = (0.5, 1.5)
 _CORNER_LINES = _sorted_lines(7.5, 11.5)
-_SHOT_LINES = _sorted_lines(4.5, 13.5)
+#: [2026-10-24 SOT / shots separation] Two ids, two words. Id 900393 is "Shots on
+#: Target Over/Under" and prices 3.5..13.5 (11 lines: 144 market instances / 288
+#: outcomes on the pinned 2026-10-23 archive). Id 900394 is the genuinely different
+#: "Shots" market and prices 19.5..32.5 (148 instances / 296 outcomes); the
+#: contract carries 19.5..30.5, so 31.5 and 32.5 come back as stated refusals
+#: rather than widening the contract to fit whatever the feed happened to quote --
+#: the same discipline as the card ``2+``/``8+``/``9+`` refusals below.
+#:
+#: Before this split both ids were the single word ``shots_*``, which is what the
+#: coverage audit counted as four alias collisions. ``sot_*`` is not an invention:
+#: the rest of the engine already names the shots-on-target count ``sot``
+#: (``directive_select``'s ``sot_ou`` count family, ``count_slip``'s ``sot_avg``).
+_SOT_LINES = _sorted_lines(3.5, 13.5)
+_SHOTS_LINES = _sorted_lines(19.5, 30.5)
 #: [2026-10-07 WS3 §3c] Match-card lines. Read off the live catalogue
 #: (`archive/pre-agent-oracle-2026-09/scripts/oracle_catalog_20260927.txt`,
 #: id 800063 "Match Cards", descs `4+ 5+ 6+ 7+ 8+ 9+`) and cross-checked against
@@ -386,8 +399,11 @@ def map_market(market_id: str, specifier: str | None, outcome_desc: str, *,
     if mid == "166":
         return _totals(mid, specifier, d, lines=_CORNER_LINES,
                        fmt=lambda s, ln: f"corners_{s}_{int(ln)}_5")
-    if mid == "900393":                                    # Shots on Target O/U (NOT 900394 'Shots')
-        return _totals(mid, specifier, d, lines=_SHOT_LINES,
+    if mid == "900393":                                    # Shots on TARGET O/U (NOT 900394 'Shots')
+        return _totals(mid, specifier, d, lines=_SOT_LINES,
+                       fmt=lambda s, ln: f"sot_{s}_{int(ln)}_5")
+    if mid == "900394":                                    # Shots O/U -- the real shots count
+        return _totals(mid, specifier, d, lines=_SHOTS_LINES,
                        fmt=lambda s, ln: f"shots_{s}_{int(ln)}_5")
     if mid == _CARD_MATCH_TOTAL_ID or mid in _CARD_UNSUPPORTED:
         return _cards(mid, d)

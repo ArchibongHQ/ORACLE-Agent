@@ -206,6 +206,10 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
         "test fixture, never stamped as a tally block",
       ],
       [
+        "tools/oracle_engine/test_under_census.py::FAMILIES",
+        "test fixture: the six census family keys the Under split must always carry (plan 2.1), asserted by that suite itself - not a tally block and not candidate evidence",
+      ],
+      [
         "tools/oracle_engine/directive_select.py::GROUPS",
         "derived display mapping over method_params evidence_groups (see above)",
       ],

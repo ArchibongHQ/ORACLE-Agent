@@ -85,8 +85,11 @@ const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 // deliberately does not price them, so they must report null rather than a guess.
 // [2026-10-13.1] `gb_home_3` / `gb_away_3` (team Goal Bounds "3+" alts) are likewise
 // Python-priced alts with no TS grid branch.
+// [2026-10-24 SOT / shots separation] `sot_` (shots on target, SportyBet id
+// 900393) joins corners/shots/cards: a physical count the goals grid cannot
+// price, so it must report null rather than a goals-based guess.
 const OFF_GRID =
-  /^((corners|shots|cards)_|gb_match_|gb_(home|away)_3$|sh_draw$|team_(home|away)_over(25|35)$)/;
+  /^((corners|shots|sot|cards)_|gb_match_|gb_(home|away)_3$|sh_draw$|team_(home|away)_over(25|35)$)/;
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────
@@ -550,11 +553,13 @@ describe("invariant: [B3] Gate-5 family classification", () => {
     }
   });
 
-  it("corners/shots/cards are PHYSICAL — never subjected to a goals-grid check", () => {
-    for (const mt of MARKET_KEYS.filter((m) => /^(corners|shots|cards)_/.test(m))) {
+  it("corners/shots/sot/cards are PHYSICAL — never subjected to a goals-grid check", () => {
+    for (const mt of MARKET_KEYS.filter((m) => /^(corners|shots|sot|cards)_/.test(m))) {
       expect(gate5FamilyOf(mt), `${mt} must be physical`).toBe("physical");
     }
-    expect(MARKET_KEYS.filter((m) => /^(corners|shots|cards)_/.test(m)).length).toBeGreaterThan(10);
+    expect(MARKET_KEYS.filter((m) => /^(corners|shots|sot|cards)_/.test(m)).length).toBeGreaterThan(
+      10
+    );
   });
 
   it("1X2-derivable markets are SIDE", () => {

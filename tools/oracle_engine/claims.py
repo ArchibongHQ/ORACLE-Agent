@@ -107,7 +107,7 @@ UNCOMPUTABLE_REASONS = (
     "sh_double_chance",     # sh_dc_1x / sh_dc_12 / sh_dc_x2
     "both_halves",          # bh_under15_yes / bh_under15_no
     "goal_bounds",          # gb_home_* / gb_away_*
-    "shots_on_target",      # shots_over_* / shots_under_*
+    "shots_on_target",      # shots_over_* / shots_under_* / sot_over_* / sot_under_*
     "dc_and_total",         # dc1x_and_over25 / dc12_and_over25 / dcx2_and_over25
     "to_qualify",           # home_to_qualify / away_to_qualify
     "unknown_market_type",  # anything not in the table
@@ -270,7 +270,14 @@ def _refusal_reason(mt: str) -> str | None:
         return "both_halves"
     if mt.startswith("gb_"):
         return "goal_bounds"
-    if mt.startswith("shots_"):
+    if mt.startswith("shots_") or mt.startswith("sot_"):
+        # Two words, one refusal. ``shots_*`` is the true Shots ladder (SportyBet
+        # 900394) and ``sot_*`` is Shots on Target (900393) -- separate market
+        # words since 2026-10-24, but neither has a claim in this table yet, so
+        # both must be refused rather than one silently borrowing the other's
+        # meaning. Gismo does expose ``shotsontarget``, so this is a missing
+        # claim, not a missing stat: writing the ``sot_*`` claim is what moves
+        # them from named-but-unmodelled to modelled.
         return "shots_on_target"
     if mt.endswith("_and_over25"):
         return "dc_and_total"

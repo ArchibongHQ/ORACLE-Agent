@@ -113,6 +113,15 @@ jobs:
       - name: pytest tools/
         run: python -m pytest tools/ -q
 
+      # The four gate sets are generated contract data now
+      # (contract/market_gates.json), folded from the committed census sample --
+      # never from the gitignored .tmp/ scrape -- so a clean checkout can prove
+      # them. Without this step a PR that quietly changes what can ship (a
+      # claims.py edit, a grown market_types.json, a re-sliced sample) would leave
+      # the artefact stale and still green.
+      - name: Market gates drift gate (contract/market_gates.json)
+        run: python tools/build_market_census.py --check-gates contract/market_gates.json
+
       # Docs-render gate: the full Markdown corpus must render with zero
       # failures, and a render followed by --check must report fresh. Note
       # --check cannot gate staleness against committed files — rendered

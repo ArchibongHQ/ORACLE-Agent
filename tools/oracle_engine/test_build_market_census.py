@@ -122,21 +122,28 @@ def test_every_unnamed_row_has_a_refusal(tmp_path):
 
 
 def test_named_but_unmodelled_row_is_visible(tmp_path):
-    """The SOT shape: the vocabulary has a word, the claim table refuses it."""
+    """The SOT shape: the vocabulary has a word, the claim table refuses it.
+
+    [2026-10-24 SOT/shots separation] This test used to pin id 900393 to
+    ``shots_over_7_5`` — the alias the split removed. The *shape* it tests is
+    unchanged (a type the vocabulary carries and no claim prices), so only the
+    pinned word moves. 900394 ("Shots") is the one that stays ``shots_*``.
+    """
     doc = census.build_census(
         write_sidecar(tmp_path, [event([
             market("900393", "Shots on Target Over/Under", ["Over 7.5"],
                    group="Match", specifier="total=7.5")])]), DATE)
 
     row = doc["markets"][0]
-    assert row["type"] == "shots_over_7_5"
+    assert row["type"] == "sot_over_7_5"
     assert row["status"] == "named"                       # vocabulary gate only
     assert row["quantity"] == "sot"                       # from the refusal reason
     assert row["scope"] is None                           # no claim -> no scope
     assert row["gates"]["modelled"] is False
     assert row["gates"]["shippable"] is False
-    assert "shots_over_7_5" in doc["gates"]["named"]
-    assert "shots_over_7_5" not in doc["gates"]["modelled"]
+    assert "sot_over_7_5" in doc["gates"]["named"]
+    assert "sot_over_7_5" not in doc["gates"]["modelled"]
+    assert "shots_over_7_5" in doc["gates"]["dead"]        # superseded, never reachable
 
 
 def test_refusal_codes_are_reachable():

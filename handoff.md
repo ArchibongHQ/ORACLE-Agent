@@ -1,3 +1,67 @@
+# SESSION — 2026-10-24 (closeout plan, lead-run): FIVE ITEMS IMPLEMENTED — TWO OF THE SIX STILL OPEN
+
+The plan of record is `docs/plans/FINAL_CLOSEOUT_PLAN_2026_10_24.md`. Nothing here is committed
+yet; `git status` reads **12 modified / 10 untracked** (`git diff --numstat` totals +1,078 / −48,
+of which `contract/market_types.json` +369 and `marketTypes.ts` +413 are generator output, never
+hand-edited).
+
+| Item | State | Evidence (measured, not asserted) |
+|---|---|---|
+| gate sets / dead / violations | **landed** | `contract/market_gates.json` folded from the committed census sample by `tools/build_market_census.py --emit-gates`, guarded by `--check-gates` in CI and by `test_market_gates_contract.py` |
+| SOT / shots alias killed | **landed** | id 900393 → `sot_*` (3.5–13.5, **144 instances / 288 outcomes**), id 900394 → `shots_*` (19.5–30.5, **148 / 296**); lines measured off the pinned 10-23 archive, not remembered. 31.5/32.5 exist in the feed but not the contract → stated `no_contract_type` refusals, not a widened contract. `test_sot_shots_separation.py` (9 pins) |
+| dead types | **landed** | `dead_type_dispositions.json`: **75** dead (20 superseded · 30 feed_absent · 12 id_unmapped · 13 line_excluded), **19 recoverable** by mapping/widening only. `DEAD_TYPES_2026-10-24.md` |
+| coverage line | **landed** | `run.py::market_coverage()` prints it on every run and returns it in the result dict, reading the **scrape** census (the candidate census reports `uncomputableTotal = 0` against a slate with 4,743 real refusals). Every failure path prints `census unavailable (<reason>)`, never a flattering zero. `test_coverage_line.py` (5) |
+| ladder anchor | **landed, model-blocked in practice** | `ladder_levels()` lifts the deepest-rung refusal only when a two-way complement in the same book anchors the absolute scale; round trip recovers a known distribution to 1e-9; `marginSource` separates `ladder-anchored` from `ladder-cumulative`. `test_ladder_anchor.py` (11) + the existing 15. **Q8-A unchanged**: 800054/800063/800064/800065 are one-sided `N+` books, so **zero** real rungs anchor and card settlement stays blocked |
+| Under audit (t6) | **not started** | the 2.1 counters are live and additive; the `.tmp/under_audit_<date>.json` artefact the plan specifies is not built |
+
+**Post-fix census on the pinned archive** (`market_census_2026-10-23_postfix.json`): named
+**20,390 / 244,729 (8.3 %)** — +278, being 296 new `shots_*` outcomes less 22 refused at 31.5/32.5
+plus 4 at SOT 3.5; named types 136 → 162; **shippable still 92**, i.e. the vocabulary grew and the
+deliverable set did not; dead 55 → 75. The four `aliasCollisions` are unchanged and are
+handicap-vs-result, not shots: the SOT defect was a misnaming, never one of the four.
+
+**The one thing the contract growth broke, and it was caught by an existing invariant.**
+`packages/engine/test/engineInvariants.test.ts` failed twice on the 22 new `sot_*` types —
+"unpriceable but not an off-grid family" and an UNCHECKED set of 50 where the allowlist documented
+28. Both are the same hole: `gate5FamilyOf()` and the test's `OFF_GRID` regex knew
+`corners|shots|cards` and not `sot`. Fixed at the classifier
+(`/^(corners|shots|sot|cards)_/ → "physical"`), which is behaviour-neutral — `physical` and `other`
+both mean "no goals-grid check" — and the guard was tightened rather than widened: the assertion
+now covers `sot_` too, so the next prefix cannot slip through the same gap.
+
+**Verification this session:** `@oracle/engine` → **102 files / 2,072 tests passed** (117 s,
+standalone, and again inside turbo). Full `pnpm turbo run typecheck test build` → **19 successful /
+30 total, 10 cached, 12 m 19 s**, with one failing package: `@oracle/runtime#test`, **3 failed |
+1,590 passed (1,593)**. All three are explained and none is a regression of this diff:
+`phaseDDiagnostic.test.ts` hit `Test timed out in 120000ms` (a live-card diagnostic, idle-machine
+re-run green); `engineWiring.test.ts` saw `engine python failed (exit 4 (crash))` whose traceback is
+`tools/ste_lint/cli.py:76` printing to **cp1252** — the CI job sets `PYTHONUTF8=1`/`PYTHONIOENCODING`
+and this shell did not, so the harness crashed on the glyph, not the engine; `tallyVocabularyParity`
+was a **real catch** — the new `test_under_census.py::FAMILIES` matched the tally-vocabulary shape
+and was neither pinned nor allowlisted, so it is now allowlisted with its reason (a test fixture
+asserting the six census keys, exactly like the existing `test_market_rollout.py::COUNT_FAMILIES`
+entry). Re-running those three files with `PYTHONUTF8=1` → **3 files passed**. Python: **538 passed**
+across the fifteen suites covering this diff (31 s); the **full `python -m pytest tools/ -q` never
+concluded** — it freezes at 20 % with a live child `python` process for over 30 minutes, which is
+`tools/test_golden_acceptance.py` driving the real engine over the golden sidecar: slow, not hung,
+but 60 minutes is all CI gives that job, so it wants measuring before the next push.
+
+**Manifest:** guarded `market_map` → `804ca72a62ac990f`, `run` → `9005e7d8cd070f07`; unguarded
+inline digests recomputed by hand and **confirmed exact** — `claims.py` `18c3cb1f157f691d`,
+`market_ladder.py` `1f6be87f8af3e4cb` (the lock only covers
+`test_manifest.py::NAMES`, so these two are a manual check, not a guarded one).
+
+**Still open, in the order I would do them:** (1) t6 Under-audit artefact; (2) ids
+**900300/900301** — Home/Away Team Total Corners, 340 + 330 outcomes, **no mapping branch at all**,
+the biggest recoverable coverage found, plus `_TEAM_LINES=(0.5,1.5)` refusing 1,048 team-total
+outcomes at 2.5–5.5 and corners 6.5/12.5 (22); (3) Phase 0.3 live proof — the heartbeat mtime moved
+after the restart but still carries no `picksItems`/`picksSha` and the worker log has no `preamble`
+line, because the chain is cron-driven; (4) E7 still unreconciled at 5,508/13,496 quoted vs
+5,394/13,082 measured; (5) CI run `40064459386` unconfirmed and `/gstack-review` not run; (6) Cline
+delegation is dead — `team_run_task`, `team_await_runs` and `spawn_agent` all return Unauthorized,
+so re-authenticate before delegating anything.
+
+
 # SESSION — 2026-10-24: PHASE 0 OBSERVABILITY — IMPLEMENTED, GREEN, UNCOMMITTED
 
 Nothing in this block is committed. `git diff --numstat` reads **+291 / −48 across 7 tracked

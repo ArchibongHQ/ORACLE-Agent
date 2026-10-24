@@ -5361,7 +5361,11 @@ export function gate5FamilyOf(mt: string): Gate5Family {
   // total is a physical count priced by the cards engine, never by the goals
   // grid — so gate5 refuses the grid comparison instead of running a totals
   // stale-quote detector against a number that does not describe this market.
-  if (/^(corners|shots|cards)_/.test(mt)) return "physical";
+  // [2026-10-24 SOT / shots separation] `sot_` joins them for the same reason:
+  // shots on target is a physical count. It must NOT fall through to the
+  // `shots_` arm either — those are two different counts now that id 900393
+  // (shots on target) and id 900394 (shots) no longer share one word.
+  if (/^(corners|shots|sot|cards)_/.test(mt)) return "physical";
   if (GATE5_COMBO_TOTALS.has(mt)) return "totals";
   if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_|(home|away)_either_half$)/.test(mt)) return "side";
   // Byte-identical to the pre-fix prefix chain, so nothing that used to be
