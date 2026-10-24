@@ -2482,10 +2482,25 @@ def _badge(text) -> str:
 _NOT_ANALYSED = ("BETTING_CLOSED", "INSUFFICIENT_DATA", "DATA_ENTITY_MISMATCH")
 
 
+def _delivered_slips(m: dict) -> list:
+    """The kinds the page actually draws — those carrying at least one leg.
+
+    [2026-10-24 close-out] The title counted the CATALOGUE (`slip_order`), so the
+    10-24 card claimed "12 slips" while the page rendered 9: MORNING_KO and
+    SPECIALS had no qualifying legs and XG_BACKED is information-only. A count
+    that disagrees with its own page is not a summary, it is a defect — and it is
+    the same class of error as reporting `booked_slips` from the plan instead of
+    from the booking. The empty kinds are named, with a reason, in
+    `booking_<date>.json` (`omissions`); this count agrees with what is drawn."""
+    slips = m.get("slips") if isinstance(m.get("slips"), dict) else {}
+    return [k for k in (m.get("slip_order") or []) if slips.get(k)]
+
+
 def _page_title(m: dict) -> str:
     """The page title. A seven-slip board is named by its date, picks and slips; older boards keep their title."""
     if m.get("seven"):
-        return f"ORACLE picks {m['date']} · {len(m['picks'])} picks · {len(m['slip_order'])} slips"
+        draws = len(_delivered_slips(m))
+        return f"ORACLE picks {m['date']} · {len(m['picks'])} picks · {draws} slips"
     return f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']})"
 
 

@@ -924,11 +924,30 @@ def test_h11_the_leftovers_are_gone(board):
     assert ":root[data-theme=dark]" not in html and "prefers-color-scheme:dark" in html
     assert "NO_MARKET_PASSES" not in text and "INSUFFICIENT_DATA" not in text
     # [2026-10-21] twelve kinds, not eleven — XG_BACKED joined SEVEN. The pin is
-    # derived from SEVEN so the next kind cannot leave a stale literal behind.
-    assert f"ORACLE picks {DATE} · {len(board['model']['picks'])} picks · {len(SEVEN)} slips" in text
-    assert re.search(rf"<title>ORACLE picks [^<]*{len(SEVEN)} slips</title>", html)
+    # derived from the drawn count so the next kind cannot leave a stale literal
+    # behind. [2026-10-24 close-out] It used to be derived from `len(SEVEN)` — the
+    # catalogue — and this fixture fills only 6 of the 12 kinds, so the assertion
+    # pinned a headline ("12 slips") against a page that draws 6. A count must
+    # agree with the page it heads; `test_h11b` pins the same law directly.
+    drawn = sum(1 for k in board["model"]["slip_order"] if board["model"]["slips"].get(k))
+    assert f"ORACLE picks {DATE} · {len(board['model']['picks'])} picks · {drawn} slips" in text
+    assert re.search(rf"<title>ORACLE picks [^<]*{drawn} slips</title>", html)
     assert "/39)" not in re.search(r"<title>.*?</title>", html).group(0)
     assert "No market met all rules" in text           # the plain sentence replaces the code
+
+
+def test_h11b_the_title_counts_the_slips_the_page_draws(board):
+    """[2026-10-24 close-out] The 10-24 card said "12 slips" and drew 9.
+
+    `slip_order` is the catalogue of kinds the method defines; a kind with no
+    qualifying legs draws no section (it is named, with a reason, in the booking
+    omissions). Counting the catalogue made the headline disagree with its own
+    page. Pin the drawn count, and prove the pin bites by emptying one kind."""
+    m = board["model"]
+    drawn = sum(1 for k in m["slip_order"] if m["slips"].get(k))
+    assert f"· {len(m['picks'])} picks · {drawn} slips" in rd._page_title(m)
+    emptied = {**m, "slips": {**m["slips"], m["slip_order"][0]: []}}
+    assert f"· {drawn - 1} slips" in rd._page_title(emptied)
 
 
 def test_h13_the_booked_total_is_named_and_the_plan_total_shows_when_it_differs(board):
