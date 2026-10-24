@@ -7556,3 +7556,127 @@ substantially closed for AH (3 rungs priced against their money line today), the
 count/corner families still have no second pricer and stay `METHOD_UNMODELLED`;
 contract vocabulary (191 named vs ~6,300 priced); scrape gap (116 of ~120).
 
+
+## 2026-10-24 (evening) — Q11=A close-out: SOT/shots split final at 221, and the coverage line stops lying
+
+**What this wave is.** The 2026-10-24 SOT/shots split landed in Python first. This
+wave finished it in TypeScript, finished the ladder, and repaired the three pins
+that the split invalidated — then proved the whole thing on one clean tree.
+
+### A. The vocabulary is final at 221 types (was 237, then 217 mid-change)
+
+| Fact | Value | How measured |
+|---|---|---|
+| `contract/market_types.json` `count` | **221** (= `marketTypes` array, 221 unique) | file |
+| `sot_*` | **22** (11 lines, 3.5–13.5) | `MARKET_TYPES` |
+| `shots_*` | **28** (14 lines, 19.5–32.5) | `MARKET_TYPES` |
+| dead of 221 | **200** | `--check-gates` exit 0 |
+| gate artefact | 21 named / 18 modelled / 21 gradeable / 18 shippable | `--check-gates` exit 0 |
+
+237 → 221 is not a regression: review **D3** retired the 20 pre-split `shots_*`
+4.5–13.5 names (the on-target ladder wearing the shots word) and **task_0010**
+added the four rungs the book really quotes, `shots_{over,under}_{31_5,32_5}`
+(11 markets / 22 outcome instances per slate that were going unshippable with no
+line naming them). Both moves shipped together because a vocabulary change that
+stops half-way is a contract that describes a feed nobody has.
+
+### B. Pins repaired (7 failures, and each one was a lie of a different kind)
+
+The first full `pytest tools/oracle_engine` of the day returned **7 failed, 2924
+passed**. Every one was a stale pin, not a code defect — but they were stale for
+three *different* reasons, and the reasons matter more than the fixes:
+
+1. **`test_sot_shots_separation.py` (3)** — the ladder moved to 32.5, so
+   `max(_SHOTS_LINES) == 30.5` and the two 31.5/32.5 refusal cases were describing
+   the old contract. The refusal cases moved to 18.5/33.5; the refusal-by-name
+   property is unchanged.
+2. **`test_coverage_exit_path.py` / `test_under_census.py`** — D7 rewrote the
+   coverage line (ungradeable is now counted over `named`, and `unshippable` /
+   `gradeable` are printed), and D3 retired `shots_under_9_5`, which now falls to
+   the UNMAPPED guard before the Under rule can see it. Both files were asserting
+   text a *different* change owned. The exit-path test now asks
+   `build_market_census.coverage_line` for the expected words instead of re-typing
+   them, and the census test witnesses the `other` family with the LIVE
+   `shots_under_19_5` — plus a new test pinning that a retired name is counted by
+   the earlier gate rather than vanishing.
+3. **`test_run.py` (2)** — both asserted `lines[-2]` was the census line. D6 puts
+   exactly one coverage line between the census line and `wrote`, so the assertion
+   was pinning adjacency that no longer exists (and, worse, its shape depended on
+   whether the operator own `.tmp` held a census). Both now pin the ORDER:
+   census → exactly one coverage line → `wrote`, with a shape-agnostic predicate.
+
+### C. Verification (this tree, this box)
+
+| Gate | Command | Result |
+|---|---|---|
+| Python full suite | `pytest tools/oracle_engine -q` | **2932 passed, 1 xfailed, 0 failed** (40:14) |
+| Engine vitest | 4 files (invariants, contract, sot family, ladder) | **11 passed** |
+| Runtime vitest | `npx vitest run` | **94 files / 1598 tests passed** (134 s) |
+| Python manifest | `pytest test_manifest.py` | 3 passed |
+| Gate drift | `build_market_census.py --check-gates` | exit 0 |
+| Lint | `pnpm lint` | **10/10 tasks** (was red on `main`: 5 assist/format errors) |
+| Build | `pnpm build` | **11/11** |
+| dist markers | 221 types, sot_=22, shots_=28, `shots_over_7_5`=0, `SOT_FAMILY` present | pass |
+
+`pnpm lint` was red on `main` before this wave for five *mechanical* reasons
+(four `organizeImports` in the worker, one formatter blank line, five
+`useTemplate`/`noUnusedFunctionParameters` in `engine/src/decision/index.ts`, and
+two new test files). Fixed with the tool own safe fixes where possible; the
+unused `mlFilter` parameter is renamed `_mlFilter` and kept in place, because it
+is a public signature and dropping it would shift every later positional
+argument.
+
+### D. What the live chain did — and what it exposed
+
+**What was proved, and what was not.** The batch one-shot (`--run-now`) was run
+twice against this `dist` and did not finish either time — not because of this
+wave, but because of a credential (below): the run reached 11 of 285 fixtures in
+nine minutes, i.e. ~1 minute per fixture, which puts a full slate at ~5 hours.
+Neither run delivered, and both were killed rather than left grinding.
+
+The delivery path was then proved the way the repo intends it to be proved, with
+the owner-approved second-send flag and a stated reason (`--force-redeliver
+--redeliver-reason ...`). It regenerated the board through the Python engine on
+this `dist` and **sent it**:
+
+```
+[fixture-report] DELIVERED engine top39 report for 2026-10-24 (39 picks / 2307 viable)
+```
+
+Recorded in `.tmp/delivery_ledger.json` as record **14** — `document`,
+`oracle-top39-bets-2026-10-24.html`, 1,145,876 bytes,
+`contentHash 9310af8c…`, `at 2026-10-24T14:17:29.592Z`,
+`redeliveredFrom c45f8f71…` (today's 12:17Z board) and the reason string stored
+beside it. So: scrape → engine → 39-leg board → slips (9 of them, booked with
+codes) → Telegram document → ledger record, end to end, on the new code. Today's
+board went out twice on purpose, and the second send is traceable to the sentence
+that caused it — which is exactly what the redelivery guard is for.
+
+**Exposed, not fixed (recorded here so it is not rediscovered):**
+
+- **`GEMINI_API_KEY` is invalid.** Every `callNewsIntel` / `callGemini` call
+  returns `400 API_KEY_INVALID`, and because `enableNewsIntel: true` +
+  `enableLlmMarketExecutor: true` the batch spends ~30 minutes failing one call
+  every fixture before the analysis even starts. That is why the 09:35 board
+  lands at ~10:05 and why "the run is slow" kept looking like a code problem. It
+  is a credential, and a missing credential must not cost a slate half an hour:
+  a preflight key check (one call, 2 s) would fail fast or disable the feature.
+- **`Restart-Service OracleWorker/OracleBot` needs an elevated shell.** This
+  account is not administrator (`sc stop OracleWorker` → "OpenService FAILED 5",
+  both services run as LocalSystem via `C:\ProgramData\Servy\Servy.Service.CLI.exe`).
+  So the two long-running daemons still hold the *previous* `dist` until the owner
+  restarts them; the new code was proved by running the worker one-shot
+  (`pnpm --filter @oracle/worker run start:now`) on the same `dist`.
+- **The runtime vitest pool** was the reason no runtime test had ever run locally:
+  the default threads pool cannot collect a single file on this box. Pinned to
+  `forks` with the measurement in the config comment.
+
+### E. Docs brought back into line with the contract
+
+`docs/PIPELINE_MAP.md` §3 and `docs/ENGINE_ROLES.md` still carried **237** and
+"`shots_*` carries 44 over 22 lines" and "216 dead of 237" — all false after D3 +
+task_0010. Both now read 221 / 28 / 200 and say *why* 237 was an intermediate
+number rather than quietly swapping the digits. The two dated evidence pages
+(`DEAD_TYPES_2026-10-24.md`, `CORNERS_COVERAGE_2026-10-24.md`) keep their original
+measurements and carry a "superseded count, same day" note pointing at
+PIPELINE_MAP — history is annotated, not rewritten.
