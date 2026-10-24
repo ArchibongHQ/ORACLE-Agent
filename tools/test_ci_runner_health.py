@@ -208,7 +208,10 @@ def test_default_state_path_is_outside_the_checkout(monkeypatch, tmp_path):
     assert os.path.basename(path) == "runner-health-python-tools.json"
 
 
-def test_default_state_path_separates_parallel_jobs(monkeypatch, tmp_path):
+def test_default_state_path_separates_the_two_jobs(monkeypatch, tmp_path):
+    """Per job, so neither can overwrite the other's marker whatever order the
+    runner picks. The two jobs queue on today's single-worker runner, and would
+    overlap on a bigger pool; the invariant has to hold either way."""
     monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path / "repo" / "repo"))
     monkeypatch.setenv("GITHUB_JOB", "verify")
     first = h.default_state_path()

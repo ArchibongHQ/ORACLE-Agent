@@ -26,7 +26,11 @@ silently, which is what makes an unclosed one mean something.
 
 The marker is per job and lives *outside* the checkout (see `default_state_path`):
 inside the tree it is deleted by the next job's `git clean -ffdx` before any
-preflight can read it, which silently turns the pair into a no-op.
+preflight can read it, which silently turns the pair into a no-op. Per job, too:
+`verify` and `python-tools` share one box — they queue on the single-worker
+runner used here and would overlap on a bigger pool — and with one shared file
+either job's write would close the other's marker. The design must not depend on
+which order the runner happens to pick.
 
 Neither subcommand changes the job conclusion. `--diagnose` always exits 0: a
 diagnostic that could fail a job would just be a new way to lose the verdict.
