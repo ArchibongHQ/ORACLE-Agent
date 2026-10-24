@@ -1,3 +1,113 @@
+# SESSION — 2026-10-24: PHASE 0 OBSERVABILITY — IMPLEMENTED, GREEN, UNCOMMITTED
+
+Nothing in this block is committed. `git diff --numstat` reads **+291 / −48 across 7 tracked
+files**, of which `handoff.md` is **+54 before this correction**. The three new modules and
+their three test files are **untracked**, so they are not in that figure at all. Evidence,
+including what the running worker has actually loaded: `docs/evidence/PHASE0_OBSERVABILITY_2026-10-24.md`.
+
+| Phase 0 item | state |
+|---|---|
+| 0.1 board-sourced gap manifest | implemented: `apps/worker/src/gapManifest.ts` (new), called from `dailyAcquisition.ts:957` straight after delivery, so the report path writes the manifest the next gap-fill reads |
+| 0.2 `phases[]` in the heartbeat | **not written.** `dailyHeartbeat.ts` emits `gapfill=ok\|partial\|MISSING`, `xg=ok\|MISSING` and `warnings[]`; there is no `phases[]` array |
+| 0.3 picks-artefact verification | implemented: `fixtureFeed.ts` `picksFeedFiles()` + `verifyPicksArtefact()`, and `buildOnce()` now fails a run whose picks feed is missing, empty, unparseable, itemless or empty |
+| 0.4 this correction | this block, plus the dated correction to "Not live yet" below |
+| 0.5 `--signals` | deferred to Phase 9; nothing built |
+
+**Verification (measured, not asserted):** the three Phase 0 suites → **28 tests passed**
+(`gapManifest` 8, `chainPreamble` 12, `fixtureFeed` 8); full `apps/worker` suite → **31 files /
+318 tests passed**; `pnpm turbo run typecheck test` → **30 of 30 tasks successful, 0 failed**
+(worker 318, runtime 1,593).
+
+**Why the picks check exists:** `tools/build_fixture_feed.py` writes the full-slate stream at
+**L285-288** *before* it looks for `top39_final_<date>.json` at **L291-296**. So
+`oracle-fixtures.json` existing proves the sidecar was read and nothing about the card. The file
+on disk makes the point: `.tmp/feeds/oracle-picks.json` (2026-09-04 12:53:35, 237 B) is
+`"items": []`, which an existence check calls "published" and `verifyPicksArtefact()` calls
+`empty-items`. Same shape as the gapManifest bug, where a `fixturesWithGaps: 0` heartbeat sat
+over a real 285-entry manifest.
+
+**Loaded is not the same as live.** The worker did restart after the 22:14 build (see the
+measured correction under the 10-23 night block), so 0.1, 0.2-partial, the chain preamble and the
+`engineFailed` stamps are running. Phase 0.3 is **not** in that build: `fixtureFeed.ts` is
+2026-10-24 01:44:44 and `dist/fixtureFeed.js` is 2026-10-23 22:14:07. No heartbeat yet carries
+`fixtureFeed`, `picksItems` or `picksSha`, so no fix has been observed firing.
+
+
+# SESSION — 2026-10-23 (night): WORKER HEARTBEAT / GAP-FILL / FEED DEFECTS, THEN THE 10-23 POST-MORTEM
+
+Full audit write-up: `.tmp/reports/postmortem-2026-10-23.md`. Settlement artefacts:
+`.tmp/results/results_2026-10-23.json`, `.tmp/reports/settle-2026-10-23.json`,
+`.tmp/audit_1023.txt` (tables), script `.tmp/audit_postmortem.mjs`.
+
+## The four defects found in yesterday's card, and what changed
+
+| defect (evidence) | fix |
+|---|---|
+| `worker_heartbeat.oracleGapManifest` recorded `fixturesWithGaps: 0` at 06:51:42Z while the slate carries **285** manifest entries — "no board visible" was serialised as "no gaps" | `apps/worker/src/gapManifest.ts` (new): refuses to persist from an `engineFailure` slate or one without a `gapManifest` array; the report path is the only writer (`persistGapManifestFromBoard`), called from `dailyAcquisition.ts` after delivery |
+| `statsGapFill` last ran 2026-10-22T09:26Z and `liveXg` 2026-10-21T23:10Z — no entry for 2026-10-23 — yet `dailyHeartbeat` said `confirmed: true, reran: false` | `apps/worker/src/chainPreamble.ts` (new): `planChainPreamble` / `runChainPreambleCatchUp` re-run the preamble when the day would otherwise be confirmed without it (skip: both fresh / chain in flight / pre-slot / no fixtures / already delivered; 10-min budget; never throws), gated on a 6 h `TriggerGate` at the `ACQUIRE_SLOT_MINUTES` slot |
+| heartbeat had no field for either job, so a silent miss was invisible | `dailyHeartbeat.ts` prints `gapfill=ok\|partial\|MISSING` and returns `warnings[]`; `index.ts` persists them |
+| `.tmp/feeds/oracle-fixtures.{rss,json}` last written **2026-09-04** — `tools/build_fixture_feed.py` had no production caller | `apps/worker/src/fixtureFeed.ts` (new): runs the builder after delivery, verifies both artefacts, writes a `fixtureFeed` heartbeat, in-flight guard, 3-min timeout |
+| a NO-BET engine-failure card still stamped `lastBatch` / `lastOracleBetCandidates`, so the 6 h back-online trigger believed analysis had finished | `oracleBetCandidates.ts` returns `engineFailed` / `failureDetail`, skips both stamps, logs a WARN |
+
+Module-level path constants in `fixtureFeed.ts` are **functions** (`fixtureFeedScript()`,
+`feedsDir()`, `fixtureFeedFiles()`): import-time consts hit a TDZ (`Cannot access 'ROOT_DIR'
+before initialization`) in test doubles.
+
+## Verification (run, not asserted)
+
+- `npx tsc -p tsconfig.json --noEmit` → clean (0-byte log).
+- `npx vitest run` (apps/worker) → **31 files / 313 tests passed**, 23.77 s. New suites:
+  `chainPreamble` (5 skip paths + run path + budget + no-throw), `gapManifest` (failure slates →
+  null, real 3-entry tally, malformed entries, zero-gap board), `fixtureFeed` (path-drift guards),
+  `dailyHeartbeat` (`gapfill=ok|partial|MISSING`, undefined stays silent).
+- `pnpm --filter @oracle/worker build` → `dist/chainPreamble.js`, `dist/gapManifest.js`,
+  `dist/fixtureFeed.js`, `dist/index.js` written 22:14; wiring confirmed in `dist`.
+
+The 313-test figure above is the count at that moment. Re-measured after the Phase 0.3 test
+additions it is **318** (see the block at the top of this file); the five-test difference is not
+itemised here.
+
+**Not live yet (as written on 10-23):** `OracleWorker` (Servy PID 6536 → node 11596) started 18:26,
+before that build. No fix above is active until it restarts.
+
+**Corrected 2026-10-24, measured:** it restarted twice, both times *after* the build.
+`C:\ProgramData\Servy\logs\Servy.Service.log` shows the worker's 11596 child cancelled at
+`2026-10-23T21:38:41Z` (replacement child 2008 at 21:38:48Z) and `OracleWorker` relaunched at
+`2026-10-23T22:52:18Z` as child PID **11556**, the node process running now. `apps/worker/dist` was
+written 2026-10-23 22:14 local, so the fixes in that build **are loaded**. Two limits on that
+sentence:
+
+- **Loaded is not observed.** `worker_heartbeat.json` has no `fixtureFeed` key at all, and
+  `oracleGapManifest` is still the `2026-10-23T06:51:42.745Z` entry (`fixturesWithGaps: 0`, no
+  `source` field). The last delivery stamp is `fixtureReportDelivered` at `06:58:11.494Z`, before the
+  restart, so no delivery has exercised the new paths yet.
+- **Phase 0.3 is not in that build.** `apps/worker/src/fixtureFeed.ts` is 2026-10-24 01:44:44,
+  `dist/fixtureFeed.js` is 2026-10-23 22:14:07, and the built file contains no `oracle-picks` entry and
+  no `verifyPicksArtefact`. The picks verification is source-only until the next build and restart.
+
+Full evidence: `docs/evidence/PHASE0_OBSERVABILITY_2026-10-24.md`.
+
+## Post-mortem, 2026-10-23 card (39 singles)
+
+`fetch_results` run 1 → `resolved=100 errors=169`; rerun → `resolved=242 errors=32`. Settlement:
+**33 of 39 graded, 21 W / 11 L / 1 push, +4.66 u, +14.1 % ROI, strike 65.6 %** — but sd 0.865 u →
+SE 0.151 u → **t = 0.94**, so the day cannot be told apart from a −3 % edge. The forward signal
+disagrees: `clvLedger` matched 14/39 with **mean CLV −0.64 %**.
+
+| finding | number |
+|---|---|
+| mean shipped EV, 39 picks | **−3.15 %**, 1 row positive; engine EV KPI negative on 184/185 legs, all labelled `STRONG` |
+| independent adjudication of the same board | 0 KEEP / 52 MODIFY / 133 REMOVE, mean EV −2.3 % |
+| `vetoCensus.total` / `analyst.status` | **0** / `unavailable`; 0 of 347 fixtures carry a suppression |
+| news intel | 283/347 fixtures with no rows; **63 of the 64 that have rows are crawler-block pages**; the `news` gate passes on empty input (`gates_policy.evaluate_news_intel`) |
+| `sanityGates.capRate` | 3.74 → `capRateTripped: true`, note "model likely miscalibrated", `action: "ok"` — the metric is capacity, not calibration, so it always trips |
+| ungradeable rows | 2 × `AH sign/side mismatch` (`ah_away_minus1`, `ah_away_minus05`) + 4 × no result |
+| lost money by family | `dc` 2 W / 4 L (−2.34 u, mean EV −5.6 %), `corners` 1 W / 3 L (−1.95 u) |
+
+Improvement plan P1–P7 (§5 of the post-mortem) is written and **not applied** — every item needs
+owner approval, P1 (EV floor on the `STRONG` label) being the one that changes money.
+
+
 # SESSION — 2026-10-23 (later): THE GATE, RE-GREENED
 
 CI on `main` had been red since `dc1d4c2d` (32 failed / 6626 passed / 54 skipped / 2515 s).
