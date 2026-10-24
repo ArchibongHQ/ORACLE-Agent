@@ -54,6 +54,21 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Records what this run started on (free RAM, free disk, boot time) so that a
+      # job which dies part-way can be classified afterwards. WARN-ONLY on
+      # purpose: on 2026-10-24 `verify` passed at 0.2 GB free while the pytest job
+      # died twice in the same window, so low memory alone is not proof of an
+      # unfit box and must never red a PR by itself. The named verdict comes from
+      # the post-mortem step at the end of this job.
+      #
+      # The marker is per job (`github.job` in the filename): `verify` and
+      # `python-tools` run in parallel on the same box, and one shared file let
+      # either job's post-mortem close the other's marker — which would silently
+      # erase exactly the evidence this exists to keep.
+      # See tools/ci_runner_health.py, docs/evidence/CLOSEOUT_2026_10_24.md 2.1a.
+      - name: Runner health (preflight, warn-only)
+        run: python tools/ci_runner_health.py --preflight --state .tmp/ci/runner-health-${{ github.job }}.json
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
@@ -75,6 +90,19 @@ jobs:
           path: "**/.vitest-reports/junit.xml"
           if-no-files-found: ignore
           retention-days: 14
+
+      # Runs on EVERY outcome, not just failure, and that is the whole design: the
+      # step closes this run's marker. A run that passes closes it silently; a run
+      # that fails names its cause in one sentence. What is left over is then
+      # unambiguous — an *unclosed* marker belongs to a job that stopped existing
+      # (run 40110204112: step 7 in_progress, no log at all), and the next run's
+      # preflight is the only probe that can still see it. `--job-status` carries
+      # GitHub's own `job.status` so a pass costs one log line.
+      # Exits 0 by construction: a diagnostic must never become the failure it reports.
+      - name: Runner health (post-mortem)
+        if: always()
+        continue-on-error: true
+        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }} --state .tmp/ci/runner-health-${{ github.job }}.json
 
   # tools/ pytest suite — the implementation-plan DoD gate ("tools tests pass:
   # N passed") that the Node turbo pipeline above does not cover. Runs in
@@ -107,6 +135,15 @@ jobs:
           python-version: "3.12" # zoneinfo is stdlib from 3.9+ (requirements.txt)
           cache: pip
           cache-dependency-path: requirements.txt
+
+      # Same marker shape as the `verify` job, per job id so the two parallel jobs
+      # cannot close each other's marker. This is the job in the incident record:
+      # run 40110204112's python-tools ended 19 minutes in with step 7 still
+      # in_progress and no log at all. Whatever kills this job now leaves a
+      # measurement behind — and if it kills the runner, the marker stays open and
+      # the next run's preflight names it.
+      - name: Runner health (preflight, warn-only)
+        run: python tools/ci_runner_health.py --preflight --state .tmp/ci/runner-health-${{ github.job }}.json
 
       - name: Install (requirements + test deps)
         run: |
@@ -225,3 +262,13 @@ jobs:
           path: .tmp/ste-gate/ste-gate-findings.json
           if-no-files-found: warn
           retention-days: 14
+
+      # Last step, on every outcome. If this box reset mid-suite, GitHub's
+      # `failure` for step 7 is a property of the runner, not of the suite — and
+      # this line is what says so. If the box reset *hard enough* that even this
+      # step never ran, the marker it would have closed is still open, and the
+      # next run's preflight reports that instead.
+      - name: Runner health (post-mortem)
+        if: always()
+        continue-on-error: true
+        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }} --state .tmp/ci/runner-health-${{ github.job }}.json

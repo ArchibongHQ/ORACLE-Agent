@@ -1,0 +1,367 @@
+"""Tests for ci_runner_health — the probes that record what a CI run started on
+and name the cause when the job dies with its runner.
+
+The incident these exist for is run 40110204112: `python-tools` ended 19 minutes
+in with step 7 `in_progress` and no log at all, while the host had four unclean
+shutdowns that day. GitHub calls that `failure`; it is not a verdict about the
+code, and `classify()` is the thing that must never let it look like one.
+"""
+import json
+import sys
+import time
+
+try:
+    import ci_runner_health as h
+except ImportError:  # repo root on sys.path instead of tools/
+    from tools import ci_runner_health as h
+
+
+NOW = 1_800_000_000.0
+
+
+def _healthy(monkeypatch, mem=8000.0, disk=50.0, boot=NOW - 7200):
+    monkeypatch.setattr(h, "available_memory_mb", lambda: mem)
+    monkeypatch.setattr(h, "free_disk_gb", lambda path=".": disk)
+    monkeypatch.setattr(h, "boot_epoch", lambda now=None: boot)
+    monkeypatch.setattr(h, "unclean_shutdowns", lambda since, timeout_s=25.0: [])
+
+
+def test_preflight_warns_below_memory_floor(monkeypatch):
+    _healthy(monkeypatch, mem=200.0)
+    result = h.preflight(now=NOW)
+    assert result["below_floor"] is True
+    assert any("low free memory" in w and "200 MB" in w for w in result["warnings"])
+
+
+def test_preflight_warns_below_disk_floor(monkeypatch):
+    _healthy(monkeypatch, disk=1.5)
+    result = h.preflight(now=NOW)
+    assert result["below_floor"] is True
+    assert any("low free disk" in w for w in result["warnings"])
+
+
+def test_preflight_is_silent_on_a_healthy_box(monkeypatch):
+    _healthy(monkeypatch)
+    result = h.preflight(now=NOW)
+    assert result["warnings"] == []
+    assert result["below_floor"] is False
+
+
+def test_preflight_flags_a_fresh_boot(monkeypatch):
+    # A box that booted 4 minutes ago just lost the previous run.
+    _healthy(monkeypatch, boot=NOW - 240)
+    result = h.preflight(now=NOW)
+    assert any("booted 4 min ago" in w for w in result["warnings"])
+
+
+def test_preflight_flags_recent_unclean_shutdowns(monkeypatch):
+    _healthy(monkeypatch)
+    monkeypatch.setattr(
+        h,
+        "unclean_shutdowns",
+        lambda since, timeout_s=25.0: [
+            {"id": 41, "timeCreated": "2026-10-24T09:00:00Z", "provider": "Kernel-Power"},
+            {"id": 6008, "timeCreated": "2026-10-24T09:00:05Z", "provider": "EventLog"},
+        ],
+    )
+    result = h.preflight(now=NOW)
+    assert any("2 unclean shutdown" in w and "41" in w for w in result["warnings"])
+
+
+def test_preflight_fails_open_when_unmeasurable(monkeypatch):
+    _healthy(monkeypatch, mem=None, disk=None, boot=None)
+    monkeypatch.setattr(h, "unclean_shutdowns", lambda since, timeout_s=25.0: None)
+    result = h.preflight(now=NOW)
+    assert result["below_floor"] is False  # nothing proven, nothing blocked
+    assert any("unmeasurable" in w for w in result["warnings"])
+
+
+
+def test_classify_reboot_during_run_is_a_non_verdict():
+    verdict, sentence = h.classify(
+        run_start_epoch=NOW - 600, boot=NOW - 60, events=[], mem_mb=8000.0, disk_gb=50.0
+    )
+    assert verdict == h.VERDICT_REBOOTED
+    assert "NO verdict about the code" in sentence
+
+
+def test_classify_reboot_outranks_logged_shutdowns():
+    verdict, _ = h.classify(
+        run_start_epoch=NOW - 600,
+        boot=NOW - 60,
+        events=[{"id": 41, "timeCreated": "2026-10-24T09:00:00Z", "provider": "Kernel-Power"}],
+        mem_mb=8000.0,
+        disk_gb=50.0,
+    )
+    assert verdict == h.VERDICT_REBOOTED
+
+
+def test_classify_unclean_shutdown_in_window():
+    verdict, sentence = h.classify(
+        run_start_epoch=NOW - 600,
+        boot=NOW - 99999,
+        events=[
+            {"id": 6008, "timeCreated": "2026-10-24T09:00:05Z", "provider": "EventLog"},
+            {"id": 41, "timeCreated": "2026-10-24T09:00:00Z", "provider": "Kernel-Power"},
+        ],
+        mem_mb=8000.0,
+        disk_gb=50.0,
+    )
+    assert verdict == h.VERDICT_UNCLEAN
+    # names the earliest event, not the most recent one
+    assert "2026-10-24T09:00:00Z" in sentence
+
+
+def test_classify_bugcheck_in_window():
+    verdict, sentence = h.classify(
+        run_start_epoch=NOW - 600,
+        boot=NOW - 99999,
+        events=[{"id": 1001, "timeCreated": "2026-10-24T09:00:00Z", "provider": "BugCheck"}],
+        mem_mb=8000.0,
+        disk_gb=50.0,
+    )
+    assert verdict == h.VERDICT_BUGCHECK
+    assert "dump" in sentence
+
+
+def test_classify_resources_below_floor():
+    verdict, sentence = h.classify(
+        run_start_epoch=NOW - 600, boot=NOW - 99999, events=[], mem_mb=200.0, disk_gb=50.0
+    )
+    assert verdict == h.VERDICT_RESOURCES
+    assert "below floor" in sentence
+
+
+def test_classify_healthy_names_a_code_failure():
+    verdict, sentence = h.classify(
+        run_start_epoch=NOW - 600, boot=NOW - 99999, events=[], mem_mb=8000.0, disk_gb=50.0
+    )
+    assert verdict == h.VERDICT_HEALTHY
+    assert "code failure" in sentence
+
+
+def test_classify_unmeasurable_is_not_exonerated():
+    verdict, sentence = h.classify(None, None, None, None, None)
+    assert verdict == h.VERDICT_UNKNOWN
+    assert "not exonerated" in sentence
+
+
+def test_classify_notes_unreadable_system_log():
+    _, sentence = h.classify(NOW - 600, NOW - 99999, None, 8000.0, 50.0)
+    assert "system log unreadable" in sentence
+
+
+def test_unclean_shutdowns_none_off_windows(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert h.unclean_shutdowns(NOW) is None
+
+
+def test_unclean_shutdowns_parses_single_object(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    class _Proc:
+        stdout = json.dumps(
+            {"Id": 41, "TimeCreated": "2026-10-24T09:00:00.0000000Z", "ProviderName": "Kernel-Power"}
+        )
+        returncode = 0
+
+    monkeypatch.setattr(h.subprocess, "run", lambda *a, **k: _Proc())
+    assert h.unclean_shutdowns(NOW) == [
+        {"id": 41, "timeCreated": "2026-10-24T09:00:00.0000000Z", "provider": "Kernel-Power"}
+    ]
+
+
+def test_unclean_shutdowns_empty_output_is_read_and_empty(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    class _Proc:
+        stdout = ""
+        returncode = 0
+
+    monkeypatch.setattr(h.subprocess, "run", lambda *a, **k: _Proc())
+    assert h.unclean_shutdowns(NOW) == []  # read it; nothing there
+
+
+def test_unclean_shutdowns_unreadable_is_none(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    def _boom(*a, **k):
+        raise OSError("powershell.exe not found")
+
+    monkeypatch.setattr(h.subprocess, "run", _boom)
+    assert h.unclean_shutdowns(NOW) is None  # did not read it
+
+
+def test_state_roundtrip(tmp_path):
+    path = str(tmp_path / "ci" / "runner-health.json")
+    state = {"epoch": NOW, "iso": "x", "mem_mb": 1.0, "disk_gb": 2.0, "boot_epoch": NOW - 10}
+    h.write_state(state, path)
+    assert h.read_state(path) == state
+
+
+def test_read_state_missing_file_is_none(tmp_path):
+    assert h.read_state(str(tmp_path / "absent.json")) is None
+
+
+def test_main_preflight_warns_but_exits_zero(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch, mem=200.0)
+    state_path = str(tmp_path / "runner-health.json")
+    code = h.main(["--preflight", "--state", state_path])
+    out = capsys.readouterr().out
+    assert code == 0  # a warning must not red the job
+    assert "::warning title=runner health::" in out
+    assert h.read_state(state_path)["mem_mb"] == 200.0
+
+
+def test_main_preflight_strict_exits_two(monkeypatch, tmp_path):
+    _healthy(monkeypatch, mem=200.0)
+    assert h.main(["--preflight", "--strict", "--state", str(tmp_path / "h.json")]) == 2
+
+
+def test_main_diagnose_always_exits_zero(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch)  # healthy at preflight
+    state_path = str(tmp_path / "h.json")
+    assert h.main(["--preflight", "--state", state_path]) == 0
+    # ...then the box rebooted while the job ran: run started 10 min ago, host
+    # came up 30 s ago. --run-started pins the window so the test does not
+    # depend on when preflight happened to run.
+    run_started = time.time() - 600
+    monkeypatch.setattr(h, "boot_epoch", lambda now=None: time.time() - 30)
+    code = h.main(["--diagnose", "--state", state_path, "--run-started", str(run_started)])
+    out = capsys.readouterr().out
+    assert code == 0  # the post-mortem must never become the failure it reports
+    assert h.VERDICT_REBOOTED in out
+    assert "NO verdict about the code" in out
+
+
+def test_main_diagnose_without_preflight_marker(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch, mem=200.0)
+    code = h.main(["--diagnose", "--state", str(tmp_path / "never-written.json")])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert h.VERDICT_RESOURCES in out
+
+
+# --- the marker pair: an unclosed marker IS the incident ---------------------
+
+
+def test_age_is_readable():
+    assert h._age(240) == "4 min"
+    assert h._age(3 * 3600 + 300) == "3 h 05 min"
+    assert h._age(2 * 86400 + 4 * 3600) == "2 d 4 h"
+
+
+def test_unclosed_marker_none_when_the_file_is_absent(tmp_path):
+    assert h.unclosed_marker(str(tmp_path / "absent.json"), NOW) is None
+
+
+def test_unclosed_marker_ignores_a_marker_without_an_epoch(tmp_path):
+    path = str(tmp_path / "h.json")
+    h.write_state({"iso": "x", "mem_mb": 1.0}, path)
+    assert h.unclosed_marker(path, NOW) is None  # cannot age it, so cannot claim it
+
+
+def test_unclosed_marker_ignores_a_closed_marker(tmp_path):
+    path = str(tmp_path / "h.json")
+    h.write_state(
+        {"epoch": NOW - 5400, "iso": "x", "mem_mb": 8000.0, "closed_epoch": NOW - 60}, path
+    )
+    assert h.unclosed_marker(path, NOW) is None
+
+
+def test_preflight_names_a_previous_run_that_never_closed(monkeypatch, tmp_path):
+    """The case the tool exists for: the previous job stopped existing, so its
+    post-mortem never ran. Only the next run's preflight can still see it."""
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    h.write_state(
+        {"epoch": NOW - 5400, "iso": "x", "mem_mb": 200.0, "disk_gb": 1.0,
+         "boot_epoch": NOW - 7200, "host": "RUNNER"},
+        path,
+    )
+    result = h.preflight(path, now=NOW)
+    assert result["prior_unclosed"]["age_s"] == 5400
+    assert any(
+        "previous run on this box started" in w
+        and "never wrote a post-mortem" in w
+        and "1 h 30 min ago" in w
+        and "not a verdict about the code" in w
+        for w in result["warnings"]
+    )
+    # A prior dead run is evidence about the box, not a resource breach: it must
+    # not flip `below_floor` and must never gate anything.
+    assert result["below_floor"] is False
+
+
+def test_preflight_is_silent_when_the_previous_run_closed(monkeypatch, tmp_path):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    h.write_state(
+        {"epoch": NOW - 5400, "iso": "x", "mem_mb": 8000.0, "disk_gb": 50.0,
+         "boot_epoch": NOW - 7200, "closed_epoch": NOW - 5300},
+        path,
+    )
+    result = h.preflight(path, now=NOW)
+    assert result["prior_unclosed"] is None
+    assert result["warnings"] == []
+
+
+def test_diagnose_closes_the_marker_it_was_given(monkeypatch, tmp_path):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    h.write_state({"epoch": NOW - 600, "iso": "x", "mem_mb": 8000.0}, path)
+    h.main(["--diagnose", "--state", path])
+    state = h.read_state(path)
+    assert state["closed_epoch"] is not None
+    assert state["verdict"] == h.VERDICT_HEALTHY
+    # ...and the next preflight therefore has nothing to report
+    assert h.unclosed_marker(path, NOW) is None
+
+
+def test_main_diagnose_on_success_is_one_quiet_line(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    h.write_state({"epoch": NOW - 600, "iso": "x", "mem_mb": 8000.0}, path)
+    code = h.main(["--diagnose", "--job-status", "success", "--state", path])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert h.VERDICT_PASSED in out
+    assert "::notice" not in out  # a green run must not grow a diagnostics panel
+    assert h.read_state(path)["verdict"] == h.VERDICT_PASSED
+    assert h.read_state(path)["closed_epoch"] is not None
+
+
+def test_main_diagnose_on_cancel_names_the_cancel(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    h.write_state({"epoch": NOW - 600, "iso": "x", "mem_mb": 8000.0}, path)
+    code = h.main(["--diagnose", "--job-status", "cancelled", "--state", path])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert h.VERDICT_CANCELLED in out
+    assert "cancelled by the workflow" in out
+    assert h.read_state(path)["closed_epoch"] is not None
+
+
+def test_main_diagnose_names_a_failure_for_a_human(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    h.write_state({"epoch": NOW - 600, "iso": "x", "mem_mb": 8000.0}, path)
+    code = h.main(["--diagnose", "--job-status", "failure", "--state", path])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "::notice title=runner health::" in out
+    assert "code failure" in out
+    assert h.read_state(path)["verdict"] == h.VERDICT_HEALTHY
+
+
+def test_main_diagnose_says_when_the_job_died_before_preflight(
+    monkeypatch, tmp_path, capsys
+):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "absent.json")
+    code = h.main(["--diagnose", "--state", path])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "no preflight marker" in out  # that run has a log; do not imply otherwise
+
