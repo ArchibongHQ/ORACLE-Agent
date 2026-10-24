@@ -170,7 +170,8 @@ _SUM2_HALF_DC_IDS = frozenset({"63", "85"})
 
 def market_fair(market: dict, desc: str) -> dict | None:
     """De-vigged fair of ``desc`` from its OWN market's outcomes. Returns
-    {q, margin, marginSource} or None (no partner / unusable book)."""
+    {q, margin, marginSource} or None (no partner / unusable book / a cumulative
+    ladder that cannot be normalised)."""
     outs = []
     for o in market.get("outcomes") or []:
         od = _num(o.get("odds"))
@@ -187,6 +188,18 @@ def market_fair(market: dict, desc: str) -> dict | None:
         if len(outs) == 3 and (mid in _SUM2_MARKET_IDS
                                or (mid in _SUM2_HALF_DC_IDS and _MODE[0] == "directive")):
             return {"q": 2.0 * inv[idx[0]] / s, "margin": s / 2.0 - 1.0, "marginSource": "dc-trio"}
+        # [2026-10-24 plan §1b fix #5] LADDER GUARD — a nested cumulative book
+        # (cards ``3+ / 4+ / 5+``, one side repeated at rising lines) does not
+        # partition the outcome space, so the de-vig below is the wrong shape for
+        # it: it returns a confident probability of nothing (measured booksum
+        # 2.29-3.28 on the 10-23 cards ladder). Detect it, normalise in
+        # ratio-to-cumulative form, or REFUSE — never fall through to a two-way
+        # number. ``detect_ladder`` carries the Σ1/o ≤ 1.15 ratio guard, so every
+        # partitioning book (2-outcome, 3-way 1X2, DC trio above) keeps this
+        # function's existing behaviour bit-for-bit.
+        from .market_ladder import detect_ladder, ladder_fair
+        if detect_ladder(market.get("outcomes") or [])["kind"] == "cumulative":
+            return ladder_fair(market.get("outcomes") or [], desc)
         fair = devig_shin(odds) if (mid == "1" and len(outs) == 3) else devig_power(odds)
     except (DevigInputError, ValueError, ZeroDivisionError):
         return None

@@ -567,10 +567,61 @@ def apply_boundary_guards(rec: dict, census: dict) -> None:
             _t = str(_u.get("unmapped_type") or "(no type)")
             census["unmapped_types"][_t] = census["unmapped_types"].get(_t, 0) + 1
     if under:
+        # [Phase 2.1 — under census, instrumentation only] The single
+        # `under_leg_banned` total hid WHICH rule deleted what: the 2026-10-23
+        # audit measured 2,162 banned Under legs/day split goals 1,258 ·
+        # team totals 774 · halves 598 · corners 120 · cards 10, each dropped by
+        # a different gate. The split below is ADDITIVE — `under_leg_banned` and
+        # `under_leg_types` keep their exact values, so every existing reader
+        # (`report.py`, `recommendations.carry_guard_counts`, the slate) is
+        # unaffected and nothing about the kept/dropped lists moves.
+        def _family_of_under(t: str) -> str:
+            """Family of one banned Under type, DERIVED from its own tokens.
+
+            Never a list of lines: a hand table can only hold the lines somebody
+            remembered to type (the defect `_COUNT_FAMILY` was fixed for). The
+            precedence is quantity first, scope second — the same order
+            ``tools/settlement/families.py::family_of`` uses, so the two
+            readings bucket a leg the same way:
+
+            * ``corners_*`` / ``fh_corners_*``                   -> ``corners``
+            * ``cards_*`` / ``fh_cards_*``                       -> ``cards``
+            * a half window (``fh_``/``sh_``/``bh_``/``1h_``/``2h_``/``hsh_``/
+              ``wbh_``)                                          -> ``halves``
+              (`bh_under15_yes` is a both-halves goals line: the window is what
+              it claims, so it is a halves leg, not a full-time goals total)
+            * ``team_home_*`` / ``team_away_*``                  -> ``team_totals``
+            * ``under*`` / ``over*`` / ``*_or_under*`` / ``*_or_over*`` -> ``goals``
+            * anything else (`shots_under_*`/`sot_*`/an unnamed type) -> ``other``
+            """
+            b = (t or "").strip().lower()
+            if "corners" in b:
+                return "corners"
+            if "cards" in b:
+                return "cards"
+            if (b.startswith(("fh_", "sh_", "bh_", "1h_", "2h_", "hsh_", "wbh_"))
+                    or "_1h_" in b or "_2h_" in b):
+                return "halves"
+            if b.startswith(("team_home_", "team_away_", "team_")):
+                return "team_totals"
+            if b.startswith(("over", "under")) or "_or_under" in b or "_or_over" in b:
+                return "goals"
+            return "other"
+
+        by_family = census.get("under_leg_banned_by_family")
+        if not isinstance(by_family, dict):
+            # Created here with all six families at zero (a zero family is a
+            # fact, not an omission), so a census that predates the split still
+            # prints the full picture.
+            by_family = {f: 0 for f in ("goals", "team_totals", "halves", "corners",
+                                        "cards", "other")}
+            census["under_leg_banned_by_family"] = by_family
         census["under_leg_banned"] += len(under)
         for _u in under:
             _t = str(_u.get("under_leg") or "(no type)")
             census["under_leg_types"][_t] = census["under_leg_types"].get(_t, 0) + 1
+            _fam = _family_of_under(_t)
+            by_family[_fam] = by_family.get(_fam, 0) + 1
 
 
 def contract_market_type(c: dict) -> str | None:
@@ -2216,6 +2267,30 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                                   **({"kappa": cal["kappa"]} if "kappa" in cal else {}))
         rec.pop("pick", None)
         rec["_pick_cand"] = None
+        # [Phase 2.1 — pivot census, instrumentation only] `ch["pivot"]` is the
+        # pivot the DECISION made: it is built in exactly one place,
+        # `choose` -> directive_select.py:1256 (a restricted top forcing a step
+        # onto the AH ladder / another market), and the live seven path
+        # (`_choose_seven`, lines 1321/1328/1331/1352) returns `pivot=None`
+        # unconditionally -- that is WHY `pivotLegs` read 0 on every board while
+        # 4,048 Under legs were read. The candidate-building side of the same
+        # pivot is switched off earlier still: candidates.py:778 sets
+        # `fire_pivot = False` in directive mode, so `census["pivot"]` (the
+        # board's `pivotLegs`) is structurally 0 there too.
+        #
+        # Counting here and not in the renderer keeps the number on the decision:
+        # admission is the existing `census["pivots"]` line below (same value,
+        # same veto recompute), and `pivot_candidates` counts the legs the pivot
+        # could have landed on -- an AH rung or a Draw-No-Bet leg, the landing
+        # zone `directive_slips.py` R4 and `pivot.py` both name. Derived from the
+        # candidate's own market identity, never a line list.
+        def _on_pivot_zone(c: dict) -> bool:
+            if str(c.get("market_type") or "").startswith(("ah_", "dnb")):
+                return True
+            cat = str(c.get("cat") or "")
+            return cat == "Asian Handicap" or cat.lower().startswith("draw no bet")
+
+        census["pivot_candidates"] += sum(1 for _c in rec["_cands"] if _on_pivot_zone(_c))
         if ch["pick"] is not None:
             c = ch["pick"]
             c["tier"] = ch["tier"]
@@ -2243,6 +2318,20 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
                 "STRONG": 0, "SUPPORTED": 0, "NO_BET": 0, "no_bet_reasons": {}, "closest_headline": {},
                 "unmapped_market": 0, "unmapped_types": {},
                 "under_leg_banned": 0, "under_leg_types": {},
+                # [Phase 2.1] the same removal, split by family, so the board can
+                # say WHICH rule deleted what instead of one opaque 2,162. All six
+                # keys always exist (a zero family is a fact: "nothing was removed
+                # here"), the same convention `family_census` keeps.
+                "under_leg_banned_by_family": {f: 0 for f in ("goals", "team_totals", "halves",
+                                                              "corners", "cards", "other")},
+                # [Phase 2.1] `pivots` has always been counted (below) and has
+                # been 0 on every live board. `pivot_candidates` counts, at that
+                # same decision point, how many legs sat on the pivot's landing
+                # zone, so "0 pivots" can be read as "nothing to pivot onto" or
+                # "plenty to pivot onto, no pivot step" -- the two are different
+                # bugs. Admission stays `pivots` (one source of truth: the audit's
+                # veto recompute in directive_audit.py decrements it).
+                "pivot_candidates": 0,
                 "pivots": 0}
 
     census = _fresh_census()
@@ -2314,6 +2403,16 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
             # guard counters must not be thrown away with it: the provisional pass
             # already removed the unmapped and Under-leg markets.
             RC.carry_guard_counts(census, _prev_census)
+            # [Phase 2.1] `GUARD_COUNTERS` carries `under_leg_banned` and
+            # `under_leg_types`; the family split is the third counter the reset
+            # must not zero, or the split would stop summing to the total beside
+            # it (a receipt that under-counts is worse than none). `pivot_candidates`
+            # is deliberately NOT carried: it is recomputed per fixture by the
+            # `_settle` loop below, exactly like `pivots`/`STRONG`/`NO_BET`.
+            _fam_prev = _prev_census.get("under_leg_banned_by_family") or {}
+            _fam_now = census.setdefault("under_leg_banned_by_family", {})
+            for _f, _n in _fam_prev.items():
+                _fam_now[_f] = _fam_now.get(_f, 0) + int(_n or 0)
             for rec, ev, fams in pre:
                 _settle(rec, ev, fams, census)
             if analyst_out["status"] in ("off", "replay", "unavailable"):
@@ -2641,6 +2740,15 @@ def select_board(result: dict) -> dict:
     cen = result["census"]
     census = {"analysed": cen["analysed"], "strong": cen["STRONG"], "supported": cen["SUPPORTED"],
               "rows": len(rows), "supported_rows": len(supported), "pivots": cen["pivots"],
+              # [Phase 2.1] `pivots` (run.py's `pivotLegs`) stays as it was and now
+              # reads beside the two numbers that explain it: how many legs sat on
+              # the pivot's landing zone (`pivotCandidates`) and how many pivots
+              # were admitted (`pivotAdmitted`, mirroring `pivots` so the audit's
+              # veto recompute stays the single source of truth). "0 admitted
+              # against N candidates" is a missing pivot step; "0 admitted against
+              # 0 candidates" is a missing landing zone -- two different bugs.
+              "pivotCandidates": int(cen.get("pivot_candidates") or 0),
+              "pivotAdmitted": int(cen.get("pivots") or 0),
               # [R8/R9] the boundary guards' receipts. This dict is a hand-built
               # subset of the raw census, so a counter that is not listed here
               # never reaches the slate and the board reports "0 removed" while
@@ -2649,6 +2757,13 @@ def select_board(result: dict) -> dict:
               "unmapped_types": dict(cen.get("unmapped_types") or {}),
               "under_leg_banned": int(cen.get("under_leg_banned") or 0),
               "under_leg_types": dict(cen.get("under_leg_types") or {}),
+              # [Phase 2.1] the same removal split by family, beside the total it
+              # sums to. All six families are printed even at zero: the point of
+              # the split is to show which rule deleted what, and an omitted
+              # family reads as "we looked" when it means "nothing was removed".
+              "under_leg_banned_by_family": {
+                  f: int((cen.get("under_leg_banned_by_family") or {}).get(f) or 0)
+                  for f in ("goals", "team_totals", "halves", "corners", "cards", "other")},
               "no_bet": dict(sorted(cen["no_bet_reasons"].items())), "gated": {}}
     if rows:
         return {"status": "OK", "reason": None, "rows": rows, "supported": supported, "dropped": dropped,

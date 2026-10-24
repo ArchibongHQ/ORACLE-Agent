@@ -1,0 +1,705 @@
+{
+ "date": "2026-10-23",
+ "generatedAt": "2026-10-24T01:08:34Z",
+ "source": {
+  "sidecar": "fixtures/market_census_sample.json (frozen slice of the 2026-10-23 run: 75 MB, 244,729 rows, 136 named types)",
+  "fixtures": 0
+ },
+ "totals": {
+  "outcomes": 24,
+  "named": 23,
+  "unnamed": 1,
+  "namedPct": 95.8
+ },
+ "byGroup": {
+  "Combo": {
+   "outcomes": 1,
+   "named": 1,
+   "namedPct": 100.0
+  },
+  "Goals": {
+   "outcomes": 1,
+   "named": 1,
+   "namedPct": 100.0
+  },
+  "Half": {
+   "outcomes": 2,
+   "named": 2,
+   "namedPct": 100.0
+  },
+  "Main": {
+   "outcomes": 20,
+   "named": 19,
+   "namedPct": 95.0
+  }
+ },
+ "markets": [
+  {
+   "group": "Main",
+   "marketId": "1",
+   "specifier": null,
+   "outcome": "Home",
+   "label": "1X2",
+   "type": "match_result",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "1",
+   "specifier": null,
+   "outcome": "Draw",
+   "label": "1X2",
+   "type": "match_result_draw",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": "draw",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "1",
+   "specifier": null,
+   "outcome": "Away",
+   "label": "1X2",
+   "type": "match_result",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": "away",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "10",
+   "specifier": null,
+   "outcome": "Home or Draw",
+   "label": "Double Chance",
+   "type": "dc_1x",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": null,
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "10",
+   "specifier": null,
+   "outcome": "Home or Away",
+   "label": "Double Chance",
+   "type": "dc_12",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": null,
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "10",
+   "specifier": null,
+   "outcome": "Draw or Away",
+   "label": "Double Chance",
+   "type": "dc_x2",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": null,
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "11",
+   "specifier": null,
+   "outcome": "Home",
+   "label": "Draw No Bet",
+   "type": "dnb_home",
+   "quantity": "result",
+   "scope": "match",
+   "line": 0.0,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "11",
+   "specifier": null,
+   "outcome": "Away",
+   "label": "Draw No Bet",
+   "type": "dnb_away",
+   "quantity": "result",
+   "scope": "match",
+   "line": 0.0,
+   "side": "away",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "16",
+   "specifier": "hcp=0",
+   "outcome": "Home (0)",
+   "label": "Handicap",
+   "type": "dnb_home",
+   "quantity": "result",
+   "scope": "match",
+   "line": 0.0,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "16",
+   "specifier": "hcp=0.5",
+   "outcome": "Home (+0.5)",
+   "label": "Handicap",
+   "type": "ah_home_plus05",
+   "quantity": "result",
+   "scope": "match",
+   "line": 0.5,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "16",
+   "specifier": "hcp=0.5",
+   "outcome": "Away (-0.5)",
+   "label": "Handicap",
+   "type": "ah_away_minus05",
+   "quantity": "result",
+   "scope": "match",
+   "line": -0.5,
+   "side": "away",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "16",
+   "specifier": "hcp=-0.5",
+   "outcome": "Home (-0.5)",
+   "label": "Handicap",
+   "type": "ah_home_minus05",
+   "quantity": "result",
+   "scope": "match",
+   "line": -0.5,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "16",
+   "specifier": "hcp=-0.5",
+   "outcome": "Away (+0.5)",
+   "label": "Handicap",
+   "type": "ah_away_plus05",
+   "quantity": "result",
+   "scope": "match",
+   "line": 0.5,
+   "side": "away",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "18",
+   "specifier": "total=2.5",
+   "outcome": "Over 2.5",
+   "label": "Over/Under",
+   "type": "over25",
+   "quantity": "goals",
+   "scope": "match",
+   "line": 2.5,
+   "side": "over",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "18",
+   "specifier": "total=2.5",
+   "outcome": "Under 2.5",
+   "label": "Over/Under",
+   "type": "under25",
+   "quantity": "goals",
+   "scope": "match",
+   "line": 2.5,
+   "side": "under",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "47",
+   "specifier": null,
+   "outcome": "Home/Home",
+   "label": "Halftime/Fulltime",
+   "type": "htft_home_home",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "47",
+   "specifier": null,
+   "outcome": "Draw/Draw",
+   "label": "Halftime/Fulltime",
+   "type": "htft_draw_draw",
+   "quantity": "result",
+   "scope": "match",
+   "line": null,
+   "side": "draw",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Half",
+   "marketId": "68",
+   "specifier": "total=0.5",
+   "outcome": "Over 0.5",
+   "label": "1st Half - Over/Under",
+   "type": "fh_over05",
+   "quantity": "goals",
+   "scope": "1h",
+   "line": 0.5,
+   "side": "over",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Half",
+   "marketId": "90",
+   "specifier": "total=2.5",
+   "outcome": "Over 2.5",
+   "label": "2nd Half - Total",
+   "type": "sh_over25",
+   "quantity": "goals",
+   "scope": "2h",
+   "line": 2.5,
+   "side": "over",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "29",
+   "specifier": null,
+   "outcome": "Yes",
+   "label": "GG/NG",
+   "type": "btts_yes",
+   "quantity": "goals",
+   "scope": "match",
+   "line": null,
+   "side": "yes",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": true,
+    "gradeable": true,
+    "shippable": true
+   }
+  },
+  {
+   "group": "Combo",
+   "marketId": "547",
+   "specifier": "total=2.5",
+   "outcome": "Home/Draw & Over 2.5",
+   "label": "Double Chance & Total",
+   "type": "dc1x_and_over25",
+   "quantity": null,
+   "scope": null,
+   "line": 2.5,
+   "side": "over",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": false,
+    "gradeable": true,
+    "shippable": false
+   }
+  },
+  {
+   "group": "Goals",
+   "marketId": "450002",
+   "specifier": null,
+   "outcome": "0-1",
+   "label": "Goal Bounds - Home",
+   "type": "gb_home_0_1",
+   "quantity": "goals",
+   "scope": null,
+   "line": null,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": false,
+    "gradeable": true,
+    "shippable": false
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "2",
+   "specifier": null,
+   "outcome": "Home",
+   "label": "To Qualify",
+   "type": "home_to_qualify",
+   "quantity": "result",
+   "scope": null,
+   "line": null,
+   "side": "home",
+   "status": "named",
+   "refusal": null,
+   "gates": {
+    "named": true,
+    "modelled": false,
+    "gradeable": true,
+    "shippable": false
+   }
+  },
+  {
+   "group": "Main",
+   "marketId": "60200",
+   "specifier": null,
+   "outcome": "Home",
+   "label": "1X2 - 1UP",
+   "type": null,
+   "quantity": null,
+   "scope": null,
+   "line": null,
+   "side": null,
+   "status": "unnamed",
+   "refusal": "no_contract_type",
+   "gates": {
+    "named": false,
+    "modelled": false,
+    "gradeable": false,
+    "shippable": false
+   }
+  }
+ ],
+ "gates": {
+  "named": [
+   "ah_away_minus05",
+   "ah_away_plus05",
+   "ah_home_minus05",
+   "ah_home_plus05",
+   "btts_yes",
+   "dc1x_and_over25",
+   "dc_12",
+   "dc_1x",
+   "dc_x2",
+   "dnb_away",
+   "dnb_home",
+   "fh_over05",
+   "gb_home_0_1",
+   "home_to_qualify",
+   "htft_draw_draw",
+   "htft_home_home",
+   "match_result",
+   "match_result_draw",
+   "over25",
+   "sh_over25",
+   "under25"
+  ],
+  "modelled": [
+   "ah_away_minus05",
+   "ah_away_plus05",
+   "ah_home_minus05",
+   "ah_home_plus05",
+   "btts_yes",
+   "dc_12",
+   "dc_1x",
+   "dc_x2",
+   "dnb_away",
+   "dnb_home",
+   "fh_over05",
+   "htft_draw_draw",
+   "htft_home_home",
+   "match_result",
+   "match_result_draw",
+   "over25",
+   "sh_over25",
+   "under25"
+  ],
+  "gradeable": [
+   "ah_away_minus05",
+   "ah_away_plus05",
+   "ah_home_minus05",
+   "ah_home_plus05",
+   "btts_yes",
+   "dc1x_and_over25",
+   "dc_12",
+   "dc_1x",
+   "dc_x2",
+   "dnb_away",
+   "dnb_home",
+   "fh_over05",
+   "gb_home_0_1",
+   "home_to_qualify",
+   "htft_draw_draw",
+   "htft_home_home",
+   "match_result",
+   "match_result_draw",
+   "over25",
+   "sh_over25",
+   "under25"
+  ],
+  "shippable": [
+   "ah_away_minus05",
+   "ah_away_plus05",
+   "ah_home_minus05",
+   "ah_home_plus05",
+   "btts_yes",
+   "dc_12",
+   "dc_1x",
+   "dc_x2",
+   "dnb_away",
+   "dnb_home",
+   "fh_over05",
+   "htft_draw_draw",
+   "htft_home_home",
+   "match_result",
+   "match_result_draw",
+   "over25",
+   "sh_over25",
+   "under25"
+  ],
+  "dead": [],
+  "violations": {
+   "notGradeable": [],
+   "notModelled": [],
+   "aliasCollisions": [
+    {
+     "quantity": "result",
+     "scope": "match",
+     "line": null,
+     "side": "home",
+     "cover": "win",
+     "statement": "claim:cover=win,kind=result,side=home",
+     "ids": [
+      "1",
+      "11",
+      "16"
+     ],
+     "types": [
+      "ah_home_minus05",
+      "ah_home_minus1",
+      "ah_home_minus15",
+      "ah_home_minus2",
+      "ah_home_minus250",
+      "ah_home_minus3",
+      "dnb_home",
+      "match_result"
+     ],
+     "outcomes": 1418
+    },
+    {
+     "quantity": "result",
+     "scope": "match",
+     "line": null,
+     "side": "away",
+     "cover": "win",
+     "statement": "claim:cover=win,kind=result,side=away",
+     "ids": [
+      "1",
+      "11",
+      "16"
+     ],
+     "types": [
+      "ah_away_minus05",
+      "ah_away_minus1",
+      "ah_away_minus15",
+      "ah_away_minus2",
+      "ah_away_minus250",
+      "ah_away_minus3",
+      "dnb_away",
+      "match_result"
+     ],
+     "outcomes": 1213
+    },
+    {
+     "quantity": "result",
+     "scope": "match",
+     "line": null,
+     "side": "away",
+     "cover": "not_lose",
+     "statement": "claim:cover=not_lose,kind=result,side=away",
+     "ids": [
+      "10",
+      "16"
+     ],
+     "types": [
+      "ah_away_plus05",
+      "ah_away_plus1",
+      "ah_away_plus15",
+      "ah_away_plus2",
+      "ah_away_plus250",
+      "ah_away_plus3",
+      "dc_x2"
+     ],
+     "outcomes": 953
+    },
+    {
+     "quantity": "result",
+     "scope": "match",
+     "line": null,
+     "side": "home",
+     "cover": "not_lose",
+     "statement": "claim:cover=not_lose,kind=result,side=home",
+     "ids": [
+      "10",
+      "16"
+     ],
+     "types": [
+      "ah_home_plus05",
+      "ah_home_plus1",
+      "ah_home_plus15",
+      "ah_home_plus2",
+      "ah_home_plus250",
+      "ah_home_plus3",
+      "dc_1x"
+     ],
+     "outcomes": 748
+    }
+   ]
+  }
+ }
+}
