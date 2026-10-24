@@ -62,9 +62,11 @@ jobs:
       # the post-mortem step at the end of this job.
       #
       # The marker is per job (`GITHUB_JOB` in the filename) and lives outside the
-      # checkout: `verify` and `python-tools` run in parallel on the same box, and
-      # one shared file let either job's post-mortem close the other's marker —
-      # which would silently erase exactly the evidence this exists to keep.
+      # checkout: one runner, one worker today, so `verify` and `python-tools`
+      # queue rather than overlap (40130683104: pytest ended 21:10:09Z, verify
+      # preflighted at 21:11:18Z) — and on a bigger pool they would overlap.
+      # Either way one shared file let either job's post-mortem close the
+      # other's marker, silently erasing exactly the evidence this exists to keep.
       #
       # No `--state` is passed: the tool derives the path (default_state_path) and
       # always puts it outside `GITHUB_WORKSPACE`, because `actions/checkout` runs
@@ -111,8 +113,9 @@ jobs:
         run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }}
 
   # tools/ pytest suite — the implementation-plan DoD gate ("tools tests pass:
-  # N passed") that the Node turbo pipeline above does not cover. Runs in
-  # parallel with `verify` so it adds no wall-clock time. A clean-checkout run
+  # N passed") that the Node turbo pipeline above does not cover. On the current
+  # one-worker runner it queues behind `verify`, so it adds its full ~30 min to
+  # a run; on a larger pool it runs alongside it. A clean-checkout run
   # is green by construction: artifact-health tests are MISSING-tolerant, the
   # payload tests stage fixtures inline (fully offline), and only 1 file under
   # .tmp/ is tracked. numpy/pandas/xgboost are installed here explicitly because
@@ -142,8 +145,9 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
-      # Same marker shape as the `verify` job, per job id so the two parallel jobs
-      # cannot close each other's marker. This is the job in the incident record:
+      # Same marker shape as the `verify` job, per job id so neither job can close
+      # the other's marker whatever order the runner picks. This is the job in the
+      # incident record:
       # run 40110204112's python-tools ended 19 minutes in with step 7 still
       # in_progress and no log at all. Whatever kills this job now leaves a
       # measurement behind — and if it kills the runner, the marker stays open and
