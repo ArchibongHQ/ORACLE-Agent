@@ -85,7 +85,16 @@ jobs:
   # requirements.txt deliberately keeps them out (see its header).
   python-tools:
     runs-on: [self-hosted, windows, x64]
-    timeout-minutes: 60
+    # 150, not 60 — measured, not guessed. Run 40102572741 (2026-10-24) died at
+    # exactly the 60-minute wall with step 7 ("pytest tools/") still in_progress
+    # and steps 8-10 still pending. GitHub reports a wall-clock kill as job
+    # `failure`, so a timeout is indistinguishable from a red suite unless you
+    # read the step list — that is how it was misread on 2026-10-24. A kill is
+    # not a verdict. The suite is ~40 min uncontended on this box and slower on
+    # the shared self-hosted runner; 150 leaves room for the tail described
+    # below. The 180 s per-test watchdog is unchanged and remains the bound on
+    # a single hung item — this number only bounds the whole suite.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -119,12 +128,16 @@ jobs:
         run: python -m playwright install chromium
 
       # Per-test watchdog: one hung child must go red in ~3 minutes instead of
-      # freezing silently for 25 minutes against the 60-minute job wall.
+      # freezing silently for 25 minutes against the job wall.
       #
       # Every number below is measured in
       # docs/evidence/PYTEST_TIMING_2026-10-24.md (contended 4-core Windows box,
       # same OS family as this runner). An ordinary `pytest tools/` costs 20-30
-      # minutes, so steady state is not the hazard - the tail is. The three long
+      # minutes locally, so steady state is not the hazard - the tail is. That
+      # figure is a local measurement; on the self-hosted runner the same suite
+      # ran past 60 minutes (run 40102572741), which is why the job wall is now
+      # 150. --durations=25 prints the slowest items at the end of the log so the
+      # next overrun names its own cause instead of being guessed at. The three long
       # subprocess timeouts inside the fixtures are effectively unbounded:
       # 1500 s (25 min) at tools/test_golden_python_engine.py:54, 900 s (15 min)
       # twice at tools/test_golden_acceptance.py:194,203, and 600 s (10 min) at
@@ -164,7 +177,7 @@ jobs:
             WATCHDOG=(-o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true)
             echo "per-test watchdog: built-in faulthandler, 180 s, exit on timeout"
           fi
-          python -m pytest tools/ -q "${WATCHDOG[@]}"
+          python -m pytest tools/ -q --durations=25 "${WATCHDOG[@]}"
 
       # The four gate sets are generated contract data now
       # (contract/market_gates.json), folded from the committed census sample --
