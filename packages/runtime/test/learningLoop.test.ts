@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildLearningRows,
   corrBandOf,
+  type LearningBoardRow,
   negativeEvStrongRows,
   sliceKeyOf,
-  type LearningBoardRow,
 } from "../src/learningLoop.js";
 import { slateRowsToAnalysisRecords } from "../src/slateSettlementBridge.js";
 
