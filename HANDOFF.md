@@ -1,3 +1,27 @@
+# SESSION — 2026-10-24 (close-out pass): CI RED ROOT-CAUSED, EV BASIS NAMED, V-3 CAN FAIL
+
+Plan of record: `docs/plans/FINAL_CLOSEOUT_PLAN_2026_10_24.md`. Criterion-by-criterion verdict with
+every number and its artefact: **`docs/evidence/CLOSEOUT_2026_10_24.md`** (§1 table, §3 gates, §4
+open items). §4 score after this pass: **4 of 7 met**, 1 measurable-but-outstanding (one
+value-negative row), 2 not met and both engine-scale (`pivotLegs = 0`; naming 77.3 % / 200 dead types).
+
+| Item | State | Evidence |
+|---|---|---|
+| CI `python-tools` **failure** on `4e61f08a` | **root-caused: wall-clock kill, not a red suite** | run `40102572741`: `verify` success, `python-tools` failure with step 7 still `in_progress`, steps 8-10 `pending`, job 14:29:09Z → ~15:29Z against `timeout-minutes: 60`. Raised to **150** + `--durations=25`; the 180 s per-test watchdog is unchanged |
+| EV basis | **named and recorded** | 184 booked legs: model basis mean **−3.75 %**, **157/184** negative; value basis (`pVote`) mean **+10.84 %**, **1/184** negative; mean `pVote − p` = **+8.73 pp**. `learningLoop.ts` now writes `valueProb` + `evValue` beside `ev`; `negativeEvStrongRows()` states §4.2 so it can be true or false. Wired from `pVote` in `top39Pipeline.ts` |
+| V-3 (§4.6) | **landed, CI-only by design** | `runValueGate` in `validationHarness.ts` + `test/valueGate.test.ts`: the plan's bad board (39 STRONG, −3.15 % mean, no value basis) ⇒ `unjustified_strong` (39 rows) + `basis_coverage`; the justified board ⇒ `[]`. Not wired into delivery while `pVote` is uncalibrated — a floor the card cannot clear would withhold it |
+| GEMINI 400 storm | **latched** | `isApiKeyInvalidMessage` + process latch in `callBriefing.ts`: a proven-bad key is paid once, not once per fixture × 3 temperatures. Transient 429/503/timeouts deliberately do not latch (`test/callBriefing.apiKey.test.ts`, 2 pins) |
+| Headline vs page | **fixed: "12 slips" on a page drawing 9** | `_delivered_slips()` counts the kinds carrying legs; `test_h11b` pins it. The old suite *encoded* the defect (`len(SEVEN)` = 12 against a fixture drawing 6) — corrected with the fix |
+| `handoff.md` | **renamed `HANDOFF.md`** | case-only `git mv`, so the `AGENTS.md`/`CLAUDE.md` references resolve on a Linux checkout |
+
+Gates: runtime `vitest` **19/19**, `tsc` **0**, `biome` **0**; llm `vitest` **21/21**, `tsc` **0**;
+`pytest tools/test_render_directive_seven.py` **58/58**. The card on disk was rendered 15:16Z, before
+the header fix — the next render carries it.
+
+**Next real measurement: `pVote` calibration.** The shipped edge is entirely `pVote`'s, and nothing
+measures whether `pVote` is calibrated. `.tmp/closing_odds/2026-10-24.jsonl` (16 MB) already holds the
+closing prices while every booking row still has `closingOdds: null` — the join has never been run.
+
 # SESSION — 2026-10-24 (closeout plan, lead-run): SIX ITEMS IMPLEMENTED — THE SPLIT IS PYTHON-ONLY
 
 The plan of record is `docs/plans/FINAL_CLOSEOUT_PLAN_2026_10_24.md`. Two commits carry this
