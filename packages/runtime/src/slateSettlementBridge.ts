@@ -64,6 +64,40 @@ export interface ShippedSlateRow {
   pivotedFrom?: string | null;
 }
 
+/** [2026-10-24 SOT split] The settle family for shots ON TARGET.
+ *
+ *  `sot_*` (catalogue id 900393, lines 3.5–13.5) is a DIFFERENT quantity from
+ *  `shots_*` (total shots, id 900394, lines 19.5–30.5): a 7.5 line on shots on
+ *  target is an ordinary fixture, the same line on total shots is impossible.
+ *  So `sot_*` must never be aliased onto the engine's `"shots"` family — that
+ *  conflation is precisely the defect the 2026-10-24 split exists to kill, and
+ *  a mislabelled row is a row that gets compared against the wrong rungs.
+ *
+ *  The engine's `MarketFamily` union (`packages/engine/src/markets/index.ts`,
+ *  engine-owned, outside this package) has no member for it yet. That is safe
+ *  by construction rather than by hope: `settlePick`'s switch
+ *  (calibrationFeed.ts:73) has no `shots_on_target` arm, so it takes `default`
+ *  and returns null — the pick is SKIPPED and COUNTED per family
+ *  (`appendResolvedToLedger`'s `byFamily`), never graded off the goal score.
+ *  That is the only honest answer until a settlement source carries real SOT
+ *  counts, and it beats what the old code did: drop the whole row, and with it
+ *  the fixture's λ panel + 1x2 triple (the whole reason this bridge exists).
+ *  When the engine adds the member, `asEngineFamily` below is a no-op widening
+ *  and should be deleted. */
+export const SOT_FAMILY = "shots_on_target" as const;
+
+/** Everything this bridge can stamp on `EVMarket.family`: the engine's union
+ *  plus the one count family the union does not name yet (see SOT_FAMILY). */
+export type BridgeMarketFamily = MarketFamily | typeof SOT_FAMILY;
+
+/** The ONE place a bridge family is narrowed onto the engine's typed field.
+ *  No family can reach a settle arm it does not belong to: an arm the settle
+ *  path does not know is `settlePick`'s `default` (skip + count), never a
+ *  goal-score rule. */
+function asEngineFamily(family: BridgeMarketFamily): MarketFamily {
+  return family as MarketFamily;
+}
+
 /** marketType → settle family. Unsettleable-from-FT-score ⇒ still mapped so
  *  the skip is COUNTED per family (corners/cards/AH/half), never silent. */
 const MARKET_TYPE_FAMILY: Record<string, MarketFamily> = {
@@ -93,13 +127,28 @@ const MARKET_TYPE_FAMILY: Record<string, MarketFamily> = {
   match_result: "match_result",
 };
 
-function familyFor(marketType: string): MarketFamily | null {
+export function familyFor(marketType: string): BridgeMarketFamily | null {
   const direct = MARKET_TYPE_FAMILY[marketType];
   if (direct) return direct;
   const m = marketType.toLowerCase();
-  if (m.startsWith("under") || m.includes("_under")) return "goals_ou";
-  if (m.startsWith("corners_")) return "corners";
+  // ── Physical COUNT ladders run FIRST, ahead of the generic Under rule ──────
+  // These lines count shots / shots on target / corners / cards — never goals —
+  // and their Under legs are spelled `*_under_*`. The goal-total rule below
+  // matches any string containing `_under`, so under the old ordering a
+  // `sot_under_7_5`, `shots_under_19_5`, `corners_under_9_5` or
+  // `cards_under_2_5` row came back as `goals_ou` and `settlePick` graded it
+  // against the FINAL SCORE: "Under 7.5" then wins every ordinary match. Each
+  // count ladder therefore resolves to its own family (all of which refuse to
+  // settle from a 1x2 score), never to the goal-total rule.
+  if (m.startsWith("sot_")) return SOT_FAMILY;
+  // A pre-split `shots_*` line in the 4.5–13.5 range (that name family is gone
+  // from the contract as of 2026-10-24; those lines are `sot_*` now) still
+  // lands here and resolves to `"shots"`, which refuses to settle — so a stale
+  // persisted row can be counted, but can never be graded off a goal total.
   if (m.startsWith("shots_")) return "shots";
+  if (m.startsWith("corners_")) return "corners";
+  if (m.startsWith("cards_")) return "cards";
+  if (m.startsWith("under") || m.includes("_under")) return "goals_ou";
   if (m.startsWith("ah_")) return "asian_handicap";
   if (m.startsWith("fh_") || m.startsWith("sh_")) return "half";
   if (m.startsWith("team_")) return "team_total";
@@ -170,7 +219,7 @@ export function slateRowsToAnalysisRecords(
       label: row.market,
       market: family as EVMarket["market"],
       side: row.market,
-      family,
+      family: asEngineFamily(family),
       mp,
       modelProb: mp,
       ip,

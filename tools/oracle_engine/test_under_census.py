@@ -86,20 +86,53 @@ def test_family_is_derived_from_the_type_tokens_for_all_six_buckets():
 
     No line list: `team_home_under15` is a team total because it starts
     `team_home_`, `fh_under15` is a halves leg because of its window, and
-    `shots_under_9_5` lands in `other` because it is none of the named families.
+    `shots_under_19_5` lands in `other` because it is none of the named families.
+
+    [review D3, 2026-10-24] The `other` witness moved from `shots_ou_u95` to
+    `shots_ou_u195` on purpose. Since the SOT/shots split, `shots_under_9_5` is a
+    RETIRED pre-split name: it is not in the contract, so R8 refuses it as UNMAPPED
+    and the Under rule never sees it -- which made this test count five families
+    instead of six and look like a family bug. The live total-shots Under 19.5 is
+    the type that actually reaches R9 and buckets as `other`; the retired name is
+    pinned where it really lands, in
+    `test_a_retired_shots_under_is_counted_by_the_earlier_gate_not_lost`.
     """
     ids = ["ou_u15",            # under15                   -> goals
            "tth_u15",           # team_home_under15         -> team_totals
            "ou_1h_u15",         # fh_under15                -> halves
            "cor_t_u95",         # corners_under_9_5         -> corners
            "cards_ou_u35",      # cards_under_3_5           -> cards
-           "shots_ou_u95"]      # shots_under_9_5           -> other
+           "shots_ou_u195"]     # shots_under_19_5          -> other
     rec, cen = _guard(ids)
     assert cen["under_leg_banned"] == len(ids)
     assert cen["under_leg_banned_by_family"] == {f: 1 for f in FAMILIES}
     assert sorted(c["under_leg"] for c in rec["_low"]) == sorted([
         "under15", "team_home_under15", "fh_under15",
-        "corners_under_9_5", "cards_under_3_5", "shots_under_9_5"])
+        "corners_under_9_5", "cards_under_3_5", "shots_under_19_5"])
+
+
+def test_a_retired_shots_under_is_counted_by_the_earlier_gate_not_lost():
+    """[review D3] A retired name must be counted SOMEWHERE -- never silently gone.
+
+    `shots_under_9_5` is the pre-split SOT line: the split gave the on-target
+    ladder `sot_*` and left `shots_*` to the total count, so this type left the
+    contract. That makes it R8's receipt (``unmapped_guard``) rather than R9's
+    (``under_leg_guard``), because the leg is refused for not being a shippable
+    type at all -- not for being an Under. The distinction is attribution, not
+    silence: the census still counts it, under a name an operator can read.
+
+    This is the assertion that would have caught the six-bucket test going quiet:
+    a retired name that stops being counted anywhere is the failure mode.
+    """
+    rec, cen = _guard(["shots_ou_u95", "shots_ou_u195"])
+
+    assert cen["unmapped_market"] == 1
+    assert list(cen["unmapped_types"]) == ["shots_under_9_5"]
+    # the LIVE total-shots Under is a real Under leg: counted, in `other`
+    assert cen["under_leg_banned"] == 1
+    assert cen["under_leg_banned_by_family"]["other"] == 1
+    assert cen["under_leg_types"] == {"shots_under_19_5": 1}
+    assert rec["_cands"] == []
 
 
 def test_the_exempt_pair_stays_out_of_the_split():

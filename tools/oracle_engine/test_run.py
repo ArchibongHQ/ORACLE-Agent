@@ -85,7 +85,17 @@ def test_golden_run_writes_a_valid_slate(golden_run):
     assert doc["generatedAt"] == doc["nowUtc"] == NOW
     lines = out_text.strip().splitlines()
     assert lines[-1] == f"wrote {path}"
-    assert lines[-2].startswith("census: fixtures=224 ")
+    # [review D6, 2026-10-24] Not `lines[-2]`: a run prints exactly one coverage
+    # line between the census line and `wrote`, which is D6's law (no run is silent
+    # about coverage). The census line is therefore where it always was relative to
+    # the run, and no longer adjacent to `wrote`. Same reasoning, and the reason the
+    # coverage line's SHAPE is not pinned here, in
+    # test_cli_subprocess_is_byte_identical_to_in_process.
+    census_at = next(i for i, ln in enumerate(lines) if ln.startswith("census: "))
+    assert lines[census_at].startswith("census: fixtures=224 ")
+    coverage = [ln for ln in lines if ln.startswith(("named ", "coverage: "))]
+    assert len(coverage) == 1, coverage
+    assert lines.index(coverage[0]) == census_at + 1 < len(lines) - 1
 
 
 def test_golden_engine_survives_every_fixture(golden_run):
@@ -225,7 +235,19 @@ def test_cli_subprocess_is_byte_identical_to_in_process(golden_run, tmp_path):
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=600)
     assert p.returncode == 0, p.stderr[-2000:]
     lines = p.stdout.strip().splitlines()
-    assert lines[-1].startswith("wrote ") and lines[-2].startswith("census: ")
+    # [review D6, 2026-10-24] `wrote` is still the LAST line, but the census line is
+    # no longer the second-to-last: a run now prints exactly one coverage line after
+    # the census line and before `wrote`, which is D6's law (no run is silent about
+    # coverage). So this pins the ORDER, not the adjacency -- and it does not assume
+    # which shape the coverage line takes, because that depends on whether the
+    # operator's own `.tmp` holds a census for the golden date: "named a/b (p %) ..."
+    # when it does, "coverage: census unavailable (...)" when it does not. A test
+    # about byte-identical slates must not go red because of a file on the machine.
+    assert lines[-1].startswith("wrote ")
+    census_at = next(i for i, ln in enumerate(lines) if ln.startswith("census: "))
+    coverage = [ln for ln in lines if ln.startswith(("named ", "coverage: "))]
+    assert len(coverage) == 1, coverage
+    assert lines.index(coverage[0]) == census_at + 1 < len(lines) - 1
     a = (out / f"slate_{DATE}.json").read_bytes()
     b = (tmp_path / f"slate_{DATE}.json").read_bytes()
     assert a == b

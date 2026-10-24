@@ -104,14 +104,67 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pytest numpy pandas xgboost
+          # Per-test watchdog plugin used by the pytest step below. Pure-Python
+          # wheel (~14 kB, no transitive deps beyond the pytest just installed),
+          # deliberately kept out of requirements.txt so the application's
+          # runtime dependency set is untouched. Non-fatal: if the index cannot
+          # be reached the pytest step falls back to pytest's built-in
+          # faulthandler watchdog, so the run stays bounded either way.
+          pip install pytest-timeout \
+            || echo "::warning::pytest-timeout unavailable - the pytest step will fall back to the built-in faulthandler watchdog (180 s, hard exit)"
 
       - name: Install Chromium (PDF render test + smoke gate)
         # --with-deps is Linux-only (apt); the Windows runner needs only the
         # browser bundle.
         run: python -m playwright install chromium
 
-      - name: pytest tools/
-        run: python -m pytest tools/ -q
+      # Per-test watchdog: one hung child must go red in ~3 minutes instead of
+      # freezing silently for 25 minutes against the 60-minute job wall.
+      #
+      # Every number below is measured in
+      # docs/evidence/PYTEST_TIMING_2026-10-24.md (contended 4-core Windows box,
+      # same OS family as this runner). An ordinary `pytest tools/` costs 20-30
+      # minutes, so steady state is not the hazard - the tail is. The three long
+      # subprocess timeouts inside the fixtures are effectively unbounded:
+      # 1500 s (25 min) at tools/test_golden_python_engine.py:54, 900 s (15 min)
+      # twice at tools/test_golden_acceptance.py:194,203, and 600 s (10 min) at
+      # tools/oracle_engine/test_run.py:225,431. One stalled engine replay
+      # prints nothing for 25 minutes; two take the job straight through the
+      # wall with no diagnostic in the log. That is the observed freeze.
+      #
+      # 180 s per test item is the bound. The slowest *legitimate* single item
+      # measured anywhere in that investigation is 64.58 s (an engine CLI run
+      # inside test_golden_python_engine; test_board_quality's duplicate replay
+      # is 63.58 s), and every per-file total divides down to a few seconds per
+      # test - the heaviest file, test_method_amendments_23, is 195.3 s across
+      # 93 items. So 180 s is ~2.8x the worst measured item: a green run cannot
+      # trip it even on a shared self-hosted runner, while one hang costs 3
+      # minutes instead of 25. If a genuine test ever does outgrow this, raise
+      # the number and add the measurement here - do not delete the bound.
+      #
+      # --timeout-method=thread is mandatory: the default signal method does not
+      # exist on Windows (no SIGALRM). The thread method cannot interrupt a
+      # blocked C call such as subprocess.communicate() on a deadlocked child;
+      # instead it dumps every thread's stack and exits the process 1. That is
+      # exactly the intent - a red run whose log names the blocked file and
+      # line, never a pass and never silence.
+      #
+      # The timeout covers the whole item - fixture setup, call and teardown -
+      # not just the test body (do not add --timeout-func-only), because the
+      # hazard lives in fixtures.
+      - name: pytest tools/ (180 s per-test watchdog)
+        run: |
+          if python -c "import pytest_timeout" 2>/dev/null; then
+            WATCHDOG=(--timeout=180 --timeout-method=thread)
+            echo "per-test watchdog: pytest-timeout, 180 s, thread method"
+          else
+            # Dependency-free fallback: pytest's own faulthandler plugin, which
+            # is always available. Same 180 s, same hard exit; the ini options
+            # are set with -o so no config file has to be committed.
+            WATCHDOG=(-o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true)
+            echo "per-test watchdog: built-in faulthandler, 180 s, exit on timeout"
+          fi
+          python -m pytest tools/ -q "${WATCHDOG[@]}"
 
       # The four gate sets are generated contract data now
       # (contract/market_gates.json), folded from the committed census sample --

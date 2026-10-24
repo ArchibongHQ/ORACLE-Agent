@@ -474,9 +474,12 @@ export function toOracleEngineFixture(
                       : undefined,
                 }
               : undefined,
-          // [2026-09-07 — B6] Shots-on-target means → the engine's shots O/U
-          // family (fixtureShotsMeans prices off these; absent → family
-          // honestly dormant, never priced off the goals grid).
+          // [2026-09-07 — B6; renamed 2026-10-24] Shots-on-target means → the
+          // engine's SOT O/U family (`sot_*`, catalogue id 900393;
+          // fixtureSotMeans prices off these — oracleBetMarketEngine.ts:4553).
+          // Absent → family honestly dormant, never priced off the goals grid.
+          // Distinct from `shots_*` total shots (id 900394): same label shape,
+          // different count.
           possessionValue: s.possessionValue
             ? {
                 home: s.possessionValue.home

@@ -12,6 +12,7 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   familyOfMarketType,
+  MARKET_FAMILIES,
   MARKET_LABELS,
   sideOfMarket,
 } from "../src/marketsV3/oracleBetMarketEngine.js";
@@ -34,6 +35,64 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONTRACT_DIR = resolve(HERE, "..", "..", "..", "contract");
 const MARKET_TYPES_PATH = join(CONTRACT_DIR, "market_types.json");
+
+/** [2026-10-24 D10] The contract members `familyOfMarketType` may honestly call
+ *  `"other"` — i.e. the families nobody has assigned a name to yet. Pinned as
+ *  data, not derived from the classifier (deriving it would re-create the
+ *  vacuous assertion this replaced): a NEW type that lands in the catch-all, or
+ *  a type that leaves it because the classifier grew an arm, both show up here
+ *  as a diff that has to be made on purpose.
+ *
+ *  Why these forty-two are still unassigned: they are all `gb_` goal bounds,
+ *  `fh_`/`sh_` half goals, the `bh_` both-halves pair, the DC/combo win legs and
+ *  the two `*_or_under25` unions. Giving them families changes the
+ *  BEST_ALTERNATIVE "different family" grouping in `buildAbsoluteSelection`,
+ *  which is a behaviour change and therefore a separate, evidence-led decision —
+ *  not something to slip in behind a defect fix. */
+const EXPECTED_NO_FAMILY = [
+  "away_or_under25",
+  "bh_under15_no",
+  "bh_under15_yes",
+  "dc12_and_over25",
+  "dc1x_and_over25",
+  "dcx2_and_over25",
+  "fh_over05",
+  "fh_over15",
+  "fh_over25",
+  "fh_under05",
+  "fh_under15",
+  "fh_under25",
+  "gb_away_0_1",
+  "gb_away_1_3",
+  "gb_away_2_3",
+  "gb_away_2_4",
+  "gb_away_3",
+  "gb_away_3_5",
+  "gb_home_0_1",
+  "gb_home_1_3",
+  "gb_home_2_3",
+  "gb_home_2_4",
+  "gb_home_3",
+  "gb_home_3_5",
+  "gb_match_1_5",
+  "gb_match_2_5",
+  "gb_match_3_5",
+  "home_or_under25",
+  "sh_dc_12",
+  "sh_dc_1x",
+  "sh_dc_x2",
+  "sh_draw",
+  "sh_over05",
+  "sh_over15",
+  "sh_over25",
+  "sh_under05",
+  "sh_under15",
+  "sh_under25",
+  "team_away_under05",
+  "team_away_under15",
+  "team_home_under05",
+  "team_home_under15",
+].sort();
 
 /** The artifact exactly as both engines read it: a versioned envelope around
  *  the rows, so a future field addition is a stated version bump rather than a
@@ -116,14 +175,60 @@ describe("contract/market_types.json", () => {
     // `familyOfMarketType` is the coarser internal grouping. A member the
     // engine cannot family at all would be a type that prices with no family
     // to compete in — the `home_or_under25` shape.
+    //
+    // [2026-10-24 D10 FIX] This assertion used to be
+    // `expect(familyOfMarketType(t).length).toBeGreaterThan(0)`, which could
+    // NEVER fail: the classifier ended in an unconditional `return "other"`, so
+    // every string — including a typo — had a non-zero length. `sot_*`,
+    // `corners_*` and `shots_*` (and `cards_*`) were all silently landing there.
+    // The test is now a CLOSED-SET assertion in three parts: every answer must
+    // be a declared family, the four physical ladders must have their own real
+    // families, and the exact set of members still on the honest catch-all is
+    // pinned — so a NEW type that quietly lands in "other" goes red.
     for (const t of MARKET_TYPES) {
-      expect(familyOfMarketType(t).length, `no family for ${t}`).toBeGreaterThan(0);
+      expect(MARKET_FAMILIES, `undeclared family for ${t}`).toContain(familyOfMarketType(t));
     }
+    // The physical ladders the split created must never answer "other" again.
+    const physical = MARKET_TYPES.filter((t) => /^(sot|shots|corners|cards)_/.test(t));
+    // 85, not 81: the total-shots ladder gained four types on 2026-10-24 —
+    // 31.5 and 32.5, both legs — because SportyBet id 900394 really quotes them
+    // (8 and 3 market instances on the pinned 2026-10-23 scrape) and they were
+    // being dropped unmapped. The count stays pinned so a physical ladder cannot
+    // grow again without someone reading this line.
+    expect(physical.length).toBe(85);
+    expect(physical.filter((t) => familyOfMarketType(t) === "other")).toEqual([]);
+    // And the two shots quantities stay distinguishable, which is the reason
+    // this classifier had to learn them at all.
+    expect(familyOfMarketType("sot_over_7_5")).toBe("shots-on-target");
+    expect(familyOfMarketType("shots_over_19_5")).toBe("total-shots");
+    // Closed set, part three: the catch-all membership is pinned exactly.
+    expect(MARKET_TYPES.filter((t) => familyOfMarketType(t) === "other").sort()).toEqual(
+      EXPECTED_NO_FAMILY
+    );
     // Every bucket the contract can emit must be reachable from real members,
     // so the Python side never sees a bucket it cannot interpret.
     const used = new Set(MARKET_TYPES.map((t) => MARKET_TYPE_CLASS[t].bucket));
     for (const row of marketTypeContractRows()) {
       expect(used.has(row.bucket)).toBe(true);
     }
+  });
+
+  it("gives no two members the same label — the D3 orphan signature", () => {
+    // [2026-10-24 D3] The twenty deleted `shots_*` 4.5-13.5 types were invisible
+    // to every existing check because they were perfectly well-formed: in the
+    // contract, classified, labelled. What gave them away was that their labels
+    // were the `sot_*` labels BYTE FOR BYTE — two words, one quantity. A label
+    // collision is the cheapest possible detector for that class, so it is now
+    // an invariant: two members may never mean the same human-readable bet.
+    const byLabel = new Map<string, string[]>();
+    for (const t of MARKET_TYPES) {
+      const label = MARKET_TYPE_CLASS[t].label;
+      byLabel.set(label, [...(byLabel.get(label) ?? []), t]);
+    }
+    const collisions = [...byLabel.entries()].filter(([, ts]) => ts.length > 1);
+    expect(
+      collisions.map(([label, ts]) => `${label}: ${ts.join(" = ")}`),
+      "two market types share one label — one of them is a dead alias"
+    ).toEqual([]);
   });
 });

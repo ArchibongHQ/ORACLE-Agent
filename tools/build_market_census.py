@@ -769,16 +769,110 @@ def write_gates(doc: dict[str, Any], path: Path) -> Path:
     return target
 
 
+class EmptyCensus(ValueError):
+    """A census document that carries no coverage to state.
+
+    WHY AN EXCEPTION AND NOT AN "unavailable" STRING (review D5): "unavailable" is
+    the CALLER's decision, not this module's. The one reader,
+    ``tools.oracle_engine.run.market_coverage``, builds its ``(line, block)`` pair
+    from the result of :func:`coverage_line` and returns ``(line, None)`` from its
+    own ``except Exception`` arm, rendering the failure as
+    ``coverage: census unavailable (<file>: <ExceptionClass>)`` -- the same shape it
+    already uses for a missing, unreadable or half-written census. Returning a
+    string instead would print correctly and still hand a zero-shaped ``block``
+    back as if it were a measurement, so every caller would need a special case to
+    tell "we measured 0" from "we measured nothing"; raising means the reader needs
+    none, and the invariant the coverage-line tests already state -- an unavailable
+    line comes with no block -- keeps holding.
+
+    The class NAME is what reaches the board (that caller prints the class, not the
+    message), so it states the reason: the census is empty.
+    """
+
+
+def states_nothing(doc: dict[str, Any]) -> str | None:
+    """Why this census has no coverage to report, or ``None`` when it has.
+
+    TWO SHAPES, one reason. ``outcomes == 0`` means the walk saw nothing, so every
+    rate on the line would be ``0/0`` -- a percentage with no denominator. An empty
+    ``named`` AND an empty ``dead`` means the gates block exists but describes no
+    vocabulary at all (``dead types 0/0``), which is a document written by
+    something other than this module's walk.
+
+    DELIBERATELY NOT GUARDED: outcomes over zero with ``named == 0``. That is a
+    real measurement -- the engine can name nothing on this slate -- and it is the
+    most alarming line the board can print; turning it into "unavailable" would be
+    the flattering zero this whole module exists to prevent, one level up.
+
+    The reason is returned rather than raised so the caller can word the failure
+    and :func:`coverage_line` can stay a pure formatter of documents that do state
+    something.
+    """
+    outcomes = int(doc["totals"]["outcomes"])
+    gates = doc["gates"]
+    if not outcomes:
+        return "walked 0 outcomes, so every rate in it is 0/0"
+    if not gates["named"] and not gates["dead"]:
+        return "carries no gate sets, so it cannot say what the vocabulary is"
+    return None
+
+
 def coverage_line(doc: dict[str, Any]) -> str:
-    """One line, in the shape plan §1b item 7 asks to print on every board."""
+    """One line, in the shape plan §1b item 7 asks to print on every board.
+
+    EVERY COUNT IS TAKEN OVER THE ``named`` SET, and each is a set difference
+    rather than the subtraction of two sizes: a size difference silently goes
+    negative the day a gate's set stops being a subset of the one before it, and
+    the board would then print ``-3`` as a count. The census MEASURES that parity
+    in ``gates.violations`` instead of assuming it, so the line must not assume it
+    either -- the committed sample already has ``gradeable`` wider than
+    ``modelled``, because three named types are gradeable and unmodelled.
+
+      ``unmodelled``    named types no claim table prices (the ``shots_*`` class).
+      ``ungradeable``   named types no result source could settle.
+      ``unshippable``   named types that cannot ship at all: the union of the two
+                        above, which is exactly ``named - shippable`` because
+                        ``shippable = modelled ∩ gradeable``.
+      ``gradeable``     the real gradeable count, printed rather than implied.
+
+    [review D7] Until 2026-10-24 the third field was computed as
+    ``len(modelled) - len(shippable)``: that is neither the ungradeable count nor
+    the unshippable count. It cannot see an ungradeable type the model gate already
+    dropped -- those are outside ``modelled``, so subtracting two ``modelled``-side
+    sizes can never reach them -- and what makes it move is a gradeable but
+    unmodelled type (the ``shots_*`` class), which it then reports as ungradeable.
+    ``market_coverage`` returns the gradeable set in its block and never rendered
+    it; the line does now. The committed sample cannot tell the two formulas apart
+    (both answer 0 there), so the difference is pinned on a synthetic document by
+    ``test_coverage_line`` --
+    ``test_ungradeable_is_counted_over_named_types_not_over_modelled_ones``.
+
+    FIELD ORDER IS PART OF THE CONTRACT -- evidence docs and the owner's board
+    quote this string, so ``named a/b (p %)`` stays first, ``ungradeable`` keeps
+    its old slot (with the right number), and ``dead types`` / ``alias collisions``
+    stay the last two. The two added fields sit between them, shortfalls first.
+
+    A census that states nothing is REFUSED with a stated reason rather than
+    rendered as a flattering zero ([review D5], :func:`states_nothing`). The CLI's
+    own ``print`` therefore raises on a zero-outcome walk instead of printing
+    ``named 0/0 (0.0 %)``: the exit code is unchanged (``main`` already returned 1
+    for a walk that saw nothing), and the refusal is louder than the zero it
+    replaced.
+    """
     totals, gates = doc["totals"], doc["gates"]
-    named_types = gates["named"]
-    unmodelled = len(named_types) - len(gates["modelled"])
-    ungradeable = len(gates["modelled"]) - len(gates["shippable"])
+    reason = states_nothing(doc)
+    if reason is not None:
+        raise EmptyCensus(f"census for {doc.get('date') or 'an unknown date'} "
+                          f"{reason}")
+    named = set(gates["named"])
+    unmodelled = len(named - set(gates["modelled"]))
+    ungradeable = len(named - set(gates["gradeable"]))
+    unshippable = len(named - set(gates["shippable"]))
     return (f"named {totals['named']:,}/{totals['outcomes']:,} "
             f"({totals['namedPct']} %) · unmodelled types {unmodelled} · "
-            f"ungradeable types {ungradeable} · dead types "
-            f"{len(gates['dead'])}/{len(gates['dead']) + len(named_types)} · "
+            f"ungradeable types {ungradeable} · unshippable types {unshippable} · "
+            f"gradeable types {len(gates['gradeable'])} · dead types "
+            f"{len(gates['dead'])}/{len(gates['dead']) + len(named)} · "
             f"alias collisions {len(gates['violations']['aliasCollisions'])}")
 
 

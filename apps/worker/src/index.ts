@@ -36,6 +36,7 @@ import { markPrompted, SLIP_LABELS, shouldReprompt } from "@oracle/runtime";
 import cron from "node-cron";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
 import { loadCatalogOverlay } from "./catalogOverlay.js";
+import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
 import {
   ACQUIRE_CHAIN_TIMEOUT_MS,
   acquireDailyJob,
@@ -48,7 +49,6 @@ import {
   sendDailyFixtureReport,
 } from "./dailyAcquisition.js";
 import { runDailyBatch } from "./dailyBatch.js";
-import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
 import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
@@ -56,8 +56,8 @@ import { LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
 import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
 import {
-  runStatsGapFill,
   isStatsGapFillFreshForToday,
+  runStatsGapFill,
   statsGapFillStateForToday,
 } from "./statsGapFill.js";
 // [Audit 2026] BatchTriggerPolicy extraction (deferred item #8) — the shared

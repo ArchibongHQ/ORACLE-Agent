@@ -25,12 +25,14 @@
  *  where the money is lost"). */
 
 import { describe, expect, it } from "vitest";
+import { MARKET_TYPE_SET } from "../src/marketsV3/marketTypes.js";
 import {
   buildMatrix,
   CATALOGUE_COMPLEMENT,
   devig1x2,
   devig3,
   gate5FamilyOf,
+  isPhysicalFamilyType,
   MARKET_LABELS,
   type MarketType,
   marketProbFromLambda,
@@ -88,8 +90,15 @@ const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 // [2026-10-24 SOT / shots separation] `sot_` (shots on target, SportyBet id
 // 900393) joins corners/shots/cards: a physical count the goals grid cannot
 // price, so it must report null rather than a goals-based guess.
-const OFF_GRID =
-  /^((corners|shots|sot|cards)_|gb_match_|gb_(home|away)_3$|sh_draw$|team_(home|away)_over(25|35)$)/;
+// [2026-10-24 D9 FIX] The corners/shots/sot/cards prefix set is NOT respelled
+// here any more. It used to be a third hand-maintained copy of a literal that
+// also lived in `gate5FamilyOf` and in the physical-family assertion below, so
+// adding a prefix to one and not the others failed nothing. It is now
+// `isPhysicalFamilyType`, exported by the engine, and every use in this file
+// goes through it.
+const OFF_GRID = (mt: string): boolean =>
+  isPhysicalFamilyType(mt) ||
+  /^(gb_match_|gb_(home|away)_3$|sh_draw$|team_(home|away)_over(25|35)$)/.test(mt);
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────
@@ -108,12 +117,12 @@ describe("invariant: market vocabulary is exhaustively classified", () => {
       const p = marketProbFromLambda(1.6, 1.0, mt);
       if (p == null) unpriceable.push(mt);
     }
-    const unexpected = unpriceable.filter((mt) => !OFF_GRID.test(mt));
+    const unexpected = unpriceable.filter((mt) => !OFF_GRID(mt));
     expect(unexpected, `unpriceable but not an off-grid family: ${unexpected.join(", ")}`).toEqual(
       []
     );
     // And the off-grid families must ALL be unpriceable (no goals-grid guesses).
-    const offGridPriced = MARKET_KEYS.filter((mt) => OFF_GRID.test(mt)).filter(
+    const offGridPriced = MARKET_KEYS.filter((mt) => OFF_GRID(mt)).filter(
       (mt) => marketProbFromLambda(1.6, 1.0, mt) != null
     );
     expect(
@@ -302,13 +311,64 @@ describe("invariant: complement pairs sum to 1", () => {
     // fails the suite with no exemptions available.
     const KNOWN_WRONG_COMPLEMENTS = new Set<string>([]);
     expect(KNOWN_WRONG_COMPLEMENTS.size).toBe(0);
+
+    // [2026-10-24 D9-adjacent FIX — the skip that hid the dead pairs] The loop
+    // below used `if (pa == null || pb == null) continue;`, so a declared
+    // complement was verified ONLY when the goals grid could price both legs. A
+    // pair with a leg outside the contract, a pair pointing at the wrong partner,
+    // and a pair the grid refuses all fell through in SILENCE — which is exactly
+    // how the twenty off-grid shots-on-target pairings survived review, and how
+    // their `sot_*` replacements were heading for the same free pass (the goals
+    // grid prices neither SOT leg). Three strict checks replace that quiet.
+    const declared = Object.entries(CATALOGUE_COMPLEMENT) as Array<[MarketType, MarketType]>;
+
+    // (1) MEMBERSHIP. Both legs must name a real contract member. Absent ⇒ FAIL.
+    const notInContract = declared.filter(
+      ([a, b]) => !MARKET_TYPE_SET.has(a) || !MARKET_TYPE_SET.has(b)
+    );
+    expect(
+      notInContract,
+      `complement leg absent from the contract: ${notInContract
+        .map(([a, b]) => `${a}->${b}`)
+        .join(", ")}`
+    ).toEqual([]);
+
+    // (2) MUTUALITY. The table is its own inverse; a one-way pairing means the
+    // de-vig path resolves one leg and not the other (the ah_away_minus25 →
+    // ah_home_plus2 collision at the head of this test's history).
+    const notMutual = declared.filter(([a, b]) => CATALOGUE_COMPLEMENT[b] !== a);
+    expect(
+      notMutual,
+      `complement not mutual: ${notMutual.map(([a, b]) => `${a}->${b}`).join(", ")}`
+    ).toEqual([]);
+
+    // (3) COMPLETENESS for the SOT ladder the 2026-10-24 split created: every
+    // `sot_*` type is paired. This is the "do the sot_* pairs actually pass?"
+    // answer — they pass membership, mutuality and completeness above, and the
+    // grid arm below records that their sum check is the physical engine's job.
+    const sotTypes = MARKET_KEYS.filter((m) => m.startsWith("sot_"));
+    expect(sotTypes.length, "the SOT ladder changed size — re-pin deliberately").toBe(22);
+    expect(sotTypes.filter((m) => CATALOGUE_COMPLEMENT[m] == null)).toEqual([]);
+
     const mismatches: string[] = [];
+    const gridUnchecked: Array<[string, string]> = [];
+    let gridChecked = 0;
     for (const [lH, lA, rho] of LAMBDAS) {
-      for (const [a, b] of Object.entries(CATALOGUE_COMPLEMENT)) {
-        const pa = marketProbFromLambda(lH, lA, a as MarketType, rho);
-        const pb = marketProbFromLambda(lH, lA, b as MarketType, rho);
-        if (pa == null || pb == null) continue;
+      for (const [a, b] of declared) {
+        const pa = marketProbFromLambda(lH, lA, a, rho);
+        const pb = marketProbFromLambda(lH, lA, b, rho);
+        // A complement is the statement that both legs describe ONE event, so a
+        // half-priced pair is a failure, never a skip.
+        expect(
+          pa == null,
+          `${a}->${b} priced asymmetrically @ λ=${lH}/${lA}: ${String(pa)} vs ${String(pb)}`
+        ).toBe(pb == null);
+        if (pa == null || pb == null) {
+          gridUnchecked.push([a, b]);
+          continue;
+        }
         if (pa >= 0.99 || pb >= 0.99) continue;
+        gridChecked++;
         if (Math.abs(pa + pb - 1) > 1e-6) {
           const key = `${a}+${b}`;
           const rec = `${key} @ λ=${lH}/${lA} → ${(pa + pb).toFixed(4)}`;
@@ -317,6 +377,26 @@ describe("invariant: complement pairs sum to 1", () => {
       }
     }
     expect(mismatches, `new complement mismatches: ${mismatches.join(", ")}`).toEqual([]);
+
+    // The pairs the grid could not price are now NAMED, not swallowed: they must
+    // all be physical-count pairs (priced by the corners/SOT/cards engines, never
+    // by this grid). A goals-grid pair appearing here would be a pricing hole.
+    const unpricedPairs = [...new Set(gridUnchecked.map(([a, b]) => `${a}->${b}`))];
+    const unpricedNonPhysical = unpricedPairs.filter(
+      (p) => !p.split("->").every((leg) => isPhysicalFamilyType(leg))
+    );
+    expect(
+      unpricedNonPhysical,
+      `complement pairs the goals grid cannot price and no physical engine owns: ${unpricedNonPhysical.join(", ")}`
+    ).toEqual([]);
+    // Both counters must be non-trivial, so a future edit that makes the arm
+    // vacuous (every pair skipped, or none checked) fails here.
+    expect(gridChecked, "no complement pair was actually grid-verified").toBeGreaterThan(0);
+    // MEASURED, not guessed: 32 distinct pairs are outside the goals grid — the
+    // 10 corner pairs and the 22 SOT pairs. They are verified by the physical
+    // engines (`nbTailOver` on the corners/SOT means), not by this grid, and the
+    // assertion above is what keeps that list from being a hiding place.
+    expect(unpricedPairs.length, "the off-grid complement set moved — re-pin").toBe(32);
   });
 });
 
@@ -554,12 +634,36 @@ describe("invariant: [B3] Gate-5 family classification", () => {
   });
 
   it("corners/shots/sot/cards are PHYSICAL — never subjected to a goals-grid check", () => {
-    for (const mt of MARKET_KEYS.filter((m) => /^(corners|shots|sot|cards)_/.test(m))) {
+    // [2026-10-24 D9 FIX] The filter and the classifier now derive from ONE
+    // exported predicate, so this loop can no longer agree with a stale copy.
+    const physical = MARKET_KEYS.filter((m) => isPhysicalFamilyType(m));
+    for (const mt of physical) {
       expect(gate5FamilyOf(mt), `${mt} must be physical`).toBe("physical");
     }
-    expect(MARKET_KEYS.filter((m) => /^(corners|shots|sot|cards)_/.test(m)).length).toBeGreaterThan(
-      10
-    );
+    // [2026-10-24 D9 FIX] This guard used to be `toBeGreaterThan(10)` against a
+    // set of ~101 types: gut the filter and it still passed. Pin the per-prefix
+    // population instead, so dropping a prefix from `isPhysicalFamilyType` (the
+    // exact D9 failure mode) takes this test red, and adding a ladder to the
+    // contract forces a deliberate update here rather than a silent drift.
+    const countOf = (prefix: string) => physical.filter((m) => m.startsWith(`${prefix}_`)).length;
+    // [2026-10-24 upper rungs] `shots` moved 24 -> 28 and `total` 81 -> 85 when
+    // id 900394's 31.5 and 32.5 rungs were added to the contract. The change is
+    // deliberate and measured: the pinned 2026-10-23 scrape quotes fourteen
+    // lines on that id, 19.5-32.5, and the vocabulary had stopped at 30.5.
+    expect({
+      corners: countOf("corners"),
+      shots: countOf("shots"),
+      sot: countOf("sot"),
+      cards: countOf("cards"),
+      total: physical.length,
+    }).toEqual({ corners: 25, shots: 28, sot: 22, cards: 10, total: 85 });
+    // And nothing outside the four prefixes may be dragged in by the predicate.
+    expect(physical.filter((m) => !/^(corners|shots|sot|cards)_/.test(m))).toEqual([]);
+    // The strict direction: the classifier may not widen the family either. A
+    // type the predicate rejects must not come back classified "physical".
+    for (const mt of MARKET_KEYS.filter((m) => !isPhysicalFamilyType(m))) {
+      expect(gate5FamilyOf(mt), `${mt} must not be physical`).not.toBe("physical");
+    }
   });
 
   it("1X2-derivable markets are SIDE", () => {

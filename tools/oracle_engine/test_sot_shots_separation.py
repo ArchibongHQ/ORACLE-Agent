@@ -6,10 +6,25 @@ shots markets:
 * id ``900393`` "Shots on Target Over/Under" -- prices 3.5..13.5;
 * id ``900394`` "Shots Over/Under"          -- prices 19.5..32.5.
 
-Both used to land on the single word ``shots_*`` (900394 was simply unmapped),
-which is what the 2026-10-23 coverage audit counted as four ``aliasCollisions``:
-types that read as one market and settle as another. Since 2026-10-24 ``900393``
-maps to ``sot_*`` and ``900394`` to ``shots_*``.
+Both used to land on the single word ``shots_*`` (900394 was simply unmapped).
+Since 2026-10-24 ``900393`` maps to ``sot_*`` and ``900394`` to ``shots_*``.
+
+WHAT THIS SPLIT IS **NOT** [review D8 -- an earlier draft of this docstring said
+the shared shots word "is what the 2026-10-23 coverage audit counted as four
+``aliasCollisions``". That was false, and it is the kind of false that makes a
+reader believe the slope is covered]. The four entries in
+``contract/market_gates.json`` are ``ah_home_minus05`` / ``dnb_home`` /
+``match_result`` (ids 1 + 11 + 16), ``ah_away_minus05`` / ``dnb_away`` /
+``match_result`` (1 + 11 + 16), ``ah_home_plus05`` / ``dc_1x`` (10 + 16) and
+``ah_away_plus05`` / ``dc_x2`` (10 + 16): handicap, draw-no-bet and
+double-chance against the match result. Handicap-vs-result, nothing to do with
+shots.
+
+The gate could not have caught this defect anyway. It keys on (quantity, side,
+line) and only reports an identity claimed by TWO market ids; before the split
+exactly one id produced a ``shots_*`` word (900394 had no branch at all), and the
+two ids' line sets are disjoint regardless (3.5-13.5 vs 19.5-32.5). That
+disjointness is also why the split cannot make the collision count worse.
 
 WHAT IS PINNED, AND WHY EACH PIN EARNS ITS PLACE:
 
@@ -24,7 +39,11 @@ D. lines the feed prices but the contract does not carry (``900394`` at 31.5 and
    and not as a silent None;
 E. ``claims.py`` refuses both prefixes, with the same reason. Neither has a claim
    entry yet, so neither may borrow the other's meaning: the alias kill is a
-   naming fix, and saying so here keeps it from being read as a grading fix.
+   naming fix, and saying so here keeps it from being read as a grading fix;
+F. no ``shots_*`` word below 19.5 has a producer at all [review D3]. The retired
+   4.5-13.5 block is pinned on the MAPPING rather than on the contract, so this
+   file stays honest both before and after those 20 types left
+   ``market_types.json``.
 
 The archive that measured the line sets is ``.tmp/fixtures/archive/
 sportybet_2026-10-23.json.gz`` -- gitignored, so C is pinned against the contract
@@ -40,6 +59,12 @@ from .contract import load_market_types
 TYPES = load_market_types()
 SOT_ID = "900393"
 SHOTS_ID = "900394"
+
+#: The ladder id 900393 quoted before the split: the ``shots_*`` block review D3
+#: found orphaned. Spelled once here so the pins below survive its retirement --
+#: while the contract still carries it the mapping must not emit it, and once it is
+#: gone nothing in this file needs rewriting.
+_PRE_SPLIT_SHOTS_LINES = {4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5}
 
 
 def _contract_lines(prefix: str) -> set[float]:
@@ -64,16 +89,54 @@ def test_the_mapping_covers_exactly_the_contracts_vocabulary():
     """C: the SOT set is exactly the contract's; the shots set is a subset of it."""
     assert set(market_map._SOT_LINES) == _contract_lines("sot_")
     assert set(market_map._SHOTS_LINES) <= _contract_lines("shots_")
-    # The contract still carries the LEGACY shots_* 4.5..13.5 members so that the
-    # TypeScript engine's exhaustive Records keep compiling (`marketTypes.ts`
-    # says so in place). Nothing in the Python mapping may emit them again: that
-    # block is the old single-word shots ladder, and it belongs to 900393.
+    # [review D3, 2026-10-24] The LEGACY shots_* 4.5..13.5 members are GONE from
+    # the contract, so `legacy` below is empty today and this block now pins their
+    # ABSENCE instead of their tolerability: the old single-word shots ladder
+    # belonged to 900393 (SOT) and has no producer left on either side.
+    # ``<=`` rather than ``==`` on `legacy` is the guard, not a formality: if the
+    # contract ever carries a shots_* line this mapping does not price, it must be
+    # one of the retired names -- a known, loud set -- and never a silently new
+    # one. The second assertion is what stops the retired ladder being re-mapped
+    # onto the total-shots id.
     legacy = _contract_lines("shots_") - set(market_map._SHOTS_LINES)
-    assert legacy == {4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5}, legacy
-    # 900394 quotes 31.5 and 32.5 too; the contract does not carry them, and the
-    # mapping must not quietly invent them (see D).
-    assert max(market_map._SHOTS_LINES) == 30.5
+    assert legacy <= _PRE_SPLIT_SHOTS_LINES, legacy
+    assert not (set(market_map._SHOTS_LINES) & _PRE_SPLIT_SHOTS_LINES)
+    # [task_0010, 2026-10-24] 900394 quotes 31.5 and 32.5 as well, so the ladder
+    # now ends there. The pin moved 30.5 -> 32.5 because those rungs were added to
+    # the contract and to this mapping TOGETHER: a rung the feed really quotes and
+    # the ladder did not carry was 11 markets and 22 outcome instances per slate
+    # going quietly unshippable. What is still out of range is refused by name in
+    # `test_out_of_set_lines_are_stated_refusals`.
+    assert max(market_map._SHOTS_LINES) == 32.5
     assert min(market_map._SOT_LINES) == 3.5
+
+
+def test_no_branch_can_emit_a_pre_split_shots_name():
+    """F [review D3]: the retired 4.5-13.5 shots ladder has no producer left.
+
+    Read from the code: the ONLY branches consuming the two shots ids are 900393
+    (``_SOT_LINES`` -> ``sot_*``) and 900394 (``_SHOTS_LINES`` -> ``shots_*``), so
+    every ``shots_*`` word this module can return has a line of 19.5 or more. The
+    pin is on the MAPPING, not on the contract, which is what makes it survive the
+    retirement: a stored pre-split name is answered with a named refusal rather
+    than the nearest live word.
+    """
+    for line in sorted(_PRE_SPLIT_SHOTS_LINES):
+        for side in ("Over", "Under"):
+            mm = market_map.map_market(SHOTS_ID, f"total={line:g}", f"{side} {line:g}")
+            assert mm.market_type is None, mm
+            assert mm.unshippable_reason and mm.unshippable_reason.startswith(
+                f"no_contract_type:{SHOTS_ID}"), mm
+    # ...and the same 900393 line now names the OTHER quantity, never the old word
+    for line in sorted(_PRE_SPLIT_SHOTS_LINES):
+        mm = market_map.map_market(SOT_ID, f"total={line:g}", f"Over {line:g}")
+        if mm.market_type is not None:            # 3.5 is the only SOT line below 4.5
+            assert mm.market_type.startswith("sot_"), mm
+    # No ``shots_*`` word this module emits may sit on a pre-split line.
+    emitted = {market_map.map_market(SHOTS_ID, f"total={x:g}", f"{s} {x:g}").market_type
+               for x in market_map._SHOTS_LINES for s in ("Over", "Under")}
+    assert emitted and all(t and t.startswith("shots_") for t in emitted), emitted
+
 
 
 def test_the_two_ids_never_share_a_word():
@@ -109,7 +172,7 @@ def test_every_emitted_type_is_in_the_contract():
 
 
 @pytest.mark.parametrize("mid,line", [(SOT_ID, 14.5), (SOT_ID, 2.5),
-                                      (SHOTS_ID, 31.5), (SHOTS_ID, 32.5)])
+                                      (SHOTS_ID, 18.5), (SHOTS_ID, 33.5)])
 def test_out_of_set_lines_are_stated_refusals(mid, line):
     """D: a line the scheme does not carry is refused BY NAME, never widened."""
     mm = market_map.map_market(mid, f"total={line:g}", f"Over {line:g}")

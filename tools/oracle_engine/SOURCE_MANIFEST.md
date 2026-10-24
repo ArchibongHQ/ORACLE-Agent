@@ -40,9 +40,20 @@ manifest being updated):
 - shadow_fields:      08ddcf8a602f7623
 - analyst: 1d38ca5e407370bc
 - audit:               7a4a8933dbc1331c
-- market_map:          8ec5a2e0e712e067
+- market_map:          3e83cb344b250b6e
 - candidates:          a3aac0f01cff80df
-- run:                 001656d11f803595
+- run:                 78c3a6505dbde7ee
+- 2026-10-24 (SOT / shots separation, review D1-D7): `market_map` 3e83cb344b250b6e
+  and `run` 78c3a6505dbde7ee. `market_map` now maps SportyBet id 900393 (Shots on
+  Target) to `sot_*` and id 900394 (total shots) to `shots_*`; both ladders are
+  MEASURED off the pinned 2026-10-23 scrape rather than remembered — SOT 3.5-13.5,
+  total shots 19.5-32.5 — and the twenty pre-split `shots_*` 4.5-13.5 names are
+  refused now that nothing produces them (a stored one reads as
+  `no_contract_type`, which is honest: it was priced off the SOT mean wearing a
+  total-shots name). `run` resolves the census against `ROOT/.tmp` instead of the
+  caller's CWD (D5) and prints exactly one coverage line on EVERY outcome,
+  including an `EngineExit` (D6), so a failed run can no longer be silent about
+  coverage. No probability, price or selection weight moved.
 - 2026-10-21 (owner ruling Q2): `analyst` 623e91933fe46336. The review may now
   return a fourth action, `SWITCH`, which re-aims a pick at another PRICED market
   of the SAME fixture when that market is in the packet's `alternatives` and the

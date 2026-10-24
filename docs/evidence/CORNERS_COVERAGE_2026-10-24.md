@@ -1,5 +1,15 @@
 # Corners / team-total coverage recovery — 2026-10-24
 
+> **Superseded count, same day.** This page measures the **237**-type contract.
+> Later on 2026-10-24 the vocabulary moved to **221** (review D3 retired the 20
+> pre-split `shots_*` 4.5–13.5 names; task_0010 added
+> `shots_{over,under}_{31_5,32_5}`), and the gate artefact now reads
+> **21 named / 18 modelled / 21 gradeable / 18 shippable / 200 dead of 221**. The
+> corners/team-total findings below are unaffected — none of them involve the
+> shots families — but every "of 237" denominator here should be read as "of the
+> contract as it stood when this was measured". Current numbers:
+> `docs/PIPELINE_MAP.md` §3.
+
 **Scope.** Recover the largest measurable coverage hole in
 `tools/oracle_engine/market_map.py` **without growing the market contract**.
 `contract/market_types.json` is generated from

@@ -460,6 +460,11 @@ def run(date: str, inputs_path: Optional[str | Path], sidecar: Optional[str | Pa
     "underAudit"}; ``exit`` 0/2/3 (4 is ``main``'s: an exception escaping here is a
     crash).
 
+    The six keys are returned on EVERY outcome, including the ``EngineExit`` path
+    (where ``slate``/``path``/``census``/``coverage``/``underAudit`` are None and
+    ``exit`` is the code) -- see `coverage_exit_line` for why a failed run now
+    prints exactly one coverage line naming its reason.
+
     ``under_audit`` (Phase 2.1, plan §2.1) is the diagnostic artefact switch and
     is OFF by default: with it off nothing is collected and nothing is written, so
     a run with this parameter absent is byte-identical to the run before it
@@ -473,7 +478,17 @@ def run(date: str, inputs_path: Optional[str | Path], sidecar: Optional[str | Pa
                     workers, stdout, profile, under_audit)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=stderr)
-        return {"slate": None, "path": None, "exit": ex.code, "census": None}
+        # [task_0002 D6] A failed run must not be silent about coverage, and must not
+        # answer with fewer keys than the docstring above promises. The success path
+        # returns six keys, so this path returns the same six: `coverage` and
+        # `underAudit` are None here rather than an invented "unavailable" dict,
+        # because the success path already types them Optional (a missing census block
+        # and an unwritten artefact are both None there) -- a third shape would make
+        # every reader branch on the outcome before reading a key it already has to
+        # null-check. The reason travels on the coverage line below and on stderr.
+        print(coverage_exit_line(ex), file=stdout)
+        return {"slate": None, "path": None, "exit": ex.code, "census": None,
+                "coverage": None, "underAudit": None}
 
 
 def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, workers, stdout,
@@ -1027,6 +1042,26 @@ def _stamp_cards(slate: dict, kept: list[dict], vetoes: list[dict]) -> None:
 
 
 # ── market coverage line (plan §1b item 7) ───────────────────────────────────
+def coverage_exit_line(ex: EngineExit) -> str:
+    """The coverage line for a run that ended in ``EngineExit`` (task_0002 D6).
+
+    WHY THIS EXISTS: `market_coverage` is called at the END of ``_run``, so a run
+    that raises before reaching that call printed NO coverage line -- the coverage
+    print was unreachable on every failure, and an exit-2 run was silent about
+    coverage, which is exactly the silence the coverage line was added to end.
+    The success path prints the census's line; this one prints the exit reason, in
+    the same ``coverage: census unavailable (...)`` shape `market_coverage`'s own
+    failure paths use, so a reader grepping stdout for ``coverage:`` sees exactly
+    one line on EVERY run and the differencing stays on stdout.
+
+    The reason is collapsed onto one line: an exception message that carried a
+    newline would otherwise turn one coverage line into two, and a consumer
+    counting them would be reading a different number depending on the failure.
+    """
+    reason = " ".join(str(ex).split()) or "no reason given"
+    return f"coverage: census unavailable (run exited {ex.code}: {reason})"
+
+
 def market_coverage(date: str, *,
                     tmp_dir: Optional[Path] = None) -> tuple[str, Optional[dict]]:
     """The board's coverage line for ``date``, or an explicit "unavailable".
@@ -1038,6 +1073,14 @@ def market_coverage(date: str, *,
     in the scrape walk (``tools/build_market_census.py``), so that is the artefact
     this line reads. Composing it from candidates would print a flattering zero.
 
+    WHERE IT READS [task_0002 D5]: ``tools/build_market_census.py`` writes
+    ``ROOT/.tmp/market_census_<date>.json``, so the default directory here is
+    ``ROOT/.tmp`` -- NOT ``Path(".tmp")``, which resolved against the caller's
+    CWD and so found the census only when the process happened to start in the
+    repo root. One deterministic location plus the ``tmp_dir`` override; no
+    walking up the tree, because a search that can find a census in several
+    places still cannot tell the operator which one it read.
+
     Never raises. A live delivery must not die because a report artefact is
     missing or half-written, so every failure path returns a line that says what
     was missing and why -- a silently absent coverage line is the defect this
@@ -1047,16 +1090,24 @@ def market_coverage(date: str, *,
         from tools.build_market_census import coverage_line
     except Exception as exc:                      # noqa: BLE001 - report, never die
         return (f"coverage: census unavailable (import {type(exc).__name__})", None)
-    base = Path(tmp_dir) if tmp_dir is not None else Path(".tmp")
+    if tmp_dir is not None:
+        base = Path(tmp_dir)
+        where = base.as_posix()          # a chosen directory is named in full
+    else:
+        base = ROOT / ".tmp"
+        # Named as the repo-relative ".tmp" it has always printed: a run with no
+        # census on disk therefore says exactly the words it said before D5, and
+        # only the directory actually globbed has changed.
+        where = base.relative_to(ROOT).as_posix()
     try:
         files = sorted(base.glob(f"market_census_{date}*.json"),
                        key=lambda p: p.stat().st_mtime)
     except OSError as exc:                        # noqa: BLE001
-        return (f"coverage: census unavailable ({base.as_posix()}: "
+        return (f"coverage: census unavailable ({where}: "
                 f"{type(exc).__name__})", None)
     if not files:
         return (f"coverage: census unavailable (no market_census_{date}*.json "
-                f"in {base.as_posix()})", None)
+                f"in {where})", None)
     path = files[-1]                              # newest walk of that slate
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))

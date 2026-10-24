@@ -8,9 +8,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PREAMBLE_BUDGET_MS,
+  type PreambleState,
   planChainPreamble,
   runChainPreambleCatchUp,
-  type PreambleState,
 } from "../src/chainPreamble.js";
 
 const base: PreambleState = {

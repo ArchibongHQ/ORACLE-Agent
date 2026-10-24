@@ -310,6 +310,30 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-10-24 (SOT/shots vocabulary split — on-target is `sot_*`, real shots is `shots_*`)** —
+   Close-out of review D1/D3/D7 + task_0010. `marketsV3/oracleBetMarketEngine.ts`: the
+   SportyBet "Shots on Target" family (id 900393, lines 3.5–13.5) now emits `sot_*` end to
+   end — `SOT_LINE_TO_TYPE`, `sotLineOf`, `fixtureSotMeans`, the pricer branch and the
+   delivery pool all renamed, and the `shots_*` arm is an explicit refuse-`continue` so no
+   total-shots type can be priced off the on-target mean. `marketsV3/marketTypes.ts`:
+   the pre-split shots ladder 4.5–13.5 is GONE and the total-shots ladder (id 900394,
+   19.5–32.5) is 14 lines × 2 sides. `contract/market_types.json` regenerated only via
+   `UPDATE_CONTRACT=1`: **count 237 → 221**, `sot_*=22`, `shots_*=28`. Python
+   (`tools/oracle_engine/market_map.py`) matches: `_SHOTS_LINES` ends at 32.5 and the
+   retired 4.5–13.5 names are refused by name. Runtime
+   (`packages/runtime/src/slateSettlementBridge.ts`) gained `SOT_FAMILY` so a `sot_*` pick
+   settles on the on-target family and a stale `shots_*` row never grades off a goal total.
+   READ THE PIN: `packages/engine/test/sotLadderCompleteness.test.ts` (221 types, 28 shots
+   lines) and `test/catalogueSotFamily.test.ts` are the one place the vocabulary is pinned.
+   Spec/evidence: `docs/PIPELINE_MAP.md` §3b, `HANDOFF.md` 2026-10-24.
+- **2026-10-24 (coverage line is never silent: D5/D6/D7)** — `tools/oracle_engine/run.py`:
+   `market_coverage` reads `ROOT/.tmp` (not the caller's CWD), the `EngineExit` path returns
+   the same six keys its docstring promises and prints one `coverage:` line naming the
+   reason; `tools/build_market_census.py::coverage_line` counts `ungradeable` over `named`
+   and prints the `unshippable` / `gradeable` fields it had been rendering silently.
+   FIELD ORDER IS THE CONTRACT — `test_coverage_line.py` pins it, and
+   `test_coverage_exit_path.py` pins the exit path.
+
 - **2026-10-15 (allowed markets + seven slips — METHOD_VERSION 2026-10-15.1)** — Branch
   `feature/allowed-markets-seven-slips`. New corner market types in
   `packages/engine/src/marketsV3/marketTypes.ts`: `corners_over_5_5`, `corners_over_6_5`,

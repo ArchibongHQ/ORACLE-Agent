@@ -119,8 +119,43 @@ MARKET_ID_PRECEDENCE: dict[str, tuple[str, ...]] = {
 }
 
 
+def _has_no_producer(market_type: str) -> bool:
+    """True when no mapping branch can emit ``market_type`` any more.
+
+    WHY THIS EXISTS [review D3, Python half]. A stored leg keeps the name it was
+    priced under, and ``winning_id`` is the one place in this module that takes a
+    TYPE NAME as an input. ``shots_over_7_5`` was a real name until the 2026-10-24
+    split, when id 900393 (Shots on TARGET, ``_SOT_LINES`` 3.5-13.5) took the new
+    ``sot_*`` word and the only branch left that can emit ``shots_*`` became id
+    900394 at ``_SHOTS_LINES`` (19.5-32.5). Answering such a caller with the
+    sorted-first id 900393 would hand back the shots-on-target book for a
+    total-shots name: a silent mis-price, and the exact failure this module exists
+    to prevent (naming one bet as another).
+
+    The stated answer is ``None``, which already means "no id offers it" here, so
+    this adds NO refusal code and leaves the census's refusal vocabulary alone.
+    Two names have no producer: a pre-split ``shots_*`` line (nothing prices those
+    for that word any more) and a name the contract does not carry at all -- the
+    second state arrived when the orphan block was retired from the vocabulary, and
+    the first is what keeps the guard true in the commits around it.
+    """
+    if market_type.startswith("shots_"):
+        for line in _PRE_SPLIT_SHOTS_LINES:
+            if market_type in (f"shots_over_{int(line)}_5",
+                               f"shots_under_{int(line)}_5"):
+                return True
+    return market_type not in load_market_types()
+
+
 def winning_id(market_type: str, ids_present: list[str] | tuple[str, ...]) -> str | None:
-    """Of the market ids offering ``market_type``, the one whose price is used."""
+    """Of the market ids offering ``market_type``, the one whose price is used.
+
+    ``None`` when no id offers it at all -- including a STORED name that no branch
+    can emit any more (:func:`_has_no_producer`), which is a stated refusal rather
+    than a sorted-first guess at which book the caller meant.
+    """
+    if _has_no_producer(market_type):
+        return None
     order = MARKET_ID_PRECEDENCE.get(market_type)
     present = {str(i) for i in ids_present}
     if order is None:
@@ -319,17 +354,49 @@ _TEAM_CORNER_IDS = {"900300": "home", "900301": "away"}
 #: [2026-10-24 SOT / shots separation] Two ids, two words. Id 900393 is "Shots on
 #: Target Over/Under" and prices 3.5..13.5 (11 lines: 144 market instances / 288
 #: outcomes on the pinned 2026-10-23 archive). Id 900394 is the genuinely different
-#: "Shots" market and prices 19.5..32.5 (148 instances / 296 outcomes); the
-#: contract carries 19.5..30.5, so 31.5 and 32.5 come back as stated refusals
-#: rather than widening the contract to fit whatever the feed happened to quote --
-#: the same discipline as the card ``2+``/``8+``/``9+`` refusals below.
+#: "Shots" market and prices 19.5..32.5 (148 instances / 296 outcomes), and the
+#: contract now carries that whole measured set, 19.5..32.5 -- it stopped at 30.5
+#: until the 31.5 and 32.5 rungs were added, which is why they used to come back
+#: as stated refusals. Refusing a rung the feed really quotes is a different act
+#: from refusing an out-of-shape desc: the card ``2+``/``8+``/``9+`` refusals
+#: below stay refusals because those descs are a different event shape, not
+#: because the ladder had a ceiling nobody had read off the feed.
 #:
-#: Before this split both ids were the single word ``shots_*``, which is what the
-#: coverage audit counted as four alias collisions. ``sot_*`` is not an invention:
-#: the rest of the engine already names the shots-on-target count ``sot``
-#: (``directive_select``'s ``sot_ou`` count family, ``count_slip``'s ``sot_avg``).
+#: WHAT THIS SPLIT IS NOT [review D8]. It is not the fix for the four
+#: ``aliasCollisions`` in ``contract/market_gates.json``: those are
+#: ``ah_home_minus05`` / ``dnb_home`` / ``match_result`` (ids 1 + 11 + 16),
+#: ``ah_away_minus05`` / ``dnb_away`` / ``match_result`` (1 + 11 + 16),
+#: ``ah_home_plus05`` / ``dc_1x`` (10 + 16) and ``ah_away_plus05`` / ``dc_x2``
+#: (10 + 16) -- handicap / draw-no-bet / double-chance against the match result,
+#: i.e. handicap-vs-result, not shots. Nor could that gate have caught this defect:
+#: it keys on (quantity, side, line) and only reports an identity claimed by TWO
+#: market ids, while before the split exactly one id produced a ``shots_*`` word
+#: (900394 had no branch at all) and the two ids' line sets are disjoint anyway
+#: (3.5-13.5 vs 19.5-32.5). A de-aliasing the gate can see needs two ids on one
+#: (quantity, side, line); this one was one id with two words.
+#: ``sot_*`` is not an invention: the rest of the engine already names the
+#: shots-on-target count ``sot`` (``directive_select``'s ``sot_ou`` count family,
+#: ``count_slip``'s ``sot_avg``).
 _SOT_LINES = _sorted_lines(3.5, 13.5)
-_SHOTS_LINES = _sorted_lines(19.5, 30.5)
+#: [2026-10-24 upper rungs] Id 900394 quotes FOURTEEN lines, re-measured from
+#: ``.tmp/fixtures/sportybet_2026-10-23.json`` (347 events) by grouping
+#: ``events[].odds.allMarkets[]`` where ``id == "900394"`` on ``specifier``:
+#: 19.5:1 20.5:2 21.5:5 22.5:9 23.5:11 24.5:14 25.5:17 26.5:18 27.5:20
+#: 28.5:16 29.5:13 30.5:11 31.5:8 32.5:3 -- 148 market instances, 296 outcome
+#: instances. The ceiling used to be 30.5, so 31.5 and 32.5 (11 instances / 22
+#: outcomes per slate) were refused as ``no_contract_type:900394``. A rung the
+#: feed really quotes is not a refusal the way an out-of-shape desc is: the
+#: ladder is now the measured set, start to end. That is the same rule the
+#: ``sot_*`` ladder follows after ``sot_3_5`` was found quoted and unmapped.
+_SHOTS_LINES = _sorted_lines(19.5, 32.5)
+#: [2026-10-24 SOT / shots separation, review D3] The block id 900393 quoted while
+#: ``shots_*`` was still the single shots word -- the one word both ids shared. Kept
+#: as its own constant for ONE reader, :func:`_has_no_producer`, so a stored leg
+#: still carrying a pre-split name (``shots_over_7_5``) meets a stated "no id offers
+#: this" instead of the sorted-first id 900393 and its shots-on-target price.
+#: Independent of the contract on purpose: the guard must hold in the commit that
+#: retires the block from ``market_types.ts`` as well as before it.
+_PRE_SPLIT_SHOTS_LINES = _sorted_lines(4.5, 13.5)
 #: [2026-10-07 WS3 §3c] Match-card lines. Read off the live catalogue
 #: (`archive/pre-agent-oracle-2026-09/scripts/oracle_catalog_20260927.txt`,
 #: id 800063 "Match Cards", descs `4+ 5+ 6+ 7+ 8+ 9+`) and cross-checked against

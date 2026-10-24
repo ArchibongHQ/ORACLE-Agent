@@ -128,6 +128,15 @@ def test_named_but_unmodelled_row_is_visible(tmp_path):
     ``shots_over_7_5`` — the alias the split removed. The *shape* it tests is
     unchanged (a type the vocabulary carries and no claim prices), so only the
     pinned word moves. 900394 ("Shots") is the one that stays ``shots_*``.
+
+    [2026-10-24 review D3] The last assertion used to be
+    ``"shots_over_7_5" in doc["gates"]["dead"]`` — "the superseded alias, never
+    reachable". D3 then deleted that twenty-type ladder from the contract
+    (237 -> 217 types), so the word is not *dead*, it is GONE, and the assertion
+    was measuring a dead example rather than a broken census. What it stood for is
+    the invariant below, pinned as an identity off the contract itself: every
+    contract word this walk did not produce is reported dead. A vocabulary change
+    now moves the assertion with it instead of falsifying it.
     """
     doc = census.build_census(
         write_sidecar(tmp_path, [event([
@@ -143,7 +152,11 @@ def test_named_but_unmodelled_row_is_visible(tmp_path):
     assert row["gates"]["shippable"] is False
     assert "sot_over_7_5" in doc["gates"]["named"]
     assert "sot_over_7_5" not in doc["gates"]["modelled"]
-    assert "shots_over_7_5" in doc["gates"]["dead"]        # superseded, never reachable
+
+    dead = doc["gates"]["dead"]
+    assert dead, "a one-market walk cannot name the whole vocabulary"
+    assert set(dead) == set(census.contract.load_market_types()) - set(
+        doc["gates"]["named"])
 
 
 def test_shots_ladder_is_not_filed_as_shots_on_target(tmp_path):
@@ -173,11 +186,52 @@ def test_shots_ladder_is_not_filed_as_shots_on_target(tmp_path):
 
 
 def test_refusal_codes_are_reachable():
-    """Each code is produced by the real functions, so the enum is not aspirational."""
+    """Each code is produced by the real functions, so the enum is not aspirational.
+
+    THREE WITNESSES, and why there are three: this test used to reach ``no_model``
+    through ``shots_over_7_5``. Review D3 deleted the twenty pre-split ``shots_*``
+    4.5-13.5 types (237 -> 217 contract types), so that call now stops one gate
+    EARLIER and answers ``no_contract_type``: the witness had become a dead example,
+    and asserting against it measured the vocabulary, not the classifier. Both codes
+    get a witness the vocabulary cannot move out from under them:
+
+    * ``no_contract_type`` was never carried by that ladder alone -- an unnamed row
+      (``None``, which is what the live walk emits) and a usable type falling past
+      every gate both reach it. A contract-shaped word the vocabulary does not carry
+      is added, and its absence is ASSERTED FIRST so the witness cannot rot the way
+      the D3 ladder did.
+    * ``no_model`` is proved against the set ``claims.py`` itself produces -- so a
+      vocabulary change that adds types cannot falsify it -- and then pinned to
+      ``sot_over_7_5``, the type id 900393 really maps to (the neighbouring test
+      above walks that market, so the pin cannot go stale unnoticed).
+    * ``no_grader`` keeps its existing type, with its premise now measured.
+
+    A type every gate accepts is not "refused" at all: ``refusal_for`` falls through
+    to ``no_contract_type`` because the frozen enum has no "usable" member. Pinned,
+    so that fallback cannot quietly become an exception.
+    """
     types = census.contract.load_market_types()
+
+    # (1) no_contract_type -- the live path: an outcome the mapper could not name.
     assert census.refusal_for(None, types) == census.REFUSAL_NO_TYPE
+    # ... and a contract-shaped word the vocabulary no longer carries.
+    delisted = "shots_over_7_5"                  # review D3, 237 -> 217 types
+    assert delisted not in types, ("the D3 ladder is back: pick a fresh absent "
+                                   "witness, do not delete this premise")
+    assert census.refusal_for(delisted, types) == census.REFUSAL_NO_TYPE
+    # ... and the fallback for a type with nothing to refuse it.
     assert census.refusal_for("over25", types) == census.REFUSAL_NO_TYPE
-    assert census.refusal_for("shots_over_7_5", types) == census.REFUSAL_NO_MODEL
+
+    # (2) no_model -- derived from claims.py, then pinned to a real contract type.
+    unmodelled = {t for t in types if census.claims.uncomputable_reason(t)}
+    assert unmodelled, ("no named-but-unmodelled type left: REFUSAL_NO_MODEL is "
+                        "unreachable and the enum should lose it")
+    assert "sot_over_7_5" in unmodelled          # named by the walk, no claim
+    assert census.refusal_for("sot_over_7_5", types) == census.REFUSAL_NO_MODEL
+
+    # (3) no_grader -- a real type no result source settles.
+    assert "cards_over_3_5" in types
+    assert census.claims.settle_gate_reason("cards_over_3_5") is not None
     assert census.refusal_for("cards_over_3_5", types) == census.REFUSAL_NO_GRADER
 
 

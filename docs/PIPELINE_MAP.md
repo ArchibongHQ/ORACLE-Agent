@@ -123,25 +123,32 @@ a zero. A silently absent coverage line is the defect the function exists to end
 - "59 MB" in three files was the REJECTED FILE SIZE on 2026-08-22, not the limit.
 
 **Contract size — `contract/market_types.json` is authoritative, and it is
-GENERATED.** **237** types (`count`, measured 2026-10-24; the `marketTypes`
-array is the same 237), generated from
+GENERATED.** **221** types (`count`, measured 2026-10-24; the `marketTypes`
+array is the same 221), generated from
 `packages/engine/src/marketsV3/marketTypes.ts` by
 `packages/engine/test/marketTypesContract.test.ts` — "Do not hand-edit" is in the
 file's own `note`. Do not carry this count in prose anywhere else; read the file.
 The 2026-10-24 SOT/shots split took it **191 → 237**: **+22 `sot_*`** (SportyBet
 id 900393, "Shots on TARGET", lines **3.5–13.5**) and **+24 `shots_*`** (id
-900394, the real shots count, new lines **19.5–30.5**; `shots_*` now carries 44
-types over 22 lines, the 20 types at 4.5–13.5 being pre-existing). Until then
-both ids mapped into the single `shots_*` word, so a market could be graded
-against the wrong count with nothing to catch it
-(`tools/oracle_engine/market_map.py:319-332`, `:497-502`). The feed quotes
-31.5/32.5 and the contract stops at 30.5, so those legs come back as stated
-`no_contract_type` refusals instead of a widened vocabulary. Both prefixes are
-refused by `tools/oracle_engine/claims.py` with the single reason
-`shots_on_target` (`:273-281`, vocabulary at `:110`) — Gismo exposes the stat but
-no claim exists yet, which is a missing claim, not a missing stat. Pinned by
+900394, the real shots count, new lines **19.5–30.5**). Until then both ids
+mapped into the single `shots_*` word, so a market could be graded against the
+wrong count with nothing to catch it (`market_map.py:319-332`, `:497-502`).
+
+**237 was an intermediate number, not the destination.** Two further moves landed
+the same day: review D3 retired the 20 pre-split `shots_*` 4.5–13.5 types (the
+on-target ladder wearing the shots word), and task_0010 added the four rungs the
+feed really quotes — `shots_{over,under}_{31_5,32_5}` — because a rung the book
+quotes and the ladder does not carry was 11 markets / 22 outcome instances per
+slate going unshippable with no line naming them. Net **237 → 221**, which is
+**22 `sot_*`** (11 lines) + **28 `shots_*`** (14 lines, 19.5–32.5). The upper
+rungs are carried but **unproduced**: no total-shots mean exists, so a `shots_*`
+pick is a claim gap, not a vocabulary gap. Both prefixes are refused by
+`tools/oracle_engine/claims.py` with the single reason `shots_on_target`
+(`:273-281`, vocabulary at `:110`) — Gismo exposes the stat but no claim exists
+yet, which is a missing claim, not a missing stat. Pinned by
 `tools/oracle_engine/test_sot_shots_separation.py` (both sides of the split, and
-the refusals).
+the retired names' refusals) and `packages/engine/test/sotLadderCompleteness.test.ts`
+(the 221 and the 28).
 
 **The gates are a generated artefact with a CI drift gate —
 `contract/market_gates.json`.** `python tools/build_market_census.py
@@ -152,7 +159,7 @@ the committed file is stale**, which is now a CI step
 `tools/oracle_engine/fixtures/market_census_sample.json` **only** — never from
 the gitignored `.tmp/` scrape — so the check can prove the sets in a clean
 checkout. Measured fresh on 2026-10-24 (`--check-gates`, exit 0): **21 named / 18
-modelled / 21 gradeable / 18 shippable / 216 dead of 237 contract types**, with
+modelled / 21 gradeable / 18 shippable / 200 dead of 221 contract types**, with
 **4** `aliasCollisions` — all handicap-vs-result (`ah_*` against
 `dnb_*`/`match_result`/`dc_*`), none of them shots. The artefact also carries a
 `provenance.liveReference` block measured on the 2026-10-23 live slate from a

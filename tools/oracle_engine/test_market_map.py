@@ -17,8 +17,8 @@ from . import gates_policy as GP
 from . import claims
 from .contract import load_market_types
 from .golden import GOLDEN_DIR, GOLDEN_SIDECAR_PATH, load_golden
-from .market_map import (MARKET_ID_PRECEDENCE, MarketMap, _canon, map_market,
-                         winning_id)
+from .market_map import (MARKET_ID_PRECEDENCE, MarketMap, _canon, _SHOTS_LINES,
+                         map_market, winning_id)
 from .pivot import PIVOT_LADDER, rung_market_type
 
 REPARSED_PATH = GOLDEN_DIR / "sportybet_sidecar_2026-10-02.reparsed.json.gz"
@@ -177,6 +177,93 @@ def test_same_total_from_every_spelling_is_one_type_and_one_id_wins():
     assert winning_id("over25", ["18"]) == "18"
 
 
+def _line_of(market_type: str) -> float:
+    """The line a ``prefix_side_whole_frac`` name carries (``shots_over_7_5`` -> 7.5)."""
+    _, _side, whole, frac = market_type.split("_")
+    return float(f"{whole}.{frac}")
+
+
+def test_a_stored_pre_split_shots_name_is_refused_not_priced():
+    """[review D3] A stored leg keeps its old name; no id may be offered for it.
+
+    ``shots_over_7_5`` was a real ``shots_*`` word until the 2026-10-24 split, when
+    id 900393 (Shots on TARGET, lines 3.5-13.5) took ``sot_*`` and the only branch
+    that can emit ``shots_*`` became id 900394 at 19.5-32.5. A caller asking which
+    book offers the old name must be told "none": the sorted-first answer would be
+    id 900393, i.e. the shots-on-target price sold as a total-shots bet. Until the
+    orphan block was retired, ``shots_over_7_5`` was still a live contract key, so a
+    vocabulary lookup alone could not refuse it -- the mapping has to, and does.
+    """
+    assert winning_id("shots_over_7_5", ["900393", "900394"]) is None
+    assert winning_id("shots_under_7_5", ["900393"]) is None
+    # the live words are answered exactly as before
+    assert winning_id("shots_over_21_5", ["900394"]) == "900394"
+    assert winning_id("sot_over_7_5", ["900393"]) == "900393"
+
+
+def test_no_golden_outcome_names_a_pre_split_shots_word():
+    """[review D3, exhaustive] Over BOTH committed sidecars, the shots vocabulary
+    cannot be crossed: every ``shots_*`` word reached has a line of 19.5 or more and
+    every ``sot_*`` word has one of 13.5 or less.
+
+    ``test_sot_shots_separation`` walks the two line sets; this walks every outcome
+    of all 246 market ids the committed golden data carries, so a future branch that
+    spells ``shots_*`` below 19.5 through an id nobody thought to pin fails here.
+    """
+    shots, sot = set(), set()
+    for mm in _shippable().values():
+        mt = mm.market_type or ""
+        if mt.startswith("shots_"):
+            shots.add(mt)
+        elif mt.startswith("sot_"):
+            sot.add(mt)
+    assert shots and sot, (shots, sot)         # the golden data must exercise both
+    for mt in shots:
+        assert _line_of(mt) >= 19.5, mt
+    for mt in sot:
+        assert _line_of(mt) <= 13.5, mt
+
+
+#: [2026-10-24 upper rungs] What id 900394 actually quotes, grouped out of
+#: ``.tmp/fixtures/sportybet_2026-10-23.json`` on ``specifier`` -- market
+#: instances per line. The fixture is gitignored, so the ladder is pinned against
+#: this table rather than re-read; the table is what the widening was derived
+#: from, and it is the only place the fourteen lines are written down together.
+_MEASURED_SHOTS_INSTANCES = {
+    19.5: 1, 20.5: 2, 21.5: 5, 22.5: 9, 23.5: 11, 24.5: 14, 25.5: 17,
+    26.5: 18, 27.5: 20, 28.5: 16, 29.5: 13, 30.5: 11, 31.5: 8, 32.5: 3,
+}
+
+
+def test_the_shots_ladder_is_the_whole_set_the_feed_quotes():
+    """[2026-10-24 upper rungs] Every rung id 900394 quotes must be mapped.
+
+    THE DEFECT THIS PINS. The ladder used to stop at 30.5 while the feed quoted
+    fourteen lines, so 31.5 (8 market instances) and 32.5 (3) came back as
+    ``no_contract_type:900394``: 11 markets and 22 outcome instances per slate,
+    about a thirteenth of that id's liquidity, refused by a ceiling nobody had
+    read off the feed. It is the same shape as the ``sot_3_5`` defect -- a rung
+    the feed really prices that the ladder does not carry -- so it is pinned the
+    same way: the ladder must equal the measured set exactly, both ends, and
+    every rung must resolve to a contract word on BOTH legs.
+
+    Pinning equality rather than ``>=`` is deliberate. A ladder that grows past
+    the feed would invent rungs no book quotes, which is the opposite lie and
+    equally invisible to the census.
+    """
+    assert _SHOTS_LINES == tuple(sorted(_MEASURED_SHOTS_INSTANCES))
+    for line in _SHOTS_LINES:
+        assert _line_of(f"shots_over_{int(line)}_5") == line
+        for side in ("Over", "Under"):
+            mm = map_market("900394", f"total={line:g}", f"{side} {line:g}")
+            assert mm.unshippable_reason is None, mm
+            assert mm.market_type is not None, (line, side, mm)
+            assert mm.market_type in TYPES, (
+                f"{line} {side} -> {mm.market_type!r} is not in "
+                "contract/market_types.json")
+
+
+
 # --- (3) contract agreement ---------------------------------------------------
 #: Types the contract deliberately records as team-``neutral`` while the MAP still
 #: resolves a team direction onto them. [WS3 §3a] ``match_result`` is the one:
@@ -310,6 +397,10 @@ def test_every_underleg_type_the_map_can_return_is_visible_to_the_under_ban():
     (("166", "total=9.5", "Under 9.5"), "corners_under_9_5", "under", 9.5),
     (("900393", "total=4.5", "Over 4.5"), "sot_over_4_5", "over", 4.5),
     (("900394", "total=21.5", "Over 21.5"), "shots_over_21_5", "over", 21.5),
+    # [2026-10-24 upper rungs] 31.5 and 32.5 are quoted by id 900394 and used to
+    # be refused as no_contract_type:900394; they are ordinary rungs now.
+    (("900394", "total=31.5", "Over 31.5"), "shots_over_31_5", "over", 31.5),
+    (("900394", "total=32.5", "Under 32.5"), "shots_under_32_5", "under", 32.5),
     (("1", None, "Home"), "match_result", "home", None),
     (("1", None, "Away"), "match_result", "away", None),
     (("800063", None, "4+"), "cards_over_3_5", "over", 3.5),

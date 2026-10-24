@@ -293,3 +293,162 @@ Measure-Command { python -m pytest tools/oracle_engine/test_board_quality.py -q 
 Measure-Command { python -m pytest tools/oracle_engine/test_g_live_flip.py -q --durations=10 }
 Measure-Command { python -m pytest tools/test_golden_python_engine.py -q --durations=10 }
 ```
+
+---
+
+## 10. Applied: a per-test watchdog in CI (follow-up, same day)
+
+Section 9's recommendation - shorten the three `subprocess.run(timeout=...)`
+values inside `tools/` - **was not applied and is still unapplied**. It remains a
+recommendation, not a record: this follow-up was scoped to CI, where `tools/**`
+was out of bounds. What was applied is the same bound one layer up, in the
+workflow: every test *item* now has a wall-clock ceiling, so a stalled fixture
+turns red in three minutes whether or not the fixture timeouts are ever
+shortened. Read section 9 as the (still worthwhile, still undone) second step,
+not as something that has landed.
+
+Nothing was made faster. Ordinary suite cost is unchanged at 20-30 minutes; the
+change only bounds the tail.
+
+### What changed
+
+| File:line | Change |
+| --- | --- |
+| `.github/workflows/ci.yml:107-114` | `pip install pytest-timeout`, non-fatal (falls through to the built-in watchdog with a `::warning::`) |
+| `.github/workflows/ci.yml:121-154` | comment block: the measured numbers, why 180 s, why the thread method, why fixtures are in scope |
+| `.github/workflows/ci.yml:155-167` | the pytest step itself - watchdog selected at run time, test selection unchanged |
+
+Test selection is untouched: still one serial `python -m pytest tools/ -q`, same
+7,046 nodes, no `-x`, no `--deselect`, no xdist.
+
+The YAML applied to the step (`.github/workflows/ci.yml:156-167`):
+
+```yaml
+        run: |
+          if python -c "import pytest_timeout" 2>/dev/null; then
+            WATCHDOG=(--timeout=180 --timeout-method=thread)
+            echo "per-test watchdog: pytest-timeout, 180 s, thread method"
+          else
+            # Dependency-free fallback: pytest's own faulthandler plugin, which
+            # is always available. Same 180 s, same hard exit; the ini options
+            # are set with -o so no config file has to be committed.
+            WATCHDOG=(-o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true)
+            echo "per-test watchdog: built-in faulthandler, 180 s, exit on timeout"
+          fi
+          python -m pytest tools/ -q "${WATCHDOG[@]}"
+```
+
+### Why 180 s
+
+From the measurements above, not from taste. The slowest **legitimate** single
+test item anywhere in this investigation is **64.58 s** (an engine CLI run inside
+`test_golden_python_engine`; `test_board_quality`'s duplicate replay is 63.58 s).
+Every per-file total divides down to a few seconds per item - the heaviest file,
+`test_method_amendments_23`, is 195.3 s across 93 items. So 180 s is **~2.8x the
+worst measured item**, and 7.2x smaller than the 25-minute freeze it replaces. A
+green run cannot trip it; one hang costs 3 minutes.
+
+Note the bound is *per item*, so it also caps a `module`/`session` fixture: the
+fixture's whole cost is charged to the first item that requests it, and
+`test_golden_acceptance`'s `reference` fixture (36.7 s) is exactly that shape.
+
+### Mechanism, and what it does and does not cover
+
+`pytest-timeout` with `--timeout-method=thread` is required, not preferred: the
+default `signal` method needs `SIGALRM` and does not exist on Windows. The thread
+method **cannot interrupt a blocked C call** such as `subprocess.communicate()`
+on a deadlocked child. Instead, on expiry it dumps every thread's stack to stderr
+and exits the process with status 1.
+
+That is the intended trade and it meets the requirement - **silence becomes a
+red, naming the location** - but be precise about what the log gives you:
+
+- **Covered**: fixture setup, call and teardown (the timeout wraps the whole
+  `pytest_runtest_protocol`; `--timeout-func-only` is deliberately *not* set,
+  because the hazard lives in fixtures). Exit status is non-zero, so the job
+  fails.
+- **Covered**: the offending code is named - the dump shows the blocked frame as
+  `File "tools/test_golden_acceptance.py", line 194, in reference`, i.e. file and
+  line, under a `+++ Timeout +++` banner, with the test's captured output.
+- **Not covered**: the terminal summary line (`FAILED path::test_id`). A hard
+  `os._exit(1)` skips the summary, JUnit XML and all remaining tests, so only the
+  *first* hang is ever reported per run. Any mechanism able to interrupt a
+  blocked C call on Windows has this property; the alternative is waiting.
+- **Not covered**: child processes. Exiting the pytest process does not reap the
+  hung child or `run.py`'s `ProcessPoolExecutor` workers, so on the self-hosted
+  runner they may linger after the step. Nothing in the workflow cleans them up.
+- **Not covered**: the runner itself - nothing here verifies 180 s is enough on
+  CI hardware, only on this box (see the last section).
+
+### Availability, proven before claiming it
+
+```
+$ python -c "import pytest_timeout"
+ModuleNotFoundError: No module named 'pytest_timeout'        # NOT installed here
+
+$ python -m pytest --help | Select-String timeout
+  faulthandler_timeout (string):
+  faulthandler_exit_on_timeout (bool):                       # pytest 9.0.3 built-ins only
+
+$ python -m pip install --dry-run pytest-timeout
+  Using cached pytest_timeout-2.4.0-py3-none-any.whl.metadata (20 kB)
+  Requirement already satisfied: pytest>=7.0.0 ...
+  Would install pytest-timeout-2.4.0
+```
+
+So: **new dependency `pytest-timeout` (2.4.0), required in CI only, and not
+currently installed on this machine.** It is a pure-Python 14 kB wheel with no
+transitive dependency beyond the `pytest` that CI installs anyway, and it
+resolved from the local pip cache, so it is not an offline blocker. It was
+deliberately **not** added to `requirements.txt`: that file describes the
+application's runtime dependency set, and this is a CI-only harness concern. The
+workflow installs it explicitly at `ci.yml:113`.
+
+Behaviour was proved locally on a throwaway `--target` install under
+`.tmp/ci-watchdog-probe/` (never into global site-packages), against a probe that
+reproduces section 7's exact shape - a module-scoped fixture wrapping
+`subprocess.run(..., timeout=1500)` around a child that never progresses:
+
+| Run | Result |
+| --- | --- |
+| `--timeout=3 --timeout-method=thread` | exit **1**, `+++ Timeout +++`, stack naming `test_hang_probe.py:19 in hung_child` |
+| `-o faulthandler_timeout=3 -o faulthandler_exit_on_timeout=true` | exit **1**, `Timeout (0:00:03)!`, same frame named |
+| extracted `ci.yml` step body under Git Bash, primary branch | `STEP_EXIT=1` |
+| extracted `ci.yml` step body under Git Bash, fallback branch | `STEP_EXIT=1` |
+
+The last two rows matter because the step is a bash conditional: the probe
+confirms the branch is selected correctly and that `"${WATCHDOG[@]}"` expands
+into real pytest arguments under the Git Bash on this machine.
+
+### Worst case for one hung child
+
+| Scenario | Before | Now |
+| --- | --- | --- |
+| One stalled replay inside a `timeout=1500` fixture | 25 min of silence, then it moves on | item killed at **180 s**, run exits 1 |
+| `test_golden_acceptance`'s two `timeout=900` children | 15 min each, 30 min silent | first one killed at 180 s |
+| Two hung children back to back | **~50-75 min** - through the 60-min wall, killed with no diagnostic | **one** hang aborts the run at ~3 min |
+| Whole job | `timeout-minutes: 60` cancellation, no named test | elapsed-before-hang + **180 s** (~33 min worst, ending in a named red) |
+
+The silent-freeze worst case collapses from **~75 minutes to ~3 minutes** for one
+hung child, and hanging can no longer push the job into the 60-minute wall.
+
+### What could not be verified without running CI
+
+- That 180 s survives the *runner*. The 2.8x margin rests on a measurement taken
+  on a contended 4-core Windows box - the same OS family, not the same machine as
+  the self-hosted runner. If a legitimate test ever trips 180 s, raise the number
+  **and** record the measurement in the comment; do not delete the bound.
+- That `pip install pytest-timeout` can reach the index on the runner. The
+  run-time branch exists so this cannot leave the suite unbounded: if the install
+  fails, the step falls back to `faulthandler` and the log states which watchdog
+  is armed.
+- That the thread method's `os._exit(1)` leaves no orphaned engine children on
+  the runner. Not reproducible cheaply here; treat it as a known gap rather than
+  a solved problem.
+- That the watchdog never fires on a clean green run. The arithmetic says it
+  cannot, but only a CI run proves it.
+
+The probe and its captured output are kept (gitignored) under
+`.tmp/ci-watchdog-probe/`; `python .tmp/ci-watchdog-probe/extract_and_run.py`
+re-extracts the live step body from `ci.yml`, so the proof can be repeated
+against any future edit. Delete the directory at will - nothing in it is tracked.

@@ -210,6 +210,10 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
         "test fixture: the six census family keys the Under split must always carry (plan 2.1), asserted by that suite itself - not a tally block and not candidate evidence",
       ],
       [
+        "tools/oracle_engine/under_audit.py::FAMILIES",
+        "the Under-ban audit's classification keys (goals/team_totals/halves/corners/cards/other) - the same six names as the census fixture above, used to bucket the model-vs-stats table, never stamped as a tally block and never candidate evidence. Added with under_audit.py itself on 2026-10-24; the sentinel fired on it the first time this suite could actually run locally (the package's threads pool could not collect any test - see packages/runtime/vitest.config.ts), which is why the pin is landing in the same change that makes the suite runnable.",
+      ],
+      [
         "tools/oracle_engine/directive_select.py::GROUPS",
         "derived display mapping over method_params evidence_groups (see above)",
       ],

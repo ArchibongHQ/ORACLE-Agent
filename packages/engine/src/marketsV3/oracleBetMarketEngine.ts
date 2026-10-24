@@ -4327,16 +4327,26 @@ const FAMILY_PRIORITY: Partial<Record<MarketType, number>> = {
   // [2026-09-07 — B6] Shots-on-target totals: same mid-band priority as
   // corners — enter the pool only when real SOT data exists and the book
   // lists the line, so priority is a tie-break, not a gate.
-  shots_over_4_5: 19,
-  shots_over_5_5: 19,
-  shots_over_6_5: 19,
-  shots_over_7_5: 19,
-  shots_over_8_5: 19,
-  shots_over_9_5: 19,
-  shots_over_10_5: 19,
-  shots_over_11_5: 19,
-  shots_over_12_5: 19,
-  shots_over_13_5: 19,
+  // [2026-10-24 SOT / shots separation] The family's LIVE keys are the `sot_*`
+  // ladder below (SportyBet id 900393 "Shots on Target Over/Under"). The
+  // pre-split `shots_*` 4.5-13.5 rows that used to sit here were DELETED with
+  // the members themselves (D3): a priority row for a type no code can name is
+  // dead weight that reads as a live lever.
+  // [2026-10-24 — 3.5 rung] `sot_over_3_5` opens the block because it is the
+  // rarest rung the feed quotes (2 of 144 measured SOT market instances), so a
+  // reader should meet it as the exception rather than assume the ladder starts
+  // at 4.5.
+  sot_over_3_5: 19,
+  sot_over_4_5: 19,
+  sot_over_5_5: 19,
+  sot_over_6_5: 19,
+  sot_over_7_5: 19,
+  sot_over_8_5: 19,
+  sot_over_9_5: 19,
+  sot_over_10_5: 19,
+  sot_over_11_5: 19,
+  sot_over_12_5: 19,
+  sot_over_13_5: 19,
   htft_home_home: 16,
   htft_draw_home: 17,
   htft_draw_draw: 17,
@@ -4477,35 +4487,54 @@ function cornersLineOf(mt: MarketType): number | null {
 
 /** [2026-09-07 — B6] Line-string → MarketType lookup for the SportyBet
  *  "Shots on Target Over/Under" catalogue family (specifier total=X.5, live
- *  lines 4.5-13.5). Same contract as CORNERS_LINE_TO_TYPE: raw specifier
- *  verbatim, over legs become candidates, unders serve the de-vig pair only. */
-const SHOTS_LINE_TO_TYPE: Record<string, MarketType> = {
-  "over_4.5": "shots_over_4_5",
-  "over_5.5": "shots_over_5_5",
-  "over_6.5": "shots_over_6_5",
-  "over_7.5": "shots_over_7_5",
-  "over_8.5": "shots_over_8_5",
-  "over_9.5": "shots_over_9_5",
-  "over_10.5": "shots_over_10_5",
-  "over_11.5": "shots_over_11_5",
-  "over_12.5": "shots_over_12_5",
-  "over_13.5": "shots_over_13_5",
-  "under_4.5": "shots_under_4_5",
-  "under_5.5": "shots_under_5_5",
-  "under_6.5": "shots_under_6_5",
-  "under_7.5": "shots_under_7_5",
-  "under_8.5": "shots_under_8_5",
-  "under_9.5": "shots_under_9_5",
-  "under_10.5": "shots_under_10_5",
-  "under_11.5": "shots_under_11_5",
-  "under_12.5": "shots_under_12_5",
-  "under_13.5": "shots_under_13_5",
+ *  lines 3.5-13.5). Same contract as CORNERS_LINE_TO_TYPE: raw specifier
+ *  verbatim, over legs become candidates, unders serve the de-vig pair only.
+ *
+ *  [2026-10-24 SOT / shots separation — D1] Targets are the `sot_*` ladder,
+ *  NOT `shots_*`. SportyBet id 900393 is SHOTS ON TARGET; id 900394 is the
+ *  real total-shots count and lives on `shots_*`. The pre-split `shots_*`
+ *  4.5-13.5 members were DELETED outright (D3), and this table must never emit
+ *  a `shots_*` name again: the same MarketType priced off a different quantity
+ *  in TS than in Python is exactly the defect this table caused.
+ *
+ *  [2026-10-24 — the 3.5 rung, D1 follow-up] This table used to start at 4.5
+ *  while the contract carried `sot_over_3_5` / `sot_under_3_5`, so a declared
+ *  pair had no producer at all. MEASURED on the pinned 2026-10-23 scrape
+ *  (`.tmp/fixtures/sportybet_2026-10-23.json`, 347 events): id 900393 quotes
+ *  `total=3.5` on 2 market instances (4 outcome instances), so the rung is
+ *  real and the table now starts there — 11 lines × 2 legs = 22 entries, the
+ *  whole `sot_*` family. No declared SOT type is left unproduced. */
+const SOT_LINE_TO_TYPE: Record<string, MarketType> = {
+  "over_3.5": "sot_over_3_5",
+  "over_4.5": "sot_over_4_5",
+  "over_5.5": "sot_over_5_5",
+  "over_6.5": "sot_over_6_5",
+  "over_7.5": "sot_over_7_5",
+  "over_8.5": "sot_over_8_5",
+  "over_9.5": "sot_over_9_5",
+  "over_10.5": "sot_over_10_5",
+  "over_11.5": "sot_over_11_5",
+  "over_12.5": "sot_over_12_5",
+  "over_13.5": "sot_over_13_5",
+  "under_3.5": "sot_under_3_5",
+  "under_4.5": "sot_under_4_5",
+  "under_5.5": "sot_under_5_5",
+  "under_6.5": "sot_under_6_5",
+  "under_7.5": "sot_under_7_5",
+  "under_8.5": "sot_under_8_5",
+  "under_9.5": "sot_under_9_5",
+  "under_10.5": "sot_under_10_5",
+  "under_11.5": "sot_under_11_5",
+  "under_12.5": "sot_under_12_5",
+  "under_13.5": "sot_under_13_5",
 };
 
-/** Parse the numeric line out of a shots MarketType ("shots_over_8_5" → 8.5).
- *  Returns null for non-shots types. */
-function shotsLineOf(mt: MarketType): number | null {
-  const m = (mt as string).match(/^shots_(over|under)_(\d+)_(\d+)$/);
+/** Parse the numeric line out of a shots-on-target MarketType
+ *  ("sot_over_8_5" → 8.5). Returns null for everything else — deliberately
+ *  `sot_`-anchored, so a `shots_*` (total shots) type can never borrow the SOT
+ *  line and be priced off the SOT mean. */
+function sotLineOf(mt: MarketType): number | null {
+  const m = (mt as string).match(/^sot_(over|under)_(\d+)_(\d+)$/);
   if (!m) return null;
   return Number(`${m[2]}.${m[3]}`);
 }
@@ -4515,8 +4544,13 @@ function shotsLineOf(mt: MarketType): number | null {
  *  adapter forwards: possessionValue.{home,away}.shots_on_target_avg — the
  *  same SOT attack rates the data-consumption layer already reads for its
  *  SOT λ tilt. Returns null when either side's rate is absent — the market
- *  is then skipped honestly, NEVER priced off the goals grid. */
-export function fixtureShotsMeans(fx: OracleEngineFixture): V3ShotsMeans | null {
+ *  is then skipped honestly, NEVER priced off the goals grid.
+ *
+ *  [2026-10-24 SOT / shots separation — D1] This is the SOT mean and only the
+ *  SOT mean; the stat key stays `shots_on_target_avg` because that is the
+ *  adapter's name for it. There is NO total-shots mean anywhere in
+ *  possessionValue, so nothing here can serve a `shots_*` (900394) type. */
+export function fixtureSotMeans(fx: OracleEngineFixture): V3ShotsMeans | null {
   const pv = fx.stats?.possessionValue;
   const h = pv?.home?.shots_on_target_avg;
   const a = pv?.away?.shots_on_target_avg;
@@ -4617,26 +4651,39 @@ export const CATALOGUE_COMPLEMENT: Partial<Record<MarketType, MarketType>> = {
   corners_under_11_5: "corners_over_11_5",
   // [2026-09-07 — B6] Shots-on-target totals de-vig pairs (same-line over/
   // under out of the "Shots on Target Over/Under" catalogue family).
-  shots_over_4_5: "shots_under_4_5",
-  shots_under_4_5: "shots_over_4_5",
-  shots_over_5_5: "shots_under_5_5",
-  shots_under_5_5: "shots_over_5_5",
-  shots_over_6_5: "shots_under_6_5",
-  shots_under_6_5: "shots_over_6_5",
-  shots_over_7_5: "shots_under_7_5",
-  shots_under_7_5: "shots_over_7_5",
-  shots_over_8_5: "shots_under_8_5",
-  shots_under_8_5: "shots_over_8_5",
-  shots_over_9_5: "shots_under_9_5",
-  shots_under_9_5: "shots_over_9_5",
-  shots_over_10_5: "shots_under_10_5",
-  shots_under_10_5: "shots_over_10_5",
-  shots_over_11_5: "shots_under_11_5",
-  shots_under_11_5: "shots_over_11_5",
-  shots_over_12_5: "shots_under_12_5",
-  shots_under_12_5: "shots_over_12_5",
-  shots_over_13_5: "shots_under_13_5",
-  shots_under_13_5: "shots_over_13_5",
+  // [2026-10-24 SOT / shots separation — D1] The pairs are the `sot_*` block
+  // below, because that is what the family produces. This used to hold twenty
+  // `shots_*` 4.5-13.5 pairings as well; they went with the members they named
+  // (D3), since a complement pointing at a type no producer can emit is a pair
+  // the de-vig path can never complete.
+  // [2026-10-24 SOT / shots separation — D1] The live SOT pairs, same rule as
+  // the corner block above: same-line over/under out of the "Shots on Target
+  // Over/Under" catalogue family (id 900393). 3.5 is included because the feed
+  // really quotes it — 2 market instances on the pinned 2026-10-23 scrape — and
+  // `SOT_LINE_TO_TYPE` now starts there, so all 22 declared SOT types are
+  // produced and paired.
+  sot_over_3_5: "sot_under_3_5",
+  sot_under_3_5: "sot_over_3_5",
+  sot_over_4_5: "sot_under_4_5",
+  sot_under_4_5: "sot_over_4_5",
+  sot_over_5_5: "sot_under_5_5",
+  sot_under_5_5: "sot_over_5_5",
+  sot_over_6_5: "sot_under_6_5",
+  sot_under_6_5: "sot_over_6_5",
+  sot_over_7_5: "sot_under_7_5",
+  sot_under_7_5: "sot_over_7_5",
+  sot_over_8_5: "sot_under_8_5",
+  sot_under_8_5: "sot_over_8_5",
+  sot_over_9_5: "sot_under_9_5",
+  sot_under_9_5: "sot_over_9_5",
+  sot_over_10_5: "sot_under_10_5",
+  sot_under_10_5: "sot_over_10_5",
+  sot_over_11_5: "sot_under_11_5",
+  sot_under_11_5: "sot_over_11_5",
+  sot_over_12_5: "sot_under_12_5",
+  sot_under_12_5: "sot_over_12_5",
+  sot_over_13_5: "sot_under_13_5",
+  sot_under_13_5: "sot_over_13_5",
   // [2026-09-08 — owner allowed-markets] Both-Halves-Under-1.5 Yes/No pair:
   // the No leg (goals-side) ships; Yes exists for the de-vig reference and
   // the conflict guard (a fixture can never carry both).
@@ -4883,12 +4930,16 @@ export function scanCataloguePrices(fx: OracleEngineFixture): Partial<Record<Mar
     // [2026-09-07 — B6 shots wiring] SportyBet "Shots on Target Over/Under"
     // (specifier total=X.5, outcomes "Over 8.5"/"Under 8.5" — same shape as
     // corners). Both legs stored: overs become candidates, unders serve the
-    // CATALOGUE_COMPLEMENT de-vig pair. Lines outside 4.5-13.5 skip honestly.
+    // CATALOGUE_COMPLEMENT de-vig pair. Lines outside 3.5-13.5 skip honestly.
+    // [2026-10-24 SOT / shots separation — D1] Binds onto the `sot_*` ladder
+    // (id 900393 is shots ON TARGET). The real total-shots family (id 900394,
+    // `shots_*` 19.5-32.5) has NO mean in possessionValue, so it has no
+    // producer here and is refused rather than priced off this SOT mean.
     if (/^shots on target\s*-?\s*over\/under$/i.test(desc)) {
       const m = spec.match(/total=([\d.]+)/i);
       if (m) {
-        const overMt = SHOTS_LINE_TO_TYPE[`over_${String(m[1])}`];
-        const underMt = SHOTS_LINE_TO_TYPE[`under_${String(m[1])}`];
+        const overMt = SOT_LINE_TO_TYPE[`over_${String(m[1])}`];
+        const underMt = SOT_LINE_TO_TYPE[`under_${String(m[1])}`];
         if (overMt && underMt) {
           put(overMt, byPrefix(`Over ${m[1]}`));
           put(underMt, byPrefix(`Under ${m[1]}`));
@@ -5345,6 +5396,31 @@ export function isGoalsFamilyMarket(mt: string): boolean {
  *     day this lands. Tightening those is a separate, evidence-led change. */
 export type Gate5Family = "side" | "totals" | "physical" | "other";
 
+/** [2026-10-24 D9 — one prefix set, ONE owner] The PHYSICAL count families:
+ *  corners, shots (total), shots on target and cards are all physical counts,
+ *  priced by their own engines (the negative-binomial corners and SOT engines
+ *  are the live ones) and never by the goals grid.
+ *
+ *  WHY A PREDICATE AND NOT A REGEX LITERAL IN EACH CALLER. Before this export
+ *  the same prefix set existed in THREE hand-maintained copies: `gate5FamilyOf`
+ *  below, the off-grid regex in `test/engineInvariants.test.ts`, and the filter
+ *  in that file's physical-family assertion. They agreed only by luck, held
+ *  together behaviourally by the unpriceable ⇒ off-grid invariant. The
+ *  2026-10-24 SOT / shots split had to add `sot_` to all three at once, and
+ *  NOTHING would have failed if one had been missed: the two classifiers would
+ *  have disagreed in silence, and one of them would have started pricing a
+ *  physical count off the goals grid. Every caller now derives from THIS
+ *  function and the tests assert the derivation rather than a copy of it, so a
+ *  future prefix is added in exactly one place.
+ *
+ *  Scope note: this answers "which family is this", never "can the goals grid
+ *  price it" — the pricing arms in `marketProbFromLambda` stay put. */
+export const PHYSICAL_FAMILY_PREFIX_RE = /^(corners|shots|sot|cards)_/;
+
+export function isPhysicalFamilyType(mt: string): boolean {
+  return PHYSICAL_FAMILY_PREFIX_RE.test(mt);
+}
+
 /** Combos carrying a goals-total leg — the class the prefix chains missed. */
 const GATE5_COMBO_TOTALS: ReadonlySet<string> = new Set([
   "home_or_over25",
@@ -5365,7 +5441,10 @@ export function gate5FamilyOf(mt: string): Gate5Family {
   // shots on target is a physical count. It must NOT fall through to the
   // `shots_` arm either — those are two different counts now that id 900393
   // (shots on target) and id 900394 (shots) no longer share one word.
-  if (/^(corners|shots|sot|cards)_/.test(mt)) return "physical";
+  // [2026-10-24 D9] The prefix set is no longer spelled here: it is
+  // `isPhysicalFamilyType`, the single export the engine and the invariant
+  // suite both derive from.
+  if (isPhysicalFamilyType(mt)) return "physical";
   if (GATE5_COMBO_TOTALS.has(mt)) return "totals";
   if (/^(dc_(1x|12|x2)$|dnb_(home|away)$|ah_|(home|away)_either_half$)/.test(mt)) return "side";
   // Byte-identical to the pre-fix prefix chain, so nothing that used to be
@@ -5443,8 +5522,15 @@ function slateTallyTarget(mt: MarketType): { family: string; desc: string } | nu
   if (s === "bh_under15_no") return { family: "half", desc: "Both Halves Over 1.5" };
   const corn = /^corners_over_(\d+)_(\d+)$/.exec(s);
   if (corn) return { family: "corners", desc: `Over ${corn[1]}.${corn[2]}` };
-  const sot = /^shots_over_(\d+)_(\d+)$/.exec(s);
-  if (sot) return { family: "shots", desc: `Over ${sot[1]}.${sot[2]}` };
+  // [2026-10-24 SOT / shots separation — D1] `sot_over_*` only. The family key
+  // stays "shots" because that is marketTally's bundle name for the
+  // shots-on-target tally (bundle.shotsOver + bundle.sotTotal); renaming it
+  // would silence the tally. `shots_over_*` deliberately gets NO arm: those
+  // 4.5-13.5 names are the pre-split aliases and the 19.5-32.5 names are the
+  // real total-shots count, which is not this tally — either would be a
+  // quantity lie, so they fall through to the honest null.
+  const sotOver = /^sot_over_(\d+)_(\d+)$/.exec(s);
+  if (sotOver) return { family: "shots", desc: `Over ${sotOver[1]}.${sotOver[2]}` };
   const ah = /^ah_(home|away)_(minus|plus)(\d{2,3})$/.exec(s);
   if (ah) {
     return {
@@ -5465,7 +5551,14 @@ function slateTallyTarget(mt: MarketType): { family: string; desc: string } | nu
     };
   }
   if (s === "match_result") return { family: "match_result", desc: "1X2" };
-  return null; // htft_*, gb_*, *_to_qualify … — honest zero, examines nothing
+  return null; // htft_*, gb_*, bh_under15_yes, home_to_qualify, match_result_draw,
+  // sh_draw, sh_dc_*, cards_*, corners_under_*, sot_under_*, shots_* — honest
+  // zero, examines nothing.
+  // [2026-10-24 D10] `shots_*` is on that list deliberately, and after the
+  // 2026-10-24 split the ONLY names under that prefix are the total-shots
+  // ladder (19.5-32.5): this tally's shots bundle is the SHOTS-ON-TARGET count,
+  // which is the `sot_over_*` arm above, so a `shots_over_*` arm here would
+  // grade one quantity against another.
 }
 
 /** Signed current streak + last-5 points from the scraped form string
@@ -6150,16 +6243,18 @@ export function analyzeFixture(
     "corners_over_11_5",
     // [2026-09-07 — B6] Shots-on-target overs (delivery pool). Unders are NOT
     // pooled — de-vig pair only, stripped at delivery by the under-ban.
-    "shots_over_4_5",
-    "shots_over_5_5",
-    "shots_over_6_5",
-    "shots_over_7_5",
-    "shots_over_8_5",
-    "shots_over_9_5",
-    "shots_over_10_5",
-    "shots_over_11_5",
-    "shots_over_12_5",
-    "shots_over_13_5",
+    // [2026-10-24 SOT / shots separation — D1] `sot_over_*`, the shots ON
+    // TARGET ladder (id 900393) — the names the catalogue family now emits.
+    "sot_over_4_5",
+    "sot_over_5_5",
+    "sot_over_6_5",
+    "sot_over_7_5",
+    "sot_over_8_5",
+    "sot_over_9_5",
+    "sot_over_10_5",
+    "sot_over_11_5",
+    "sot_over_12_5",
+    "sot_over_13_5",
     // [2026-09-08 — owner allowed-markets] Both-Halves-Under-1.5 NO leg (the
     // goals-side form: at least one half with 2+ goals) and the Goal Bounds
     // bands the owner's list carries (1-3, 3-5). Yes/other bands stay
@@ -6186,9 +6281,12 @@ export function analyzeFixture(
   // below (never priced off the goals grid, never fabricated).
   const cornersM = fixtureCornersMeans(fx);
   // [2026-09-07 — B6] Shots-on-target means built ONCE per fixture from the
-  // typed possessionValue SOT averages. Null → every shots_ pool type is
+  // typed possessionValue SOT averages. Null → every sot_ pool type is
   // skipped honestly below (never priced off the goals grid).
-  const shotsM = fixtureShotsMeans(fx);
+  // [2026-10-24 SOT / shots separation — D1] This mean is shots ON TARGET
+  // only. `shotsM` was the old name and it read as "total shots", which is how
+  // a 900393 rate ended up under 900394's word.
+  const sotM = fixtureSotMeans(fx);
   for (const mt of poolTypes) {
     // [ORACLE_DRAW_VALUE] The Draw leg exists only when the flag is not off —
     // off skips before pricing so the pool is byte-identical to pre-draw.
@@ -6202,12 +6300,26 @@ export function analyzeFixture(
       // marketProbFromLambda's goals grid has NO meaning for corners.
       if (!cornersM) continue;
       prob = nbTailOver(cornersLineOf(mt) ?? 7.5, cornersM.total, cornersM.r);
-    } else if (mt.startsWith("shots_over_")) {
-      // [2026-09-07 — B6] Shots totals price off the negative-binomial shots
-      // engine on the matchup SOT total mean — the goals grid has NO meaning
-      // for shots, exactly like corners.
-      if (!shotsM) continue;
-      prob = nbTailOver(shotsLineOf(mt) ?? 4.5, shotsM.total, shotsM.r);
+    } else if (mt.startsWith("sot_over_")) {
+      // [2026-09-07 — B6] Shots-on-target totals price off the negative-binomial
+      // shots engine on the matchup SOT total mean — the goals grid has NO
+      // meaning for shots, exactly like corners.
+      if (!sotM) continue;
+      prob = nbTailOver(sotLineOf(mt) ?? 4.5, sotM.total, sotM.r);
+    } else if (mt.startsWith("shots_")) {
+      // [2026-10-24 SOT / shots separation — D1] HARD REFUSAL. `shots_*` is
+      // the real total-shots count (SportyBet id 900394, lines 19.5-32.5);
+      // possessionValue carries no total-shots mean, so there is nothing honest
+      // to price it from. Never the SOT mean (that is the D1 defect) and never
+      // the goals grid.
+      // [2026-10-24 D3] This arm is why the D3 deletion is safe and why it is
+      // NOT deleted with the types: after the twenty 4.5-13.5 names went, the
+      // arm still covers the 28 surviving total-shots types. Deleting the arm
+      // instead would fall those 24 through to `marketProbFromLambda` — the
+      // goals grid — i.e. straight back to the quantity lie D1 fixed. No
+      // `shots_*` type is in the pool today, so this stays the guarantee rather
+      // than a live path; it must outlive every name it currently guards.
+      continue;
     } else if (mt === "btts_yes" || mt === "btts_no") {
       const pBtts = marketProbFromLambda(split.lambdaHome, split.lambdaAway, mt);
       if (pBtts == null) continue; // unpriceable ⇒ no candidate, never a fake 0.5
@@ -10672,11 +10784,59 @@ export interface AbsoluteSelectionOptions {
   minDqs?: number;
 }
 
-/** Map a v3 `MarketType` (or legacy family string) to a canonical market family. */
-export function familyOfMarketType(mt: string): string {
+/** [2026-10-24 D10] The CLOSED family vocabulary `familyOfMarketType` may
+ *  return. Declared as data so a test can assert "the classifier never invents
+ *  a family" instead of asserting `family.length > 0` — which the old test did,
+ *  and which could never fail because the function ended in an unconditional
+ *  `return "other"`.
+ *
+ *  `"other"` is still in the vocabulary on purpose: it is the honest answer for
+ *  families nobody has assigned yet (goal bounds, half totals, the combo legs —
+ *  see the pinned list in `marketTypesContract.test.ts`). What must never
+ *  happen again is a family that DOES have a real identity being dumped into
+ *  it, which is what `sot_`/`corners_`/`shots_`/`cards_` were doing. */
+export const MARKET_FAMILIES = [
+  "asian-handicap",
+  "asian-total",
+  "btts",
+  "cards",
+  "corners",
+  "derivative",
+  "dnb",
+  "double-chance",
+  "goals-ou",
+  "result",
+  "shots-on-target",
+  "team-total",
+  "total-shots",
+  "other",
+] as const;
+
+export type MarketFamily = (typeof MARKET_FAMILIES)[number];
+
+/** Map a v3 `MarketType` (or legacy family string) to a canonical market family.
+ *
+ *  [2026-10-24 D10] The four PHYSICAL count ladders used to have no arm at all,
+ *  so `sot_*`, `corners_*`, `shots_*` and `cards_*` all fell through to
+ *  `"other"` — the same answer as a typo. That made the contract test's "no
+ *  orphan vocabulary" assertion vacuous, and as the 2026-10-24 split landed it
+ *  also meant the two shots quantities still shared no distinguishing family
+ *  even after they stopped sharing a word. Each now has its own family, and
+ *  `shots-on-target` (id 900393) stays distinct from `total-shots`
+ *  (id 900394), which is the whole point of the split: a downstream grouping
+ *  that says "shots" must be able to tell which count it means. */
+export function familyOfMarketType(mt: string): MarketFamily {
   if (mt.startsWith("ah_")) return "asian-handicap";
   if (mt.startsWith("asian_total") || mt.startsWith("asian-total")) return "asian-total";
   if (mt.startsWith("btts")) return "btts";
+  // Physical count ladders — see `isPhysicalFamilyType` for the matching
+  // engine-side grouping (gate 5 / off-grid). Kept as explicit arms rather than
+  // a lookup into that predicate because these four deliberately return FOUR
+  // different families, not one.
+  if (mt.startsWith("corners_")) return "corners";
+  if (mt.startsWith("cards_")) return "cards";
+  if (mt.startsWith("sot_")) return "shots-on-target";
+  if (mt.startsWith("shots_")) return "total-shots";
   if (mt.startsWith("team_") && mt.includes("over")) return "team-total";
   if (mt.startsWith("over") || mt.startsWith("under")) return "goals-ou";
   if (

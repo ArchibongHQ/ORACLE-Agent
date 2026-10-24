@@ -51,8 +51,6 @@ import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
 import { alertAnalystOutage } from "./analystAlert.js";
 import { withBookingCodes } from "./captionCodes.js";
-import { buildFixtureFeeds } from "./fixtureFeed.js";
-import { persistGapManifestFromBoard } from "./gapManifest.js";
 import {
   minutesToKickoff,
   type SharpSweepCandidate,
@@ -60,6 +58,8 @@ import {
   selectDueFixtures,
   selectDueSharpFixtures,
 } from "./closingOddsSweep.js";
+import { buildFixtureFeeds } from "./fixtureFeed.js";
+import { persistGapManifestFromBoard } from "./gapManifest.js";
 import {
   type LoopDeps,
   runLearningHealthCheck,

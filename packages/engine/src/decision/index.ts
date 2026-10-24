@@ -460,7 +460,7 @@ function findMatchingMarket(ref: PickRef, eligibleBets: EVMarket[]): EVMarket | 
     if (!m.side) return false;
     const a = normalizeSide(m.side);
     const b = normalizeSide(ref.side);
-    return a === b || a.endsWith(" " + b) || b.endsWith(" " + a);
+    return a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
   });
 }
 
@@ -828,7 +828,12 @@ async function _tryOpenRouter(
 export function validateSelection(
   pick: DecisionOutput,
   eligibleBets: EVMarket[],
-  mlFilter?: { mlAllowed?: boolean; drawRisk?: string }
+  // `_mlFilter` keeps its SLOT even though the body never reads it: this is a
+  // public signature and callers pass it positionally, so dropping the parameter
+  // would silently shift every later argument. The underscore is the marker that
+  // says "reserved on purpose", which is what `noUnusedFunctionParameters` asks
+  // for (2026-10-24: this was the only lint error class left on `main`).
+  _mlFilter?: { mlAllowed?: boolean; drawRisk?: string }
 ): DecisionOutput {
   const ref = pick.primaryPick;
 
@@ -858,7 +863,7 @@ export function validateSelection(
     if (!m.side) return false;
     const a = normalizeSide(m.side);
     const b = normalizeSide(ref.side);
-    return a === b || a.endsWith(" " + b) || b.endsWith(" " + a);
+    return a === b || a.endsWith(` ${b}`) || b.endsWith(` ${a}`);
   });
   if (!found && pick.grade !== "MISSING_DATA") {
     return deterministicDecide(

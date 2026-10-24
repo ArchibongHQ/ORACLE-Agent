@@ -123,16 +123,19 @@ single-engine claim is already literal: TypeScript generates
 `contract/market_types.json` from
 `packages/engine/src/marketsV3/marketTypes.ts`
 (`packages/engine/test/marketTypesContract.test.ts`, "Do not hand-edit") and
-`tools/oracle_engine/contract.py:33,50-60` loads that same file. **237 types**
+`tools/oracle_engine/contract.py:33,50-60` loads that same file. **221 types**
 (measured 2026-10-24 — `count` in the file; never quote this from memory).
 
 SportyBet id 900393 is **shots on TARGET** and id 900394 is **shots**. Until
 2026-10-24 both mapped into the single `shots_*` word, so a market could be
 graded against the wrong count with nothing to catch it. They are now `sot_*`
-(lines 3.5–13.5, **22** types) and `shots_*` (new lines 19.5–30.5, **24** types;
-44 in total across 22 lines) — `market_map.py:319-332`, `:497-502`. The feed's
-31.5/32.5 lines have **no** contract word on purpose: they come back as stated
-`no_contract_type` refusals rather than widening the vocabulary to fit a book.
+(lines 3.5–13.5, **22** types) and `shots_*` (lines 19.5–32.5, **28** types) —
+`market_map.py:319-332`, `:497-502`. That is 50 types over 25 lines, and the
+count is 221 rather than 237 because the 20 pre-split `shots_*` 4.5–13.5 types
+were retired (review D3) while the four rungs the feed actually quotes,
+`shots_{over,under}_{31_5,32_5}`, were added (task_0010). The 31.5/32.5 rungs are
+carried but **unproduced** — a rung with no mean behind it is a claim gap, not a
+vocabulary gap, so nothing widens the ladder to fake one.
 `claims.py:273-281` (vocabulary at `:110`) refuses both prefixes with the single
 reason `shots_on_target` — Gismo exposes the stat but there is no claim yet,
 which is a missing claim, not a missing stat.
