@@ -45,6 +45,9 @@ max weightedSupport" without naming the mode is now half a claim.
 | `oracle_indep_signals.py` | green-flag/datapoint signals + weights |
 | `oracle_indep_hygiene.py` | trim/census/anomaly hygiene |
 | `oracle_indep_selftest.py` | engine self-test |
+| `market_map.py` | SportyBet market id + specifier → contract `type`. `sot_*` (id 900393, shots on target) and `shots_*` (id 900394, shots) are separate words — §Shots vs Shots-on-Target |
+| `market_ladder.py` | ladder-aware de-vig — `detect_ladder` / `fair_cumulative` / `ladder_levels` / `ladder_fair` (§The ladder rule) |
+| `claims.py` | which contract types have a settlement claim; `shots_*` and `sot_*` both refuse as `shots_on_target` |
 | `test_selector.py` | one-objective proof: crown == the mode's objective |
 | `test_core_parity.py` | the cross-language parity contract (§Core) |
 | `test_manifest.py` | the drift lock (hashes vs `SOURCE_MANIFEST.md`) |
@@ -112,6 +115,61 @@ The tell for a wrong partner or a wrong booksum is a **margin far outside the
 book's real range**. Cross-check any two-way fair against a *different market
 expressing the same claim* — "AH Home +0.5" is `P[home wins or draws]` = DC 1X,
 and the two must agree. That check is how both live bugs were caught.
+
+### Shots vs Shots-on-Target: one contract, two words (2026-10-24)
+
+The contract is the vocabulary **both** engines read, so it is the one place the
+single-engine claim is already literal: TypeScript generates
+`contract/market_types.json` from
+`packages/engine/src/marketsV3/marketTypes.ts`
+(`packages/engine/test/marketTypesContract.test.ts`, "Do not hand-edit") and
+`tools/oracle_engine/contract.py:33,50-60` loads that same file. **237 types**
+(measured 2026-10-24 — `count` in the file; never quote this from memory).
+
+SportyBet id 900393 is **shots on TARGET** and id 900394 is **shots**. Until
+2026-10-24 both mapped into the single `shots_*` word, so a market could be
+graded against the wrong count with nothing to catch it. They are now `sot_*`
+(lines 3.5–13.5, **22** types) and `shots_*` (new lines 19.5–30.5, **24** types;
+44 in total across 22 lines) — `market_map.py:319-332`, `:497-502`. The feed's
+31.5/32.5 lines have **no** contract word on purpose: they come back as stated
+`no_contract_type` refusals rather than widening the vocabulary to fit a book.
+`claims.py:273-281` (vocabulary at `:110`) refuses both prefixes with the single
+reason `shots_on_target` — Gismo exposes the stat but there is no claim yet,
+which is a missing claim, not a missing stat.
+
+### The ladder rule: a nested book is not a partition, and a ratio is not a probability
+
+A nested cumulative book (cards `3+ 4+ 5+ 6+ …`, every rung inside the one
+above) does not partition the outcome space, so de-vigging it as a partition
+returns a confident probability of nothing — measured booksum **2.29–3.28**
+instead of ~1.06 (`market_ladder.py:13-14`). `market_ladder.py` classifies
+`partition` / `cumulative` / `unknown` behind `PARTITION_BOOKSUM_MAX` = **1.15**,
+and `candidates.market_fair` delegates to `ladder_fair` for the `cumulative` case
+only (`:200-202`) — so every partitioning book (2-outcome, 3-way 1X2, DC trio)
+keeps its existing numbers bit-for-bit.
+
+`fair_cumulative` returns **ratio-only** shares
+(`q_i = inv_i / Σ(inv_j, j ≥ i)`), tagged `marginSource: "ladder-cumulative"`.
+`ladder_levels` (added 2026-10-24) converts those shares to absolute level
+probabilities **only** when a two-way complement on the same level anchors the
+scale, and tags them `marginSource: "ladder-anchored"`; it returns `None` for no
+anchor, an anchor on a level the ladder does not carry, or an anchor that
+contradicts the ladder's own ratios. `ladder_fair` therefore lifts its
+deepest-rung refusal only on an anchored ladder. A reader must look at
+`marginSource` before treating a rung as a probability.
+
+**This arithmetic has no TS mirror, and it is idle today.** `packages/engine/src`
+carries no `fair_cumulative` / `ladder_levels` equivalent — the TS de-vig family
+(`devig2` / `devig3` / the DC trio) has no cumulative branch — and no case in the
+parity contract (`docs/evidence/golden/2026-10-02/parity_cases.json`: no `ladder`
+or `sot_` entry), so a cards rung priced in Python and the same rung on a TS-built
+board are **not** interchangeable — say which engine produced the number. And the
+anchor path currently serves **0** rungs: the cards ladders
+(ids 800054/800063/800064/800065) are one-sided `N+` books with no Over/Under
+complement anywhere in the feed, while corners (id 166) is two-way *per line* and
+so never forms a ladder (`tools/oracle_engine/test_ladder_anchor.py:19-25`). Card
+settlement still needs a model anchor; the capability is for a future two-way
+card book.
 
 ## Three measured defects that change how a number should be read
 

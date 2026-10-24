@@ -146,6 +146,32 @@ def test_named_but_unmodelled_row_is_visible(tmp_path):
     assert "shots_over_7_5" in doc["gates"]["dead"]        # superseded, never reachable
 
 
+def test_shots_ladder_is_not_filed_as_shots_on_target(tmp_path):
+    """The ledger must not restate the alias it exists to break.
+
+    [2026-10-24 SOT/shots separation, independent-review defect D2]
+    ``claims.py`` refuses ``sot_*`` and ``shots_*`` with the single reason
+    ``shots_on_target`` (one reason covers two unclaimed ladders). A census that
+    read the quantity off that shared reason filed id 900394 -- true shots,
+    19.5-30.5 -- under ``quantity: "sot"``, so the artefact built to de-alias the
+    two words stated the opposite of the fix. The type's own stem now wins, and
+    ``scope`` stays null because a stem names a quantity, never a scope.
+    """
+    doc = census.build_census(
+        write_sidecar(tmp_path, [event([
+            market("900393", "Shots on Target Over/Under", ["Over 7.5"],
+                   group="Match", specifier="total=7.5"),
+            market("900394", "Shots - Over/Under", ["Over 19.5"],
+                   group="Match", specifier="total=19.5")])]), DATE)
+
+    by_type = {row["type"]: row for row in doc["markets"]}
+    assert by_type["sot_over_7_5"]["quantity"] == "sot"
+    assert by_type["shots_over_19_5"]["status"] == "named"
+    assert by_type["shots_over_19_5"]["quantity"] == "shots"
+    assert by_type["shots_over_19_5"]["scope"] is None
+    assert by_type["shots_over_19_5"]["gates"]["modelled"] is False
+
+
 def test_refusal_codes_are_reachable():
     """Each code is produced by the real functions, so the enum is not aspirational."""
     types = census.contract.load_market_types()

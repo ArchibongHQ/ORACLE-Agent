@@ -29,6 +29,26 @@ Recorded 2026-09-30:
 - `oracle-fixtures-markets-2026-09-30.html`: 3,876,011 B,
   sha256 `CA0B72F20599DEAA1DC886BFF644AFFB419ABC747AB05E0C166D88F54D730676`
 
+**Every engine run prints a coverage line (2026-10-24).**
+`tools/oracle_engine/run.py::market_coverage()` (`:1030`, called at `:922-923`)
+prints one line per run and returns the same block in the run result under
+`coverage` (`:935`); the line itself is `coverage_line`
+(`tools/build_market_census.py`), shaped
+`named N/M (P %) · unmodelled types N · ungradeable types N · dead types N/N ·
+alias collisions N`. Run against the committed sample fixture it prints
+`named 23/24 (95.8 %) · unmodelled types 3 · ungradeable types 0 · dead types
+0/21 · alias collisions 4` (measured 2026-10-24). Its `dead types 0/21` and the
+**216 dead** in the gates artefact below are both correct and are not comparable
+numbers: the line reports the dead list *that census document carries* (the
+sample carries none), while the artefact recomputes dead as every contract type
+the sample never named (`tools/build_market_census.py:593`, `:688-690`). It reads
+the **scrape** census, not the candidate census: the candidate census's
+`uncomputableTotal` counts only legs that reached a directive before being
+refused, so composing the line from candidates prints a flattering zero. Every
+failure path prints `coverage: census unavailable (<reason>)` — in a clean
+checkout with no `.tmp/market_census_<date>*.json` that is the line you get, not
+a zero. A silently absent coverage line is the defect the function exists to end.
+
 ## 3. Size numbers (F-01)
 
 - Telegram `sendDocument` cap: **50 MB**.
@@ -65,8 +85,80 @@ Recorded 2026-09-30:
   margin far outside the book's real range; cross-check any two-way fair against
   a *different market expressing the same claim* (AH Home +0.5 must agree with
   DC 1X), which is how both bugs were caught.
+- **A nested ladder book is NOT a partition.** The cards book quotes
+  `3+ 4+ 5+ 6+ 7+ 8+`, and every rung after the first is contained in the one
+  above it, so `Σ(1/odds)` on the 2026-10-23 cards ladder runs **2.29–3.28**
+  (`tools/oracle_engine/market_ladder.py:13-14`, measured again at 2.287–3.278 on
+  the 2026-10-02 golden sidecar) rather than ~1.06. Normalising a 2.9-wide book
+  down to 1 spreads it over the rungs and returns a number that is not
+  `P(cards ≥ N)` for any N, while looking exactly as confident as a correct one.
+  `market_ladder.detect_ladder` (`:206`) therefore classifies a book three ways:
+  `partition` (`Σ1/o ≤ PARTITION_BOOKSUM_MAX` = **1.15**, `:80` — every 2-outcome
+  book, the 3-way 1X2 and the DC trio keep the old path bit-for-bit),
+  `cumulative` (over-rounds AND nests), or `unknown` (over-rounds with no nested
+  family — deliberately unchanged, loudly classified for the census).
+  `candidates.market_fair` delegates to `ladder_fair` for the `cumulative` case
+  only (`:200-202`), so no ladder rung ever falls through to a two-way number.
+- **A ladder identifies RATIOS, not probabilities — the absolute scale needs an
+  anchor.** `fair_cumulative` (`:265`) returns
+  `q_i = inv_i / Σ(inv_j for every rung j at or above i)` — the rung's share of
+  the price still live once the count has reached it — tagged
+  `marginSource: "ladder-cumulative"` (`:84`), and returns `None` (never a
+  fallback number) on a non-monotone or gappy ladder. 2026-10-24 added
+  `ladder_levels` (`:368`): it lifts the ratio-only reading to real level
+  probabilities **only** when a two-way complement on the same level anchors the
+  scale (`T_i = T_i+1 / (1 − q_i)` shallower, `T_i+1 = T_i · (1 − q_i)` deeper),
+  returns `{levels, q, anchor, margin, marginSource: "ladder-anchored"}` (`:90`),
+  and returns `None` when no anchor sits on a level the ladder carries, when the
+  walk does not recover the anchor to 1e-9, or when the result is not a
+  non-increasing distribution in `(0, 1]`. `ladder_fair` (`:434`) lifts its
+  deepest-rung refusal only on an anchored ladder, so `marginSource` is what
+  tells a reader whether a number is a probability or a share.
+  **Measured status: the anchor path serves 0 rungs today.** The cards ladders
+  (ids 800054/800063/800064/800065) are one-sided `N+` books with no Over/Under
+  complement anywhere in the feed, and corners (id 166) is two-way *per line*, so
+  it never forms a ladder (`tools/oracle_engine/test_ladder_anchor.py:19-25`).
+  Card settlement still needs a model anchor — recorded, not implied.
 - xlsx budget: 1.8 MB (vestigial; spreadsheets no longer sent).
 - "59 MB" in three files was the REJECTED FILE SIZE on 2026-08-22, not the limit.
+
+**Contract size — `contract/market_types.json` is authoritative, and it is
+GENERATED.** **237** types (`count`, measured 2026-10-24; the `marketTypes`
+array is the same 237), generated from
+`packages/engine/src/marketsV3/marketTypes.ts` by
+`packages/engine/test/marketTypesContract.test.ts` — "Do not hand-edit" is in the
+file's own `note`. Do not carry this count in prose anywhere else; read the file.
+The 2026-10-24 SOT/shots split took it **191 → 237**: **+22 `sot_*`** (SportyBet
+id 900393, "Shots on TARGET", lines **3.5–13.5**) and **+24 `shots_*`** (id
+900394, the real shots count, new lines **19.5–30.5**; `shots_*` now carries 44
+types over 22 lines, the 20 types at 4.5–13.5 being pre-existing). Until then
+both ids mapped into the single `shots_*` word, so a market could be graded
+against the wrong count with nothing to catch it
+(`tools/oracle_engine/market_map.py:319-332`, `:497-502`). The feed quotes
+31.5/32.5 and the contract stops at 30.5, so those legs come back as stated
+`no_contract_type` refusals instead of a widened vocabulary. Both prefixes are
+refused by `tools/oracle_engine/claims.py` with the single reason
+`shots_on_target` (`:273-281`, vocabulary at `:110`) — Gismo exposes the stat but
+no claim exists yet, which is a missing claim, not a missing stat. Pinned by
+`tools/oracle_engine/test_sot_shots_separation.py` (both sides of the split, and
+the refusals).
+
+**The gates are a generated artefact with a CI drift gate —
+`contract/market_gates.json`.** `python tools/build_market_census.py
+--emit-gates` writes it; `--check-gates contract/market_gates.json` re-folds the
+four gate sets, the dead set and the violations block and **exits nonzero when
+the committed file is stale**, which is now a CI step
+(`.github/workflows/ci.yml:122-123`). It is folded from
+`tools/oracle_engine/fixtures/market_census_sample.json` **only** — never from
+the gitignored `.tmp/` scrape — so the check can prove the sets in a clean
+checkout. Measured fresh on 2026-10-24 (`--check-gates`, exit 0): **21 named / 18
+modelled / 21 gradeable / 18 shippable / 216 dead of 237 contract types**, with
+**4** `aliasCollisions` — all handicap-vs-result (`ah_*` against
+`dnb_*`/`match_result`/`dc_*`), none of them shots. The artefact also carries a
+`provenance.liveReference` block measured on the 2026-10-23 live slate from a
+75 MB gitignored sidecar; those figures are recorded for scale only and are
+**unverified** here, because a drift check must never depend on a file git
+ignores.
 
 ## 3b. Board + booking invariants (2026-10-02 owner rulings)
 
@@ -97,6 +189,22 @@ where they disagree with `engineSlate.ts`, the code is right.]
 - The web `/picks/` page, the fixtures-markets HTML table, the worker caption summary and the unified-batch candidates writer are display-only and always use `ts` (`runDisplaySlate`); only the delivered board honours the flag.
 
 ## 4. Cron table (WAT, `apps/worker/src/index.ts`)
+
+[**Corrected 2026-10-24 — the 2026-10-22 move to 06:00 is NOT reflected in the
+rows below.** Measured in `apps/worker/src/index.ts`: the daily chain is
+`cron.schedule("0 6 * * *")`, labelled `daily-run@06:00-WAT` (`:1242`), the
+unified-batch fallback `"10 6 * * *"` / `unified-batch@06:10-WAT` (`:1257-1260`),
+the belt-and-braces catalog diff `"35 6 * * *"` (`:1346`, moved `00:35 → 06:35`
+per the comment at `:1338`), and the two heartbeats `"0 9 * * *"` (`:1286`) and
+`"0 11 * * *"` (`:1299`) — **09:00 and 11:00**, not 09:30. The watchdog constants
+are `ACQUIRE_SLOT_MINUTES = 360` (`:358`) and `WATCHDOG_GRACE_MINUTES = 200`
+(`:393`), i.e. a **560-minute = 09:20 WAT** threshold (`:1361`), and 09:20 is
+itself a `*/20` tick (`:1373`), so 09:20 is when the miss is both decidable and
+observable. So the **00:05, 00:10, 00:35, 01:35 and 09:30 rows below cannot be
+reproduced** and are wrong, not merely old; the 10:00 / 10:05 / Sat 04:00 /
+Sun 03:00 / hourly / 10min / 5min rows still match the code. They are left as the
+2026-10-21 record because the fix is a re-derivation of the whole row set, not a
+number swap — flagged here so no reader takes a time from this table unverified.]
 
 [2026-10-21 owner ruling, **amended the same evening**] The daily match resumption runs
 at **00:05 WAT** — one dependency-ordered chain (enrichments → scrape → analysis → HTML),

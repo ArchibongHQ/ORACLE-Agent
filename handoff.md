@@ -1,9 +1,11 @@
-# SESSION — 2026-10-24 (closeout plan, lead-run): FIVE ITEMS IMPLEMENTED — TWO OF THE SIX STILL OPEN
+# SESSION — 2026-10-24 (closeout plan, lead-run): SIX ITEMS IMPLEMENTED — THE SPLIT IS PYTHON-ONLY
 
-The plan of record is `docs/plans/FINAL_CLOSEOUT_PLAN_2026_10_24.md`. Nothing here is committed
-yet; `git status` reads **12 modified / 10 untracked** (`git diff --numstat` totals +1,078 / −48,
-of which `contract/market_types.json` +369 and `marketTypes.ts` +413 are generator output, never
-hand-edited).
+The plan of record is `docs/plans/FINAL_CLOSEOUT_PLAN_2026_10_24.md`. Two commits carry this
+session: `9423772b` (contract split, gate sets, coverage line, ladder anchor, dead-type
+dispositions) and the follow-up it is standing on now (corners/team-total coverage recovery, the
+Under-audit artefact, the census quantity fix). This block describes the tree **including** the
+follow-up; `git log --oneline -2` is the authority on what is committed, and the review in
+`docs/evidence/REVIEW_9423772B_2026-10-24.md` is the authority on what `9423772b` actually does.
 
 | Item | State | Evidence (measured, not asserted) |
 |---|---|---|
@@ -12,7 +14,7 @@ hand-edited).
 | dead types | **landed** | `dead_type_dispositions.json`: **75** dead (20 superseded · 30 feed_absent · 12 id_unmapped · 13 line_excluded), **19 recoverable** by mapping/widening only. `DEAD_TYPES_2026-10-24.md` |
 | coverage line | **landed** | `run.py::market_coverage()` prints it on every run and returns it in the result dict, reading the **scrape** census (the candidate census reports `uncomputableTotal = 0` against a slate with 4,743 real refusals). Every failure path prints `census unavailable (<reason>)`, never a flattering zero. `test_coverage_line.py` (5) |
 | ladder anchor | **landed, model-blocked in practice** | `ladder_levels()` lifts the deepest-rung refusal only when a two-way complement in the same book anchors the absolute scale; round trip recovers a known distribution to 1e-9; `marginSource` separates `ladder-anchored` from `ladder-cumulative`. `test_ladder_anchor.py` (11) + the existing 15. **Q8-A unchanged**: 800054/800063/800064/800065 are one-sided `N+` books, so **zero** real rungs anchor and card settlement stays blocked |
-| Under audit (t6) | **not started** | the 2.1 counters are live and additive; the `.tmp/under_audit_<date>.json` artefact the plan specifies is not built |
+| Under audit (t6) | **landed, default OFF** | `under_audit.py` writes the per-leg artefact from the counters `directive_select.py` already keeps (`under_leg_banned_by_family`, `ch["pivot"]`); reached by `run.py --under-audit`, so a run without the flag is byte-identical. `test_under_audit.py` (24) |
 
 **Post-fix census on the pinned archive** (`market_census_2026-10-23_postfix.json`): named
 **20,390 / 244,729 (8.3 %)** — +278, being 296 new `shots_*` outcomes less 22 refused at 31.5/32.5
@@ -46,20 +48,43 @@ concluded** — it freezes at 20 % with a live child `python` process for over 3
 `tools/test_golden_acceptance.py` driving the real engine over the golden sidecar: slow, not hung,
 but 60 minutes is all CI gives that job, so it wants measuring before the next push.
 
-**Manifest:** guarded `market_map` → `804ca72a62ac990f`, `run` → `9005e7d8cd070f07`; unguarded
-inline digests recomputed by hand and **confirmed exact** — `claims.py` `18c3cb1f157f691d`,
-`market_ladder.py` `1f6be87f8af3e4cb` (the lock only covers
-`test_manifest.py::NAMES`, so these two are a manual check, not a guarded one).
+**Manifest:** guarded `market_map` → `8ec5a2e0e712e067`, `run` → `001656d11f803595` (both moved
+again when the corners branch and `--under-audit` landed; `candidates` unchanged at
+`a3aac0f01cff80df`). Unguarded inline digests recomputed by hand and **confirmed exact** —
+`claims.py` `18c3cb1f157f691d`, `market_ladder.py` `1f6be87f8af3e4cb`; both are deliberately
+untouched by the follow-up (`directive_select.py` was already unguarded and now reads
+`2e83a60586a371db`, `under_audit.py` is new at `107513d9ee10c5e3`).
 
-**Still open, in the order I would do them:** (1) t6 Under-audit artefact; (2) ids
-**900300/900301** — Home/Away Team Total Corners, 340 + 330 outcomes, **no mapping branch at all**,
-the biggest recoverable coverage found, plus `_TEAM_LINES=(0.5,1.5)` refusing 1,048 team-total
-outcomes at 2.5–5.5 and corners 6.5/12.5 (22); (3) Phase 0.3 live proof — the heartbeat mtime moved
-after the restart but still carries no `picksItems`/`picksSha` and the worker log has no `preamble`
-line, because the chain is cron-driven; (4) E7 still unreconciled at 5,508/13,496 quoted vs
-5,394/13,082 measured; (5) CI run `40064459386` unconfirmed and `/gstack-review` not run; (6) Cline
-delegation is dead — `team_run_task`, `team_await_runs` and `spawn_agent` all return Unauthorized,
-so re-authenticate before delegating anything.
+**Independent review of `9423772b`** (`docs/evidence/REVIEW_9423772B_2026-10-24.md`, 14 defects):
+claims 1a/1b/2/3/4a/5/7 CONFIRMED, claim 4b OVERSTATED ("tightened **and** widened"), claim 6
+OVERSTATED/partly REFUTED, claim 8 REFUTED — the diff does more than the message says. Two are
+High and neither is fixed by this commit: **D1** the split exists in Python only —
+`oracleBetMarketEngine.ts:4482-4503` still maps "Shots on Target Over/Under" 4.5-13.5 onto
+`shots_*` and prices it off the SOT mean, so no `shots_*` 19.5-30.5 type has a producer in either
+language and 46 new types are zero newly priceable; **D2** the census filed true Shots under
+`quantity "sot"` because `claims.py` refuses both prefixes with one reason — fixed in this commit
+by `QUANTITY_BY_STEM` and pinned by
+`test_build_market_census.py::test_shots_ladder_is_not_filed_as_shots_on_target`. Also open from
+the review: D3 (20 orphan `shots_*` types whose labels duplicate the `sot_*` ones byte for byte),
+D4 (`market_gates.json` `liveReference` still records the **pre-split** 136/97/131/92/55 against
+this session's 162→180 named types), D5 (nothing writes `market_census_<date>.json`, and the
+reader globs CWD while the CLI writes `ROOT/.tmp`), D6 (`run()`'s `EngineExit` path prints no
+coverage line and returns no `coverage` key), D7-D14 (labels, vacuous guards, miscounts).
+
+**Still open, in the order I would do them:** (1) **D1** — make the TS side say what the contract
+says: `sot_*` from `possessionValue.*.shots_on_target_avg`, and `shots_*` 19.5-30.5 with no
+producer until a shots mean exists (refuse loudly, never price SOT into the shots ladder);
+(2) **D3/D4** — delete or relabel the 20 orphans, then re-emit `market_gates.json` with a
+post-split `liveReference`; (3) **D5/D6** — have the pipeline write the census it reads, and put
+the coverage line on the exit path; (4) Phase 0.3 live proof — the rebuilt worker is live
+(dist 04:56:09Z) but the heartbeat still carries no `picksItems`/`picksSha`, and the doc's
+"no `preamble` line" claim is **disproven** (two lines, L86579/L86620); the chain that fired at
+00:00 was **blocked**, so the Phase 0.3 code path was never reached — not a failure of 0.3, an
+absence of any delivery since the rebuild; (5) Q8-A stays model-blocked (one-sided `N+` books on
+800054/800063/800064/800065, zero anchorable rungs — now pinned by `test_ladder_anchor_q8a.py`,
+which can only prove the refusal path); (6) CI run `40064459386` unconfirmed and
+`/gstack-review` not run on `9423772b`.
+
 
 
 # SESSION — 2026-10-24: PHASE 0 OBSERVABILITY — IMPLEMENTED, GREEN, UNCOMMITTED

@@ -2,6 +2,7 @@
 
     python -m tools.oracle_engine run --date D [--inputs F] --sidecar S --now ISO \\
         --out DIR [--analyst on|off|replay] [--workers N] [--profile normative|reference]
+        [--under-audit on|off]
 
 [2026-10-09 W2] In directive mode (the default) the board is chosen by the
 ORACLE method (``directive_select.run_method``, docs/method/ORACLE_METHOD.md):
@@ -60,6 +61,7 @@ from . import market_scorer
 from . import oracle_indep_run as legacy
 from . import report
 from . import selection
+from . import under_audit as under_audit_mod
 from .directive import selection_mode
 from .shadow_fields import shadow_fields
 
@@ -452,20 +454,30 @@ def _sidecar_book_price(ev: Optional[dict], book_as: Optional[dict]) -> Optional
 # ── the run ───────────────────────────────────────────────────────────────────
 def run(date: str, inputs_path: Optional[str | Path], sidecar: Optional[str | Path], now: Optional[str],
         out_dir: str | Path, analyst: str = "off", call_fn: Optional[Callable] = None,
-        *, workers: Optional[int] = None, stdout=None, stderr=None, profile: str = "normative") -> dict:
-    """In-process API. Returns {"slate", "path", "exit", "census"}; ``exit`` 0/2/3
-    (4 is ``main``'s: an exception escaping here is a crash)."""
+        *, workers: Optional[int] = None, stdout=None, stderr=None, profile: str = "normative",
+        under_audit: bool = False) -> dict:
+    """In-process API. Returns {"slate", "path", "exit", "census", "coverage",
+    "underAudit"}; ``exit`` 0/2/3 (4 is ``main``'s: an exception escaping here is a
+    crash).
+
+    ``under_audit`` (Phase 2.1, plan §2.1) is the diagnostic artefact switch and
+    is OFF by default: with it off nothing is collected and nothing is written, so
+    a run with this parameter absent is byte-identical to the run before it
+    existed. With it on the run writes ``DIR/under_audit_<date>.json`` from the
+    finished candidate pool and changes nothing else (see `_write_under_audit`).
+    """
     stdout = stdout or sys.stdout
     stderr = stderr or sys.stderr
     try:
-        return _run(date, inputs_path, sidecar, now, out_dir, analyst, call_fn, workers, stdout, profile)
+        return _run(date, inputs_path, sidecar, now, out_dir, analyst, call_fn,
+                    workers, stdout, profile, under_audit)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=stderr)
         return {"slate": None, "path": None, "exit": ex.code, "census": None}
 
 
 def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, workers, stdout,
-         profile="normative") -> dict:
+         profile="normative", under_audit: bool = False) -> dict:
     if not isinstance(date, str) or not _DATE_RE.match(date):
         raise EngineExit(2, f"--date must be YYYY-MM-DD, got {date!r}")
     if analyst_mode not in ("on", "off", "replay"):
@@ -909,9 +921,18 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
     # real refusal count was 4,743).
     cov_line, cov_block = market_coverage(date)
     print(cov_line, file=stdout)
+    # [Phase 2.1 — Under audit artefact, plan FINAL_CLOSEOUT §2.1] DEFAULT OFF.
+    # Placed AFTER the slate and method artifacts are on disk and BEFORE the
+    # closing "wrote" line (which stays the last stdout line, as documented at the
+    # top of this module): the record list is built from a FINISHED pool, is
+    # printed and thrown away, and can therefore never influence selection,
+    # pricing or the slate.
+    audit_path: Optional[Path] = None
+    if under_audit:
+        audit_path = _write_under_audit(pool, date, out, stdout, sys.stderr)
     print(f"wrote {path}", file=stdout)
     return {"slate": slate, "path": path, "exit": 0, "census": census,
-            "coverage": cov_block}
+            "coverage": cov_block, "underAudit": audit_path}
 
 
 def _stamp_odds_open(method_res: dict, store: Path, mpath: Optional[Path] = None) -> int:
@@ -1060,6 +1081,47 @@ def market_coverage(date: str, *,
     return line, block
 
 
+# ── the Phase 2.1 Under audit artefact (plan §2.1) ───────────────────────────
+def _write_under_audit(pool: list[dict], date: str, out: Path, stdout, stderr) -> Optional[Path]:
+    """Write ``DIR/under_audit_<date>.json`` for ``date``, or return None.
+
+    [Phase 2.1 — plan FINAL_CLOSEOUT §2.1] One record per Under candidate in the
+    finished ``pool``, carrying the nine fields 2.2 diagnoses over. The collection
+    and the write live in :mod:`tools.oracle_engine.under_audit`; this function is
+    only the wiring, and it is called from ONE place, behind a flag that is off by
+    default.
+
+    THE RECORDS GO NOWHERE. ``pool`` is not mutated (no stamps, no reordering, no
+    pop) and the returned document is not handed to selection, pricing, the
+    report, the analyst or the slate — it is written to disk and counted on
+    stdout. That property is pinned byte-for-byte by
+    ``test_under_audit.test_the_slate_is_byte_identical_with_the_flag_on``.
+
+    NEVER RAISES, deliberately. A delivered board must not be lost because a
+    diagnostic artefact could not be written — the same rule
+    :func:`market_coverage` follows for a missing census: say what was missing,
+    keep exit 0, and let the operator see it on stderr.
+
+    The artefact directory is ``--out`` (production passes ``.tmp``), so the plan's
+    ``.tmp/under_audit_<date>.json`` is exactly where this lands.
+    """
+    try:
+        records = under_audit_mod.records_for(pool)
+        path = under_audit_mod.write_audit(records, date,
+                                           path=under_audit_mod.path_for(date, out))
+        summary = under_audit_mod.summarize(records)
+    except (OSError, ValueError, TypeError) as exc:     # report it, never die
+        print(f"under-audit: not written ({type(exc).__name__}: {exc})", file=stderr)
+        return None
+    print("under-audit: "
+          f"records={summary['records']} "
+          f"families={json.dumps(summary['byFamily'], sort_keys=True)} "
+          f"flagged7pp={summary['flaggedOver7pp']} "
+          f"unmeasurable={summary['unmeasurable']} -> {path.as_posix()}",
+          file=stdout)
+    return path
+
+
 def census_line(c: dict) -> str:
     st = c.get("byStatus") or {}
     gated = c.get("gated") or {}
@@ -1097,6 +1159,15 @@ def main(argv: Optional[list[str]] = None) -> int:
         p.add_argument("--workers", type=int, default=None)
         p.add_argument("--profile", default="normative", choices=directive_select.PROFILES)
         p.add_argument("--engine", default="directive", choices=("directive", "evidence"))
+        # [Phase 2.1 — plan §2.1] The Under audit artefact switch: OFF by default,
+        # so a run that does not pass it collects nothing and writes nothing (the
+        # `on|off` spelling mirrors `--analyst`, the other artefact switch here).
+        # Opt-in only: it is a diagnostic for the Phase 2.2 Under question, not a
+        # delivery setting.
+        p.add_argument("--under-audit", default="off", choices=("on", "off"),
+                       dest="under_audit",
+                       help="write DIR/under_audit_<date>.json (one record per Under "
+                            "candidate) for the Phase 2.2 diagnosis; no effect on the slate")
         a = p.parse_args(argv)
     except EngineExit as ex:
         print(f"oracle_engine run: {ex}", file=sys.stderr)
@@ -1118,7 +1189,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
     try:
         res = run(a.date, a.inputs, a.sidecar, a.now, a.out, analyst=a.analyst, workers=a.workers,
-                  profile=a.profile)
+                  profile=a.profile, under_audit=(a.under_audit == "on"))
         return int(res["exit"])
     except Exception:  # noqa: BLE001 - exit 4 = unexpected crash, traceback for the operator
         traceback.print_exc(file=sys.stderr)

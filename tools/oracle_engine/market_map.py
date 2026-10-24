@@ -70,6 +70,23 @@ KNOWN LIMITS (deliberate, owner-visible)
     for corner ladders), which is a change to ``market_fair`` and outside WS3's
     file ownership. Recorded so the next reader does not mistake it for a working
     de-vig.
+  * [2026-10-24 corners coverage] Three line/id holes closed, all inside the
+    EXISTING contract (no type was added, renamed or widened in
+    ``contract/market_types.json`` -- that file is generated from TypeScript and
+    is not this module's to edit):
+      - ids 900300 / 900301 (Home / Away Team Total Corners) had no branch at
+        all; they now map to ``corners_{home,away}_over_{1_5..6_5}``, the whole
+        Over set the contract carries. The Under side of both books and every
+        line outside 1.5-6.5 stay refused, with a reason that says which.
+      - ``_TEAM_LINES`` now admits 2.5 / 3.5, so ids 19 / 20 can name
+        ``team_{home,away}_over{25,35}``. Team-total Under 2.5 / 3.5 and every
+        4.5 / 5.5 line keep the exact refusal strings they had.
+      - ``_CORNER_LINES`` now spans 5.5-12.5, so id 166 can name
+        ``corners_over_6_5`` and ``corners_over_12_5``. ``corners_under_6_5`` /
+        ``corners_under_12_5`` do not exist, so those two Under legs keep their
+        refusal. Measured recovery and the residual refusal list live in
+        ``docs/evidence/CORNERS_COVERAGE_2026-10-24.md`` and are pinned by
+        ``test_corners_coverage.py``.
 Pure function, no I/O beyond the cached contract load.
 """
 from __future__ import annotations
@@ -262,8 +279,43 @@ def _sorted_lines(a: float, b: float, step: float = 1.0) -> tuple[float, ...]:
 
 _GOALS_LINES = (0.5, 1.0, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 4.0, 4.5)
 _HALF_LINES = (0.5, 1.5, 2.5)
-_TEAM_LINES = (0.5, 1.5)
-_CORNER_LINES = _sorted_lines(7.5, 11.5)
+#: [2026-10-24 corners coverage] Team total goals (ids 19 / 20). The old set was
+#: (0.5, 1.5) and refused 1,048 outcomes the FEED quotes on the pinned 2026-10-23
+#: slate -- a line set refusing lines, not a vocabulary refusing words. The
+#: contract carries ``team_{home,away}_over{05,15,25,35}`` and
+#: ``team_{home,away}_under{05,15}``, so 2.5 / 3.5 are admitted here for BOTH
+#: sides and the Under 2.5 / 3.5 legs still fall out at the contract-membership
+#: check inside ``_totals`` with the refusal string they already had
+#: (``no_contract_type:19:total=2.5`` -- unchanged, see
+#: ``test_corners_coverage.py``). 4.5 and 5.5 are NOT admitted: the contract has
+#: no ``team_*_over45`` / ``over55`` word, so admitting the line would only move
+#: the refusal from the line set to the vocabulary check.
+_TEAM_LINES = (0.5, 1.5, 2.5, 3.5)
+#: [2026-10-24 corners coverage] Every corner line the contract carries on
+#: EITHER side: ``corners_over_5_5`` .. ``corners_over_12_5`` plus
+#: ``corners_under_7_5`` .. ``corners_under_11_5``. The old range was 7.5-11.5,
+#: which is the contract's UNDER set only, so id 166's 6.5 (6 outcomes) and 12.5
+#: (16 outcomes) were refused while the Over word existed. One tuple governs both
+#: sides because ``_totals`` already refuses a line whose TYPE is missing, with
+#: the same ``total=<line>`` string as before -- so widening the tuple cannot
+#: make an Under available that the contract has no word for, and it does not
+#: need a second tuple that could disagree with the first. 5.5 is admitted
+#: (``corners_over_5_5`` exists) although this slate does not quote it: the
+#: alternative is a refusal whose reason says "no contract type" about a type
+#: that exists, which is the defect class this file exists to prevent. Measured
+#: effect of admitting 5.5 today: zero outcomes, on the pinned slate and on both
+#: golden sidecars.
+_CORNER_LINES = _sorted_lines(5.5, 12.5)
+#: [2026-10-24 corners coverage] TEAM total corners (ids 900300 / 900301). The
+#: contract carries ``corners_{home,away}_over_{1_5..6_5}`` and NO team-corner
+#: Under word at any line, so the admitted set is the contract's Over set and
+#: every Under outcome keeps a named refusal. The settlement side already grades
+#: these types (``tools/settlement/test_seven_slips.py``:
+#: ``test_team_corner_lines_grade_on_that_teams_count``), so mapping them cannot
+#: produce a leg that cannot be graded.
+_TEAM_CORNER_LINES = _sorted_lines(1.5, 6.5)
+#: The two ids of that book, and which team each one is about.
+_TEAM_CORNER_IDS = {"900300": "home", "900301": "away"}
 #: [2026-10-24 SOT / shots separation] Two ids, two words. Id 900393 is "Shots on
 #: Target Over/Under" and prices 3.5..13.5 (11 lines: 144 market instances / 288
 #: outcomes on the pinned 2026-10-23 archive). Id 900394 is the genuinely different
@@ -339,6 +391,42 @@ def _cards(mid: str, d: str) -> MarketMap:
     return _ok(mt, "over", line) if mt in load_market_types() else _no(mid, f"cards_{k}+")
 
 
+def _team_corners(mid: str, spec: str | None, d: str) -> MarketMap:
+    """TEAM total corners (ids 900300 home / 900301 away), Over only.
+
+    [2026-10-24 corners coverage] These two ids had NO branch at all, so 670
+    outcomes on the pinned 2026-10-23 slate were refused as
+    ``no_contract_type:<id>`` while the contract carried
+    ``corners_{home,away}_over_{1_5..6_5}``. The desc grammar is the same
+    Over/Under spelling id 166 uses (``Over 2.5`` / ``Under 2.5``) with the team in
+    the SPECIFIER-free market id, so the side comes from the id and never from the
+    desc -- there is nothing here to mis-read.
+
+    The contract has no team-corner Under word, so an Under is refused BY NAME
+    (``under_team_corners``) rather than inheriting a line-shaped reason: the
+    missing word is the side, not the line, and the two must not look alike in the
+    census. Lines outside 1.5-6.5 keep ``total=<line>``, the same detail string
+    ``_totals`` uses.
+    """
+    side = _TEAM_CORNER_IDS[mid]
+    ou = _ou_outcome(d)
+    if ou is None:
+        return _no(mid, reason=f"unresolved_outcome:{mid}")
+    line = _f(_spec(spec).get("total"))
+    if line is None:
+        return _no(mid, reason=f"bad_specifier:{mid}")
+    if ou[1] is not None and abs(ou[1] - line) > 1e-9:
+        return _no(mid, reason=f"spec_desc_mismatch:{mid}")
+    if ou[0] != "over":
+        return _no(mid, "under_team_corners")
+    if not any(abs(line - x) < 1e-9 for x in _TEAM_CORNER_LINES):
+        return _no(mid, f"total={line:g}")
+    # Same dot spelling as the total-corner types (`corners_over_9_5`), with the
+    # team inserted where the contract puts it (`corners_home_over_9_5`).
+    mt = f"corners_{side}_over_{int(line)}_5"
+    return _ok(mt, "over", line) if mt in load_market_types() else _no(mid, f"total={line:g}")
+
+
 def map_market(market_id: str, specifier: str | None, outcome_desc: str, *,
                market_name: str | None = None, home: str | None = None,
                away: str | None = None) -> MarketMap:
@@ -399,6 +487,13 @@ def map_market(market_id: str, specifier: str | None, outcome_desc: str, *,
     if mid == "166":
         return _totals(mid, specifier, d, lines=_CORNER_LINES,
                        fmt=lambda s, ln: f"corners_{s}_{int(ln)}_5")
+    # [2026-10-24 corners coverage] 900300 / 900301 = Home / Away TEAM total
+    # corners. Placed with its family (not with the 9003xx shots block) because
+    # what it shares is the corner vocabulary: the types are
+    # `corners_{home,away}_over_N_5`, the Over/Under desc grammar is id 166's, and
+    # the contract's refusal is about the SIDE (no team-corner Under), not the id.
+    if mid in _TEAM_CORNER_IDS:
+        return _team_corners(mid, specifier, d)
     if mid == "900393":                                    # Shots on TARGET O/U (NOT 900394 'Shots')
         return _totals(mid, specifier, d, lines=_SOT_LINES,
                        fmt=lambda s, ln: f"sot_{s}_{int(ln)}_5")

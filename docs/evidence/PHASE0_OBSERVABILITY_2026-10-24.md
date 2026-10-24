@@ -225,3 +225,142 @@ are **untracked**, so they are outside that figure.
   the rate across earlier days was not counted.
 - **Scope of Phase 9 for `--signals`.** No design, flag name or acceptance number exists in
   the repo, so nothing is claimed about it beyond the deferral.
+
+## 7. Re-measured 2026-10-24 10:26 local (09:26Z): the chain has now fired, and the preamble claim is wrong
+
+Read-only measurement. Nothing was restarted, rebuilt, delivered or committed. Host clock at
+measurement: **2026-10-24 10:22:43 +01:00**.
+
+### 7.1 The rebuilt worker is live
+
+| fact | value | source |
+|---|---|---|
+| service | `OracleWorker` **Running**, StartType Automatic | `Get-Service OracleWorker` |
+| live PID | **11912**, parent 5408, created **2026-10-24 09:09:01 local** (08:09:01Z) | `Get-Process node` |
+| Servy start line | `[2026-10-24 08:09:01Z] [OracleWorker] Started child process with PID: 11912` | `C:\ProgramData\Servy\logs\Servy.Service.log` |
+| prior restarts | `2026-10-23T21:38:48Z` PID 2008; `2026-10-23T22:52:18Z`; `2026-10-24T04:54:13Z` PID 17924 | same log |
+| `dist` build | **2026-10-24 05:56:09 local** (04:56:09Z) | `apps/worker/dist/fixtureFeed.js` |
+
+Section 1's "`dist` is still the 2026-10-23 22:14:07 build" is **superseded**: the build is
+04:56:09Z and PID 11912 started 08:09:01Z, i.e. **after** it. `dist/fixtureFeed.js` now contains
+the Phase 0.3 identifiers — `oracle-picks` x5, `verifyPicksArtefact` x2, `picksItems` x2,
+`picksSha` x2, `picksSha256` x1, `empty-items` x2. So the 0.3 code is **built and loaded**.
+
+Caveat, measured: source mtimes are **05:56:38 local** (04:56:38Z), 29 s *after* the dist write.
+The picks identifiers are present in dist, so the 0.3 slice is in; the 29 s gap means the claim
+"dist is byte-identical to current source" is not established by mtimes alone.
+
+### 7.2 Heartbeat, field by field
+
+`.tmp/worker_heartbeat.json`, 2,507 bytes, **LastWriteTime 2026-10-24 10:14:39 local (09:14:39Z)**.
+It has 17 top-level keys: `fixtureReportAttempt`, `lastBatch`, `lastOracleBetCandidates`,
+`oracleGapManifest`, `clvLedger`, `f1Coverage`, `statsGapFill`, `lastResolve`, `lastAcquire`,
+`fixtureReportPlaceholder`, `fixtureReportDelivered_prev_2026-10-11`,
+`fixtureReportDelivered_prev_2026-10-13`, `fixtureReportDelivered`, `validationQuarantine`,
+`liveXg`, `dailyHeartbeat`, `analystOutageAlert`.
+
+| field | present? | where I looked |
+|---|---|---|
+| `fixtureFeed` (top-level) | **ABSENT** | heartbeat above; key list has no `fixtureFeed` |
+| `picksItems` | **ABSENT** | heartbeat; also 0 hits in `servy_worker_stdout.log` |
+| `picksSha` | **ABSENT** | heartbeat; also 0 hits in `servy_worker_stdout.log` |
+| `oracleGapManifest.source` | **ABSENT** | heartbeat: keys are exactly `at`, `date`, `fixturesWithGaps`, `gaps`, `tally` |
+| `preamble` | **ABSENT** as a heartbeat field; **PRESENT** in the worker log | heartbeat vs. `servy_worker_stdout.log` |
+
+`oracleGapManifest` is unchanged and still stale: `at=2026-10-23T06:51:42.745Z`, `date=2026-10-23`,
+`fixturesWithGaps=0`, `gaps=[]`, `tally={}`.
+
+The heartbeat mtime **did** advance (09:14:39Z today), but only because of
+`fixtureReportAttempt` at `2026-10-24T09:14:39.195Z` (`path: "top39-pipeline"`). Other fresh
+stamps: `lastAcquire` 05:29:09.190Z, `liveXg` 05:15:58.024Z, `statsGapFill` 08:24:13.455Z
+(`partial: true`, `elapsedMs: 900041`), `fixtureReportPlaceholder` 08:36:10.237Z
+(`reason: "harness-fail"`), `clvLedger` 08:20:05.768Z.
+
+### 7.3 The `preamble` claim is disproven
+
+The claim "no `preamble` line appears in the worker stdout log" is **false**. There are **2**, and
+a third in stderr:
+
+- `servy_worker_stdout.log` **L86579**: `[chain-preamble] missing for today: stats gap-fill - running stats gap-fill before the scrape`
+- `servy_worker_stdout.log` **L86620**: `[chain-preamble] done in 900.1s`
+- `servy_worker_stderr.log` **L41254**: `[chain-preamble] still running after 600s - letting the scrape proceed; the preamble continues in the background`
+
+So `chainPreamble.ts` (`index.ts:776`/`:782`) executed in the live worker. The 0.1 null guard also
+fired: stdout **L86612** `[gap-manifest] not persisted - display read returned no board (engine
+failure, or no slate on disk yet)`.
+
+### 7.4 Log size and lines since the last restart
+
+`servy_worker_stdout.log`: **6,630,002+ bytes, 86,713 lines** at measurement (still growing).
+Boot boundary: last stamped line before the restart is **L86573 at 2026-10-24T05:55:09.138Z**; the
+first after is **L86582 at 2026-10-24T08:10:00.939Z**. **Lines since the 08:09:01Z restart: 132.**
+(`[fixture-feed]` appears **0** times in stdout *and* **0** times in stderr - that module writes to
+stderr, so both streams were searched.)
+
+### 7.5 A cron/delivery DID fire after 2026-10-24 00:00 local - and was blocked
+
+"Nothing had fired" is **no longer true**. Two chain firings today:
+
+- **`fixture-report@enriched-followup`**: `[fixture-report] start 2026-10-24T08:19:13.489Z
+  (creds=true)` then `ok in 1016.8s` at `08:36:10.245Z`. Outcome was a **failure**, not a delivery:
+  - stdout L86635: `[pipeline][ALERT] engine python failed (timeout: no exit after 900000ms - process tree killed) - NO-BET card shipped, no TS board invented`
+  - stdout L86637: `[pipeline] V-HARNESS FAIL - board BLOCKED (board-scope): V2-STATUS(fixtureReports (0) vs scraped fixtures (1176))`
+  - stderr: `[fixture-report] V-HARNESS: FAIL for 2026-10-24 - board NOT rendered (codes: V2-STATUS)`
+  - stderr: `[stats-gapfill] gapfill_daily error: ...\tools\gapfill_daily.py timed out after 900000ms`
+- **`top39-pipeline` attempt** at `2026-10-24T09:14:39.195Z` (the `fixtureReportAttempt` stamp);
+  `.tmp/oracle_report.lock` mtime 10:14:38 local, `.tmp/oracle_acquire.lock` 10:22:04 local, and
+  a **python PID 16272 started 09:27:17 local with 1169.8 s CPU** was running at measurement time.
+  This attempt had not finished when measured.
+
+**Last delivery stamp - unchanged.** `fixtureReportDelivered.at = 2026-10-23T06:58:11.494Z`
+(`date 2026-10-23`, `picks 39`, `viable 5168`), matching stdout **L83844**
+`[fixture-report] DELIVERED engine top39 report for 2026-10-23 (39 picks / 5168 viable)`.
+`apps/worker/.tmp/delivery_ledger.json` holds **14** records, newest
+`2026-10-13T09:42:57.950Z` (`oracle-top39-bets-2026-10-13.html`), **0** records for `2026-10-24`,
+file untouched since 2026-10-13. **No delivery has occurred on 2026-10-24.**
+
+Newest delivery artefact is **not** a delivery: `.tmp/top39_final_2026-10-24.json`,
+150,097,002 bytes, mtime **2026-10-24 09:36:08 local** (08:36:08Z), but its content is a NO-BET
+card - `"analysisVersion": "python-engine none (engine failed)"`, `webGate.status: "BLOCKED"`,
+`validationHarness.verdict: "FAIL"`. `.tmp/oracle_engine/slate_2026-10-24.json` is **not present**
+(only 10-23 and earlier), which is why every display read logged ENOENT.
+
+`.tmp/feeds/oracle-picks.json` is still the **2026-09-04 12:53:35** file, **237 bytes**, zero
+items - unchanged since it was first cited in section 3.
+
+### 7.6 CI, run `40064459386`
+
+`gh` is on PATH (`C:\Program Files\GitHub CLI\gh.exe`, **2.96.0**) and authenticated as
+`ArchibongHQ`. Verbatim:
+
+```
+{"conclusion":"failure","createdAt":"2026-10-24T04:58:56Z","headSha":"95c5a4bc9bb7d9a51a0e04f23b41b13dc3071ae4","status":"completed","updatedAt":"2026-10-24T06:05:05Z","workflowName":"CI"}
+```
+
+`95c5a4bc` exists here: `docs: record the close-out plan, the coverage verification and phase 0`,
+committed 2026-10-24 05:58:43 +0100. It is **not** HEAD - HEAD is `9423772b` (2026-10-24 09:49:16
++0100, `feat(contract): split shots on target from shots, gate the census and anchor ladders`).
+So the recorded CI state for the Phase 0 commit is **failure**.
+
+Also corrected: the Phase 0 files are **no longer uncommitted**. `git status --porcelain` for
+`fixtureFeed.ts`, `gapManifest.ts`, `chainPreamble.ts`, `dailyAcquisition.ts`, `index.ts`,
+`dailyHeartbeat.ts` and this file returns **empty**.
+
+### 7.7 Verdict
+
+**The claim as written is disproven on its own terms, and Phase 0.3 is not proven live.**
+
+- *Proven:* the rebuilt worker restarted and is running the Phase 0.3 build (dist 04:56:09Z,
+  loaded by PID 11912 at 08:09:01Z, picks identifiers present in `dist`), and the heartbeat mtime
+  advanced to 09:14:39Z.
+- *Disproven:* "no `preamble` line appears in the worker stdout log" (2 lines, L86579/L86620, plus
+  stderr L41254) and "nothing had fired" (two firings after 00:00 local, one still running).
+- *Not proven, and the reason is different from what was claimed:* `picksItems` / `picksSha` /
+  `fixtureFeed` are absent not because the chain failed to fire but because
+  `buildFixtureFeeds` (`dailyAcquisition.ts:956`) is only reached on a **successful** delivery, and
+  today's delivery was blocked at V-HARNESS (`V2-STATUS`: 0 fixtureReports vs 1176 scraped
+  fixtures). The code path is loaded but has **still never executed against a real board**.
+
+Verdict: **"not yet fired" is the wrong verdict - it fired and was blocked at the harness.
+Phase 0.3 remains unobserved, so it is not proven shipping live.**
+

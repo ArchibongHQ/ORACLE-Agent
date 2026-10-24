@@ -40,9 +40,9 @@ manifest being updated):
 - shadow_fields:      08ddcf8a602f7623
 - analyst: 1d38ca5e407370bc
 - audit:               7a4a8933dbc1331c
-- market_map:          804ca72a62ac990f
+- market_map:          8ec5a2e0e712e067
 - candidates:          a3aac0f01cff80df
-- run:                 9005e7d8cd070f07
+- run:                 001656d11f803595
 - 2026-10-21 (owner ruling Q2): `analyst` 623e91933fe46336. The review may now
   return a fourth action, `SWITCH`, which re-aims a pick at another PRICED market
   of the SAME fixture when that market is in the packet's `alternatives` and the
@@ -916,4 +916,36 @@ Changelog (post-merge edits reflected above):
 - 2026-10-24 (market coverage ledger, METHOD_VERSION unchanged): `candidates` a3aac0f01cff80df - `market_fair` routes to the new `market_ladder.py` (`f575032cd4eb1118`) ONLY when a market does not partition (`sum 1/o > 1.15`) and its rungs are monotone, and then prices in ratio-to-cumulative form; two-way, 1X2 (Shin) and dc-trio take the previous path unchanged, so no reference number moves. One nested ladder identifies ratios and not levels, so the returned value is a conditional share and NOT `P(>= N)`; ladder legs therefore carry `margin_source: ratio-only` and card settlement may not read them until an anchor is wired (a two-way `3+`/`not 3+` complement from the same book, or the model). Live census of the 10-23 sidecar: 5,043 cumulative markets, all card ladders (800054, 800060-800065), booksums 2.287-3.278. Unguarded files in the same item: new `market_ladder.py` (`detect_ladder`, `ladder_rungs`, `fair_cumulative`, `ladder_fair`, `PARTITION_BOOKSUM_MAX`); `directive_select.py` `0495272a244b3770` - instrumentation only, `under_leg_banned_by_family` splits the daily 2,162 banned Under legs by family (goals / team_totals / halves / corners / cards / other) deriving each family from the type's own tokens rather than a hand table, and is ADDITIVE: `under_leg_banned` and `under_leg_types` stay byte-identical; pivot counters at the one site that builds `ch["pivot"]` (line 1256). No gate value, probability, price or selection weight moved. Gates that live outside this manifest: `test_market_contract_gates.py` (shippable subset of gradeable and modelled, quantity injectivity over (quantity, scope, line, side), named+unnamed == outcomes, per-group sums == totals; the four union types shippable with no quantity axis are pinned by name so the exemption cannot grow) and `test_build_market_census.py` (16 tests over the frozen schema), plus `test_market_fair_ladder.py` (15) and `test_under_census.py` (16). 166 tests green across the seven files.
 
 - 2026-10-24 (SOT/shots split, coverage line, ladder anchor, dead-type dispositions; METHOD_VERSION unchanged): `market_map.py` 804ca72a62ac990f - SportyBet id 900393 "Shots on TARGET Over/Under" now maps to `sot_*` and id 900394 "Shots" to `shots_*`, where both shared one word. Line sets measured off the pinned 2026-10-23 archive, not remembered: 900393 prices 3.5-13.5 (144 instances / 288 outcomes), 900394 prices 19.5-32.5 (148 / 296) while the contract carries 19.5-30.5, so 31.5 and 32.5 come back as stated `no_contract_type` refusals rather than a widened contract. `run.py` 9005e7d8cd070f07 - `market_coverage()` prints the plan §1b item 7 coverage line on every run and returns it in the result dict; it reads the SCRAPE census, because the candidate census's `uncomputableTotal` is 0 on a slate with 4,743 real refusals, and every failure path (no file, half-written file, shape mismatch) prints `coverage: census unavailable (<reason>)` instead of raising or printing a flattering zero. Neither file moves a probability, a price, a gate or a selection weight: the census over the pinned archive reports shippable types 92 before and after. Unguarded files in the same item: `claims.py` 18c3cb1f157f691d - `shots_*` and `sot_*` are refused with the one reason `shots_on_target`, so neither prefix may borrow the other's settlement meaning (Gismo exposes `shotsontarget` but no claim exists yet: this is a missing claim, not a missing stat); `market_ladder.py` 1f6be87f8af3e4cb - `ladder_levels()` lifts the deepest-rung refusal ONLY when a two-way complement in the same book anchors the ladder's absolute scale, and the algebra (`T_i = T_{i+1} / (1 - q_i)` shallower, `T_{i+1} = T_i * (1 - q_i)` deeper) is proved by a round trip that recovers a known distribution to 1e-9; `ladder_fair` marks the difference with `marginSource: "ladder-anchored"` versus `"ladder-cumulative"`, so a share can never be read as a probability. Measured limit: the card ladders 800054/800063/800064/800065 are one-sided `N+` books with no complement anywhere in the feed, so card settlement stays blocked on a model anchor (Q8-A) and this change does not pretend otherwise. New generated artefacts and gates, all reproducible in a clean checkout: `contract/market_gates.json` (the four gate sets, dead and the violations block folded from the committed census sample by `tools/build_market_census.py --emit-gates`, checked by `--check-gates` in CI, which the +46-type contract change proved by failing before the artefact was re-emitted), `tools/oracle_engine/dead_type_dispositions.json` (75 dead types, 19 with recoverable coverage, generated by `tools/build_dead_type_dispositions.py`), and the channel spec closed at 237 contract types (was 191: +22 `sot_*`, +24 `shots_*` at 19.5-30.5). Evidence: `docs/evidence/{E7_RECONCILIATION,DEAD_TYPES}_2026-10-24.md`.
+
+
+- 2026-10-24 (corners/team-total coverage recovery + Under-audit artefact + census
+  quantity fix; METHOD_VERSION unchanged): `market_map.py` 8ec5a2e0e712e067 - three
+  line/id holes closed INSIDE the existing 237-type contract; no type was added,
+  renamed or widened in `contract/market_types.json` (that file is generated from
+  TypeScript and is not this module's to edit). Ids 900300 / 900301 (Home / Away
+  Team Total Corners) had no branch at all and now map to the contract's
+  `corners_{home,away}_over_{1_5..6_5}` Over set; `_TEAM_LINES` now admits 2.5 /
+  3.5 so ids 19 / 20 can name `team_{home,away}_over{25,35}`; `_CORNER_LINES`
+  spans 5.5-12.5 so id 166 can name `corners_over_6_5` and `corners_over_12_5`.
+  Every Under leg of those books, and every line the contract carries no word
+  for, keeps the exact refusal string it already had (`total=<line>`) rather
+  than a new one. Measured recovery and the residual refusal list live in
+  `docs/evidence/CORNERS_COVERAGE_2026-10-24.md` and are pinned by
+  `test_corners_coverage.py`. `run.py` 001656d11f803595 - plan §2.1's Under
+  audit: `--under-audit` writes a per-leg artefact through the new unguarded
+  `under_audit.py` 107513d9ee10c5e3, which reads the counters that
+  `directive_select.py` 2e83a60586a371db already maintains
+  (`under_leg_banned_by_family`, the pivot counters at `ch["pivot"]`) and is OFF
+  by default, so a run without the flag is byte-identical and no gate value,
+  probability, price or selection weight moved. `tools/build_market_census.py`
+  (outside this manifest) gains `QUANTITY_BY_STEM`: `claims.py`
+  18c3cb1f157f691d refuses `shots_*` and `sot_*` with ONE reason
+  (`shots_on_target`), so the census filed the true total-shots ladder (id
+  900394) under `quantity "sot"` -- the ledger restating the alias it exists to
+  break. The type's own stem now wins over the shared refusal and `scope` stays
+  null; pinned by
+  `test_build_market_census.py::test_shots_ladder_is_not_filed_as_shots_on_target`.
+  New evidence: `docs/evidence/{CORNERS_COVERAGE,Q8A_ANCHOR_STATUS,
+  PHASE0_OBSERVABILITY,PYTEST_TIMING,REVIEW_9423772B}_2026-10-24.md`. 569 tests
+  green across fourteen `tools/oracle_engine` files plus this manifest.
 

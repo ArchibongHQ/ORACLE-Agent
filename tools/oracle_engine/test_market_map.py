@@ -287,6 +287,15 @@ def test_every_underleg_type_the_map_can_return_is_visible_to_the_under_ban():
     (("19", "total=0.5", "Over 0.5"), "team_home_over05", "over", 0.5),
     (("20", "total=0.5", "Over 0.5"), "team_away_over05", "over", 0.5),
     (("19", "total=1.5", "Under 1.5"), "team_home_under15", "under", 1.5),
+    # [2026-10-24 corners coverage] team-total lines the contract already carried
+    (("19", "total=2.5", "Over 2.5"), "team_home_over25", "over", 2.5),
+    (("19", "total=3.5", "Over 3.5"), "team_home_over35", "over", 3.5),
+    (("20", "total=2.5", "Over 2.5"), "team_away_over25", "over", 2.5),
+    (("20", "total=3.5", "Over 3.5"), "team_away_over35", "over", 3.5),
+    (("166", "total=6.5", "Over 6.5"), "corners_over_6_5", "over", 6.5),
+    (("166", "total=12.5", "Over 12.5"), "corners_over_12_5", "over", 12.5),
+    (("900300", "total=2.5", "Over 2.5"), "corners_home_over_2_5", "over", 2.5),
+    (("900301", "total=6.5", "Over 6.5"), "corners_away_over_6_5", "over", 6.5),
     (("68", "total=0.5", "Over 0.5"), "fh_over05", "over", 0.5),
     (("90", "total=1.5", "Under 1.5"), "sh_under15", "under", 1.5),
     (("547", "total=2.5", "Home/Away & Over 2.5"), "dc12_and_over25", "over", 2.5),
@@ -428,7 +437,15 @@ def test_quarter_line_ah_maps_to_its_own_type_the_contract_has_it():
     (("14", "hcp=0:1", "Home (0:1)"), "no_contract_type:14"),              # European handicap
     (("1", None, "Neutral"), "unresolved_outcome:1"),
     (("18", "total=6.5", "Over 6.5"), "no_contract_type:18:total=6.5"),
-    (("19", "total=2.5", "Over 2.5"), "no_contract_type:19:total=2.5"),
+    # [2026-10-24 corners coverage] 2.5 IS now admitted for the Over side (the
+    # contract carries team_home_over25), so the pin moves to the Under side of
+    # the same line: the contract has no team_*_under25 word, and the string is
+    # byte-identical to what the line-set refusal used to say.
+    (("19", "total=2.5", "Under 2.5"), "no_contract_type:19:total=2.5"),
+    (("19", "total=4.5", "Over 4.5"), "no_contract_type:19:total=4.5"),
+    (("166", "total=12.5", "Under 12.5"), "no_contract_type:166:total=12.5"),
+    (("900300", "total=2.5", "Under 2.5"), "no_contract_type:900300:under_team_corners"),
+    (("900301", "total=7.5", "Over 7.5"), "no_contract_type:900301:total=7.5"),
     (("50", None, "No"), "no_contract_type:50:no"),
     (("854", "total=2.5", "No"), "no_contract_type:854:no"),
     (("547", "total=2.5", "Home/Draw & Under 2.5"), "no_contract_type:547:under2.5"),

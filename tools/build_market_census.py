@@ -238,6 +238,20 @@ QUANTITY_BY_REFUSAL: dict[str, str | None] = {
     "unknown_market_type": None,
 }
 
+#: Contract stems whose quantity is stated by the word itself, so a refusal reason
+#: must not be allowed to overrule it. ``claims.py`` refuses ``shots_*`` and
+#: ``sot_*`` with ONE reason (``shots_on_target``) because neither has a claim yet.
+#: That reason is right about the missing claim and wrong about the quantity for
+#: ``shots_*``, whose ladder is total shots (id 900394) and not shots on target
+#: (id 900393): reading the quantity off the shared refusal would file every
+#: true-Shots outcome as ``quantity: "sot"``, i.e. the ledger would restate the
+#: alias it exists to break. Stems rather than types because the whole ladder is
+#: in play, and a new rung must not need a table edit to land on the right axis.
+QUANTITY_BY_STEM: tuple[tuple[str, str], ...] = (
+    ("sot_", "sot"),
+    ("shots_", "shots"),
+)
+
 #: claim ``half`` spelling -> the plan's scope vocabulary.
 SCOPE_BY_HALF = {"fh": "1h", "sh": "2h"}
 
@@ -292,9 +306,20 @@ def quantity_scope(market_type: str, side: str | None,
     refusal reason names (``shots_on_target`` -> ``sot``) and gets ``scope=None``:
     the engine cannot state the scope of a market it cannot model, and guessing it
     off the name is exactly the habit §1b is trying to break.
+
+    One exception, added 2026-10-24: when the type's own stem names a quantity
+    (``QUANTITY_BY_STEM``), the stem wins over the refusal reason. ``claims.py``
+    answers ``shots_on_target`` for both ``sot_*`` and ``shots_*`` because one
+    reason covers two unclaimed ladders, so the reason alone cannot say which
+    quantity a ``shots_*`` row is about -- and the census labelled the total-shots
+    ladder ``sot`` until this exception existed. ``scope`` stays ``None``: the
+    stem names a quantity, never a scope.
     """
     claim, reason = claims.claim_for_directive(market_type, side, line)
     if claim is None:
+        for stem, quantity in QUANTITY_BY_STEM:
+            if market_type.startswith(stem):
+                return quantity, None
         return QUANTITY_BY_REFUSAL.get(reason or ""), None
 
     kind = str(claim.get("kind") or "")

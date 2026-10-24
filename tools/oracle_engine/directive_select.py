@@ -536,6 +536,48 @@ except Exception:  # noqa: BLE001 - fail closed, never half-open
     _is_under_market = lambda _t: False  # noqa: E731 - guard is inert without the table
 
 
+def family_of_under(t: str | None) -> str:
+    """Family of one banned Under type, DERIVED from its own tokens.
+
+    Never a list of lines: a hand table can only hold the lines somebody
+    remembered to type (the defect ``_COUNT_FAMILY`` was fixed for). The
+    precedence is quantity first, scope second — the same order
+    ``tools/settlement/families.py::family_of`` uses, so the two
+    readings bucket a leg the same way:
+
+    * ``corners_*`` / ``fh_corners_*``                   -> ``corners``
+    * ``cards_*`` / ``fh_cards_*``                       -> ``cards``
+    * a half window (``fh_``/``sh_``/``bh_``/``1h_``/``2h_``/``hsh_``/
+      ``wbh_``)                                          -> ``halves``
+      (`bh_under15_yes` is a both-halves goals line: the window is what
+      it claims, so it is a halves leg, not a full-time goals total)
+    * ``team_home_*`` / ``team_away_*``                  -> ``team_totals``
+    * ``under*`` / ``over*`` / ``*_or_under*`` / ``*_or_over*`` -> ``goals``
+    * anything else (`shots_under_*`/`sot_*`/an unnamed type) -> ``other``
+
+    [2026-10-24 Phase 2.1 audit artefact] Promoted from a nested helper of
+    :func:`apply_boundary_guards` to module level, unchanged, so
+    ``under_audit.family_of`` can IMPORT the one precedence rule instead of
+    restating it: the census split (what got banned) and the audit records
+    (what was priced) have to bucket a leg identically or Phase 2.2 would
+    diagnose a family the counters never counted. Zero behaviour change — the
+    body is the same object either way.
+    """
+    b = (t or "").strip().lower()
+    if "corners" in b:
+        return "corners"
+    if "cards" in b:
+        return "cards"
+    if (b.startswith(("fh_", "sh_", "bh_", "1h_", "2h_", "hsh_", "wbh_"))
+            or "_1h_" in b or "_2h_" in b):
+        return "halves"
+    if b.startswith(("team_home_", "team_away_", "team_")):
+        return "team_totals"
+    if b.startswith(("over", "under")) or "_or_under" in b or "_or_over" in b:
+        return "goals"
+    return "other"
+
+
 def apply_boundary_guards(rec: dict, census: dict) -> None:
     """Drop candidates the contract cannot carry, ONCE, before any pick is made.
 
@@ -575,39 +617,9 @@ def apply_boundary_guards(rec: dict, census: dict) -> None:
         # `under_leg_types` keep their exact values, so every existing reader
         # (`report.py`, `recommendations.carry_guard_counts`, the slate) is
         # unaffected and nothing about the kept/dropped lists moves.
-        def _family_of_under(t: str) -> str:
-            """Family of one banned Under type, DERIVED from its own tokens.
-
-            Never a list of lines: a hand table can only hold the lines somebody
-            remembered to type (the defect `_COUNT_FAMILY` was fixed for). The
-            precedence is quantity first, scope second — the same order
-            ``tools/settlement/families.py::family_of`` uses, so the two
-            readings bucket a leg the same way:
-
-            * ``corners_*`` / ``fh_corners_*``                   -> ``corners``
-            * ``cards_*`` / ``fh_cards_*``                       -> ``cards``
-            * a half window (``fh_``/``sh_``/``bh_``/``1h_``/``2h_``/``hsh_``/
-              ``wbh_``)                                          -> ``halves``
-              (`bh_under15_yes` is a both-halves goals line: the window is what
-              it claims, so it is a halves leg, not a full-time goals total)
-            * ``team_home_*`` / ``team_away_*``                  -> ``team_totals``
-            * ``under*`` / ``over*`` / ``*_or_under*`` / ``*_or_over*`` -> ``goals``
-            * anything else (`shots_under_*`/`sot_*`/an unnamed type) -> ``other``
-            """
-            b = (t or "").strip().lower()
-            if "corners" in b:
-                return "corners"
-            if "cards" in b:
-                return "cards"
-            if (b.startswith(("fh_", "sh_", "bh_", "1h_", "2h_", "hsh_", "wbh_"))
-                    or "_1h_" in b or "_2h_" in b):
-                return "halves"
-            if b.startswith(("team_home_", "team_away_", "team_")):
-                return "team_totals"
-            if b.startswith(("over", "under")) or "_or_under" in b or "_or_over" in b:
-                return "goals"
-            return "other"
-
+        #
+        # The bucketing itself lives in `family_of_under` (module level, imported
+        # by `under_audit`), not in a closure: one precedence rule, two readers.
         by_family = census.get("under_leg_banned_by_family")
         if not isinstance(by_family, dict):
             # Created here with all six families at zero (a zero family is a
@@ -620,7 +632,7 @@ def apply_boundary_guards(rec: dict, census: dict) -> None:
         for _u in under:
             _t = str(_u.get("under_leg") or "(no type)")
             census["under_leg_types"][_t] = census["under_leg_types"].get(_t, 0) + 1
-            _fam = _family_of_under(_t)
+            _fam = family_of_under(_t)
             by_family[_fam] = by_family.get(_fam, 0) + 1
 
 
