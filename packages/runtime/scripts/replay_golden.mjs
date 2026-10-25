@@ -155,10 +155,17 @@ writeFileSync(join(outDir, "board.json"), JSON.stringify(board, null, 2));
 writeFileSync(join(outDir, "slips.json"), JSON.stringify(slips, null, 2));
 writeFileSync(join(outDir, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
 
+// Formatted first, then interpolated: biome's useTemplate forbids building a
+// string with `+` inside a template placeholder, and two nested ternaries
+// inline were hard to read anyway. Values and separators are unchanged.
+const evText = summary.meanEv == null ? "n/a" : `${(summary.meanEv * 100).toFixed(2)}%`;
+const htmlText =
+  summary.htmlBytes == null ? "none" : `${(summary.htmlBytes / 1024 / 1024).toFixed(1)}MB`;
+
 console.log(
   `[replay] board=${summary.boardSize}/${summary.ceiling} viable=${summary.viableCount} ` +
-    `meanEV=${summary.meanEv == null ? "n/a" : (summary.meanEv * 100).toFixed(2) + "%"} ` +
-    `html=${summary.htmlBytes == null ? "none" : (summary.htmlBytes / 1024 / 1024).toFixed(1) + "MB"} ` +
+    `meanEV=${evText} ` +
+    `html=${htmlText} ` +
     `slips=[${summary.slips.map((s) => `${s.kind}:${s.legs}`).join(", ")}] in ${summary.elapsedMs}ms`
 );
 console.log(
