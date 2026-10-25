@@ -48,7 +48,6 @@ import {
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
 } from "./dailyAcquisition.js";
-import { runDailyBatch } from "./dailyBatch.js";
 import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
@@ -1456,8 +1455,16 @@ if (process.argv.includes("--run-acquire-and-report")) {
 }
 
 if (process.argv.includes("--run-now")) {
+  // [2026-10-25 single-writer] Was `runDailyBatch("manual")` — the second,
+  // never-scheduled analyst (runAnalysis + goals hook + its own RunManifest).
+  // Two code paths meant two meanings of "today's analysis", two authors of
+  // `lastBatch`, and two engines that could disagree about the same sidecar. The
+  // canonical chain is the one the 06:00 cron runs: acquire → report →
+  // settlement. `--run-now` now runs exactly that, so a manual run can never
+  // produce an artefact the scheduled path would not.
   void runOnce("--run-now", async () => {
-    await runDailyBatch("manual");
+    await acquireDailyJob(onScrapeComplete);
+    await sendDailyFixtureReport();
     await resolveYesterdayWithTimeout();
   });
 }

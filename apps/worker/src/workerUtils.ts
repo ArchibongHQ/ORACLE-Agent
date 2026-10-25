@@ -1,20 +1,18 @@
 /** [PR-9, worker god-file split] Shared helpers used by index.ts AND by 2+ of
- *  the extracted pipeline modules (dailyAcquisition.ts, dailyBatch.ts,
- *  goalsAccumulator.ts, resolveYesterday.ts) — kept here instead of in index.ts
+ *  the extracted pipeline modules (dailyAcquisition.ts, goalsAccumulator.ts,
+ *  resolveYesterday.ts) — kept here instead of in index.ts
  *  so importing them never creates a circular import back into index.ts.
  *
  *  Four families:
  *   - WAT calendar helpers (watDateString/watYesterdayString/watMinutesSinceMidnight)
  *   - Heartbeat-file state (writeHeartbeat + the read-side helpers that share
  *     the same on-disk file) and the lake-freshness check built on top of it.
- *   - mergeBatchChunks: a pure BatchResult-merge helper shared by both
- *     dailyBatch.ts's runDailyBatch and goalsAccumulator.ts's legacy
- *     runGoalsBatch chunk loops. It lives here rather than in either pipeline
- *     file because dailyBatch.ts already imports buildGoalsCrossCheckHook from
- *     goalsV3Pipeline.ts, which in turn imports finalizeGoalsSelection from
- *     goalsAccumulator.ts — putting mergeBatchChunks in either dailyBatch.ts
- *     or goalsAccumulator.ts and importing it from the other would close a
- *     second, longer import cycle back into dailyBatch.ts.
+ *   - mergeBatchChunks: a pure BatchResult-merge helper used by the legacy
+ *     goals chunk loops (goalsAccumulator.ts's runGoalsBatch). It lives here
+ *     rather than in a pipeline file because goalsV3Pipeline.ts already imports
+ *     finalizeGoalsSelection from goalsAccumulator.ts — putting the merge in
+ *     either of those and importing it from the other would close a long
+ *     import cycle back into the goals pipeline.
  *   - runPythonScript [PR-10]: the shared execFile(python, [script]) wrapper
  *     every worker Python-tool call site used to reimplement inline, with an
  *     opt-in DNS-aware retry for the two real scrape entry points.

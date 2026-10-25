@@ -21,10 +21,27 @@ import { engineFailureSlate, loadPythonSlateFromDisk, type SlateResult } from ".
 
 export async function runDisplaySlate(args: {
   date: string;
-  /** Repo/work root that holds `.tmp/`. Default: the process cwd. */
-  root?: string;
+  /** Repo/work root that holds `.tmp/`. REQUIRED.
+   *
+   *  [2026-10-25 phantom board] This used to default to `process.cwd()`. Every
+   *  display caller in the worker runs with cwd = `apps/worker`, while the daily
+   *  run writes its board under `ROOT/.tmp/oracle_engine/`, so the defaulted
+   *  read resolved `apps/worker/.tmp/oracle_engine/slate_{date}.json` — a path
+   *  that has never existed. Consequence on every morning: the caption summary
+   *  produced a NO-BET card, `CLV ledger: 0/0` and `settlement shelf: 0/0` were
+   *  computed from an empty slate, and the display read's `persistGapManifest`
+   *  wrote an empty heartbeat. A caller can no longer omit the root, and an
+   *  untyped caller that does gets a named error instead of a silent empty board.
+   */
+  root: string;
 }): Promise<SlateResult> {
-  const tmpRoot = join(args.root ?? process.cwd(), ".tmp");
+  if (typeof args.root !== "string" || args.root.trim() === "") {
+    throw new Error(
+      "runDisplaySlate: root is required — the board lives at <root>/.tmp/oracle_engine/, " +
+        "never at the process cwd (see 2026-10-25 phantom-board incident)"
+    );
+  }
+  const tmpRoot = join(args.root, ".tmp");
   const loaded = loadPythonSlateFromDisk({ tmpRoot, date: args.date });
   if (loaded.ok) return loaded.slate;
   // No board yet: a NO-BET card with the reason. Not an engine failure alert -

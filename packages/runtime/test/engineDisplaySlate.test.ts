@@ -108,4 +108,15 @@ describe("runDisplaySlate", () => {
     expect(slate.noBetCause).toContain("no python board to display yet");
     expect(spawnSpy).not.toHaveBeenCalled();
   });
+
+  it("[2026-10-25] root is mandatory: an omitted root throws, it never falls back to the cwd", async () => {
+    // The worker runs with cwd = apps/worker, and apps/worker/.tmp has no
+    // oracle_engine/slate_*.json — the old `args.root ?? process.cwd()` default
+    // therefore returned an empty board on every morning while the real board sat
+    // in <repo>/.tmp. A @ts-expect-error keeps the parameter required: if it ever
+    // becomes optional again this line stops type-checking and the suite fails.
+    // @ts-expect-error root is required
+    await expect(runDisplaySlate({ date: DATE })).rejects.toThrow(/root is required/);
+    await expect(runDisplaySlate({ date: DATE, root: "   " })).rejects.toThrow(/root is required/);
+  });
 });

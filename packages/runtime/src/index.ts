@@ -68,7 +68,9 @@ export type { EngineInputsArgs, EngineInputsFile, EngineMode } from "./engineSea
 export {
   buildEngineInputs,
   ENGINE_MODE_ENV,
+  ENGINE_MS_PER_FIXTURE,
   ENGINE_PYTHON_TIMEOUT_MS,
+  ENGINE_PYTHON_TIMEOUT_CEILING_MS,
   ENGINE_SHADOW_TIMEOUT_MS,
   ENGINE_TIMEOUT_ENV,
   engineInputsPath,

@@ -40,6 +40,8 @@ vi.mock("@oracle/notify", () => ({
 }));
 
 vi.mock("@oracle/runtime", () => ({
+  // [2026-10-25] FIXTURE_REPORT_LEASE_MS is derived from the engine ceiling.
+  ENGINE_PYTHON_TIMEOUT_CEILING_MS: 45 * 60_000,
   buildTopBankers: vi.fn(),
   fetchSharpFairPrice: vi.fn(),
   findSportyBetEventId: vi.fn(),
@@ -126,14 +128,22 @@ describe("gzipOversizeLocal — worker-side zip fallback", () => {
 });
 
 describe("in-flight lease", () => {
-  it("pins the lease at 30 minutes", () => {
-    expect(FIXTURE_REPORT_LEASE_MS).toBe(30 * 60 * 1000);
+  it("[2026-10-25] the lease outlives the engine's own budget", () => {
+    // The engine budget scales with the card up to ENGINE_PYTHON_TIMEOUT_CEILING_MS
+    // (45 min). A lease shorter than that reclaims a report that is legitimately
+    // still running the engine and starts a second one on the same sidecar.
+    expect(FIXTURE_REPORT_LEASE_MS).toBe(45 * 60 * 1000 + 10 * 60 * 1000);
+    expect(FIXTURE_REPORT_LEASE_MS).toBeGreaterThan(45 * 60 * 1000);
   });
 
   it("reclaims only past the lease", () => {
     const now = 1_000_000_000;
-    expect(shouldReclaimFixtureReportLease(now - 29 * 60_000, now)).toBe(false);
-    expect(shouldReclaimFixtureReportLease(now - 31 * 60_000, now)).toBe(true);
+    expect(shouldReclaimFixtureReportLease(now - (FIXTURE_REPORT_LEASE_MS - 60_000), now)).toBe(
+      false
+    );
+    expect(shouldReclaimFixtureReportLease(now - (FIXTURE_REPORT_LEASE_MS + 60_000), now)).toBe(
+      true
+    );
   });
 
   it("pins the worker send cap at the 50MB Telegram cap", () => {
