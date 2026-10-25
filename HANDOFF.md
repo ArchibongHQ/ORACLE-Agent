@@ -18,14 +18,20 @@ actually was; this pass stops the ambiguity from recurring. Full record: `docs/e
 | Does it change any verdict? | **no** | No §1 criterion depends on it and neither subcommand can alter a job conclusion. Low memory alone is still not proof (`verify` passed at 0.2 GB on 10-24) |
 | Full `tools/` suite, first CI execution | **7030 passed, 5 failed — all 5 pre-existing** | Run 40130683104 `python-tools` step 8, 29m45s: `5 failed, 7030 passed, 73 skipped, 3 xfailed`. The five are content-hash freshness gates — four in `tools/oracle_engine/test_market_gates_contract.py` (`contract/market_gates.json`'s recorded `provenance.sourceSha256` vs a fresh fold of the fixture) and one in `tools/test_ste_inventory.py` (`docs/evidence/STE_INVENTORY.md` 43 stale `file:line` references — the engine grew since it was written; not a count, the `b'5' != b'4'` was a digit inside `:7462`). `cf5b59fc` (main) in a clean worktree reproduces the identical five in 0.87 s, so they are not this branch's. Queued as §4 item 10 rather than fixed inside a docs PR. The next run repeated them exactly — same five, `2155.02s (0:35:55)` — so they are reproducible, not flakes. Both fixed in **#213**: the digest now normalises CRLF→LF (one-line artefact diff), the inventory is regenerated (43 rows) |
 
-Gate: `python -m pytest tools/test_ci_runner_health.py -q` → **39 passed** (24 from the in-flight draft,
-11 that pin the marker pair: unclosed ≠ closed, success quiet, cancel named, died-before-preflight said
-plainly, and 4 that pin where the marker may live — outside the checkout, per job, with a `main()` round
-trip at the derived path). `.github/workflows/ci.yml` parses and both jobs carry preflight + post-mortem.
+Gate: `python -m pytest tools/test_ci_runner_health.py -q` → **44 passed** — 18 probes/classify/event parsing,
+11 on where the marker may live and its state IO (outside the checkout, per job, with a `main()` round trip at
+the derived path), and 15 on the read path: the four marker states (`absent` / `closed` / `open` /
+`unreadable`, with a truncated and a non-object marker named rather than swallowed), unclosed ≠ closed,
+success quiet, cancel named, died-before-preflight said plainly, and a mangled marker no longer mistaken for
+it. `unclosed_marker` is gone — `marker_status` is the only reader, so the two answers cannot drift.
+`.github/workflows/ci.yml` parses and both jobs carry preflight + post-mortem.
 
-**Not closed by this pass (§4 item 9):** the marker lives on the runner's disk, so it only speaks when the
+**Still open (§4 item 9):** the marker lives on the runner's disk, so it only speaks when the
 same box picks up the next run and keeps its `_work/` folder. A re-imaged or replaced runner shows
 nothing; that needs the marker uploaded as an artefact and a back-comparison instead of a local file.
+The *other* half of item 9 — an unparseable marker reading as silence — is closed: `marker_status()` gives
+that third state a name (`unreadable`), preflight warns that the marker "exists but cannot be read", and the
+post-mortem no longer reports a mangled marker as a job that died before preflight.
 **Decision:** the artefact upload stays on the list, but its job narrowed. It no longer buys same-box
 survival (the path is outside the checkout now, so `git clean -ffdx` cannot reach it) — it buys
 *cross-runner* comparison, i.e. noticing that a run happened on a box whose predecessor never finished.

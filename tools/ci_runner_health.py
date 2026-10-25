@@ -65,6 +65,19 @@ VERDICT_UNKNOWN = "unmeasurable"
 VERDICT_PASSED = "run_passed"
 VERDICT_CANCELLED = "run_cancelled"
 
+# What a *previous* run's marker can say. `absent` and `closed` are silence — the
+# ordinary cases: no run before this one, or one that finished and closed its
+# marker. `open` means a job stopped existing mid-run, which is the signal this
+# tool exists for. `unreadable` is the one that used to hide: a file that is
+# there but cannot be turned into a claim (a reset landing inside the ~1 ms
+# `json.dump` of the preflight snapshot, a truncated or partial write). Folding
+# it into `absent` threw away the only surviving trace of the exact event being
+# looked for, so it gets a name of its own.
+MARKER_ABSENT = "absent"
+MARKER_CLOSED = "closed"
+MARKER_OPEN = "open"
+MARKER_UNREADABLE = "unreadable"
+
 # Statuses that need no probes: the job already told us what happened.
 _QUIET_STATUSES = ("success", "cancelled")
 
@@ -322,8 +335,13 @@ def write_state(state: Dict[str, Any], state_path: str) -> None:
 
 
 def read_state(state_path: str) -> Optional[Dict[str, Any]]:
-    """The preflight snapshot, or None when this run never wrote one (e.g. the job
-    died before preflight, which is itself information)."""
+    """The parsed preflight snapshot, or None when there is nothing to parse.
+
+    None is deliberately ambiguous — the file may be absent, cut off mid-write,
+    or JSON that is not an object. `marker_status` is the reader that tells those
+    apart; use it whenever the difference matters, and it usually does: an
+    unreadable marker is evidence a run started on this box, an absent one is not.
+    """
     try:
         with open(state_path, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -353,33 +371,47 @@ def close_state(state_path: str, verdict: str, now: float, sentence: str = "") -
         return False
 
 
-def unclosed_marker(
+def marker_status(
     state_path: str, now: Optional[float] = None
-) -> Optional[Dict[str, Any]]:
-    """The previous run's marker, when no post-mortem ever closed it.
+) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """Name what the previous run's marker says: absent, closed, open, unreadable.
 
-    A *closed* marker is ordinary: every job writes one at preflight and its
-    post-mortem step runs on every outcome (`if: always()`), so pass, fail and
-    cancel all close it. An *unclosed* marker means the job stopped existing
-    between the two — runner reset, workspace wiped, agent lost. That is run
-    40110204112 exactly: it ended with step 7 `in_progress` and no log at all,
-    and every later reader took GitHub's `failure` for a fact about the code.
+    Only `open` returns a payload — the marker, aged. `open` is the case the tool
+    exists for: the job stopped existing mid-run, so nothing closed its marker
+    (run 40110204112 — step 7 `in_progress`, no log at all, and every later reader
+    took GitHub's `failure` for a fact about the code). A previous job that failed
+    *before* preflight leaves no marker and is invisible here by construction —
+    that job at least has a log.
 
-    Returns None when there is no marker, when it is closed, or when its epoch is
-    unreadable. A previous job that fails *before* preflight leaves no marker and
-    is therefore invisible here by construction — that job at least has a log.
+    `unreadable` is kept distinct from `absent` because the file's existence is
+    itself a fact: a run reached preflight on this box and its marker survived in
+    a mangled form, so a reader must not be told "nothing here". That is what a
+    reset landing inside `write_state`'s `json.dump` produces, and it is the
+    closest the tool can get to the death it is looking for.
+
+    One reader, not two: this is the only function that decides what a marker
+    says. When the marker logic lived in a second helper, the two answers could
+    drift — and the answer that mattered was the one that stayed silent.
+
+    Never raises: an unreadable marker is a degraded signal, never a failed job.
     """
-    state = read_state(state_path) if state_path else None
-    if not state:
-        return None
+    if not state_path or not os.path.exists(state_path):
+        return MARKER_ABSENT, None
+    state = read_state(state_path)
+    if state is None:
+        return MARKER_UNREADABLE, None
     if state.get("closed_epoch") is not None:
-        return None
+        return MARKER_CLOSED, None
     try:
         epoch = float(state.get("epoch"))  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return None
+        # A marker that made it to disk without an epoch is not a complete
+        # snapshot: the write was interrupted before the first field landed, or
+        # something else wrote the file. Either way it cannot be aged, so it
+        # cannot be claimed as an open run — but it is not silence either.
+        return MARKER_UNREADABLE, None
     now = time.time() if now is None else now
-    return {
+    return MARKER_OPEN, {
         "epoch": epoch,
         "iso": _iso(epoch),
         "age_s": max(0.0, now - epoch),
@@ -419,12 +451,19 @@ def preflight(
     mem, disk, boot = state["mem_mb"], state["disk_gb"], state["boot_epoch"]
     warnings: List[str] = []
     below_floor = False
-    prior = unclosed_marker(state_path, now)
+    marker, prior = marker_status(state_path, now)
     if prior is not None:
         warnings.append(
             f"previous run on this box started {prior['iso']} ({_age(prior['age_s'])} ago) "
             "and never wrote a post-mortem — that job stopped existing mid-run (runner reset, "
             "agent lost, or hard-killed), so its `failure` is not a verdict about the code"
+        )
+    elif marker == MARKER_UNREADABLE:
+        warnings.append(
+            f"previous marker at {state_path} exists but cannot be read (truncated or partial "
+            "write) — a reset may have landed inside the preflight write, so the run that left it "
+            "has no readable post-mortem either way: treat its absence as unknown, not as a "
+            "verdict about the code, and read that run's log before re-running"
         )
     if mem is not None and mem < _MIN_FREE_MB:
         below_floor = True
@@ -460,6 +499,7 @@ def preflight(
         "warnings": warnings,
         "below_floor": below_floor,
         "recent_events": recent,
+        "prior_marker": marker,
         "prior_unclosed": prior,
     }
 
@@ -625,10 +665,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         if result["run_start_iso"] != "unknown":
             print(f"  run started: {result['run_start_iso']}")
         if not closed:
-            # No marker to close: this job died before its first step. That run has
-            # a log, so it is diagnosable the ordinary way — say so rather than
-            # implying the box was cleared.
-            print("  no preflight marker for this run — it died before preflight; read its log")
+            # Nothing was closed. Either this job died before its first step (it
+            # has a log, so it is diagnosable the ordinary way) or its own marker
+            # was mangled by a reset landing inside the write — say which of the
+            # two, rather than implying the box was cleared of a marker that is
+            # in fact still sitting on disk.
+            own_marker, _ = marker_status(state_path)
+            if own_marker == MARKER_UNREADABLE:
+                print(
+                    "  preflight marker for this run is unreadable (truncated or partial write) — "
+                    "the box was reset during it; read the log"
+                )
+            elif own_marker == MARKER_ABSENT:
+                print("  no preflight marker for this run — it died before preflight; read its log")
         _summary(
             f"### Runner health (post-mortem)\n\n**{result['verdict']}** — {result['sentence']}\n"
         )
