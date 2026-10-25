@@ -303,22 +303,77 @@ def test_age_is_readable():
     assert h._age(2 * 86400 + 4 * 3600) == "2 d 4 h"
 
 
-def test_unclosed_marker_none_when_the_file_is_absent(tmp_path):
-    assert h.unclosed_marker(str(tmp_path / "absent.json"), NOW) is None
+def test_marker_status_names_absent_and_closed_as_silence(tmp_path):
+    assert h.marker_status(str(tmp_path / "absent.json"), NOW) == (h.MARKER_ABSENT, None)
+    path = str(tmp_path / "closed.json")
+    h.write_state({"epoch": NOW - 3600, "closed_epoch": NOW - 60}, path)
+    assert h.marker_status(path, NOW) == (h.MARKER_CLOSED, None)
 
 
-def test_unclosed_marker_ignores_a_marker_without_an_epoch(tmp_path):
-    path = str(tmp_path / "h.json")
+def test_marker_status_a_marker_with_an_epoch_and_no_close_is_open(tmp_path):
+    path = str(tmp_path / "open.json")
+    h.write_state({"epoch": NOW - 5400, "mem_mb": 200.0, "host": "RUNNER"}, path)
+    status, prior = h.marker_status(path, NOW)
+    assert status == h.MARKER_OPEN
+    assert prior["age_s"] == 5400 and prior["host"] == "RUNNER"
+
+
+def test_marker_status_truncated_json_is_unreadable_not_absent(tmp_path):
+    """The hole §4 item 9 named: a reset landing inside write_state's json.dump
+    leaves a file that parses to nothing. Reading that as `absent` threw away the
+    only surviving trace of the run that died."""
+    path = str(tmp_path / "cut.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write('{"epoch": 1799999')  # write cut mid-value, as a reset would
+    status, prior = h.marker_status(path, NOW)
+    assert (status, prior) == (h.MARKER_UNREADABLE, None)
+
+
+def test_marker_status_non_object_json_is_unreadable(tmp_path):
+    path = str(tmp_path / "list.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("[1, 2, 3]")
+    assert h.marker_status(path, NOW)[0] == h.MARKER_UNREADABLE
+
+
+def test_marker_status_without_a_close_epoch_reads_as_unreadable(tmp_path):
+    path = str(tmp_path / "partial.json")
     h.write_state({"iso": "x", "mem_mb": 1.0}, path)
-    assert h.unclosed_marker(path, NOW) is None  # cannot age it, so cannot claim it
+    assert h.marker_status(path, NOW)[0] == h.MARKER_UNREADABLE
 
 
-def test_unclosed_marker_ignores_a_closed_marker(tmp_path):
+def test_preflight_names_an_unreadable_previous_marker(monkeypatch, tmp_path):
+    _healthy(monkeypatch)
     path = str(tmp_path / "h.json")
-    h.write_state(
-        {"epoch": NOW - 5400, "iso": "x", "mem_mb": 8000.0, "closed_epoch": NOW - 60}, path
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write('{"epoch": 1799999')
+    result = h.preflight(path, now=NOW)
+    assert result["prior_marker"] == h.MARKER_UNREADABLE
+    assert result["prior_unclosed"] is None
+    assert any(
+        "exists but cannot be read" in w and "unknown, not as a" in w for w in result["warnings"]
     )
-    assert h.unclosed_marker(path, NOW) is None
+    # Box evidence, like a dead previous run: never a resource breach, never a gate.
+    assert result["below_floor"] is False
+
+
+def test_preflight_is_silent_when_no_marker_was_ever_written(monkeypatch, tmp_path):
+    _healthy(monkeypatch)
+    result = h.preflight(str(tmp_path / "never.json"), now=NOW)
+    assert result["prior_marker"] == h.MARKER_ABSENT
+    assert result["warnings"] == []
+
+
+def test_main_diagnose_on_an_unreadable_marker_says_so(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write('{"epoch": 1799999')
+    code = h.main(["--diagnose", "--state", path])
+    out = capsys.readouterr().out
+    assert code == 0  # a mangled marker is still never a failed job
+    assert "unreadable" in out
+    assert "no preflight marker" not in out  # the file is there; do not deny it
 
 
 def test_preflight_names_a_previous_run_that_never_closed(monkeypatch, tmp_path):
@@ -367,7 +422,7 @@ def test_diagnose_closes_the_marker_it_was_given(monkeypatch, tmp_path):
     assert state["closed_epoch"] is not None
     assert state["verdict"] == h.VERDICT_HEALTHY
     # ...and the next preflight therefore has nothing to report
-    assert h.unclosed_marker(path, NOW) is None
+    assert h.marker_status(path, NOW) == (h.MARKER_CLOSED, None)
 
 
 def test_main_diagnose_on_success_is_one_quiet_line(monkeypatch, tmp_path, capsys):
