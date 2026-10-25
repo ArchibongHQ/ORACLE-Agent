@@ -1,0 +1,15 @@
+{
+  "home": "Crystal Palace",
+  "away": "Newcastle United",
+  "league": "English Premier League",
+  "kickoff": "2026-10-25T14:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:49.473530+00:00"
+}

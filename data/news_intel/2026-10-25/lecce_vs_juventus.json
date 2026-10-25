@@ -1,0 +1,15 @@
+{
+  "home": "Lecce",
+  "away": "Juventus",
+  "league": "Italian Serie A",
+  "kickoff": "2026-10-25T17:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:50.040432+00:00"
+}

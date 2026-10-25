@@ -1,0 +1,15 @@
+{
+  "home": "Motherwell",
+  "away": "Heart of Midlothian",
+  "league": "Scottish Premiership",
+  "kickoff": "2026-10-25T14:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:51.097555+00:00"
+}

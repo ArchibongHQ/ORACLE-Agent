@@ -1,0 +1,15 @@
+{
+  "home": "Independiente",
+  "away": "Boca Juniors",
+  "league": "Argentine Liga Profesional de F\u00fatbol",
+  "kickoff": "2026-10-25T20:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:51.679315+00:00"
+}

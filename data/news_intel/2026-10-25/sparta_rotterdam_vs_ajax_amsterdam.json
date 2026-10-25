@@ -1,0 +1,15 @@
+{
+  "home": "Sparta Rotterdam",
+  "away": "Ajax Amsterdam",
+  "league": "Dutch Eredivisie",
+  "kickoff": "2026-10-25T15:45Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:50.691190+00:00"
+}

@@ -1,0 +1,15 @@
+{
+  "home": "Tijuana",
+  "away": "Santos",
+  "league": "Mexican Liga BBVA MX",
+  "kickoff": "2026-10-26T03:10Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:52.045958+00:00"
+}

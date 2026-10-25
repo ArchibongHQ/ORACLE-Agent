@@ -1,0 +1,15 @@
+{
+  "home": "NEC Nijmegen",
+  "away": "FC Groningen",
+  "league": "Dutch Eredivisie",
+  "kickoff": "2026-10-25T13:30Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:50.690973+00:00"
+}

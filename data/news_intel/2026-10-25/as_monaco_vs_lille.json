@@ -1,0 +1,15 @@
+{
+  "home": "AS Monaco",
+  "away": "Lille",
+  "league": "French Ligue 1",
+  "kickoff": "2026-10-25T14:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:50.479045+00:00"
+}

@@ -1,0 +1,15 @@
+{
+  "home": "AZ Alkmaar",
+  "away": "FC Twente",
+  "league": "Dutch Eredivisie",
+  "kickoff": "2026-10-25T19:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:50.691277+00:00"
+}

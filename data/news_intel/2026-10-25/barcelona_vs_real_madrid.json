@@ -1,0 +1,15 @@
+{
+  "home": "Barcelona",
+  "away": "Real Madrid",
+  "league": "Spanish LALIGA",
+  "kickoff": "2026-10-25T20:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:49.854558+00:00"
+}

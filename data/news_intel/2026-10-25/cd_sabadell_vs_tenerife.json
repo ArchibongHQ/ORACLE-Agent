@@ -1,0 +1,15 @@
+{
+  "home": "CD Sabadell",
+  "away": "Tenerife",
+  "league": "Spanish LALIGA 2",
+  "kickoff": "2026-10-25T13:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:52.276267+00:00"
+}

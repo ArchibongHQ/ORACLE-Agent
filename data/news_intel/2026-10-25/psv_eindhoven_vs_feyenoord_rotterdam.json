@@ -1,0 +1,15 @@
+{
+  "home": "PSV Eindhoven",
+  "away": "Feyenoord Rotterdam",
+  "league": "Dutch Eredivisie",
+  "kickoff": "2026-10-25T13:30Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:50.691088+00:00"
+}

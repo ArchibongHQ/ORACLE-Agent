@@ -1,0 +1,15 @@
+{
+  "home": "Atlas",
+  "away": "Puebla",
+  "league": "Mexican Liga BBVA MX",
+  "kickoff": "2026-10-25T23:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:52.045616+00:00"
+}

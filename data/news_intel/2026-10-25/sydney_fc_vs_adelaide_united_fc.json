@@ -1,0 +1,15 @@
+{
+  "home": "Sydney FC",
+  "away": "Adelaide United FC",
+  "league": "Australian A-League Men",
+  "kickoff": "2026-10-25T04:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:53.716665+00:00"
+}

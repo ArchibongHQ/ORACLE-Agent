@@ -1,0 +1,15 @@
+{
+  "home": "Club Brugge",
+  "away": "Sint-Truidense",
+  "league": "Belgian Pro League",
+  "kickoff": "2026-10-25T15:00Z",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-10-25T06:47:53.130966+00:00"
+}
