@@ -54,6 +54,29 @@ jobs:
         with:
           python-version: "3.12"
 
+      # Records what this run started on (free RAM, free disk, boot time) so that a
+      # job which dies part-way can be classified afterwards. WARN-ONLY on
+      # purpose: on 2026-10-24 `verify` passed at 0.2 GB free while the pytest job
+      # died twice in the same window, so low memory alone is not proof of an
+      # unfit box and must never red a PR by itself. The named verdict comes from
+      # the post-mortem step at the end of this job.
+      #
+      # The marker is per job (`GITHUB_JOB` in the filename) and lives outside the
+      # checkout: one runner, one worker today, so `verify` and `python-tools`
+      # queue rather than overlap (40130683104: pytest ended 21:10:09Z, verify
+      # preflighted at 21:11:18Z) — and on a bigger pool they would overlap.
+      # Either way one shared file let either job's post-mortem close the
+      # other's marker, silently erasing exactly the evidence this exists to keep.
+      #
+      # No `--state` is passed: the tool derives the path (default_state_path) and
+      # always puts it outside `GITHUB_WORKSPACE`, because `actions/checkout` runs
+      # `git clean -ffdx` at every job start — a marker in the gitignored `.tmp/`
+      # was deleted by the next job's checkout before its preflight could read it
+      # (caught on run 40129364190, mid-job, on the runner itself).
+      # See tools/ci_runner_health.py, docs/evidence/CLOSEOUT_2026_10_24.md 2.1b.
+      - name: Runner health (preflight, warn-only)
+        run: python tools/ci_runner_health.py --preflight
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
@@ -76,9 +99,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Runs on EVERY outcome, not just failure, and that is the whole design: the
+      # step closes this run's marker. A run that passes closes it silently; a run
+      # that fails names its cause in one sentence. What is left over is then
+      # unambiguous — an *unclosed* marker belongs to a job that stopped existing
+      # (run 40110204112: step 7 in_progress, no log at all), and the next run's
+      # preflight is the only probe that can still see it. `--job-status` carries
+      # GitHub's own `job.status` so a pass costs one log line.
+      # Exits 0 by construction: a diagnostic must never become the failure it reports.
+      - name: Runner health (post-mortem)
+        if: always()
+        continue-on-error: true
+        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }}
+
   # tools/ pytest suite — the implementation-plan DoD gate ("tools tests pass:
-  # N passed") that the Node turbo pipeline above does not cover. Runs in
-  # parallel with `verify` so it adds no wall-clock time. A clean-checkout run
+  # N passed") that the Node turbo pipeline above does not cover. On the current
+  # one-worker runner it queues behind `verify`, so it adds its full ~30 min to
+  # a run; on a larger pool it runs alongside it. A clean-checkout run
   # is green by construction: artifact-health tests are MISSING-tolerant, the
   # payload tests stage fixtures inline (fully offline), and only 1 file under
   # .tmp/ is tracked. numpy/pandas/xgboost are installed here explicitly because
@@ -107,6 +144,16 @@ jobs:
           python-version: "3.12" # zoneinfo is stdlib from 3.9+ (requirements.txt)
           cache: pip
           cache-dependency-path: requirements.txt
+
+      # Same marker shape as the `verify` job, per job id so neither job can close
+      # the other's marker whatever order the runner picks. This is the job in the
+      # incident record:
+      # run 40110204112's python-tools ended 19 minutes in with step 7 still
+      # in_progress and no log at all. Whatever kills this job now leaves a
+      # measurement behind — and if it kills the runner, the marker stays open and
+      # the next run's preflight names it.
+      - name: Runner health (preflight, warn-only)
+        run: python tools/ci_runner_health.py --preflight
 
       - name: Install (requirements + test deps)
         run: |
@@ -225,3 +272,13 @@ jobs:
           path: .tmp/ste-gate/ste-gate-findings.json
           if-no-files-found: warn
           retention-days: 14
+
+      # Last step, on every outcome. If this box reset mid-suite, GitHub's
+      # `failure` for step 7 is a property of the runner, not of the suite — and
+      # this line is what says so. If the box reset *hard enough* that even this
+      # step never ran, the marker it would have closed is still open, and the
+      # next run's preflight reports that instead.
+      - name: Runner health (post-mortem)
+        if: always()
+        continue-on-error: true
+        run: python tools/ci_runner_health.py --diagnose --job-status ${{ job.status }}
