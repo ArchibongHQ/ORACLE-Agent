@@ -33,7 +33,6 @@ import {
   slateRowsToAnalysisRecords,
   teamSlug,
 } from "@oracle/runtime";
-import { gapManifestFromSlate, persistGapManifest } from "./gapManifest.js";
 import { env, STORE_PATH } from "./workerContext.js";
 import { allowPicksText, watDateString, writeHeartbeat } from "./workerUtils.js";
 
@@ -191,7 +190,7 @@ export async function buildOracleBetCandidates(): Promise<{
   // (verifier verdicts applied), or an explicit NO-BET card. The TS engine no
   // longer decides anything, so the TS-engine inputs prepared above (news,
   // consensus, Gate-12 base rates) are not consumed here any more.
-  const slate = await runDisplaySlate({ date: today });
+  const slate = await runDisplaySlate({ date: today, root: ROOT });
 
   // [2026-10-23] `runDisplaySlate` is a DISPLAY read of the board Python wrote.
   // When there is no board on disk yet (the 06:00 chain starts the analysis
@@ -383,26 +382,21 @@ export async function deliverOracleBetCandidates(): Promise<void> {
   // re-invoking the analysis and later runs clobbering the good top39 JSON
   // with an empty slate. "lastOracleBetCandidates" is kept as an alias for
   // telemetry/back-compat with anything reading the old key.
-  // [2026-10-23] A FAILED display read must not stamp freshness. `lastBatch` is
-  // what `isDailyBatchFreshForToday` (and therefore every back-online batch
-  // trigger) reads, and on 2026-10-23 it was stamped at 06:51:42Z by a run that
-  // had read no board at all (`records: 0`) - four minutes before Python wrote
-  // the board it was supposedly reporting. Leaving the stamp alone on failure
-  // means the day stays "not analysed yet" and the 6h-gated back-online trigger
-  // gets its honest retry once the engine is healthy again; stamping it means
-  // the worker believes a NO-BET failure card is a finished analysis.
+  // [2026-10-25 single-author] `lastBatch` has exactly ONE author: the fixture
+  // report's delivery-success branch (dailyAcquisition.sendDailyFixtureReport).
+  // This module READS the board; a read must never tell `isDailyBatchFreshForToday`
+  // that the day has been analysed. The two-author history is the whole defect:
+  // `dailyBatch.ts` wrote it for a real analysis, this read wrote it for merely
+  // opening a file, and whichever ran last won — so the stamp sat frozen at
+  // 2026-10-23T06:51:42Z across two days of delivered boards while every
+  // back-online trigger believed the day was still un-analysed. The telemetry key
+  // below keeps the read's own freshness observable without that authority.
   if (slate.engineFailed) {
     process.stderr.write(
-      "[oracle-bet-candidates] WARN engine board unavailable - NOT stamping lastBatch " +
-        `(freshness stays open for a real run): ${slate.failureDetail.slice(0, 200)}\n`
+      "[oracle-bet-candidates] WARN engine board unavailable - no board to read " +
+        `(freshness is owned by the report path): ${slate.failureDetail.slice(0, 200)}\n`
     );
   } else {
-    writeHeartbeat("lastBatch", {
-      trigger: "unified-batch",
-      fixtures: slate.fixtureCount,
-      records: slate.outputA.length,
-      halted: false,
-    });
     writeHeartbeat("lastOracleBetCandidates", {
       date: today,
       fixtures: slate.fixtureCount,
@@ -410,23 +404,12 @@ export async function deliverOracleBetCandidates(): Promise<void> {
       outputB: slate.outputB.length,
     });
   }
-  // [Phase 5 hybrid flow] Persist the engine's per-fixture gap manifest so the
-  // stats gap-fill consumes it on its next run - closing the worker ->
-  // engine(gap manifest) -> worker(second-pass fill) -> final-analysis loop.
-  // [2026-10-23 F-04] Guarded: `persistGapManifest` refuses a failure slate, so
-  // a read that found no board can no longer overwrite a real manifest with an
-  // empty one (285 entries were lost to exactly that on 2026-10-23). The
+  // [2026-10-25] The duplicate `persistGapManifest` write is gone. The
   // authoritative writer is the report path (dailyAcquisition), which persists
-  // the manifest of the board it just shipped. Fail-open either way.
-  try {
-    persistGapManifest(gapManifestFromSlate(slate.slate, today, "display-slate"), {
-      reason: "display read returned no board (engine failure, or no slate on disk yet)",
-    });
-  } catch (err) {
-    process.stderr.write(
-      `[oracle-bet-candidates] WARN gap-manifest heartbeat failed: ${String(err)}\n`
-    );
-  }
+  // the manifest of the board it just shipped (gapManifestFromBoard). Two
+  // writers meant a display read could race the report and leave the manifest
+  // describing a board nobody received — the 2026-10-23 loss (285 entries) in a
+  // second dress. Reading a board does not persist anything about it.
   // [Benter framework] CLV ledger — join delivered picks against T-30m closing
   // snapshots; persist .tmp/clv_ledger_{date}.json + log rolling mean. This is
   // the honest long-run edge KPI (positive mean CLV ⇒ real edge regardless of

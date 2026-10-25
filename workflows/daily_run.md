@@ -32,15 +32,24 @@ Candidate generation runs through the deterministic all-markets v3 engine by def
 ## Daily control flow (WAT cron, source of truth = `apps/worker/src/index.ts`)
 All jobs are pinned to explicit WAT (`WAT_TZ`). If the box was off at a slot, `checkHeartbeatFreshness` fires the missed acquire/unified-batch jobs on daemon restart.
 
-**2026-07-10 cron merge:** the former 09:35 `daily-batch` and 09:40 `goals-batch` cron slots are now ONE `unified-batch` job at 09:35 WAT — `runDailyBatch` then `runGoalsBatch`, sequential, in the same job. This isn't just a schedule tidy-up: the goals pipeline's cross-batch veto (`goalsV3Pipeline.ts`'s `loadTodaysCompletedLegs`) reads the RunManifests `runDailyBatch` just wrote, so daily must complete before goals starts. Five minutes of clock separation used to satisfy that by coincidence, not by guarantee; running them in one job makes the ordering structural.
+**2026-07-10 cron merge → 2026-10-25 single-writer:** the former 09:35 `daily-batch` and 09:40 `goals-batch` slots were merged into ONE `unified-batch` job. Since 2026-10-25 that job fires the **fixture report first** and the **candidates read second** (`runUnifiedBatchOnce`), because the candidates flow reads the board the report writes. The old `runDailyBatch` analyst is deleted — a second analysis path with its own `lastBatch` meaning was the defect, not a feature.
 
 | Time (WAT) | Job | What |
 |---|---|---|
-| 02:00 | `fotmob-xg-refresh` | (PR-7) `acquire_daily.py --live-xg-refresh` → FotMob live-xG + `build_xg_table.py` rebuild (rolling xG prior, fills obscure-league gaps) when `ORACLE_FETCH_LIVE_XG=on` (default). Reads the on-disk sidecar for team names — no live scrape, no lake write. Standalone/off-peak by design: its Playwright browser-page swarm never stacks with the 09:30 job's own. |
-| 09:30 | `acquire-daily` | `acquire_daily.py` → Parquet lake + JSON sidecar; news-intel enrichment; sends the fixture spreadsheet (xlsx) report to Telegram. Also runs `fetch_injuries.py` when `ORACLE_FETCH_INJURIES=on`, and `fetch_squad_availability.py` when `ORACLE_FETCH_SQUAD_AVAILABILITY=on`. |
-| 09:35 | `unified-batch` | `runUnifiedBatchOnce` → **oracle-bet-candidates** deterministic flow (allowed-market directive board + the seven slips — the legacy `runDailyBatch` + `runGoalsBatch` analysis sequence is retired from the daily scheduler and remains only via manual `--run-now` / `--run-goals-now` one-shots). The ONE daily HTML report document is rendered **and** sent by the fixture-report chain (`sendDailyFixtureReport` → `runTop39Pipeline`) per the SINGLE-DELIVERY LAW; goals workbooks stay disk-only; picks TEXT is suppressed unless `ORACLE_ALLOW_PICKS_TEXT=on`. Calibration read side runs here (stamps `state.ledger` when `ORACLE_CALIBRATION_LEDGER=on`). |
-| 10:00 | `resolve-yesterday` | `resolveDay` → fetch yesterday's results, write resolution records, **settle picks into the calibration ledger** (PR-7, shadow+on) + surface hit-rate/Brier/ECE/CLV metrics. |
-| 10:00 / 12:00 / 13:00 | punt prompts | Named-slip counter-booking prompts (independent job). |
+| 02:00 | `fotmob-xg-refresh` | (PR-7) `acquire_daily.py --live-xg-refresh` → FotMob live-xG + `build_xg_table.py` rebuild (rolling xG prior, fills obscure-league gaps) when `ORACLE_FETCH_LIVE_XG=on` (default). Reads the on-disk sidecar for team names — no live scrape, no lake write. Standalone/off-peak by design: its Playwright browser-page swarm never stacks with the morning chain's own. |
+| 06:00 | `daily-run` | `runDailyChain`: stats gap-fill → live-xG → `acquireDailyJob` (`acquire_daily.py` → Parquet lake + JSON sidecar; news-intel enrichment; `fetch_injuries.py` when `ORACLE_FETCH_INJURIES=on`) → catalog diff → fixture report. The unified batch fires on `onScrapeComplete`. |
+| 06:10 | `unified-batch` (fallback) | `runUnifiedBatchOnce("cron", sendDailyFixtureReport)`: report first (the ONE writer), then **oracle-bet-candidates** (the reader: CLV ledger, settlement shelf, gap manifest). A fast no-op when the 06:00 chain already ran the day; skipped while the chain is still in flight. |
+| 06:35 | `catalog-diff` | Belt and braces; the chain already ran it. |
+| 09:00 | `daily-heartbeat` | Early verdict: confirms the morning's outputs or starts the catch-up chain (~2.5h of measured slack). |
+| 09:20 | daily-coverage watchdog | `ACQUIRE_SLOT_MINUTES 360` + `WATCHDOG_GRACE_MINUTES 200` = 560 min, polled `*/20`: past this, a missing/empty today-partition is logged loudly and acquisition re-fires. |
+| 10:00 | `resolve-yesterday` | `resolveDay` → fetch yesterday's results, write resolution records, **settle picks into the calibration ledger** (PR-7, shadow+on) + surface hit-rate/Brier/ECE/CLV metrics. Punt prompts run at the same minute. |
+| 10:05 | `calibration-recompute` | Recompute calibration from the settled history. |
+| 10:20 | `learning-loop` | `LEARNING_LOOP_CRON` (`learningLoop.ts:35`). |
+| 11:00 | `daily-heartbeat` | Final word: last automatic chance to notice a missing board and produce one. |
+| hourly / 10 min / 5 min | freshness / bot heartbeat / closing-odds sweep | `checkHeartbeatFreshness`, `checkBotHeartbeatFreshness`, `closingOddsSweepJob`. |
+| Sat 04:00 / Sun 03:00 | Kaggle refresh / GBM revalidation | Weekly. |
+
+**The card always arrives (2026-10-25).** A board-scope validation-harness failure no longer withholds the *document*: `runTop39Pipeline` renders a WITHHELD page (no picks, the failing codes named) and the worker sends it in the delivery ledger's `notice` slot, so a blocked morning can never look like a dead worker, and the day's `document` slot stays free for a retry that produces a real board.
 
 **HTML report vs xlsx workbook:** the engine + LLM read the **Parquet lake + sidecar directly** — neither rendered artifact is the analysis feed. The **xlsx workbook** (`fixtureWorkbook.ts`) is the canonical LLM-readable delivery; the **HTML report** (`report.ts`) is human-facing only. Neither is sent to Telegram as a standalone file anymore (owner rule 2026-08-21): the **ONE daily Telegram file is the consolidated HTML report** (`oracle-top39-bets-{date}.html`).
 
@@ -64,7 +73,7 @@ Supported separators: comma `,` or pipe `|`. Lines starting with `#` and blank l
 ## Tools
 - `packages/engine/src/batch/index.ts` → `parseFixtureList`, `runBatch`
 - `apps/worker/src/report.ts` → `writeReport`
-- `apps/worker/src/index.ts` → `runDailyBatch` (called by cron or `--run-now`)
+- `apps/worker/src/index.ts` → the 06:00 chain (`runDailyChain`) and the `--run-now` one-shot (acquire → `sendDailyFixtureReport` → resolve). `runDailyBatch` is deleted (2026-10-25): the report path is the only writer of the day's board.
 - `packages/storage/src/GBrainAdapter.ts` → persistence (`.tmp/gbrain/`)
 
 ## Steps
@@ -75,13 +84,11 @@ Write today's fixtures to `.tmp/fixtures/today.txt`. Sources:
 - `tools/fetch_fixtures.py` (when implemented) → calls api-football or football-data.org
 
 ### 2. Run the batch
-**Scheduled (cron):** The worker runs the daily chain at **00:00 WAT**, the batch
-fallback at **00:05 WAT**, and the confirmation heartbeat at **09:30 WAT** when
-`node dist/index.js` is running (see the control-flow table above for the full
-chain) — the main all-markets daily batch, then the goals discovery funnel over
-the full SportyBet pool, sequentially in the same job (merged 2026-07-10;
-previously two adjacent cron slots at 09:35/09:40, and before 2026-10-21 the
-whole sequence started at 09:30).
+**Scheduled (cron):** The worker runs the daily chain at **06:00 WAT**, the batch
+fallback at **06:10 WAT**, and the confirmation heartbeats at **09:00 and 11:00
+WAT** when `node dist/index.js` is running (see the control-flow table above for
+the full chain). The chain acquires the card, then the fixture report writes and
+sends the day's ONE HTML document; the candidates flow runs after it.
 
 **Manual one-shot:**
 ```bash
@@ -90,7 +97,7 @@ node apps/worker/dist/index.js --run-now
 ```
 
 ### 3. Verify output
-- Report written to `.tmp/reports/oracle-YYYY-MM-DD.html` — open in any browser
+- Report written to `.tmp/reports/oracle-top39-bets-YYYY-MM-DD.html` — open in any browser
 - Analysis records appended to `.tmp/gbrain/` (GBrainAdapter persistent store)
 - Console shows `Batch done — N ok / M errors / K actionable`
 

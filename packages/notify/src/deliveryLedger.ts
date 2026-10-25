@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export type DeliveryKind = "document" | "text";
+export type DeliveryKind = "document" | "text" | "notice";
 
 export interface DeliveryRecord {
   /** Calendar date the delivery belongs to (YYYY-MM-DD). */

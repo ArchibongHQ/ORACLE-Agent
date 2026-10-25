@@ -58,6 +58,8 @@ vi.mock("@oracle/notify", async (importOriginal) => {
 });
 
 vi.mock("@oracle/runtime", () => ({
+  // [2026-10-25] FIXTURE_REPORT_LEASE_MS is derived from the engine ceiling.
+  ENGINE_PYTHON_TIMEOUT_CEILING_MS: 45 * 60_000,
   buildTopBankers: vi.fn(),
   fetchSharpFairPrice: vi.fn(),
   findSportyBetEventId: vi.fn(),

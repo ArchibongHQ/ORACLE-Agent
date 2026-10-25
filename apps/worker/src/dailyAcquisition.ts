@@ -31,6 +31,7 @@ import {
   adaptShippedRows,
   type BetCandidate,
   buildTopBankers,
+  ENGINE_PYTHON_TIMEOUT_CEILING_MS,
   fetchSharpFairPrice,
   findSportyBetEventId,
   formatShippedBankers,
@@ -82,6 +83,7 @@ import {
 import {
   isLakeFreshForToday,
   readFixtureReportState,
+  readLastBatch,
   runPythonScript,
   watDateString,
   watYesterdayString,
@@ -180,10 +182,10 @@ export async function getDataHealthLine(): Promise<string | null> {
 // legacy JSON sidecar, so deleting the lake degrades back to today's exact
 // existing behavior.
 
-// Shared in-flight guard: acquireDailyJob (09:30 WAT cron + back-online trigger)
-// and runDailyBatch's gap-fill call both invoke acquireDaily() independently,
-// gated by the same isLakeFreshForToday() check — if the 09:30 WAT run is still
-// in progress (or just failed) when the hourly/09:35 WAT triggers fire, they'd
+// Shared in-flight guard: acquireDailyJob (06:00 WAT chain + back-online
+// trigger) and the chain preamble's gap-fill call both invoke acquireDaily()
+// independently, gated by the same isLakeFreshForToday() check — if the chain is
+// still in progress (or just failed) when the hourly triggers fire, they'd
 // otherwise spawn a second acquire_daily.py concurrently, the exact
 // concurrent-write corruption mode (sportybet_today.json / Parquet
 // partitions) this lake was built to avoid. A second caller awaits the
@@ -285,7 +287,7 @@ export async function runEnrichTopUp(knownPct?: number | null): Promise<void> {
   }
 }
 
-// Exported: runDailyBatch's gap-fill scrape (dailyBatch.ts) shares this exact
+// Exported: the chain preamble's gap-fill scrape shares this exact
 // in-flight guard with acquireDailyJob below — see the comment above.
 export function acquireDaily(): Promise<number> {
   if (_acquireDailyInFlight) return _acquireDailyInFlight;
@@ -436,9 +438,8 @@ export const ACQUIRE_CHAIN_TIMEOUT_MS = 130 * 60 * 1000; // 130 min
  *  and-forget, NOT awaited — the moment fixtures are actually acquired
  *  (count > 0), before this function's own promise resolves. A dependency-
  *  injected callback rather than a direct import of unifiedBatch.ts's
- *  runUnifiedBatchOnce: dailyBatch.ts (which unifiedBatch.ts itself imports,
- *  for runDailyBatch) already imports acquireDaily from this file, so this
- *  file importing unifiedBatch.ts directly would create a real module
+ *  runUnifiedBatchOnce: unifiedBatch.ts imports acquireDaily from this file, so
+ *  this file importing it back would create a real module
  *  cycle. The caller (index.ts, which already sits above both modules)
  *  wires the two together instead. Callers that don't need the downstream
  *  cascade (e.g. the --run-acquire-now one-shot CLI flag) simply omit it. */
@@ -587,8 +588,13 @@ let fixtureReportRunId = 0;
  *  2026-10-03 while acquisition ran 59 min) used to block every retry until
  *  process exit. Past the lease the flag is reclaimed with a loud line — the
  *  new run still respects the deliveredDate guard, so this can never
- *  double-send a delivered day. */
-export const FIXTURE_REPORT_LEASE_MS = 30 * 60 * 1000;
+ *  double-send a delivered day.
+ *
+ *  [2026-10-25] The lease has to outlive the engine's own budget, or the report
+ *  that is still legitimately running the engine gets reclaimed and a second
+ *  copy starts (two engines, one sidecar). The engine ceiling is 45 min, so the
+ *  lease is that plus 10 min of slack. */
+export const FIXTURE_REPORT_LEASE_MS = ENGINE_PYTHON_TIMEOUT_CEILING_MS + 10 * 60 * 1000;
 
 /** Pure lease decision, exported for tests: true when a stale in-flight flag
  *  may be reclaimed at `nowMs`. */
@@ -674,6 +680,54 @@ export interface ReconcileDeliveryDeps {
 }
 
 export type ReconcileDeliveryOutcome = "stamped-missing" | "refreshed-counts" | "noop";
+
+/** [2026-10-25 single-author] Heal `lastBatch` from the ledger.
+ *
+ *  `lastBatch` is the stamp every back-online/unified-batch trigger reads
+ *  (`isDailyBatchFreshForToday`) to decide whether the day has been analysed.
+ *  It now has exactly ONE writer: the delivery-success branch of
+ *  `sendDailyFixtureReport`. A delivery that lands OUTSIDE this function
+ *  (regeneration script, bot /report) still proves the day was analysed, so the
+ *  reconciler heals the stamp from the ledger — the same posture it already
+ *  takes for `fixtureReportDelivered`. It is deliberately NOT done on every
+ *  board read: that was the second author, and it made a read look like an
+ *  analysis (frozen 2026-10-23T06:51:42Z across two delivered days).
+ *
+ *  Returns true when it stamped. Fail-open: never throws. `deps` injects the
+ *  side effects so tests never touch the real ledger/heartbeat. */
+export function healLastBatchFromLedger(
+  today: string = watDateString(),
+  deps: {
+    ledgerRecordsForToday?: () => LedgerDocumentDelivery[];
+    lastBatchAt?: () => string | undefined;
+    stamp?: (detail: Record<string, unknown>) => void;
+  } = {}
+): boolean {
+  try {
+    const records = deps.ledgerRecordsForToday
+      ? deps.ledgerRecordsForToday()
+      : readLedger(ledgerPath(ROOT))
+          .records.filter((r) => r.date === today && r.kind === "document")
+          .map((r) => ({ at: r.at, byteLength: r.byteLength, subject: r.subject }));
+    if (records.length === 0) return false;
+    const at = deps.lastBatchAt ? deps.lastBatchAt() : readLastBatch()?.at;
+    // Same WAT day ⇒ the stamp is already honest (DAILY_BATCH_STALE_MS is ~20h,
+    // so a same-day stamp is always fresh for today's triggers).
+    if (at !== undefined && watDateString(new Date(at)) === today) return false;
+    const stamp =
+      deps.stamp ?? ((detail: Record<string, unknown>) => writeHeartbeat("lastBatch", detail));
+    stamp({ trigger: "reconcile", date: today, records: records.length, halted: false });
+    process.stdout.write(
+      `[fixture-report] reconcile: ledger shows a document delivery for ${today} but lastBatch is absent/stale — stamped it (trigger: reconcile)\n`
+    );
+    return true;
+  } catch (err) {
+    process.stderr.write(
+      `[fixture-report] lastBatch reconcile failed open: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+    return false;
+  }
+}
 
 /** Heal a ledger-only delivery: stamp `fixtureReportDelivered` when the repo
  *  ledger holds a document delivery for `today` that the heartbeat does not
@@ -853,6 +907,10 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
     // first — a healed stamp makes the guard skip correctly instead of
     // double-sending. Fail-open (never throws).
     reconcileFixtureDeliveryHeartbeat(today);
+    // [2026-10-25 single-author] The same ledger is the proof that `lastBatch`
+    // should be stamped, so the freshness gate and the delivered guard can never
+    // disagree again (see healLastBatchFromLedger).
+    healLastBatchFromLedger(today);
     const deliveredState = readFixtureReportState();
     if (deliveredState.deliveredDate === today) {
       if (opts.forceRedeliver !== true) {
@@ -920,15 +978,52 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
         const harnessFlagged =
           harnessState.placeholderDate === today &&
           harnessState.placeholderReason === "harness-fail";
+        const alertText =
+          `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
+          `Codes: ${failed}. ` +
+          (firstBoardReason ? `Cause: ${firstBoardReason.slice(0, 900)}. ` : "") +
+          `Inspect .tmp/top39_final_${today}.json → validationHarness.checks`;
+        // [2026-10-25 "a failure card is still a card"] The owner asked for the
+        // HTML every morning; on 2026-10-25 a blocked board delivered a text line
+        // and nothing else. The pipeline now renders a WITHHELD card for exactly
+        // this case, so the alert ships AS A DOCUMENT (the caption carries the
+        // codes and the cause). The text alert remains the fallback for the case
+        // where the document cannot be built or sent. The ledger slot is
+        // `notice`, never `document`: this page is not the day's board, and a
+        // later retry that produces a real board must still be deliverable.
         if (hasCreds && !harnessFlagged) {
-          await sendTelegramText(
-            env.TELEGRAM_BOT_TOKEN as string,
-            env.TELEGRAM_CHAT_ID as string,
-            `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
-              `Codes: ${failed}. ` +
-              (firstBoardReason ? `Cause: ${firstBoardReason.slice(0, 700)}. ` : "") +
-              `Inspect .tmp/top39_final_${today}.json → validationHarness.checks`
-          );
+          let docDelivered = false;
+          if (pipeline.htmlPath) {
+            docDelivered = await sendTelegramDocument(
+              env.TELEGRAM_BOT_TOKEN as string,
+              env.TELEGRAM_CHAT_ID as string,
+              pipeline.htmlPath,
+              truncateCaption(
+                `${alertText}\n\n[attachment: withheld card — the board this gate refused is deliberately absent]`
+              ),
+              { deliveryDate: today, ledgerRoot: ROOT, ledgerKind: "notice" }
+            );
+          }
+          if (docDelivered) {
+            process.stdout.write(
+              `[fixture-report] V-HARNESS: withheld card DELIVERED for ${today} (${failed})\n`
+            );
+            writeHeartbeat("fixtureReportWithheldDelivered", {
+              at: new Date().toISOString(),
+              date: today,
+              document: pipeline.htmlPath,
+              codes: failed,
+            });
+          } else {
+            process.stderr.write(
+              `[fixture-report] V-HARNESS: withheld card not delivered for ${today} — sending the text alert instead\n`
+            );
+            await sendTelegramText(
+              env.TELEGRAM_BOT_TOKEN as string,
+              env.TELEGRAM_CHAT_ID as string,
+              alertText
+            );
+          }
         }
         if (!harnessFlagged) {
           writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "harness-fail" });
@@ -1079,6 +1174,20 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
           if (ok) succeeded++;
         }
         if (succeeded === total) {
+          // [2026-10-25 single-author] The board is on the owner's phone NOW, so
+          // this is the one place that may say "the day has been analysed".
+          // `lastBatch` drives every back-online/unified-batch freshness gate;
+          // it used to be written by a second analyst (deleted) and by a mere
+          // display read (removed), which is why it froze at 2026-10-23T06:51:42Z
+          // while boards kept shipping. A deliverable board is the proof; a
+          // read, a render or an attempted send is not.
+          writeHeartbeat("lastBatch", {
+            trigger: "fixture-report",
+            date: today,
+            fixtures: pipeline.viableCount,
+            records: pipeline.selectedCount,
+            halted: false,
+          });
           writeHeartbeat("fixtureReportDelivered", {
             at: new Date().toISOString(),
             date: today,
@@ -1312,7 +1421,7 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
           adapted = a.bets;
           if (shipped.decidedBy === "python") pythonBankers = formatShippedBankers(shipped.rows);
         } else {
-          const live = await runDisplaySlate({ date: today });
+          const live = await runDisplaySlate({ date: today, root: ROOT });
           gapManifest = live.gapManifest as Array<Record<string, unknown>>;
           adapted = live.selectedTop39.map((c) => ({
             home: c.home,

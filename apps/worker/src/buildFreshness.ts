@@ -517,7 +517,7 @@ if (process.argv[1]?.replace(/\\/g, "/").split("/").pop() === "buildFreshness.js
   process.stderr.write(`[build-freshness] wrote ${stamped.length} build stamp(s)\n`);
 }
 
-/** Stashes the joined warning summary so dailyBatch.ts (run later in the same
+/** Stashes the joined warning summary so the report path (run later in the same
  *  process, well after index.ts's startup check) can surface it on the
  *  Telegram summary without re-running the fs walk. Process-lifetime only —
  *  reset each restart by index.ts's startup call, never persisted to disk. */

@@ -49,6 +49,9 @@ vi.mock("@oracle/notify", () => ({
 const generateAndWriteFixtureWorkbookMock = vi.fn();
 const runTop39PipelineMock = vi.fn();
 vi.mock("@oracle/runtime", () => ({
+  // [2026-10-25] FIXTURE_REPORT_LEASE_MS is derived from the engine ceiling and
+  // dailyAcquisition.ts reads it at module load.
+  ENGINE_PYTHON_TIMEOUT_CEILING_MS: 45 * 60_000,
   fetchSharpFairPrice: vi.fn(),
   findSportyBetEventId: vi.fn(),
   generateAndWriteFixtureWorkbook: (...args: unknown[]) =>
@@ -128,9 +131,18 @@ vi.mock("../src/workerUtils.js", () => ({
   },
   runPythonScript: (...args: unknown[]) => runPythonScriptMock(...args),
   isLakeFreshForToday: () => lakeFreshForToday,
+  // [2026-10-25] healLastBatchFromLedger reads the current freshness stamp.
+  readLastBatch: () => undefined,
   // Pinned so "today" cannot drift between the two sendDailyFixtureReport()
-  // calls each test makes.
-  watDateString: () => "2026-07-15",
+  // calls each test makes. "Now" (a Date within a few minutes of the real clock)
+  // is the pinned day; any other instant keeps its own date, which is what
+  // healLastBatchFromLedger's "is this stamp today?" question needs.
+  watDateString: (d?: Date) => {
+    if (!d) return "2026-07-15";
+    return Math.abs(d.getTime() - Date.now()) < 5 * 60_000
+      ? "2026-07-15"
+      : d.toISOString().slice(0, 10);
+  },
   watYesterdayString: () => "2026-07-14",
 }));
 
@@ -144,6 +156,7 @@ const {
   readSidecarEnrichedPct,
   truncateCaption,
   preservedCaptionHead,
+  healLastBatchFromLedger,
 } = await import("../src/dailyAcquisition.js");
 
 describe("sendDailyFixtureReport — blocked-state Telegram alert suppression", () => {
@@ -718,6 +731,126 @@ describe("sendDailyFixtureReport — preserved board (empty re-run kept the good
     } finally {
       writeSpy.mockRestore();
     }
+  });
+});
+
+describe("[2026-10-25] a blocked board still delivers a document", () => {
+  beforeEach(() => {
+    heartbeat = {};
+    lakeFreshForToday = true;
+    writeHeartbeatCallOrder = [];
+    sendTelegramTextMock.mockClear();
+    sendTelegramDocumentMock.mockReset();
+    runPythonScriptMock.mockClear();
+    generateAndWriteFixtureWorkbookMock.mockReset();
+  });
+
+  it("sends the withheld card in the ledger's `notice` slot, not the day's `document` slot", async () => {
+    runTop39PipelineMock.mockResolvedValue({
+      harnessFailed: true,
+      htmlPath: ".tmp/reports/oracle-top39-bets-2026-07-15.html",
+      harness: {
+        checks: [
+          {
+            code: "V2-STATUS",
+            ok: false,
+            scope: "board",
+            detail: "fixtureReports (0) ≠ scraped fixtures (819)",
+          },
+        ],
+        quarantine: [],
+      },
+    });
+    sendTelegramDocumentMock.mockResolvedValue(true);
+    const outSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      await sendDailyFixtureReport();
+    } finally {
+      outSpy.mockRestore();
+    }
+    expect(sendTelegramDocumentMock).toHaveBeenCalledTimes(1);
+    const [token, chat, path, caption, opts] = sendTelegramDocumentMock.mock.calls[0] as [
+      string,
+      string,
+      string,
+      string,
+      Record<string, unknown>,
+    ];
+    expect(token).toBe("test-token");
+    expect(chat).toBe("test-chat");
+    expect(path).toContain("oracle-top39-bets-2026-07-15.html");
+    expect(caption).toContain("V-HARNESS FAIL");
+    expect(caption).toContain("V2-STATUS");
+    expect(caption).toContain("fixtureReports (0) ≠ scraped fixtures (819)");
+    // A notice must not burn the date's single delivery slot: a later retry that
+    // produces a real board still has to be deliverable.
+    expect(opts).toMatchObject({ ledgerKind: "notice", deliveryDate: "2026-07-15" });
+    // The document IS the alert; the text line is only the fallback.
+    expect(sendTelegramTextMock).not.toHaveBeenCalled();
+    expect(writeHeartbeatCallOrder).toContain("fixtureReportWithheldDelivered");
+    // Still retryable: the placeholder keeps the hourly back-online trigger alive.
+    expect(heartbeat.fixtureReportPlaceholder).toEqual({
+      date: "2026-07-15",
+      reason: "harness-fail",
+    });
+  });
+
+  it("falls back to the text alert when no withheld card exists", async () => {
+    runTop39PipelineMock.mockResolvedValue({
+      harnessFailed: true,
+      htmlPath: null,
+      harness: { checks: [{ code: "V2-STATUS", ok: false, scope: "board" }], quarantine: [] },
+    });
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await sendDailyFixtureReport();
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(sendTelegramDocumentMock).not.toHaveBeenCalled();
+    expect(sendTelegramTextMock).toHaveBeenCalledTimes(1);
+    expect(String(sendTelegramTextMock.mock.calls[0]?.[2])).toContain("V-HARNESS FAIL");
+  });
+});
+
+describe("[2026-10-25] lastBatch has one author (healLastBatchFromLedger)", () => {
+  const delivery = [{ at: "2026-07-15T06:40:00Z", subject: "oracle-top39-bets-2026-07-15.html" }];
+
+  it("stamps nothing when the ledger holds no delivery for the day", () => {
+    const stamps: Array<Record<string, unknown>> = [];
+    expect(
+      healLastBatchFromLedger("2026-07-15", {
+        ledgerRecordsForToday: () => [],
+        lastBatchAt: () => undefined,
+        stamp: (d) => stamps.push(d),
+      })
+    ).toBe(false);
+    expect(stamps).toEqual([]);
+  });
+
+  it("heals a stale stamp (the frozen 2026-10-23 value) from a ledger delivery", () => {
+    const stamps: Array<Record<string, unknown>> = [];
+    expect(
+      healLastBatchFromLedger("2026-07-15", {
+        ledgerRecordsForToday: () => delivery,
+        lastBatchAt: () => "2026-10-23T06:51:42Z",
+        stamp: (d) => stamps.push(d),
+      })
+    ).toBe(true);
+    expect(stamps).toHaveLength(1);
+    expect(stamps[0]).toMatchObject({ trigger: "reconcile", date: "2026-07-15", records: 1 });
+  });
+
+  it("never rewrites a stamp that already covers today", () => {
+    const stamps: Array<Record<string, unknown>> = [];
+    expect(
+      healLastBatchFromLedger("2026-07-15", {
+        ledgerRecordsForToday: () => delivery,
+        lastBatchAt: () => "2026-07-15T06:51:42Z",
+        stamp: (d) => stamps.push(d),
+      })
+    ).toBe(false);
+    expect(stamps).toEqual([]);
   });
 });
 

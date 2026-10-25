@@ -104,16 +104,39 @@ export function runUnifiedBatchOnce(
       }
       process.stdout.write(`[unified-batch] ${verdict.message}\n`);
     }
-    // [issue #2] The 09:35 unified-batch body is now the oracle-bet-candidates
-    // flow (Output A Top 50 + Output B Top 5 Bankers) — replaces the legacy
+    // [issue #2] The unified-batch body is the oracle-bet-candidates flow
+    // (Output A Top 50 + Output B Top 5 Bankers) — replaces the legacy
     // runDailyBatch + runGoalsBatch sequence. Outputs C & D are dropped.
-    await runOracleBetCandidatesBatch();
-    // [2026-09-12 — auto-send fix] Fire the post-batch fixture-report hook
-    // (fire-and-forget: sendDailyFixtureReport has its own in-flight guard, so
-    // a concurrent cron-site trigger is a fast no-op). The report (booking →
-    // render → Telegram) must ship the moment the day's analysis lands, never
-    // gated on the scrape chain that feeds it.
-    if (afterBatch) void afterBatch();
+    //
+    // [2026-10-25 reader-after-writer] The candidates flow is a READER: it loads
+    // the day's board from disk to build the CLV ledger, the settlement shelf and
+    // the gap manifest. It used to run FIRST, before `afterBatch` fired the
+    // report that writes the board, so every morning it read yesterday's (or no)
+    // board: `CLV ledger: 0/0`, `settlement shelf: 0/0`. The report (writer) now
+    // runs first and the reader follows, including when the report throws — a
+    // failed report still leaves a slate to read, and the read is what makes the
+    // failure visible in the KPI files. Still detached from the caller, exactly
+    // as `afterBatch` always was.
+    if (afterBatch) {
+      void Promise.resolve()
+        .then(() => afterBatch())
+        .then(
+          () => runOracleBetCandidatesBatch(),
+          (err: unknown) => {
+            process.stderr.write(
+              `[unified-batch] post-batch report failed: ${err instanceof Error ? err.message : String(err)} — reading the board anyway\n`
+            );
+            return runOracleBetCandidatesBatch();
+          }
+        )
+        .catch((err: unknown) => {
+          process.stderr.write(
+            `[unified-batch] candidates read failed: ${err instanceof Error ? err.message : String(err)}\n`
+          );
+        });
+    } else {
+      await runOracleBetCandidatesBatch();
+    }
   })().finally(() => {
     _unifiedBatchInFlight = null;
   });

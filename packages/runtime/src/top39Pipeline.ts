@@ -613,6 +613,39 @@ export function writeReplaySets(
   }
 }
 
+/** [2026-10-25 "a failure card is still a card"] The page a harness-blocked
+ *  board ships instead of nothing.
+ *
+ *  The board-scope gate withholds the BOARD, not the fact that the day happened:
+ *  the owner still gets an HTML document, and it says exactly which check refused
+ *  the board and why. Picks, ranking, reserves and the raw scrape are emptied —
+ *  a withheld page must never leak the rows the gate declined to certify, and a
+ *  full card's raw dump is ~140MB, which is not why anyone opens a failure card.
+ *  Everything evidential (validationHarness, fixtureReports, engineMeta,
+ *  verdictTable) is kept, so the page is diagnosable on a phone.
+ *
+ *  Pure — exported for tests (packages/runtime/test/withheldBoard.test.ts). */
+export function withheldBoardView(
+  payload: Record<string, unknown>,
+  boardFailures: ReadonlyArray<{ code: string; detail?: string }>
+): Record<string, unknown> {
+  const codes = boardFailures.map((c) => c.code);
+  const cause =
+    "board withheld by the validation harness" +
+    (codes.length > 0 ? ` (${codes.join(", ")})` : "") +
+    (boardFailures[0]?.detail ? `: ${boardFailures[0].detail}` : "");
+  return {
+    ...payload,
+    selectedTop39: [],
+    top39: [],
+    strengthIndex: [],
+    reserves: [],
+    rawFixtures: [],
+    noBet: true,
+    noBetCause: cause,
+  };
+}
+
 export interface Top39PipelineResult {
   date: string;
   jsonPath: string;
@@ -1876,6 +1909,20 @@ export async function runTop39Pipeline(
     (opts.sidecarPath != null ? "replay" : process.env.ORACLE_ANALYST === "off" ? "off" : "on");
   // [D20a] The TS engine no longer decides or backs up a board, so no `tsRun`
   // is passed (runEngineSlate never called it).
+  // [2026-10-25] The budget scales with the card the engine was handed: a fixed
+  // 15 min killed the healthy 819-fixture run at 07:17. Logged so the next
+  // timeout report carries the number it died against.
+  const engineTimeoutMs = resolveEngineTimeoutMs(
+    process.env,
+    engineMode.mode,
+    sidecarFixtureCensus
+  );
+  if (engineMode.mode === "python") {
+    process.stdout.write(
+      `[pipeline] engine budget ${Math.round(engineTimeoutMs / 1000)}s for ${sidecarFixtureCensus} fixture(s)` +
+        `${process.env.ORACLE_ENGINE_TIMEOUT_MS ? " (ORACLE_ENGINE_TIMEOUT_MS override)" : ""}\n`
+    );
+  }
   const engineRun = await runEngineSlate({
     mode: engineMode.mode,
     date,
@@ -1885,7 +1932,7 @@ export async function runTop39Pipeline(
     analyst,
     tmpRoot: TMP,
     ...(opts.pythonBin ? { pythonBin: opts.pythonBin } : {}),
-    timeoutMs: resolveEngineTimeoutMs(process.env, engineMode.mode),
+    timeoutMs: engineTimeoutMs,
     ...(opts.engineSpawnFn ? { spawnFn: opts.engineSpawnFn } : {}),
     // A hermetic replay (outDir set) must not write into the LIVE health window.
     ...(opts.outDir
@@ -3427,8 +3474,39 @@ export async function runTop39Pipeline(
   // odds). Selections live INSIDE the HTML document — Telegram only ever
   // receives the HTML file + a short caption + the booking code, never the
   // truncated selection list.
+  //
+  // [2026-10-25 "a failure card is still a card"] A board-scope harness FAIL
+  // used to skip the renderer entirely and return htmlPath:null. On 2026-10-25
+  // the Python engine hit its 900s ceiling, the slate was an honest NO-BET
+  // failure card, V2-STATUS failed (0 fixtureReports vs 819 scraped) and the
+  // owner received NO document at all — only a text alert. "No artefact" is
+  // indistinguishable from "the worker is dead", and it left the ledger empty,
+  // so nothing downstream could even tell the difference. The renderer now
+  // always runs; when the harness withheld the BOARD it renders a WITHHELD view
+  // (no picks, the failing codes named) and THAT page ships. The gate still
+  // wins: the rows it refused to certify never appear in the page.
+  let renderSrc = jsonPath;
+  if (harnessFailed) {
+    const boardFailures = (harness?.checks ?? []).filter((c) => !c.ok && c.scope !== "row");
+    renderSrc = join(TMP, `top39_withheld_${date}.json`);
+    try {
+      writeFileSync(
+        renderSrc,
+        JSON.stringify(
+          withheldBoardView(payload as Record<string, unknown>, boardFailures),
+          null,
+          2
+        )
+      );
+      process.stdout.write(
+        `[pipeline] WITHHELD card → ${renderSrc} (${boardFailures.length} board-scope failure(s))\n`
+      );
+    } catch (err) {
+      process.stderr.write(`[pipeline] withheld card write failed: ${String(err)}\n`);
+    }
+  }
   const htmlPartPaths: string[] = [];
-  if (!opts.skipRender && !harnessFailed) {
+  if (!opts.skipRender) {
     const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
     if (existsSync(script)) {
       // [2026-09-06 — C10b/D16 parity lock] Refresh the engine's
@@ -3493,7 +3571,9 @@ export async function runTop39Pipeline(
       // (outDir set) renders from its own directory instead of the live one.
       const res = spawn(
         py,
-        [script, date, jsonPath, join(TMP, "reports", `oracle-top39-bets-${date}.html`)],
+        // [2026-10-25] `renderSrc` is `jsonPath` normally, and the withheld view
+        // when the harness refused the board — see the render gate above.
+        [script, date, renderSrc, join(TMP, "reports", `oracle-top39-bets-${date}.html`)],
         {
           cwd: root,
           stdio: ["ignore", "ignore", "pipe"],
@@ -3852,7 +3932,10 @@ export async function runTop39Pipeline(
     date,
     jsonPath,
     archivePath,
-    htmlPath: harnessFailed ? null : htmlPath,
+    // [2026-10-25] Never null: a harness-blocked run renders the WITHHELD card
+    // (see the render gate), and that document is what the worker delivers as a
+    // notice. A missing document was the 2026-10-25 silent-failure mode.
+    htmlPath,
     htmlPartPaths,
     viableCount: preservedSummary?.viableCount ?? slate.viableCount,
     selectedCount: preservedSummary?.selectedCount ?? slate.fixtureCount ?? boardRows.length,

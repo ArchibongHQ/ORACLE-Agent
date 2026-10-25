@@ -316,6 +316,25 @@ describe("ORACLE_ENGINE flag", () => {
     expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "-5" }, "shadow")).toBe(5 * 60_000);
   });
 
+  // [2026-10-25] The fixed 15-minute python budget killed a healthy 819-fixture
+  // run at 07:17 and the day shipped nothing. The budget now grows with the card
+  // the engine was handed, floored at the old 15 min and capped at 45 min.
+  it("engine budget scales with the fixture count (2026-10-25 timeout)", () => {
+    // 819 fixtures — today's card — used to die at exactly 900_000ms.
+    expect(resolveEngineTimeoutMs({}, "python", 819)).toBe(819 * 2_500);
+    expect(resolveEngineTimeoutMs({}, "python", 819)).toBeGreaterThan(15 * 60_000);
+    // The floor still protects a small card, the cap still bounds a huge one.
+    expect(resolveEngineTimeoutMs({}, "python", 10)).toBe(15 * 60_000);
+    expect(resolveEngineTimeoutMs({}, "python", 100_000)).toBe(45 * 60_000);
+    // Unknown/zero counts and non-python modes are unchanged.
+    expect(resolveEngineTimeoutMs({}, "python", 0)).toBe(15 * 60_000);
+    expect(resolveEngineTimeoutMs({}, "shadow", 819)).toBe(5 * 60_000);
+    // The owner override still wins over the scaling.
+    expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "90000" }, "python", 819)).toBe(
+      90_000
+    );
+  });
+
   it("lets an explicit ORACLE_ENGINE win over the legacy flag", () => {
     expect(resolveEngineMode({ ORACLE_ENGINE: "ts", ORACLE_PYTHON_ENGINE: "on" }).mode).toBe("ts");
     expect(resolveEngineMode({ ORACLE_ENGINE: "shadow", ORACLE_PYTHON_ENGINE: "on" }).mode).toBe(

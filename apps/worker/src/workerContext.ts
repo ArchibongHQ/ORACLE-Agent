@@ -1,6 +1,6 @@
 /** [PR-9, worker god-file split] Module-level bootstrap state, computed ONCE at
  *  process start and shared by index.ts plus every extracted pipeline module
- *  (dailyAcquisition.ts, dailyBatch.ts, goalsV3Pipeline.ts, goalsAccumulator.ts,
+ *  (dailyAcquisition.ts, goalsV3Pipeline.ts, goalsAccumulator.ts,
  *  resolveYesterday.ts). Re-invoking loadEnv/buildConfig/buildGoalsV3Config per
  *  module (instead of importing the single instance computed here) would be a
  *  behavior change — this file exists specifically to prevent that.

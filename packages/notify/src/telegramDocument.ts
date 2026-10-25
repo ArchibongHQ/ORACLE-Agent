@@ -25,6 +25,7 @@ import { request as httpsRequest } from "node:https";
 import { connect as netConnect, type Socket } from "node:net";
 import { type TLSSocket, connect as tlsConnect } from "node:tls";
 import {
+  type DeliveryKind,
   type DeliveryRecord,
   hashContent,
   ledgerPath,
@@ -70,6 +71,12 @@ export interface TelegramSendOptions {
   /** [2026-10-21 owner ruling #3] Why this date is being delivered again. Stored
    *  in the ledger, so a later audit can answer "who re-sent this, and why". */
   redeliveryReason?: string | null;
+  /** [2026-10-25] Which ledger slot this send occupies. `document` (default) is
+   *  the canonical daily board: the date is write-once. `notice` is an advisory
+   *  page — the harness-blocked "board withheld" card — and it must NOT consume
+   *  that slot, because the day's real board still has to be deliverable if a
+   *  later retry produces one. Notices are deduped against other notices. */
+  ledgerKind?: DeliveryKind;
 }
 
 /** MIME by file extension — Telegram mislabels the attachment if the part's
@@ -150,11 +157,15 @@ export async function sendTelegramDocument(
   // needs BOTH --force-redeliver and a written reason, and the reason is
   // recorded with the delivery.
   let redelivery: { reason: string; replaces: DeliveryRecord } | null = null;
+  // [2026-10-25] `notice` = an advisory page (harness-withheld board). It is
+  // deduped against other notices for the same date and never occupies the
+  // canonical `document` slot, so the day's real board stays deliverable.
+  const ledgerKind: DeliveryKind = options.ledgerKind ?? "document";
   try {
     contentHash = hashContent(fileBuf);
     const verdict = redeliveryGate(readLedger(ledgerFile).records, {
       date: deliveryDate,
-      kind: "document",
+      kind: ledgerKind,
       contentHash,
       force: options.forceRedelivery,
       reason: options.redeliveryReason,
@@ -228,7 +239,7 @@ export async function sendTelegramDocument(
     try {
       recordDelivery(ledgerFile, {
         date: deliveryDate,
-        kind: "document",
+        kind: ledgerKind,
         contentHash,
         subject: fileName,
         byteLength: fileBuf.length,

@@ -358,17 +358,41 @@ export function writeEngineInputs(tmpRoot: string, inputs: EngineInputsFile): st
  *  on the result), so an unbounded default would stall the morning run. */
 export const ENGINE_TIMEOUT_ENV = "ORACLE_ENGINE_TIMEOUT_MS";
 /** Shadow waits at most 5 min; python mode (Python decides, analyst may run)
- *  keeps the facade's 15 min. */
+ *  keeps the facade's 15 min floor. */
 export const ENGINE_SHADOW_TIMEOUT_MS = 5 * 60_000;
 export const ENGINE_PYTHON_TIMEOUT_MS = 15 * 60_000;
+/** [2026-10-25] A FIXED python ceiling was the whole incident: the 2026-10-25
+ *  card was 819 fixtures, the engine was killed at exactly 900_000ms (15:00.000),
+ *  `python_engine_status` recorded `ok:false`, no slate was written and the day
+ *  shipped nothing. The engine's cost grows with the card, so the budget does
+ *  too: 2.5s per fixture, floored at the old 15 min and capped at 45 min. That
+ *  is deliberately generous — an engine that finishes in 12 minutes never
+ *  notices it, and an engine that needs 25 does not get killed mid-board.
+ *  `ORACLE_ENGINE_TIMEOUT_MS` still wins over all of this. */
+export const ENGINE_MS_PER_FIXTURE = 2_500;
+export const ENGINE_PYTHON_TIMEOUT_CEILING_MS = 45 * 60_000;
 
 /** `ORACLE_ENGINE_TIMEOUT_MS` (positive finite ms) wins; else 5 min for
- *  shadow/ts, 15 min for python. */
-export function resolveEngineTimeoutMs(env: NodeJS.ProcessEnv, mode: EngineMode): number {
+ *  shadow/ts, and for python a floor of 15 min scaled by the card size
+ *  (`fixtureCount`), capped at 45 min. An unknown/zero count keeps the floor. */
+export function resolveEngineTimeoutMs(
+  env: NodeJS.ProcessEnv,
+  mode: EngineMode,
+  fixtureCount?: number
+): number {
   const raw = env[ENGINE_TIMEOUT_ENV];
   if (raw != null && raw.trim() !== "") {
     const n = Number(raw);
     if (Number.isFinite(n) && n > 0) return Math.floor(n);
   }
-  return mode === "python" ? ENGINE_PYTHON_TIMEOUT_MS : ENGINE_SHADOW_TIMEOUT_MS;
+  if (mode !== "python") return ENGINE_SHADOW_TIMEOUT_MS;
+  const fixtures =
+    typeof fixtureCount === "number" && Number.isFinite(fixtureCount)
+      ? Math.floor(fixtureCount)
+      : 0;
+  if (fixtures <= 0) return ENGINE_PYTHON_TIMEOUT_MS;
+  return Math.min(
+    ENGINE_PYTHON_TIMEOUT_CEILING_MS,
+    Math.max(ENGINE_PYTHON_TIMEOUT_MS, fixtures * ENGINE_MS_PER_FIXTURE)
+  );
 }

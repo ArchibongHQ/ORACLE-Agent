@@ -100,6 +100,37 @@ describe("sendTelegramDocument ledger dedupe", () => {
     expect(records.at(-1)?.redeliveredFrom).toBe(first?.contentHash);
   });
 
+  // [2026-10-25] A harness-blocked board ships as a `notice`: the owner gets a
+  // document, and the day's single `document` slot stays free for a later retry
+  // that produces a real board. Without the separate slot the notice would
+  // permanently occupy the date and a healthy re-run could never deliver.
+  it("a notice does not consume the date's document slot", async () => {
+    const notice = {
+      sleep: noSleep,
+      deliveryDate: "2026-09-30",
+      ledgerRoot: dir,
+      ledgerKind: "notice" as const,
+    };
+    expect(await sendTelegramDocument("TOKEN", "CHAT", filePath, "withheld", notice)).toBe(true);
+    // The canonical board for the same date still goes out...
+    expect(
+      await sendTelegramDocument("TOKEN", "CHAT", filePath, "board", {
+        sleep: noSleep,
+        deliveryDate: "2026-09-30",
+        ledgerRoot: dir,
+      })
+    ).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // ...and a second notice is deduped, not re-sent.
+    expect(await sendTelegramDocument("TOKEN", "CHAT", filePath, "withheld again", notice)).toBe(
+      true
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const kinds = readLedger(ledgerPath(dir)).records.map((r) => r.kind);
+    expect(kinds).toContain("notice");
+    expect(kinds).toContain("document");
+  });
+
   it("same bytes on a different date send again", async () => {
     expect(
       await sendTelegramDocument("TOKEN", "CHAT", filePath, "cap", {

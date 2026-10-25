@@ -6,8 +6,8 @@ compute RPS and realised CLV, and write a `ResolutionRecord` to GBrain. This is 
 primary scored-history accumulation step that feeds calibration (§8.3) and SkillOpt (§8.5).
 
 ## When to run
-Scheduled: `14:00 daily` (worker cron, `resolveYesterdayFixtures()`).
-Manual: `node apps/worker/dist/index.js --run-now` (triggers batch then resolution).
+Scheduled: `10:00 WAT daily` (`resolve-yesterday` cron, `resolveYesterdayWithTimeout()` → `resolveYesterdayFixtures()`).
+Manual: `node apps/worker/dist/index.js --run-resolve` (resolution only). `--run-now` is the whole canonical chain — acquire → fixture report → resolution — and no longer runs a separate analyst.
 
 ## Required inputs
 - `API_FOOTBALL_KEY` in `.env` — primary result source, broad league coverage (see below)
