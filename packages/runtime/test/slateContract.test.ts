@@ -330,7 +330,9 @@ describe("ORACLE_ENGINE flag", () => {
     expect(resolveEngineTimeoutMs({}, "python", 0)).toBe(15 * 60_000);
     expect(resolveEngineTimeoutMs({}, "shadow", 819)).toBe(5 * 60_000);
     // The owner override still wins over the scaling.
-    expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "90000" }, "python", 819)).toBe(90_000);
+    expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "90000" }, "python", 819)).toBe(
+      90_000
+    );
   });
 
   it("lets an explicit ORACLE_ENGINE win over the legacy flag", () => {

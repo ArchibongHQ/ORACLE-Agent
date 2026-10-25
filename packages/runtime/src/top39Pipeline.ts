@@ -3492,9 +3492,15 @@ export async function runTop39Pipeline(
     try {
       writeFileSync(
         renderSrc,
-        JSON.stringify(withheldBoardView(payload as Record<string, unknown>, boardFailures), null, 2)
+        JSON.stringify(
+          withheldBoardView(payload as Record<string, unknown>, boardFailures),
+          null,
+          2
+        )
       );
-      process.stdout.write(`[pipeline] WITHHELD card → ${renderSrc} (${boardFailures.length} board-scope failure(s))\n`);
+      process.stdout.write(
+        `[pipeline] WITHHELD card → ${renderSrc} (${boardFailures.length} board-scope failure(s))\n`
+      );
     } catch (err) {
       process.stderr.write(`[pipeline] withheld card write failed: ${String(err)}\n`);
     }
