@@ -5,7 +5,7 @@
   "provenance": {
     "date": "2026-10-23",
     "source": "tools/oracle_engine/fixtures/market_census_sample.json",
-    "sourceSha256": "85fdd33036be663221077c4620172701f1280b3c8c0f056c21068fb1a4c6b7e5",
+    "sourceSha256": "6ecbf052800a84b9a592230a27053bfe577576ac14958e114fff5e295856b1e6",
     "generatorVersion": "1.0.0",
     "counts": {
       "named": 21,

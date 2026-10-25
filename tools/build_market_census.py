@@ -635,8 +635,21 @@ def assemble(*, date: str, sidecar: Path, events: list[dict[str, Any]],
 # --------------------------------------------------------------------------- #
 
 def sha256_of(path: Path) -> str:
-    """Digest of the file a provenance claim is about, over its exact bytes."""
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    """Digest of the file a provenance claim is about, over its content bytes.
+
+    Line endings are the one thing here that is not content. ``.gitattributes``
+    pins ``eol=lf``, but a fixture written by a generator on Windows -- or
+    checked out before that rule existed -- carries CRLF, and then the same
+    document folds to two different digests depending on who folded it. That is
+    exactly how this artefact went stale: the committed ``sourceSha256`` was the
+    CRLF digest, so ``--check-gates`` reported drift on the Linux runner and the
+    four gate tests failed there while passing on a Windows box. Normalising
+    CRLF to LF makes the digest a statement about the document, which is what
+    ``provenance.sourceSha256`` claims to be. ``write_gates`` already writes the
+    artefact LF-only for the same reason; this is the other half of that rule.
+    """
+    raw = Path(path).read_bytes()
+    return hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
 
 
 def display_path(path: Path) -> str:
