@@ -193,46 +193,55 @@ where they disagree with `engineSlate.ts`, the code is right.]
 - `shadow` (default): TS decides the board; `python -m tools.oracle_engine run` runs beside it and the comparison is written to `.tmp/oracle_engine/shadow_diff_{date}.json`. The shipped board is the TS board, unchanged. `ORACLE_ENGINE_TIMEOUT_MS` bounds the wait (default 5 min; 15 min in `python`).
 - `python`: the Python engine decides; any failure ships the TS board stamped `engineFallback:"ts"` + `engineFallbackCause`. TS still owns webGate, harness, kickoff gate, slips, governance, delivery, booking and caption.
 - Retired: `applyPythonBoardAgreement` and the pre-slate reorder merge. `ORACLE_PYTHON_ENGINE=on` now maps to `shadow`.
-- The web `/picks/` page, the fixtures-markets HTML table, the worker caption summary and the unified-batch candidates writer are display-only and always use `ts` (`runDisplaySlate`); only the delivered board honours the flag.
+- The web `/picks/` page, the fixtures-markets HTML table, the worker caption summary and the unified-batch candidates writer are display-only: they read the Python board the daily run wrote (`.tmp/oracle_engine/slate_{date}.json`, verifier verdicts applied) through `runDisplaySlate({ date, root })`. They never run the TS engine (retired as a decision-maker, D20a) and never spawn Python. `root` is **required** since 2026-10-25: defaulting it to `process.cwd()` made the worker (cwd = `apps/worker`) look for `apps/worker/.tmp/oracle_engine/…`, which never exists, so every display surface reported an empty board while the real one sat in `<repo>/.tmp`. That default is what produced `CLV ledger: 0/0`, `settlement shelf: 0/0` and a frozen `lastBatch`.
 
 ## 4. Cron table (WAT, `apps/worker/src/index.ts`)
 
-[**Corrected 2026-10-24 — the 2026-10-22 move to 06:00 is NOT reflected in the
-rows below.** Measured in `apps/worker/src/index.ts`: the daily chain is
-`cron.schedule("0 6 * * *")`, labelled `daily-run@06:00-WAT` (`:1242`), the
-unified-batch fallback `"10 6 * * *"` / `unified-batch@06:10-WAT` (`:1257-1260`),
-the belt-and-braces catalog diff `"35 6 * * *"` (`:1346`, moved `00:35 → 06:35`
-per the comment at `:1338`), and the two heartbeats `"0 9 * * *"` (`:1286`) and
-`"0 11 * * *"` (`:1299`) — **09:00 and 11:00**, not 09:30. The watchdog constants
-are `ACQUIRE_SLOT_MINUTES = 360` (`:358`) and `WATCHDOG_GRACE_MINUTES = 200`
-(`:393`), i.e. a **560-minute = 09:20 WAT** threshold (`:1361`), and 09:20 is
-itself a `*/20` tick (`:1373`), so 09:20 is when the miss is both decidable and
-observable. So the **00:05, 00:10, 00:35, 01:35 and 09:30 rows below cannot be
-reproduced** and are wrong, not merely old; the 10:00 / 10:05 / Sat 04:00 /
-Sun 03:00 / hourly / 10min / 5min rows still match the code. They are left as the
-2026-10-21 record because the fix is a re-derivation of the whole row set, not a
-number swap — flagged here so no reader takes a time from this table unverified.]
-
-[2026-10-21 owner ruling, **amended the same evening**] The daily match resumption runs
-at **00:05 WAT** — one dependency-ordered chain (enrichments → scrape → analysis → HTML),
-the unified-batch fallback follows at **00:10**, and the day is confirmed by **two**
-heartbeats (09:00 and 09:30 WAT) that re-run the full batch only when it did not run.
-[Superseded, kept as history: the first 2026-10-21 ruling said **00:00 WAT** with a single
-09:30 heartbeat and a 00:05 batch fallback; the second ruling moved the chain off the
-midnight boundary because the overnight feed is still settling at 00:00 and the lake writer
-used to race the acquisition across the date rollover (`apps/worker/src/index.ts:320-326`).]
+[**Re-derived from the code 2026-10-25.** This table had been wrong twice: the
+2026-10-22 move to 06:00 never reached it, and the rows still carried the
+retired 00:05 / 00:10 / 00:35 / 01:35 / 09:30 slots. Every row below names the
+`cron.schedule` call it comes from. A row that cannot be reproduced in code does
+not belong in this table.]
 
 | Time | Job |
 |---|---|
-| 00:05 | daily-run (`runDailyChain`: stats-gapfill → live-xG → acquire → catalog diff → fixture report; the unified batch fires on `onScrapeComplete`) — `cron.schedule("5 0 * * *")`, index.ts:1078 |
-| 00:10 | main batch fallback (`runUnifiedBatchOnce` + fixture report) — no-op when the scrape already triggered it (`"10 0 * * *"`, index.ts:1092-1101) |
-| 00:35 | catalog diff (belt-and-braces; the chain already ran it) |
-| 01:35 | daily-coverage watchdog threshold (`ACQUIRE_SLOT_MINUTES` 5 + `WATCHDOG_GRACE_MINUTES` 90, index.ts:326/338): past it, a missing or empty today-partition logs LOUDLY and re-fires acquisition through the lake gate. It polls `*/20` (index.ts:1183-1188), so the first tick that can observe 01:35 is **01:40** — 01:35 is when the miss becomes decidable, not when it is logged |
-| 09:00 | **early heartbeat** (`runDailyHeartbeat`): same idempotent verdict as 09:30, starts the catch-up half an hour earlier (`"0 9 * * *"`, index.ts:1118) |
-| 09:30 | **heartbeat** (`runDailyHeartbeat`): logs gapfill/xg/scrape/analysis/report state; on a miss alerts and re-runs the whole chain — the final word (`"30 9 * * *"`, index.ts:1108) |
-| 10:00 | resolve yesterday; calibration recompute 10:05; punt prompt (single) |
-| hourly / 10min / 5min | heartbeat freshness / bot heartbeat / closing-odds sweep |
-| Sat 04:00 / Sun 03:00 | Kaggle refresh (now downloads the datasets first) / GBM revalidation |
+| 06:00 | **daily-run** (`runDailyChain`: stats-gap-fill → live-xG → acquire → catalog diff → fixture report; the unified batch fires on `onScrapeComplete`) — `"0 6 * * *"`, index.ts:1242 |
+| 06:10 | **batch fallback** (`runUnifiedBatchOnce("cron", sendDailyFixtureReport)`) — a fast no-op when the scrape hook already ran the day; skipped outright while the chain owns the slot (`"10 6 * * *"`, index.ts:1257) |
+| 06:35 | catalog diff (belt and braces; the chain already ran it) — `"35 6 * * *"`, index.ts:1345 |
+| 09:00 | **early heartbeat** (`runDailyHeartbeat`) — the catch-up check, with ~2.5h of measured slack behind the chain (`"0 9 * * *"`, index.ts:1286) |
+| 09:20 | **daily-coverage watchdog** threshold — `ACQUIRE_SLOT_MINUTES 360` + `WATCHDOG_GRACE_MINUTES 200` = 560 min after midnight, polled `*/20`, so 09:20 is the first tick that can both decide and log the miss (`*/20 * * * *`, index.ts:1371) |
+| 10:00 | resolve yesterday (`"0 10 * * *"`, index.ts:1303) + punt prompt (`:1320`) |
+| 10:05 | calibration recompute (`"5 10 * * *"`, index.ts:1311) |
+| 10:20 | learning loop (`LEARNING_LOOP_CRON`, learningLoop.ts:35; scheduled at index.ts:1414) |
+| 11:00 | **final-word heartbeat** (`runDailyHeartbeat`) — the last automatic chance to notice a missing board and produce one (`"0 11 * * *"`, index.ts:1298) |
+| hourly | heartbeat freshness (`"0 * * * *"`, index.ts:1351) |
+| every 10 min | bot heartbeat (`*/10 * * * *"`, index.ts:1400) |
+| every 5 min | closing-odds sweep (`*/5 * * * *`, index.ts:1406) |
+| Sat 04:00 | Kaggle refresh (`"0 4 * * 6"`, index.ts:1327) |
+| Sun 03:00 | GBM revalidation (`"0 3 * * 0"`, index.ts:1424) |
+
+### 4b. One writer, one reader (2026-10-25)
+
+- **The board has one writer**: `runTop39Pipeline`, called from
+  `sendDailyFixtureReport`. `dailyBatch.ts` (a second analyst on no cron, only
+  reachable from `--run-now`) is deleted; `--run-now` now runs the canonical
+  `acquireDailyJob → sendDailyFixtureReport → resolveYesterdayWithTimeout`.
+- **Readers run after the writer.** `runUnifiedBatchOnce` fires the report
+  first and the candidates flow (CLV ledger, settlement shelf, gap manifest)
+  after it, including when the report throws. The candidates flow used to run
+  first, against a board that had not been rendered yet.
+- **`lastBatch` has one author**: the report's delivery-success branch. It is
+  healed from the delivery ledger by `healLastBatchFromLedger` when a delivery
+  lands outside the worker. A read or a render never stamps it.
+- **A blocked board is still a card.** When the validation harness refuses the
+  board, `runTop39Pipeline` renders a WITHHELD page (no picks, failing codes
+  named) and returns its path; the worker delivers it in the ledger's `notice`
+  slot, which never consumes the day's single `document` slot. On 2026-10-25 a
+  blocked board produced no document at all.
+- **The engine budget scales with the card**: `resolveEngineTimeoutMs(...,
+  fixtureCount)` → `2.5s/fixture`, floor 15 min, ceiling 45 min,
+  `ORACLE_ENGINE_TIMEOUT_MS` still wins. The fixed 15 min killed the healthy
+  819-fixture run of 2026-10-25 at 07:17 WAT.
 
 ## 5. Known-broken list
 
