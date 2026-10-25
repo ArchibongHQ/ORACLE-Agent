@@ -714,7 +714,8 @@ export function healLastBatchFromLedger(
     // Same WAT day ⇒ the stamp is already honest (DAILY_BATCH_STALE_MS is ~20h,
     // so a same-day stamp is always fresh for today's triggers).
     if (at !== undefined && watDateString(new Date(at)) === today) return false;
-    const stamp = deps.stamp ?? ((detail: Record<string, unknown>) => writeHeartbeat("lastBatch", detail));
+    const stamp =
+      deps.stamp ?? ((detail: Record<string, unknown>) => writeHeartbeat("lastBatch", detail));
     stamp({ trigger: "reconcile", date: today, records: records.length, halted: false });
     process.stdout.write(
       `[fixture-report] reconcile: ledger shows a document delivery for ${today} but lastBatch is absent/stale — stamped it (trigger: reconcile)\n`

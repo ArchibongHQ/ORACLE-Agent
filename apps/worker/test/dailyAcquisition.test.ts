@@ -789,7 +789,10 @@ describe("[2026-10-25] a blocked board still delivers a document", () => {
     expect(sendTelegramTextMock).not.toHaveBeenCalled();
     expect(writeHeartbeatCallOrder).toContain("fixtureReportWithheldDelivered");
     // Still retryable: the placeholder keeps the hourly back-online trigger alive.
-    expect(heartbeat.fixtureReportPlaceholder).toEqual({ date: "2026-07-15", reason: "harness-fail" });
+    expect(heartbeat.fixtureReportPlaceholder).toEqual({
+      date: "2026-07-15",
+      reason: "harness-fail",
+    });
   });
 
   it("falls back to the text alert when no withheld card exists", async () => {
