@@ -441,13 +441,22 @@ def test_a_sidecar_that_carries_intel_adds_nothing_to_the_record(monkeypatch):
 
 
 def test_board_matches_recorded_phase0_snapshot(pinned):
-    """Today's board equals the snapshot ``record()`` wrote — the permanent pin.
+    """Today's board equals the snapshot ``record()`` wrote — a cross-check, not a lock.
 
-    Skips when the artifact was taken on different data or a different clock (its
-    ``sidecarSha256``/``nowUtc`` disagree), because then it is evidence about another
-    day, not about this run. When it does not skip, a red test means the board moved:
-    either a real regression, or a deliberate change that must be re-pinned with
-    ``python -m tools.oracle_engine.test_intel_absent_is_noop --record``.
+    Honest about what this enforces: it skips whenever the artifact was taken on
+    different bytes or a different clock (``sidecarSha256``/``nowUtc`` disagree), and
+    ``.tmp/fixtures/sportybet_today.json`` is REFRESHED BY THE DAILY SCRAPE, so in
+    practice this comparison runs only on the day it was recorded (measured
+    2026-10-26: recorded sha ``4d8e0e8d…``, live sha ``353d526a…``, same path and
+    clock → SKIP). It is still worth keeping — it is the one check that compares two
+    *different* runs of the record path against a stored board — but the guards that
+    hold on every clone and every day are
+    ``test_intel_absent_slate_is_identical_across_two_runs`` (determinism) and
+    ``test_a_sidecar_that_carries_intel_adds_nothing_to_the_record`` (no block rides
+    the record). Making THIS one permanent needs the 3-fixture slice frozen into
+    ``tools/oracle_engine/fixtures/`` (the slice is computable from the sidecar with no
+    clock: see ``_slice_ids``) — named as a follow-up in
+    docs/evidence/fixture_intel/PHASE_STATUS.md rather than claimed here.
     """
     if not EVIDENCE_PATH.is_file():
         pytest.skip(f"no recorded snapshot at {EVIDENCE_PATH.relative_to(ROOT)} yet: "

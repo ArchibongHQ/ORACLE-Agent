@@ -6,7 +6,7 @@ Frozen interfaces: `docs/plans/FIXTURE_INTEL_INTERFACE_FREEZE.md`.
 
 | Phase | State | Evidence |
 |---|---|---|
-| 0 — pin today's behaviour | **done** | `phase0.json` (board hash `1d586a9e…`, 2 rows, `fullSlateIdentical: true`), `test_intel_absent_is_noop.py` (4 tests) |
+| 0 — pin today's behaviour | **done** | `phase0.json` (board hash `1d586a9e…`, 2 rows, `fullSlateIdentical: true`), `test_intel_absent_is_noop.py` (5 tests); the board-vs-snapshot check skips once the daily scrape replaces the sidecar — see known gaps |
 | 1 — the intake exists and does nothing | **done (agent + matrix + merge)** | `tools/fixture_intel/*` (23 tests); full-slate run: 819 blocks, `{partial: 809, unavailable: 10}`, exit 0 |
 | 2 — visible to reviewer + report | **done** | `candidates._attach_intel`, `report.intel_section`, `analyst.build_stats_packet` intel keys (61 tests incl. `test_analyst`) |
 | 3 — `support` as a tie-break only | **done (flag off)** | `k_f` appends support LAST; `test_intel_rank_tiebreak.py` pins that it cannot outrank an earlier key |
@@ -97,6 +97,17 @@ false in production):
 - `intel.min_prediction_sources` is pinned in the contract but reads as dead code: the agent's
   `partial` decision counts rows and sources, not *prediction-class* sources. §6.2 asks for the
   latter. Cheap to wire, not wired.
+- **Phase 0's board-vs-snapshot check is a cross-day check, not a lock.** It skips unless the
+  recorded `sidecarSha256`/`nowUtc` still describe the live inputs doc, and
+  `.tmp/fixtures/sportybet_today.json` is overwritten by the daily scrape — measured
+  2026-10-26: recorded `4d8e0e8d…`, live `353d526a…` at the same path and clock, so the test
+  **skips** and enforces nothing that day. What holds on every clone and every day is the
+  determinism pin (`test_intel_absent_slate_is_identical_across_two_runs`, 2 real runs) and the
+  record-path pin (`test_a_sidecar_that_carries_intel_adds_nothing_to_the_record`). Making the
+  snapshot permanent needs the 3-fixture slice — computable from the sidecar with no clock
+  (`_slice_ids`) and small enough to commit next to `intel_golden_4.json` — frozen into
+  `tools/oracle_engine/fixtures/`, then re-recorded. Not done here; it belongs with the flip,
+  when the board must hold still across days.
 - §5.4's "quotes are capped (≤280 chars)" has no enforcement anywhere in the intake.
 - `intel.retention_days = 30` is pinned and unpruned — nothing deletes an old block.
 - Appendix A items 1, 2, 3 and 6 of the plan were documented, not executed.
