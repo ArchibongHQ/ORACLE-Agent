@@ -172,5 +172,39 @@ to catch.
   when the board must hold still across days.
 - §5.4's "quotes are capped (≤280 chars)" has no enforcement anywhere in the intake.
 - `intel.retention_days = 30` is pinned and unpruned — nothing deletes an old block.
-- Appendix A items 1, 2, 3 and 6 of the plan were documented, not executed.
+- Appendix A items 1, 2, 3 and 6 of the plan were documented, not executed — **since executed
+  2026-10-26; the record is at the end of the plan's Appendix A.**
+
+## Closeout, 2026-10-26 (the three "done" claims that were not, and the plan's own drift)
+
+**1. Owner decisions D-1…D-7 are taken** — `OWNER_DECISIONS_2026_10_26.md`, with the reasoning and,
+for each, what it does *not* authorise. Nothing in that document flips a flag.
+
+**2. The plan's text now matches the code** where it did not (each amendment is marked in place):
+lock per sidecar instead of one global lock; audit trail is one row per **run** under `.tmp/` instead
+of one per fixture under `docs/evidence/`; the coverage-line example no longer mixes a slate histogram
+with one fixture's panel fraction; `no_api_key` (the code's spelling) instead of `no_key`; `thin`
+surfaced where it actually lives; D-5's JSONL deviation recorded.
+
+**3. The intake now reports honestly.** The coverage line prints every status even at zero, the
+prediction denominator, the panel numerator/denominator and the `thin` count; the audit row carries
+`wallMs`, the thin ids, the source counts and the archive result; `retention_days` prunes the archive
+**and** the audit directories; `min_prediction_sources` is wired (and documented as non-binding while
+every panel claim is prediction-class); quotes over 280 characters are cut at a word boundary and
+marked `quoteTruncated`.
+
+**4. D-5 and D-6 are implemented, not just decided.** `tools/fixture_intel/history.py` writes one
+JSONL per slate (numbers only — no quotes), prunes by retention, and exposes `scored_picks()`, which
+is Phase 7's "≥150 scored picks" entry condition expressed as a query rather than a memory. The report
+card and the analyst packet both carry `supportCalibration: "uncalibrated"`.
+
+**5. The manifest lock can no longer be satisfied by the wrong file.** `oracle_indep_run.py` and
+`run.py` both derived the label `run`, so two `- run:` lines existed and a digest for one satisfied the
+check for the other. There is now an explicit `SHORT` override plus two tests (unique mapping, no
+duplicate label in the document).
+
+**6. The four files that sat unstaged for a day were not leftovers at all** — they are PR #215
+(`fix/post-mortem-reads-start-snapshot`), which was open, green and merged on 2026-10-26. That PR is
+also what makes a starved CI runner report `VERDICT_RESOURCES` instead of "treat this as a code
+failure", which is exactly the failure this session hit twice.
 
