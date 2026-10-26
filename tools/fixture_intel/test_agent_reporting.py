@@ -225,6 +225,34 @@ def test_a_dry_run_writes_no_archive(tmp_path):
     assert _rows(tmp_path) == [], "a dry run must write nothing at all"
 
 
+def test_the_cli_can_point_the_audit_trail_somewhere_else(tmp_path):
+    """§5.4's override must be reachable from the CLI, not just from `run_date(...)`.
+
+    `--audit-dir` did not exist until 2026-10-26: `run_date(audit_dir=…)` was there and no
+    cron job could reach it, so the default was the only behaviour in production.
+    """
+    from tools.fixture_intel import __main__ as CLI
+
+    p = _sidecar(tmp_path, [RICH])
+    code = CLI.main(["--date", "2026-10-25", "--sidecar", str(p), "--no-llm", "--dry-run",
+                     "--audit-dir", str(tmp_path)])
+    assert code == 0
+    assert (tmp_path / "audit.jsonl").is_file()
+
+
+def test_the_cli_can_point_the_archive_somewhere_else(tmp_path, monkeypatch):
+    """D-5's target is a lake path in production; a fixed module constant cannot reach it."""
+    from tools.fixture_intel import __main__ as CLI
+
+    p = _sidecar(tmp_path, [RICH])
+    lake = tmp_path / "lake"
+    code = CLI.main(["--date", "2026-10-25", "--sidecar", str(p), "--no-llm",
+                     "--history-dir", str(lake), "--audit-dir", str(tmp_path)])
+    assert code == 0
+    assert (lake / "2026-10-25.jsonl").is_file()
+    monkeypatch.setattr(H, "DEFAULT_ROOT", H.DEFAULT_ROOT)      # restored by monkeypatch
+
+
 def test_the_archive_row_keeps_the_support_map_and_never_invents_a_zero(tmp_path):
     """The row a later calibration reads: support per market id, `None` where unknown.
 
