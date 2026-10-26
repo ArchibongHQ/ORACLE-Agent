@@ -66,6 +66,23 @@ def digest_of(name: str) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+#: Explicit labels where the derived one collides.
+#:
+#: `oracle_indep_run.py` and `run.py` both derive to ``run``, so the manifest carried two
+#: ``- run:`` lines and the pair-set below could not tell them apart: a digest recorded for
+#: one file satisfied the assertion for the other. On 2026-10-26 that cost a manual fix — a
+#: script updating "the first ``- run:`` line" wrote the wrong digest and this test failed
+#: with a message naming neither file. The override goes on `oracle_indep_run.py` rather
+#: than on `run.py`, because `run` is the name the rest of the repo uses for the engine
+#: entry point.
+SHORT = {"oracle_indep_run.py": "oracle_indep_run"}
+
+
+def short_name(name: str) -> str:
+    """The manifest label for ``name``: explicit where it collides, derived otherwise."""
+    return SHORT.get(name, name.replace("oracle_indep_", "").replace(".py", ""))
+
+
 def digest_lines() -> set[tuple[str, str]]:
     """The canonical ``- <short>: <digest>`` pairs, parsed.
 
@@ -74,10 +91,9 @@ def digest_lines() -> set[tuple[str, str]]:
     could show a stale digest on its canonical line while a fresh copy of the same hash sat
     in a sentence.
 
-    Membership is pair-wise because two files legitimately share the short name ``run``
-    (``oracle_indep_run.py`` and ``run.py``), so a name -> digests dict cannot say which
-    line belongs to which file. A pair that exists on its own canonical line is still a
-    real anchor; a hash that only appears in prose is not.
+    Membership stays pair-wise even though the labels are now unique (`SHORT`): a store that
+    maps name -> digest would let a repeated label silently overwrite, which is exactly the
+    failure `test_short_names_are_unique` now prevents.
     """
     pairs: set[tuple[str, str]] = set()
     for line in MANIFEST.splitlines():
@@ -90,7 +106,7 @@ def digest_lines() -> set[tuple[str, str]]:
 def test_manifest_matches_files():
     recorded = digest_lines()
     for name in NAMES:
-        short = name.replace("oracle_indep_", "").replace(".py", "")
+        short = short_name(name)
         digest = digest_of(name)
         assert (short, digest) in recorded, (
             f"{name} changed without SOURCE_MANIFEST.md update "
@@ -99,8 +115,26 @@ def test_manifest_matches_files():
 
 def test_manifest_names_all_files():
     for name in NAMES:
-        short = name.replace("oracle_indep_", "").replace(".py", "")
-        assert f"- {short}:" in MANIFEST
+        assert f"- {short_name(name)}:" in MANIFEST
+
+
+def test_short_names_are_unique():
+    """One file, one label — the collision that made a digest ambiguous."""
+    stray = sorted(set(SHORT) - set(NAMES))
+    assert not stray, f"SHORT names files that are not in NAMES: {stray}"
+    labels = [short_name(name) for name in NAMES]
+    dupes = sorted({lab for lab in labels if labels.count(lab) > 1})
+    assert not dupes, (
+        f"{dupes} is the short name of more than one file in NAMES; add an explicit "
+        "SHORT override so each file gets its own manifest line")
+
+
+def test_manifest_has_no_duplicate_labels():
+    """The document itself must not repeat a label, whatever the mapping says."""
+    labels = [m.group(1) for line in MANIFEST.splitlines()
+              if (m := re.match(r"^- ([A-Za-z][A-Za-z0-9_]*):\s+[0-9a-f]{16}\s*$", line))]
+    dupes = sorted({lab for lab in labels if labels.count(lab) > 1})
+    assert not dupes, f"SOURCE_MANIFEST.md lists {dupes} more than once"
 
 
 def test_golden_sidecar_is_committed():

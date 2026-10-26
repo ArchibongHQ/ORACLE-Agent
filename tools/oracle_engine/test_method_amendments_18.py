@@ -46,30 +46,45 @@ def _events():
 
 
 @pytest.fixture(scope="module")
-def run():
-    return D.run_method(_events(), NOW, profile="normative", method_state=None, date=DATE)
+def events():
+    """The frozen slate, parsed once for the whole module.
+
+    WHY A FIXTURE NOW: this file runs the frozen 10-09 slate four times (normative at NOW,
+    normative with the D3 switch off, normative at EARLY, and the reference profile) and
+    used to re-read + re-parse the 30 MB gzip for every one of them plus four more times
+    inside individual tests. The parse is pure — nothing mutates the returned list — so
+    module scope is safe and the file drops the redundant reads. The four `run_method`
+    calls are inherent: each one is a different configuration, and the point of the file is
+    that they agree.
+    """
+    return _events()
 
 
 @pytest.fixture(scope="module")
-def run_noev():
+def run(events):
+    return D.run_method(events, NOW, profile="normative", method_state=None, date=DATE)
+
+
+@pytest.fixture(scope="module")
+def run_noev(events):
     """§23.10 (2026-10-15.2, D3): with the EV-on-c pick gate the frozen 10-09 slate ships
     no leg (every eligible leg has EV_gate < 0 under the interim shrink), so the slip /
     audit mechanics below run with the D3 switch off."""
     D._BENTER["ev_gate_picks"] = False
     try:
-        return D.run_method(_events(), NOW, profile="normative", method_state=None, date=DATE)
+        return D.run_method(events, NOW, profile="normative", method_state=None, date=DATE)
     finally:
         D._BENTER["ev_gate_picks"] = True
 
 
 @pytest.fixture(scope="module")
-def early_run():
-    return D.run_method(_events(), EARLY, profile="normative", method_state=None, date=DATE)
+def early_run(events):
+    return D.run_method(events, EARLY, profile="normative", method_state=None, date=DATE)
 
 
 @pytest.fixture(scope="module")
-def ref_run():
-    return D.run_method(_events(), NOW, profile="reference")
+def ref_run(events):
+    return D.run_method(events, NOW, profile="reference")
 
 
 def _cand(res, leg):
@@ -168,16 +183,16 @@ def test_slips_are_complete_and_ranked(run, early_run):
         assert max(used.values() or [0]) <= SL7["max_slips_per_fixture"]
 
 
-def test_audit_seven_slips(run_noev):
+def test_audit_seven_slips(run_noev, events):
     run = run_noev                                             # §23.10 (D3): see the fixture
     res = copy.deepcopy(run)
-    aud = DA.audit_method(res, _events(), "normative")
+    aud = DA.audit_method(res, events, "normative")
     assert not [t for t in aud["slipTrims"] if t["check"] == "LEG"]
     assert res["slips"] == run["slips"]
     kind = next(k for k, v in res["slips"].items() if len(v) > 3)
     res["slips"][kind][1] = dict(res["slips"][kind][1], odds=res["slips"][kind][1]["odds"] + 0.1)
     res["slips"][kind].append(dict(res["slips"][kind][0]))                    # duplicate fixture
-    aud = DA.audit_method(res, _events(), "normative")
+    aud = DA.audit_method(res, events, "normative")
     checks = {(t["slip"], t["check"]) for t in aud["slipTrims"]}
     assert (kind, "LEG") in checks and (kind, "CAP") in checks
     assert res["board"] == res["slips"]["TOP39"]                              # E5: board == TOP39 after trimming
@@ -263,7 +278,7 @@ def test_kappa_stamped(run):
 
 
 # ── §19.7 pick edge and p floor on p_vote ────────────────────────────────────
-def test_pick_gates_on_p_vote(run_noev):
+def test_pick_gates_on_p_vote(run_noev, events):
     run = run_noev                                             # §23.10 (D3): see the fixture
     assert D._profile_cfg("normative")["pick_edge_on_vote"] and not D._profile_cfg("reference")["pick_edge_on_vote"]
     c = _km(gate_on="p_vote", edge=0.05, edge_vote=0.05, p_vote=0.55, p=0.48, edge_val=0.004)
@@ -276,11 +291,11 @@ def test_pick_gates_on_p_vote(run_noev):
         assert pk["edge"] == pk["edge_vote"] >= G["edge_min"] and pk["p_vote"] >= G["p_min"]
         assert pk["edge_val"] == pytest.approx(pk["p"] - pk["fair"], abs=1e-15)
     res = copy.deepcopy(run)
-    aud = DA.audit_method(res, _events(), "normative")
+    aud = DA.audit_method(res, events, "normative")
     assert aud["checked"] == len(picks) and aud["failed"] == []
     rec = next(r for r in res["records"] if r["pick"])
     from . import market_scorer as MS
-    ev = next(e for e in _events() if str(e["eventId"]) == rec["eventId"])
+    ev = next(e for e in events if str(e["eventId"]) == rec["eventId"])
     rows = {r["id"]: r for r in MS.universe(ev, reference=False, slip_rows=True)}
     pk = rec["pick"]
     assert DA.check_pick(pk, ev, rows, "shin", res["benter"], restricted=False) == []

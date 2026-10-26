@@ -1122,6 +1122,12 @@ def intel_section(fx: dict) -> Optional[dict]:
         "coverageN": raw.get("coverageN"),
         "sources": sources,
         "support": support,
+        # [D-6] `support%` is shown to the owner only with its calibration status beside it.
+        # The label is a string and not a number on purpose: the value is uncalibrated until
+        # Phase 7 scores ≥150 picks, and a reader who sees "81.4" alone will treat it as a
+        # probability. It also contains no digit, so `test_the_card_never_recomputes_a_number
+        # _it_was_not_given` keeps meaning what it says.
+        "supportCalibration": "uncalibrated",
         "blocked": list(raw.get("blocked") or []),
         "coverageLine": raw.get("coverageLine") or "",
         "stale": bool(raw.get("stale")),

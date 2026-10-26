@@ -201,6 +201,10 @@ def build_stats_packet(fx: dict) -> dict:
             "coverageN": intel.get("coverageN"),
             "stale": bool(intel.get("stale")),
             "sources": len(intel.get("sources") or []),
+            # [D-6] The reviewer gets the same warning the owner does: a `support` cited
+            # from this packet is uncalibrated until Phase 7 scores ≥150 picks, and a
+            # verdict that quotes it as a probability would be overstating the evidence.
+            "supportCalibration": "uncalibrated",
             "support": {mid: (e or {}).get("support") for mid, e in alignment.items()
                         if isinstance(e, dict)},
             "contradicted": [mid for mid, e in sorted(alignment.items())

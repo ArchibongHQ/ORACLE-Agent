@@ -418,32 +418,49 @@ wall-clock and money on that.
 
 ### 5.4 Idempotency, single writer, observability
 
-- **Lock.** One lock file per date (`tools/fixture_intel/.lock`), the same in-flight discipline as
-  `acquireChain` (`docs/PIPELINE_MAP.md:223-245`). A second invocation exits `0` with
-  `already-running` rather than racing the sidecar.
+- **Lock.** One lock per sidecar (`<sidecar>.intel.lock`), the same in-flight discipline as
+  `acquireChain` (`docs/PIPELINE_MAP.md:223-245`). A second invocation on the same sidecar exits `0`
+  with `already-running` rather than racing it. *(Amended 2026-10-26: this bullet used to name a single
+  `tools/fixture_intel/.lock`. A global lock would serialise runs against DIFFERENT sidecars — a
+  debugging run on a frozen capture would block tonight's scrape — and the thing being protected is
+  one sidecar, not the package. See `OWNER_DECISIONS_2026_10_26.md`.)*
 - **Merge is fill-only and idempotent** (`remerge_sidecar_gaps.py:10-15`), including the mtime+size
   re-check, so a scrape that lands mid-run wins.
-- **Audit trail.** `.tmp/fixture_intel/{date}/audit.jsonl` — one line per fixture: sources attempted,
-  sources returned, blocked reasons, matrix rows, gap-fill result, wall ms.
+- **Audit trail.** `.tmp/fixture_intel/{date}/audit.jsonl` — one row per **run**: wall ms, call count,
+  merge counters, the thin-fixture ids, the source/ru denominators and the archive result. *(Amended
+  2026-10-26: this said "one line per fixture". A run-level row is what an operator reads — it answers
+  "was the panel slower tonight" and "which fixtures were thin" in one line — and the per-fixture
+  evidence lives in the blocks themselves and in the D-5 archive. The old default was
+  `docs/evidence/fixture_intel/audit_<date>.jsonl`, i.e. a cron run wrote into a TRACKED directory;
+  it is `.tmp` now.)*
 - **Coverage line on every run**, in the same spirit as the engine's `coverage_line`
   (`docs/PIPELINE_MAP.md:32-50`) — a silently absent intel block is exactly what that line exists to
   prevent:
 
 ```
-intel: complete 41 · partial 17 · unavailable 2 · sources 11/11 (ru 7) · blocked 1 · 6.2 min
+intel: complete 41 · partial 17 · unavailable 2 · sources 480/1500 (ru 310) · blocked 1 · thin 2 · calls 60
 ```
 
-- **Quotes are capped** (≤280 chars) and stored verbatim; the agent never re-summarises a quote,
-  because a paraphrase is indistinguishable from an invention afterwards.
+*(Amended 2026-10-26: the old example read `sources 11/11 (ru 7)`, which is ONE fixture's panel
+beside a 60-fixture status histogram — two different denominators in one line. The panel figures are
+now the slate's: `returned / attempted`, where attempted is the registry times the fixtures actually
+sent to the panel. Every status prints even at zero, and `calls` replaces the trailing `6.2 min`
+because calls are what D-4 caps and what an invoice can be checked against.)*
+
+- **Quotes are capped** (≤280 chars) and otherwise stored verbatim; the agent never re-summarises a
+  quote, because a paraphrase is indistinguishable from an invention afterwards. *(Amended
+  2026-10-26: "capped" and "verbatim" cannot both hold for an over-long quote. The text is CUT at a
+  word boundary — never rewritten — and the claim carries `quoteTruncated: true`, so a reviewer can
+  see that what is on the card is not the whole sentence.)*
 
 ### 5.5 Failure modes, each with a stated behaviour
 
 | Failure | Behaviour |
 |---|---|
-| Perplexity key missing / quota exhausted | `status: partial`, `blocked: [{source: "panel", reason: "no_key"}]`; matrix still ships |
+| Perplexity key missing / quota exhausted | `status: partial`, `blocked: [{source: "panel", reason: "no_api_key"}]`; matrix still ships (the code's spelling; this row said `no_key` until 2026-10-26) |
 | One site returns 403 (measured: `forebet.com/ru` returned **HTTP 403** on 2026-10-25) | that source is `blocked`; the panel still reports the other 10; §6.4 covers the browser tier |
 | Two sources publish identical text | the second is demoted inside its `independenceGroup`; `b(m)` counts it once |
-| Matrix has <15 rows | `status: partial`; no veto anywhere; the fixture is reported `intel thin` |
+| Matrix has <15 rows | `status: partial`; no veto anywhere; the fixture is counted as `thin` in the run's coverage line and named by id in the audit row (`thin` is a run-level fact, not a field on the frozen block — amended 2026-10-26) |
 | Sidecar replaced mid-run | nothing written, zero-byte change (existing remerge guard) |
 | Agent crashes | sidecar untouched; the engine sees no `intel` block and behaves exactly as today (§7 Phase 0 pin) |
 
@@ -742,6 +759,13 @@ satisfied there too.
 | **D-6** | **Is `support%` on the owner-facing board before it is calibrated?** | (a) yes, labelled `uncalibrated`; (b) internal/report only | **(a) with the label** — the attachment's whole value is a readable support table, and the label is what keeps it honest | (b) hides the feature's main benefit for months; showing it unlabelled would be the actual error |
 | **D-7** | **Sequencing against the companion plan** | (a) A4 (`p_min`) first, then this; (b) this first; (c) parallel | **(a)** — A4 is a ~2-hour change with a measured root cause; this plan is multi-week, and Phase 3 must not share a slate with A3 | Doing two rank changes together produces a board whose change cannot be attributed to either |
 
+**Status of these seven, 2026-10-26:** all decided — see
+`docs/evidence/fixture_intel/OWNER_DECISIONS_2026_10_26.md`. D-5 was taken as **(a) persist**, with
+one stated deviation: the archive is JSONL (`tools/fixture_intel/history.py`), not Parquet, because
+this package is stdlib-only by repo rule. A lake job reads it with
+`pandas.read_json(path, lines=True)`; the schema is flat, sorted and stable, so nothing downstream
+depends on the container.
+
 ---
 
 ## 12. Approval block
@@ -797,6 +821,25 @@ python -m pytest tools/oracle_engine/ -q
 The code claims in §2 were verified by reading the quoted line ranges in this session. Item 4 is the one
 that matters most: if it ever returns a hit under `tools/oracle_engine/`, §2.1's gap has closed by some
 other route and Phase 1 must be re-scoped rather than built.
+
+### Execution record, 2026-10-26
+
+All six commands were run on the finished branch (`feature/fixture-intel-intake`). Results, so this
+appendix stops being a promise:
+
+| # | Claim | Observed |
+|---|---|---|
+| 1 | gate values in §2.4 | `p_min 0.5`, `veto_abs_gap 0.15`, `strong_min_flags 3`, `supported_min_green 2`, `edge_min 0.03`, `ev_min 0.0` — unchanged |
+| 2 | analyst verdict set (§2.5) | `analyst.py:578` "KEEP, DOWNGRADE, VETO or SWITCH"; `analyst.py:658` "is not a priced alternative" — both present |
+| 3 | ranking key (§2.4) | `directive_select.py:1728 def k_f(rec, c, cfg)` — one key, appends support LAST under Phase 3 |
+| 4 | no `platformPredictions` under `tools/oracle_engine/` | **holds**: the only hits are `tools/scrape_platform_predictions.py:3` and three TS files under `packages/**`. (Note: the PowerShell one-liner above recurses into `packages/*/node_modules` and dies on a dangling symlink; scope `-Path tools,packages/engine/src,packages/runtime/src`.) |
+| 5 | `forebet.com/ru` → 403 | re-measured 2026-10-26 in `PHASE_STATUS.md`; also recorded in the source registry as `blocked_reason: "http_403"` |
+| 6 | the suite stays green | `python -m pytest tools/oracle_engine/ test_report test_manifest test_method_params*` → 496 passed; `tools/fixture_intel` + 10 intel suites → 281 passed, 1 skipped |
+
+Two counts in §10 were re-checked while doing this, because they had been carried as suspected errors:
+**25 grounding rows** (12 A + 4 B + 6 C + 3 D) and **5 read in full** plus `[A8]` refused with a 403
+(= 6 `[F]` marks). §10.4's sentence is correct as written; the suspected inconsistency was a
+mis-reading and the follow-up item is withdrawn.
 
 ## Appendix B — the `intel` parameter block (proposed defaults)
 
