@@ -15,12 +15,12 @@
       "xga": 0.9743,
       "n": 8
     },
-    "npxg": 3.2517,
-    "npxga": 1.2265,
-    "ppda": 7.4513,
-    "oppda": 22.7217,
-    "deep": 19.75,
-    "deep_allowed": 4.625,
+    "npxg": 3.495,
+    "npxga": 0.9211,
+    "ppda": 8.0681,
+    "oppda": 20.776,
+    "deep": 17.625,
+    "deep_allowed": 4.25,
     "adv_n": 8
   },
   "vfl wolfsburg": {
@@ -63,12 +63,12 @@
       "xga": 1.416,
       "n": 8
     },
-    "npxg": 1.7657,
-    "npxga": 1.6147,
-    "ppda": 8.3196,
-    "oppda": 16.7705,
-    "deep": 14.0,
-    "deep_allowed": 3.25,
+    "npxg": 1.909,
+    "npxga": 1.4854,
+    "ppda": 8.7525,
+    "oppda": 15.5615,
+    "deep": 12.375,
+    "deep_allowed": 4.125,
     "adv_n": 8
   },
   "augsburg": {
@@ -217,11 +217,11 @@
       "xga": 1.0802,
       "n": 8
     },
-    "npxg": 1.824,
-    "npxga": 1.2241,
-    "ppda": 13.4161,
-    "oppda": 10.1549,
-    "deep": 6.125,
+    "npxg": 1.8543,
+    "npxga": 1.3581,
+    "ppda": 12.7919,
+    "oppda": 10.75,
+    "deep": 6.75,
     "deep_allowed": 7.0,
     "adv_n": 8
   },
@@ -313,12 +313,12 @@
       "xga": 1.5829,
       "n": 8
     },
-    "npxg": 2.1925,
-    "npxga": 1.3882,
-    "ppda": 11.4183,
-    "oppda": 17.3309,
+    "npxg": 2.1658,
+    "npxga": 1.3588,
+    "ppda": 11.0938,
+    "oppda": 16.8231,
     "deep": 13.875,
-    "deep_allowed": 6.125,
+    "deep_allowed": 5.5,
     "adv_n": 8
   },
   "paderborn": {
@@ -665,12 +665,12 @@
       "xga": 1.7529,
       "n": 8
     },
-    "npxg": 1.7627,
-    "npxga": 1.4204,
-    "ppda": 11.7041,
-    "oppda": 11.3056,
-    "deep": 9.625,
-    "deep_allowed": 5.25,
+    "npxg": 1.5771,
+    "npxga": 1.6529,
+    "ppda": 11.0291,
+    "oppda": 11.3632,
+    "deep": 9.25,
+    "deep_allowed": 4.25,
     "adv_n": 8
   },
   "swansea city": {
@@ -764,13 +764,13 @@
       "xga": 2.1732,
       "n": 8
     },
-    "npxg": 1.0563,
-    "npxga": 1.642,
-    "ppda": 16.6056,
-    "oppda": 8.4696,
-    "deep": 4.0,
-    "deep_allowed": 9.4286,
-    "adv_n": 7
+    "npxg": 1.0713,
+    "npxga": 1.6502,
+    "ppda": 15.7866,
+    "oppda": 8.0286,
+    "deep": 4.125,
+    "deep_allowed": 9.375,
+    "adv_n": 8
   },
   "stoke city": {
     "xgf": 0.9609,
@@ -846,12 +846,12 @@
       "xga": 1.9591,
       "n": 8
     },
-    "npxg": 1.4806,
-    "npxga": 1.8799,
-    "ppda": 10.1989,
-    "oppda": 10.1205,
-    "deep": 6.75,
-    "deep_allowed": 6.875,
+    "npxg": 1.3171,
+    "npxga": 1.8979,
+    "ppda": 10.7702,
+    "oppda": 9.25,
+    "deep": 5.875,
+    "deep_allowed": 6.625,
     "adv_n": 8
   },
   "west ham": {
@@ -942,12 +942,12 @@
       "xga": 1.7506,
       "n": 8
     },
-    "npxg": 1.4331,
-    "npxga": 2.4928,
-    "ppda": 15.9419,
-    "oppda": 10.2644,
-    "deep": 4.875,
-    "deep_allowed": 10.0,
+    "npxg": 1.5611,
+    "npxga": 2.1667,
+    "ppda": 15.1161,
+    "oppda": 10.0112,
+    "deep": 5.75,
+    "deep_allowed": 9.625,
     "adv_n": 8
   },
   "liverpool": {
@@ -966,12 +966,12 @@
       "xga": 1.4782,
       "n": 8
     },
-    "npxg": 1.5982,
-    "npxga": 1.2606,
-    "ppda": 8.0931,
-    "oppda": 12.5425,
-    "deep": 6.875,
-    "deep_allowed": 7.0,
+    "npxg": 1.3842,
+    "npxga": 1.2422,
+    "ppda": 8.6214,
+    "oppda": 11.522,
+    "deep": 6.625,
+    "deep_allowed": 8.375,
     "adv_n": 8
   },
   "southampton": {
@@ -1007,11 +1007,11 @@
       "xga": 1.3032,
       "n": 8
     },
-    "npxg": 1.0205,
-    "npxga": 1.6616,
-    "ppda": 9.5263,
-    "oppda": 10.9454,
-    "deep": 6.5,
+    "npxg": 1.1524,
+    "npxga": 1.6991,
+    "ppda": 9.0169,
+    "oppda": 10.7558,
+    "deep": 6.375,
     "deep_allowed": 6.125,
     "adv_n": 8
   },
@@ -1103,12 +1103,12 @@
       "xga": 1.33,
       "n": 8
     },
-    "npxg": 1.9371,
-    "npxga": 1.3151,
-    "ppda": 9.6859,
-    "oppda": 10.8333,
-    "deep": 8.0,
-    "deep_allowed": 6.25,
+    "npxg": 2.0903,
+    "npxga": 1.1633,
+    "ppda": 9.7438,
+    "oppda": 10.1529,
+    "deep": 7.25,
+    "deep_allowed": 6.625,
     "adv_n": 8
   },
   "watford": {
@@ -1195,11 +1195,11 @@
       "xga": 1.694,
       "n": 8
     },
-    "npxg": 2.091,
-    "npxga": 1.5565,
-    "ppda": 6.8465,
-    "oppda": 19.15,
-    "deep": 6.375,
+    "npxg": 2.1674,
+    "npxga": 1.4257,
+    "ppda": 6.5817,
+    "oppda": 19.3033,
+    "deep": 7.125,
     "deep_allowed": 7.0,
     "adv_n": 8
   },
@@ -1301,12 +1301,12 @@
       "xga": 2.3418,
       "n": 8
     },
-    "npxg": 1.473,
-    "npxga": 1.5682,
-    "ppda": 8.3433,
-    "oppda": 10.7314,
-    "deep": 4.0,
-    "deep_allowed": 5.875,
+    "npxg": 1.3625,
+    "npxga": 1.3548,
+    "ppda": 8.6633,
+    "oppda": 10.2343,
+    "deep": 3.875,
+    "deep_allowed": 5.75,
     "adv_n": 8
   },
   "brentford": {
@@ -1325,12 +1325,12 @@
       "xga": 1.1198,
       "n": 8
     },
-    "npxg": 1.6693,
-    "npxga": 1.6396,
-    "ppda": 8.5902,
-    "oppda": 8.5475,
-    "deep": 6.875,
-    "deep_allowed": 10.25,
+    "npxg": 1.7,
+    "npxga": 1.4123,
+    "ppda": 7.9764,
+    "oppda": 8.4891,
+    "deep": 7.375,
+    "deep_allowed": 9.5,
     "adv_n": 8
   },
   "nottingham forest": {
@@ -1472,12 +1472,12 @@
       "xga": 1.6011,
       "n": 8
     },
-    "npxg": 1.7951,
-    "npxga": 1.9891,
-    "ppda": 11.0829,
-    "oppda": 16.5,
-    "deep": 9.0,
-    "deep_allowed": 8.625,
+    "npxg": 1.5338,
+    "npxga": 1.9575,
+    "ppda": 10.6216,
+    "oppda": 17.7632,
+    "deep": 8.0,
+    "deep_allowed": 8.0,
     "adv_n": 8
   },
   "evian thonon gaillard": {
@@ -1564,12 +1564,12 @@
       "xga": 1.5952,
       "n": 8
     },
-    "npxg": 1.4051,
-    "npxga": 1.3927,
-    "ppda": 11.2222,
-    "oppda": 13.7443,
-    "deep": 8.0,
-    "deep_allowed": 6.375,
+    "npxg": 1.3279,
+    "npxga": 1.5505,
+    "ppda": 12.7202,
+    "oppda": 12.3065,
+    "deep": 7.125,
+    "deep_allowed": 8.125,
     "adv_n": 8
   },
   "metz": {
@@ -1718,12 +1718,12 @@
       "xga": 1.0709,
       "n": 8
     },
-    "npxg": 1.6084,
-    "npxga": 1.2777,
-    "ppda": 11.5514,
-    "oppda": 12.2865,
-    "deep": 7.25,
-    "deep_allowed": 5.5,
+    "npxg": 1.634,
+    "npxga": 1.3092,
+    "ppda": 10.848,
+    "oppda": 13.1316,
+    "deep": 7.75,
+    "deep_allowed": 5.625,
     "adv_n": 8
   },
   "olympique lyonnais": {
@@ -1766,12 +1766,12 @@
       "xga": 1.4767,
       "n": 8
     },
-    "npxg": 1.9513,
-    "npxga": 2.1606,
-    "ppda": 10.2865,
-    "oppda": 12.7174,
-    "deep": 9.0,
-    "deep_allowed": 9.125,
+    "npxg": 1.8934,
+    "npxga": 1.786,
+    "ppda": 10.1237,
+    "oppda": 13.1264,
+    "deep": 9.125,
+    "deep_allowed": 7.75,
     "adv_n": 8
   },
   "monaco": {
@@ -1790,12 +1790,12 @@
       "xga": 1.4145,
       "n": 8
     },
-    "npxg": 1.1672,
-    "npxga": 1.2912,
-    "ppda": 12.0526,
-    "oppda": 13.4011,
-    "deep": 6.25,
-    "deep_allowed": 7.0,
+    "npxg": 1.221,
+    "npxga": 1.1026,
+    "ppda": 11.7062,
+    "oppda": 13.5057,
+    "deep": 7.25,
+    "deep_allowed": 6.5,
     "adv_n": 8
   },
   "lorient": {
@@ -1814,12 +1814,12 @@
       "xga": 2.367,
       "n": 8
     },
-    "npxg": 0.9732,
-    "npxga": 1.0103,
-    "ppda": 21.0,
-    "oppda": 10.7466,
+    "npxg": 1.0402,
+    "npxga": 0.8917,
+    "ppda": 22.0354,
+    "oppda": 10.955,
     "deep": 5.125,
-    "deep_allowed": 6.125,
+    "deep_allowed": 5.875,
     "adv_n": 8
   },
   "angers": {
@@ -1838,12 +1838,12 @@
       "xga": 2.323,
       "n": 8
     },
-    "npxg": 1.458,
-    "npxga": 1.9276,
-    "ppda": 15.1214,
-    "oppda": 11.663,
+    "npxg": 1.3673,
+    "npxga": 1.7599,
+    "ppda": 14.8392,
+    "oppda": 12.0167,
     "deep": 4.0,
-    "deep_allowed": 7.875,
+    "deep_allowed": 7.625,
     "adv_n": 8
   },
   "troyes": {
@@ -1862,13 +1862,13 @@
       "xga": 2.4097,
       "n": 8
     },
-    "npxg": 1.1639,
-    "npxga": 1.8402,
-    "ppda": 16.8,
-    "oppda": 8.7708,
-    "deep": 6.2857,
-    "deep_allowed": 7.8571,
-    "adv_n": 7
+    "npxg": 1.0604,
+    "npxga": 1.6756,
+    "ppda": 16.6373,
+    "oppda": 8.5503,
+    "deep": 5.875,
+    "deep_allowed": 7.625,
+    "adv_n": 8
   },
   "ajaccio gfco": {
     "xgf": 0.7771,
@@ -1954,12 +1954,12 @@
       "xga": 1.2832,
       "n": 8
     },
-    "npxg": 1.2927,
-    "npxga": 1.5876,
-    "ppda": 16.4841,
-    "oppda": 10.8209,
-    "deep": 7.0,
-    "deep_allowed": 9.875,
+    "npxg": 1.1413,
+    "npxga": 1.6247,
+    "ppda": 15.8344,
+    "oppda": 10.5187,
+    "deep": 6.625,
+    "deep_allowed": 10.875,
     "adv_n": 8
   },
   "nimes": {
@@ -2053,12 +2053,12 @@
       "xga": 2.2812,
       "n": 8
     },
-    "npxg": 1.2332,
-    "npxga": 1.7469,
-    "ppda": 12.6284,
-    "oppda": 8.3892,
-    "deep": 4.375,
-    "deep_allowed": 9.0,
+    "npxg": 1.2982,
+    "npxga": 1.7813,
+    "ppda": 11.0,
+    "oppda": 8.6061,
+    "deep": 4.875,
+    "deep_allowed": 8.125,
     "adv_n": 8
   },
   "le havre": {
@@ -2077,12 +2077,12 @@
       "xga": 1.9215,
       "n": 8
     },
-    "npxg": 1.1902,
-    "npxga": 1.5694,
-    "ppda": 10.3929,
-    "oppda": 8.8252,
-    "deep": 5.375,
-    "deep_allowed": 5.25,
+    "npxg": 1.2736,
+    "npxga": 1.7322,
+    "ppda": 10.2449,
+    "oppda": 8.4566,
+    "deep": 6.0,
+    "deep_allowed": 5.625,
     "adv_n": 8
   },
   "chievo verona": {
@@ -2118,12 +2118,12 @@
       "xga": 0.8426,
       "n": 8
     },
-    "npxg": 1.8432,
-    "npxga": 0.5855,
-    "ppda": 8.6716,
-    "oppda": 16.3923,
-    "deep": 9.625,
-    "deep_allowed": 3.5,
+    "npxg": 1.626,
+    "npxga": 0.5621,
+    "ppda": 8.7376,
+    "oppda": 15.6259,
+    "deep": 9.5,
+    "deep_allowed": 3.75,
     "adv_n": 8
   },
   "roma": {
@@ -2166,12 +2166,12 @@
       "xga": 1.5859,
       "n": 8
     },
-    "npxg": 1.5431,
-    "npxga": 1.8351,
-    "ppda": 13.1071,
-    "oppda": 8.2908,
-    "deep": 8.0,
-    "deep_allowed": 6.125,
+    "npxg": 1.4351,
+    "npxga": 1.8852,
+    "ppda": 12.9821,
+    "oppda": 7.9091,
+    "deep": 8.125,
+    "deep_allowed": 7.125,
     "adv_n": 8
   },
   "atalanta": {
@@ -2190,12 +2190,12 @@
       "xga": 1.1124,
       "n": 8
     },
-    "npxg": 1.2832,
-    "npxga": 1.8588,
-    "ppda": 17.7179,
-    "oppda": 16.3824,
-    "deep": 6.25,
-    "deep_allowed": 7.375,
+    "npxg": 1.5298,
+    "npxga": 1.9043,
+    "ppda": 17.9463,
+    "oppda": 14.0133,
+    "deep": 6.375,
+    "deep_allowed": 8.875,
     "adv_n": 8
   },
   "hellas verona": {
@@ -2238,12 +2238,12 @@
       "xga": 1.0983,
       "n": 8
     },
-    "npxg": 1.8011,
-    "npxga": 1.5771,
-    "ppda": 14.4167,
-    "oppda": 16.0847,
-    "deep": 6.5,
-    "deep_allowed": 4.125,
+    "npxg": 1.9881,
+    "npxga": 1.246,
+    "ppda": 12.5887,
+    "oppda": 15.109,
+    "deep": 6.75,
+    "deep_allowed": 4.0,
     "adv_n": 8
   },
   "lazio": {
@@ -2354,12 +2354,12 @@
       "xga": 1.2688,
       "n": 8
     },
-    "npxg": 0.8403,
-    "npxga": 1.5373,
-    "ppda": 11.0237,
-    "oppda": 11.3735,
-    "deep": 3.75,
-    "deep_allowed": 9.625,
+    "npxg": 0.8402,
+    "npxga": 1.4683,
+    "ppda": 11.7086,
+    "oppda": 10.9053,
+    "deep": 3.375,
+    "deep_allowed": 10.0,
     "adv_n": 8
   },
   "napoli": {
@@ -2474,12 +2474,12 @@
       "xga": 1.3545,
       "n": 8
     },
-    "npxg": 2.8111,
-    "npxga": 1.4047,
-    "ppda": 11.2112,
-    "oppda": 20.4722,
-    "deep": 13.0,
-    "deep_allowed": 4.25,
+    "npxg": 2.9112,
+    "npxga": 1.2405,
+    "ppda": 9.9483,
+    "oppda": 20.927,
+    "deep": 14.0,
+    "deep_allowed": 4.375,
     "adv_n": 8
   },
   "udinese": {
@@ -2498,12 +2498,12 @@
       "xga": 1.511,
       "n": 8
     },
-    "npxg": 1.0961,
-    "npxga": 2.3607,
-    "ppda": 15.539,
-    "oppda": 14.942,
-    "deep": 5.75,
-    "deep_allowed": 6.625,
+    "npxg": 1.1299,
+    "npxga": 2.5728,
+    "ppda": 13.8471,
+    "oppda": 13.2115,
+    "deep": 5.875,
+    "deep_allowed": 7.125,
     "adv_n": 8
   },
   "empoli": {
@@ -2580,13 +2580,13 @@
       "xga": 1.4997,
       "n": 8
     },
-    "npxg": 1.6921,
-    "npxga": 2.1181,
-    "ppda": 8.133,
-    "oppda": 6.4931,
-    "deep": 6.5714,
-    "deep_allowed": 10.0,
-    "adv_n": 7
+    "npxg": 1.6695,
+    "npxga": 2.2982,
+    "ppda": 7.8241,
+    "oppda": 6.7778,
+    "deep": 7.625,
+    "deep_allowed": 10.25,
+    "adv_n": 8
   },
   "pescara": {
     "xgf": 1.3302,
@@ -2713,12 +2713,12 @@
       "xga": 1.4259,
       "n": 8
     },
-    "npxg": 1.7566,
-    "npxga": 2.2734,
-    "ppda": 13.5282,
-    "oppda": 9.9085,
-    "deep": 4.375,
-    "deep_allowed": 6.5,
+    "npxg": 1.5752,
+    "npxga": 2.2752,
+    "ppda": 12.7143,
+    "oppda": 9.9108,
+    "deep": 4.5,
+    "deep_allowed": 6.75,
     "adv_n": 8
   },
   "spezia": {
@@ -2771,13 +2771,13 @@
       "xga": 1.7879,
       "n": 8
     },
-    "npxg": 1.6636,
-    "npxga": 2.3312,
-    "ppda": 11.0863,
-    "oppda": 13.1149,
-    "deep": 5.0,
-    "deep_allowed": 8.1429,
-    "adv_n": 7
+    "npxg": 1.6634,
+    "npxga": 2.1376,
+    "ppda": 11.7756,
+    "oppda": 13.3136,
+    "deep": 5.125,
+    "deep_allowed": 7.25,
+    "adv_n": 8
   },
   "monza": {
     "xgf": 0.8943,
@@ -2891,12 +2891,12 @@
       "xga": 1.2111,
       "n": 8
     },
-    "npxg": 1.5034,
-    "npxga": 1.3803,
-    "ppda": 10.9153,
-    "oppda": 14.9548,
-    "deep": 5.75,
-    "deep_allowed": 6.375,
+    "npxg": 1.4078,
+    "npxga": 1.3031,
+    "ppda": 11.4783,
+    "oppda": 16.6849,
+    "deep": 5.0,
+    "deep_allowed": 6.625,
     "adv_n": 8
   },
   "sevilla": {
@@ -3062,12 +3062,12 @@
       "xga": 1.9647,
       "n": 8
     },
-    "npxg": 1.422,
-    "npxga": 1.7343,
-    "ppda": 10.9337,
-    "oppda": 14.42,
-    "deep": 7.375,
-    "deep_allowed": 9.25,
+    "npxg": 1.7296,
+    "npxga": 1.4155,
+    "ppda": 9.8804,
+    "oppda": 15.1575,
+    "deep": 7.625,
+    "deep_allowed": 7.125,
     "adv_n": 8
   },
   "barcelona": {
@@ -3086,11 +3086,11 @@
       "xga": 0.9033,
       "n": 8
     },
-    "npxg": 3.5349,
-    "npxga": 1.0147,
-    "ppda": 6.2798,
-    "oppda": 23.6397,
-    "deep": 14.0,
+    "npxg": 3.2504,
+    "npxga": 1.2306,
+    "ppda": 6.6482,
+    "oppda": 21.7639,
+    "deep": 14.125,
     "deep_allowed": 2.625,
     "adv_n": 8
   },
@@ -3134,12 +3134,12 @@
       "xga": 1.5507,
       "n": 8
     },
-    "npxg": 0.939,
-    "npxga": 1.2425,
-    "ppda": 13.4551,
-    "oppda": 13.3353,
-    "deep": 5.625,
-    "deep_allowed": 3.75,
+    "npxg": 1.0262,
+    "npxga": 1.2325,
+    "ppda": 13.3702,
+    "oppda": 13.3415,
+    "deep": 5.875,
+    "deep_allowed": 4.375,
     "adv_n": 8
   },
   "getafe": {
@@ -3158,12 +3158,12 @@
       "xga": 1.1993,
       "n": 8
     },
-    "npxg": 0.8848,
-    "npxga": 1.5286,
-    "ppda": 13.1383,
-    "oppda": 6.4667,
+    "npxg": 0.8057,
+    "npxga": 1.563,
+    "ppda": 14.4444,
+    "oppda": 7.2065,
     "deep": 3.25,
-    "deep_allowed": 6.375,
+    "deep_allowed": 6.25,
     "adv_n": 8
   },
   "levante": {
@@ -3182,12 +3182,12 @@
       "xga": 2.2741,
       "n": 8
     },
-    "npxg": 1.6911,
-    "npxga": 1.9291,
-    "ppda": 13.8764,
-    "oppda": 10.6047,
-    "deep": 5.5,
-    "deep_allowed": 7.625,
+    "npxg": 1.6266,
+    "npxga": 2.183,
+    "ppda": 15.3352,
+    "oppda": 9.9503,
+    "deep": 5.25,
+    "deep_allowed": 8.375,
     "adv_n": 8
   },
   "villarreal": {
@@ -3230,12 +3230,12 @@
       "xga": 1.7688,
       "n": 8
     },
-    "npxg": 2.3026,
-    "npxga": 0.983,
-    "ppda": 13.8395,
-    "oppda": 14.7396,
-    "deep": 14.0,
-    "deep_allowed": 6.875,
+    "npxg": 2.1331,
+    "npxga": 1.1303,
+    "ppda": 13.6605,
+    "oppda": 12.8624,
+    "deep": 11.875,
+    "deep_allowed": 8.0,
     "adv_n": 8
   },
   "cordoba": {
@@ -3353,12 +3353,12 @@
       "xga": 1.7346,
       "n": 8
     },
-    "npxg": 1.8404,
-    "npxga": 1.905,
-    "ppda": 14.9533,
-    "oppda": 12.6575,
-    "deep": 8.25,
-    "deep_allowed": 6.875,
+    "npxg": 1.854,
+    "npxga": 1.8443,
+    "ppda": 15.5973,
+    "oppda": 12.7377,
+    "deep": 8.5,
+    "deep_allowed": 7.375,
     "adv_n": 8
   },
   "osasuna": {
@@ -3596,45 +3596,45 @@
     "adv_n": 8
   },
   "le mans": {
-    "xgf": 1.5175,
-    "xga": 2.3929,
-    "n": 7,
+    "xgf": 1.5153,
+    "xga": 2.2357,
+    "n": 8,
     "div": "F1",
     "src": "understat",
-    "npxg": 1.4089,
-    "npxga": 2.0671,
-    "ppda": 13.9936,
-    "oppda": 12.9474,
-    "deep": 4.1429,
-    "deep_allowed": 6.0,
-    "adv_n": 7
+    "npxg": 1.4203,
+    "npxga": 1.9507,
+    "ppda": 13.0106,
+    "oppda": 11.6037,
+    "deep": 4.0,
+    "deep_allowed": 5.75,
+    "adv_n": 8
   },
   "spartak moscow": {
-    "xgf": 1.617,
-    "xga": 0.7829,
+    "xgf": 1.7518,
+    "xga": 0.9396,
     "n": 8,
     "div": "RPL",
     "src": "understat",
-    "npxg": 1.4285,
-    "npxga": 0.7829,
-    "ppda": 7.7647,
-    "oppda": 10.229,
-    "deep": 6.5,
-    "deep_allowed": 6.0,
+    "npxg": 1.5632,
+    "npxga": 0.9396,
+    "ppda": 7.7438,
+    "oppda": 9.9186,
+    "deep": 7.25,
+    "deep_allowed": 6.375,
     "adv_n": 8
   },
   "cska moscow": {
-    "xgf": 1.8579,
-    "xga": 1.3678,
+    "xgf": 1.9617,
+    "xga": 1.5588,
     "n": 8,
     "div": "RPL",
     "src": "understat",
-    "npxg": 1.4808,
-    "npxga": 1.3678,
-    "ppda": 11.2586,
-    "oppda": 12.6667,
-    "deep": 8.875,
-    "deep_allowed": 5.25,
+    "npxg": 1.6789,
+    "npxga": 1.5588,
+    "ppda": 11.0909,
+    "oppda": 11.3537,
+    "deep": 9.25,
+    "deep_allowed": 5.875,
     "adv_n": 8
   },
   "rubin kazan": {
@@ -3652,17 +3652,17 @@
     "adv_n": 8
   },
   "rostov": {
-    "xgf": 0.7233,
-    "xga": 1.1497,
+    "xgf": 0.9036,
+    "xga": 1.0975,
     "n": 8,
     "div": "RPL",
     "src": "understat",
-    "npxg": 0.7233,
-    "npxga": 0.8668,
-    "ppda": 8.1171,
-    "oppda": 9.0844,
+    "npxg": 0.9036,
+    "npxga": 0.909,
+    "ppda": 8.3426,
+    "oppda": 8.9091,
     "deep": 5.375,
-    "deep_allowed": 5.0,
+    "deep_allowed": 5.25,
     "adv_n": 8
   },
   "akhmat": {
@@ -3680,17 +3680,17 @@
     "adv_n": 8
   },
   "zenit st petersburg": {
-    "xgf": 1.4382,
-    "xga": 1.0637,
+    "xgf": 1.6903,
+    "xga": 1.1129,
     "n": 8,
     "div": "RPL",
     "src": "understat",
-    "npxg": 1.2497,
-    "npxga": 0.9695,
-    "ppda": 9.8759,
-    "oppda": 10.5899,
-    "deep": 7.5,
-    "deep_allowed": 4.875,
+    "npxg": 1.3106,
+    "npxga": 0.9243,
+    "ppda": 8.9868,
+    "oppda": 11.4163,
+    "deep": 8.375,
+    "deep_allowed": 5.0,
     "adv_n": 8
   },
   "dinamo moscow": {
@@ -3708,17 +3708,17 @@
     "adv_n": 8
   },
   "lokomotiv moscow": {
-    "xgf": 1.2665,
-    "xga": 1.7214,
+    "xgf": 1.3111,
+    "xga": 1.6579,
     "n": 8,
     "div": "RPL",
     "src": "understat",
-    "npxg": 1.2665,
-    "npxga": 1.5164,
-    "ppda": 9.4216,
-    "oppda": 8.6895,
-    "deep": 5.0,
-    "deep_allowed": 8.125,
+    "npxg": 1.3111,
+    "npxga": 1.5636,
+    "ppda": 9.7017,
+    "oppda": 9.5028,
+    "deep": 5.25,
+    "deep_allowed": 7.75,
     "adv_n": 8
   },
   "krylya sovetov samara": {
@@ -3820,17 +3820,17 @@
     "adv_n": 8
   },
   "dynamo makhachkala": {
-    "xgf": 1.4286,
-    "xga": 1.324,
+    "xgf": 1.2767,
+    "xga": 1.5632,
     "n": 8,
     "div": "RPL",
     "src": "understat",
-    "npxg": 1.3343,
-    "npxga": 1.2297,
-    "ppda": 11.8298,
-    "oppda": 8.6845,
-    "deep": 5.5,
-    "deep_allowed": 5.125,
+    "npxg": 1.0882,
+    "npxga": 1.1835,
+    "ppda": 11.8288,
+    "oppda": 8.7381,
+    "deep": 5.125,
+    "deep_allowed": 5.5,
     "adv_n": 8
   },
   "fakel": {
