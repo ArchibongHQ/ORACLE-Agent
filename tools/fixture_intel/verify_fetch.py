@@ -97,9 +97,9 @@ def browser_fetch(url: str, *, timeout: float = 30000.0) -> dict:
         return {"status": 0, "text": "", "reason": f"browser_error:{type(exc).__name__}"}
 
 
-def _shingles(text: str, n: int = 6) -> set[str]:
-    toks = "".join(c.lower() if c.isalnum() else " " for c in text).split()
-    return {" ".join(toks[i:i + n]) for i in range(max(0, len(toks) - n + 1))}
+def _tokens(text: object) -> list[str]:
+    """Lower-cased word tokens with punctuation folded to spaces."""
+    return "".join(c.lower() if c.isalnum() else " " for c in str(text or "")).split()
 
 
 def confirm_claim(claim: dict, *, fetch_fn: Callable[[str], dict] | None = None) -> dict:
@@ -107,12 +107,19 @@ def confirm_claim(claim: dict, *, fetch_fn: Callable[[str], dict] | None = None)
 
     ``confirmed`` is ``True`` (quote found), ``False`` (page read, quote absent) or
     ``None`` (page not read). Only ``True``/``False`` may carry a veto.
+
+    Matching is normalised token-substring containment, deliberately ONE rule for every
+    quote length. The earlier version compared 6-token shingles only, so a four-word quote
+    could never match any window and came back ``confirmed=False`` — that is, "we checked
+    and it is wrong" for a quote that was on the page verbatim, which is the one outcome
+    this module must never invent.
     """
     url = str(claim.get("url") or "")
     quote = str(claim.get("quote") or "").strip()
     if not url:
         return {"confirmed": None, "reason": "no_url"}
-    if not quote:
+    want = _tokens(quote)
+    if not want:
         return {"confirmed": None, "reason": "no_quote"}
     got = (fetch_fn or fetch_url)(url)
     status = int(got.get("status") or 0)
@@ -123,9 +130,11 @@ def confirm_claim(claim: dict, *, fetch_fn: Callable[[str], dict] | None = None)
             got = alt
         else:
             return {"confirmed": None, "reason": f"http_{status}"}
-    if not got.get("text"):
+    hay = _tokens(got.get("text"))
+    if not hay:
         return {"confirmed": None, "reason": got.get("reason") or "unreadable"}
-    hay = _shingles(got["text"])
-    want = _shingles(quote) or {" ".join(quote.lower().split())}
-    hit = bool(hay & want)
+    # Padded with spaces so a match cannot straddle a token boundary: without it the
+    # quote "a b" would "confirm" against a page saying "a bc", which is a veto built on
+    # a false positive.
+    hit = f" {' '.join(want)} " in f" {' '.join(hay)} "
     return {"confirmed": hit, "reason": "quote_found" if hit else "quote_absent"}

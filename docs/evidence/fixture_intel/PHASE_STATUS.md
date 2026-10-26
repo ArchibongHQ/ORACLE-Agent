@@ -7,7 +7,7 @@ Frozen interfaces: `docs/plans/FIXTURE_INTEL_INTERFACE_FREEZE.md`.
 | Phase | State | Evidence |
 |---|---|---|
 | 0 — pin today's behaviour | **done** | `phase0.json` (board hash `1d586a9e…`, 2 rows, `fullSlateIdentical: true`), `test_intel_absent_is_noop.py` (5 tests); the board-vs-snapshot check skips once the daily scrape replaces the sidecar — see known gaps |
-| 1 — the intake exists and does nothing | **done (agent + matrix + merge)** | `tools/fixture_intel/*` (23 tests); full-slate run: 819 blocks, `{partial: 809, unavailable: 10}`, exit 0 |
+| 1 — the intake exists and does nothing | **done (agent + matrix + merge)** | `tools/fixture_intel/*` (54 tests: `agent`/`matrix`/`merge` + `sources` + `verify_fetch`); full-slate run: 819 blocks, `{partial: 809, unavailable: 10}`, exit 0 |
 | 2 — visible to reviewer + report | **done** | `candidates._attach_intel`, `report.intel_section`, `analyst.build_stats_packet` intel keys (61 tests incl. `test_analyst`) |
 | 3 — `support` as a tie-break only | **done (flag off)** | `k_f` appends support LAST; `test_intel_rank_tiebreak.py` pins that it cannot outrank an earlier key |
 | 4 — `contradicted` as an exclusion | **done (flag off)** | the §4.5 rule applied to the pick in `_intel_rule` (row 4 exclusion needs `support ≥ support(pick) + switch_delta`; row 5 vetoes the fixture when nothing clears it); red-test inventory at `phase4_redtests.md` |
@@ -38,6 +38,12 @@ Frozen interfaces: `docs/plans/FIXTURE_INTEL_INTERFACE_FREEZE.md`.
   before the xG-proxy fix, 18.9 after) — the ≥15 requirement is reachable, not aspirational.
 - The sidecar's xG block marks its proxy sides (`src: "gismo-proxy"`), and those rows are now
   dropped rather than scored — §9.1 R7 enforced in code, not just in prose.
+- **A quote shorter than six words was refuted by construction** in `verify_fetch.confirm_claim`
+  (measured 2026-10-26: the old 6-token shingle rule gives `want={"over 2.5 goals"}` against a
+  page's 15 shingles, intersection empty ⇒ `confirmed=False` for a sentence sitting on the page).
+  `False` is the value that may support a veto, so a length bug could have vetoed a pick. Now
+  normalised token containment, one rule for every quote length, pinned by
+  `test_verify_fetch.py::test_a_SHORT_quote_on_the_page_confirms_too`.
 
 ## Review pass, 2026-10-26 (two-axis review of the first commit)
 
@@ -94,6 +100,11 @@ false in production):
   bias, not a neutral tie-break, and Phase 3's acceptance ("≤2 picks change on a 39-board") is
   what decides whether it is tolerable. The flag ships off until then.
 
+- **`verify_fetch.confirm_claim` has tests but no caller.** The §6.4 "confirm the claim a veto
+  rests on" step is implemented and now covered (`test_verify_fetch.py`, 15 tests, no socket
+  opened), but nothing invokes it: the veto path still trusts the block's own quote. Wiring it
+  means a network call inside the selection path, which is a deliberate decision, not a TODO
+  someone forgot.
 - `intel.min_prediction_sources` is pinned in the contract but reads as dead code: the agent's
   `partial` decision counts rows and sources, not *prediction-class* sources. §6.2 asks for the
   latter. Cheap to wire, not wired.
