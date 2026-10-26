@@ -89,13 +89,62 @@ def _unlock(path: Path) -> None:
 
 
 def _audit(rec: dict, *, date: str, audit_dir: Path | None = None) -> None:
-    d = audit_dir or (REPO / "docs" / "evidence" / "fixture_intel")
+    """Append one JSONL row for one run (plan §5.4).
+
+    WHY THE DEFAULT IS ``.tmp`` AND NOT ``docs/``: it used to be
+    ``docs/evidence/fixture_intel/``, so every cron run appended to a *tracked* directory —
+    the working tree went dirty on each slate and an operational log could be committed as
+    if it were evidence. The audit is telemetry (wall ms, call counts, merge counters), not
+    evidence, so it lives with the other machine output:
+    ``.tmp/fixture_intel/{date}/audit.jsonl`` (plan §5.4; the location is settled in
+    ``docs/evidence/fixture_intel/OWNER_DECISIONS_2026_10_26.md``).
+
+    ``audit_dir`` still overrides the directory — and is now reachable from the CLI
+    (``--audit-dir``), which is what makes that override true for a cron job and not only
+    for a test.
+    """
+    d = Path(audit_dir) if audit_dir is not None else (REPO / ".tmp" / "fixture_intel" / date)
     try:
         d.mkdir(parents=True, exist_ok=True)
-        with (d / f"audit_{date}.jsonl").open("a", encoding="utf-8") as fh:
+        with (d / "audit.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
     except OSError:
         pass                                                  # an audit failure never fails a run
+
+
+def _run_coverage_line(*, counts: dict[str, int], sources: int, attempted: int, ru: int,
+                       blocked: int, thin: int, calls: int) -> str:
+    """The run's single coverage line (plan §5.4), a pure function of the run's censuses.
+
+    Shape:
+
+        intel: complete 41 · partial 17 · unavailable 2 · sources 11/11 (ru 7) ·
+        blocked 1 · thin 2 · calls 60
+
+    Every status is printed **even at zero**: a line that omits ``unavailable 0`` makes
+    "no fixture came back empty" indistinguishable from "that counter was never wired",
+    which is the failure the engine's own ``coverage_line`` exists to prevent.
+
+    ``sources returned/attempted`` is §6.2 verbatim — attempted is the registry times the
+    fixtures actually sent to the panel, never the number that answered. ``calls`` stands in
+    for the plan's trailing ``6.2 min``: calls are what the owner's ceiling caps and what an
+    invoice can be checked against, while minutes are a property of the box.
+    """
+    return (f"intel: complete {counts.get('complete', 0)}"
+            f" · partial {counts.get('partial', 0)}"
+            f" · unavailable {counts.get('unavailable', 0)}"
+            f" · sources {sources}/{attempted} (ru {ru})"
+            f" · blocked {blocked} · thin {thin} · calls {calls}")
+
+
+def _n_prediction(srcs: list[dict]) -> int:
+    """How many of ``srcs`` are prediction-class (§6.2's "≥6 must be P1").
+
+    A source with no ``kind`` counts as prediction, deliberately: the field was added after
+    the first blocks were written, and a block that predates it must not be reclassified as
+    evidence-free on the day this check appears.
+    """
+    return sum(1 for s in srcs if str(s.get("kind") or "prediction") == "prediction")
 
 
 def _market_ids(ev: dict) -> list[str]:
@@ -132,7 +181,8 @@ def run_date(date: str, *, sidecar: str | Path | None = None, limit: int | None 
     cfg = _cfg()
     path = Path(sidecar) if sidecar else (REPO / DEFAULT_SIDECAR)
     out: dict[str, Any] = {"date": date, "blocks": 0, "status": {}, "blocked": [], "calls": 0,
-                           "merged": False, "coverageLine": "", "exitCode": 0, "lock": None}
+                           "merged": False, "coverageLine": "", "exitCode": 0, "lock": None,
+                           "thin": [], "archive": {}}
     if not path.is_file():
         out.update(exitCode=2, coverageLine=f"intel unavailable: sidecar not found ({path.name})")
         return out
@@ -165,6 +215,13 @@ def _run_locked(out: dict, cfg: dict, path: Path, events: list[dict], *, date: s
                 call_fn: Callable[[str], str | None] | None,
                 audit_dir: Path | None) -> dict:
     """The body of a run that already holds the lock."""
+    # §5.4 asks the audit row for wall ms. `time.monotonic()` and not `time.time()`: this is
+    # CLI/cron code (nothing here is a pure function), and a clock step would be able to
+    # print a negative or absurd `wallMs` — the one number that tells an operator whether
+    # the panel got slower. Measured from the top of the *locked* body, so it excludes lock
+    # wait and sidecar parsing: what the caps govern is the panel work.
+    started = time.monotonic()
+    from . import history as HI
     from . import matrix as MX
     from . import merge as MG
     from . import sources as SR
@@ -204,10 +261,18 @@ def _run_locked(out: dict, cfg: dict, path: Path, events: list[dict], *, date: s
 
     blocks: dict[str, dict] = {}
     counts: dict[str, int] = {}
+    thin: list[str] = []          # §5.5 "intel thin": rows exist, but too few to veto on
     for ev in events:
         fid = str(ev.get("eventId"))
         mx = matrices[fid]
         srcs = sources_by_ev.get(fid, [])
+        # §5.5: "matrix has <15 rows ⇒ reported `intel thin`". Read as
+        # `0 < coverageN < min_matrix_rows`: a fixture with ZERO rows is not thin, it is
+        # `unavailable` — a *stated* absence — and calling it thin would count the same
+        # fact twice as two severities. That is also the distinction the status enum below
+        # already enforces.
+        if 0 < int(mx["coverageN"]) < int(cfg["min_matrix_rows"]):
+            thin.append(fid)
         alignment = IA.build_alignment(mx, srcs, _market_ids(ev),
                                        weights=(cfg["weights"]["matrix"],
                                                 cfg["weights"]["sources"],
@@ -215,8 +280,22 @@ def _run_locked(out: dict, cfg: dict, path: Path, events: list[dict], *, date: s
                                        row_weight=cfg["row_weight"],
                                        support_min=float(cfg["support_min"]))
         n_ru = sum(1 for s in srcs if str(s.get("lang") or "").lower() == "ru")
+        n_pred = _n_prediction(srcs)
+        # §6.2: "≥6 must be P1 (predictions with a stated pick), or the panel is partial".
+        #
+        # NON-BINDING TODAY, and stated so rather than discovered: `search_llm.parse_panel`
+        # stamps every claim `kind="prediction"` unconditionally, so `n_pred == len(srcs)`
+        # and the `min_sources` floor (10) is always reached first. Wired anyway, because
+        # the day a stats-class claim enters the panel — one that builds matrix rows and may
+        # never vote (§6.1) — the completeness test already counts it as what it is instead
+        # of silently passing at ten stats pages and no pick.
+        #
+        # NOTE: `kind` is not `tier`. A `stats` entry is `kind="stats"` at P2/P3, and the
+        # registry's real P1 count is 8 of 25. If the owner wants the P1 *tier* rule rather
+        # than the prediction *class* rule, this has to read `sources.by_id(...).tier`.
         complete = (mx["coverageN"] >= int(cfg["min_matrix_rows"])
                     and len(srcs) >= int(cfg["min_sources"])
+                    and n_pred >= int(cfg["min_prediction_sources"])
                     and (n_ru > 0 or not cfg.get("require_ru_source")))
         status = "complete" if complete else ("partial" if (mx["coverageN"] or srcs)
                                               else "unavailable")
@@ -249,15 +328,48 @@ def _run_locked(out: dict, cfg: dict, path: Path, events: list[dict], *, date: s
                        status=counts)
             return out
 
+    # Sources are aggregated over the fixtures the panel was actually CALLED for
+    # (`sources_by_ev` keys), not over every block: §6.2 defines coverage as
+    # `returned / attempted`, and a fixture that never reached tier B was never attempted.
+    # Counting it in the denominator would make the panel look emptier the *thinner* the
+    # slate is — a number that punishes the fixtures the matrix already disqualified.
+    panel_n = len(SR.panel())
+    sources_returned = sum(len(v) for v in sources_by_ev.values())
+    sources_attempted = len(sources_by_ev) * panel_n
+    ru_returned = sum(1 for blk in blocks.values() for s in blk["sources"]
+                      if str(s.get("lang") or "").lower() == "ru")
+
     out["blocks"] = len(blocks)
     out["status"] = counts
-    out["coverageLine"] = (f"intel {max(counts, key=counts.get)}: fixtures {len(blocks)} "
-                           f"· {counts} · calls {calls} · blocked {len(out['blocked'])}")
+    out["thin"] = thin
+    out["coverageLine"] = _run_coverage_line(
+        counts=counts, sources=sources_returned, attempted=sources_attempted, ru=ru_returned,
+        blocked=len(out["blocked"]), thin=len(thin), calls=calls)
     if not dry_run:
         out["merge"] = MG.merge_intel(path, blocks)
         out["merged"] = bool(out["merge"].get("ok"))
+        # [intel D-5] The archive is written whether or not the merge landed: `blocks` is
+        # THIS run's measured data, and the night the sidecar could not be written is
+        # exactly the night whose evidence would otherwise be lost — which is the failure
+        # D-5 exists for. Skipped on `dry_run`, because a dry run must write nothing.
+        # `today=date` anchors retention on the SLATE, not the machine clock, so re-running
+        # an old slate prunes the same set every time instead of deleting live history
+        # because somebody backfilled January.
+        out["archive"] = HI.archive_blocks(
+            date, blocks, retention_days=int(cfg["retention_days"]), today=date)
+        # The audit trail is one directory per slate too, so the same window bounds it.
+        # Without this the key bounds the archive and leaves the other half of
+        # `.tmp/fixture_intel/` to grow forever.
+        HI.prune_audit(retention_days=int(cfg["retention_days"]), today=date)
+    # Which markets each pick carried and the support beside them is what a later
+    # calibration needs; the ids alone are not scored picks (see `history.scored_picks`).
     _audit({"date": date, "ts": now, "blocks": len(blocks), "status": counts,
             "calls": calls, "blocked": out["blocked"], "merged": out["merged"],
+            "wallMs": int(round((time.monotonic() - started) * 1000)),
+            "thin": thin,
+            "sources": sources_returned, "sourcesAttempted": sources_attempted,
+            "ru": ru_returned,
+            "archive": out.get("archive") or {},
             # The merge numbers ride the audit row because a merge that changed NOTHING
             # is the failure mode worth seeing: it still returns ok=True, and without
             # these counters a latched sidecar looks exactly like a healthy write.

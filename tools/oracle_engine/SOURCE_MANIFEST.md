@@ -21,7 +21,7 @@ manifest being updated):
 - hygiene:  8cf024f40780997b
 - markets:  929f6be0a4bfe191
 - model:    8eb00eeca36dd152
-- run:      3a280c8f9c189817
+- oracle_indep_run:    3a280c8f9c189817
 - selftest: 626724d63e187690
 - signals:  94bffb734bc7954d
 - golden:   81e36be92d3b7841
@@ -35,10 +35,10 @@ manifest being updated):
 - pivot:              3496133aaffb4eac
 - selection:          aa7ffdea2540c4aa
 - staking:            0f6d270bfa4cbe8d
-- report:             2a3dc417f83ff650
+- report:             7552819dd67c93c4
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst: 73c778667c8590bc
+- analyst: c66d78a2321e6c9d
 - audit:               7a4a8933dbc1331c
 - market_map:          3e83cb344b250b6e
 - candidates:          86b6d87d85a2569f

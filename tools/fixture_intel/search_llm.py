@@ -55,6 +55,29 @@ def _strip_fences(text: str) -> str:
     return m.group(1).strip() if m else t
 
 
+#: Plan §5.4: "quotes are capped (≤280 chars) and stored verbatim".
+QUOTE_MAX = 280
+
+
+def _cap_quote(text: str) -> tuple[str, bool]:
+    """§5.4, resolved: a quote over the cap is cut at a WORD boundary and marked.
+
+    The plan's sentence carries two rules that fight: *capped* and *verbatim*. Dropping an
+    over-long quote loses a usable claim; paraphrasing it would be indistinguishable from
+    invention afterwards, which is the thing §5.4 is protecting. So the text is cut (never
+    rewritten) and the claim carries ``quoteTruncated: True``, which is what lets a reviewer
+    see that what is on the card is not the whole sentence. Under the cap nothing is touched
+    at all — whitespace included.
+    """
+    if len(text) <= QUOTE_MAX:
+        return text, False
+    cut = text[:QUOTE_MAX]
+    space = cut.rfind(" ")
+    if space > QUOTE_MAX // 2:                     # only cut on a word boundary if one is near
+        cut = cut[:space]
+    return cut.rstrip() + "…", True
+
+
 def parse_panel(content: str) -> dict:
     """Strict JSON → ``{"sources": [...], "blocked": [...]}``. Never raises."""
     if not isinstance(content, str) or not content.strip():
@@ -79,12 +102,21 @@ def parse_panel(content: str) -> dict:
         if known and market not in known:
             blocked.append({"source": name, "reason": f"market_not_allowed:{market}"})
             continue                                        # a claim the engine cannot book
-        out.append({"id": re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_"),
-                    "name": name, "url": url, "lang": str(s.get("lang") or "en").lower(),
-                    "kind": "prediction", "market": market,
-                    "side": str(s.get("side") or "").lower(),
-                    "quote": str(s.get("quote") or ""),
-                    "facts": [str(f) for f in (s.get("facts") or []) if str(f).strip()][:3]})
+        quote, quote_cut = _cap_quote(str(s.get("quote") or ""))
+        claim = {"id": re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_"),
+                 "name": name, "url": url, "lang": str(s.get("lang") or "en").lower(),
+                 # §6.2: the class decides whether this claim can count toward the
+                 # prediction floor, so a panel that declares one must be believed
+                 # (a "stats" claim can only ever *reduce* completeness). Absent, the
+                 # default is prediction — the same default the reader applies to blocks
+                 # written before the field existed.
+                 "kind": str(s.get("kind") or "prediction").strip().lower() or "prediction",
+                 "market": market,
+                 "side": str(s.get("side") or "").lower(), "quote": quote,
+                 "facts": [str(f) for f in (s.get("facts") or []) if str(f).strip()][:3]}
+        if quote_cut:                                  # §5.4: say that this is not the whole text
+            claim["quoteTruncated"] = True
+        out.append(claim)
     return {"sources": out, "blocked": blocked}
 
 

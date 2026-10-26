@@ -125,6 +125,39 @@ def test_a_malformed_block_is_treated_exactly_like_no_block():
     assert fx == {}
 
 
+def test_the_card_says_the_support_number_is_uncalibrated(enabled):
+    """D-6: the number may be shown before Phase 7, but never without its status.
+
+    `support%` is a ranking quantity until ≥150 picks score it. A card that printed 81.4
+    with no label would let the owner read it as a calibrated probability, which is the one
+    thing the measurement in §4.3 has not yet earned.
+    """
+    fx = {"eventId": "e1"}
+    C._attach_intel(_ev(True), [], fx)
+    card = R.intel_section(fx)
+    assert card["supportCalibration"] == "uncalibrated"
+    assert not any(ch.isdigit() for ch in card["supportCalibration"]), \
+        "a digit would collide with the never-invent-a-number pin below"
+
+
+def test_no_block_means_no_calibration_label_either(enabled):
+    """The label is part of the card; no card, no label — the pre-intel report is untouched."""
+    assert R.intel_section({"eventId": "e1"}) is None
+    fx = {}
+    C._attach_intel(_ev(False), [], fx)
+    assert fx == {}
+
+
+def test_the_analyst_packet_carries_the_same_warning():
+    """The reviewer cites `intel.support.*`; the packet must say the same thing the card does."""
+    from . import analyst as AN
+
+    pkt = AN.build_stats_packet({"eventId": "e1", "home": "A", "away": "B",
+                                 "intel": dict(BLOCK)})
+    assert pkt["intel"]["supportCalibration"] == "uncalibrated"
+    assert pkt["intel"]["support"]["ou_o25"] == pytest.approx(81.4)
+
+
 def test_the_card_never_recomputes_a_number_it_was_not_given():
     """A report that derived its own support would be a second, unauditable opinion."""
     fx = {"intel": {"status": "complete", "coverageN": 4,

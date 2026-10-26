@@ -100,7 +100,7 @@ def test_a_real_run_merges_and_writes_one_audit_line(tmp_path):
     assert out["merged"] is True
     doc = json.loads(p.read_text(encoding="utf-8"))
     assert doc["events"][0]["intel"]["status"] in ("partial", "complete")
-    log = (tmp_path / "audit_2026-10-25.jsonl").read_text(encoding="utf-8").splitlines()
+    log = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(log) == 1 and json.loads(log[0])["blocks"] == 1
 
 
