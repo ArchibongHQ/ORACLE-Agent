@@ -8,10 +8,10 @@ Frozen interfaces: `docs/plans/FIXTURE_INTEL_INTERFACE_FREEZE.md`.
 |---|---|---|
 | 0 — pin today's behaviour | **done** | `phase0.json` (board hash `1d586a9e…`, 2 rows, `fullSlateIdentical: true`), `test_intel_absent_is_noop.py` (5 tests); the board-vs-snapshot check skips once the daily scrape replaces the sidecar — see known gaps |
 | 1 — the intake exists and does nothing | **done (agent + matrix + merge)** | `tools/fixture_intel/*` (54 tests: `agent`/`matrix`/`merge` + `sources` + `verify_fetch`); full-slate run: 819 blocks, `{partial: 809, unavailable: 10}`, exit 0 |
-| 2 — visible to reviewer + report | **done** | `candidates._attach_intel`, `report.intel_section`, `analyst.build_stats_packet` intel keys (61 tests incl. `test_analyst`) |
-| 3 — `support` as a tie-break only | **done (flag off)** | `k_f` appends support LAST; `test_intel_rank_tiebreak.py` pins that it cannot outrank an earlier key |
-| 4 — `contradicted` as an exclusion | **done (flag off)** | the §4.5 rule applied to the pick in `_intel_rule` (row 4 exclusion needs `support ≥ support(pick) + switch_delta`; row 5 vetoes the fixture when nothing clears it); red-test inventory at `phase4_redtests.md` |
-| 5 — MODIFY as a verdict | **done (flag off)** | `intelVerdict` ∈ {KEEP, DOWNGRADE, SWITCH, VETO} + `to`; all six §4.5 rows pinned one-per-test in `test_intel_verdict.py` |
+| 2 — visible to reviewer + report | **done** | `candidates._attach_intel`, `report.intel_section` (matrix count, sources with URLs **and quotes**, support table), `analyst.build_stats_packet` intel keys (68 tests incl. `test_analyst`) |
+| 3 — `support` as a tie-break only | **done + measured (flag off)** | `k_f` appends support LAST, pinned so it cannot outrank an earlier key; **measured 2026-10-26 on 4 slates: 0 board rows and 0 picks changed (threshold ≤2), with 75 fixtures that actually contained a `k_f` tie** — `phase3.json` |
+| 4 — `contradicted` as an exclusion | **done + measured (flag off)** | the §4.5 rule applied to the pick, one test per row; **measured with `gate` shadowed on across 4 slates: 31 exclusions, 0 without a named `killerRow`, 0 NO BET without a reason, §3b invariants held** — `phase4.json`. Two real defects were found and fixed by that measurement (below) |
+| 5 — MODIFY as a verdict | **done (flag off)** | `intelVerdict` ∈ {KEEP, DOWNGRADE, SWITCH, VETO} + `to` on the record, and `report.intel_verdict` renders the one-line KEEP/MODIFY form plus the I7 price comparison against the top-supported market; 12/6/7/6 SWITCH and 3/5/1/3 DOWNGRADE measured across the four slates |
 | 6 — the four golden fixtures | **done at the decision layer, one tolerance UNMET** | `phase6.json`: Brugge KEEP, Crevillente **SWITCH** (AH −0.5 → DC), Toulouse KEEP, Viking KEEP — the verdicts and markets hold; **Toulouse's stated ordering tolerance does not** (the recorded matrix scores corners 72.0 vs Over 1.5 66.0, the plan asks for Over 1.5 ≥ corners), recorded as `tolerance.met = false` rather than edited into agreement |
 | 7 — support as a rank key / 1X2 | **not started, by design** | needs ≥150 scored picks; refusals R9 and the plan's §7 Phase 7 |
 
@@ -93,12 +93,63 @@ false in production):
   `test_manifest.NAMES`, and the test parses the canonical `- <short>: <digest>` lines instead
   of substring-matching the document (a hash pasted into prose no longer satisfies the lock).
 
-**Known gaps, carried forward deliberately (each named, none hidden):**
+## The Phase 3 / Phase 4 / Phase 5 measurements (2026-10-26)
+
+Both of those phases were marked done on the strength of their code paths. They are
+measurements, so they were measured — `python -m tools.oracle_engine.measure_intel_shadow`,
+which shadows `directive_select._P` in-process and never touches `contract/method_params.json`
+(no flag was flipped; no network call, no panel spend).
+
+Four slates were available with dated sidecars (2026-10-26, 10-23, 10-04, 10-03), sliced to the
+45 richest fixtures each (`marketCount` desc, `eventId` asc — the Phase 0 rule).
+
+| slate | board rows | `k_f` ties | rank Δ | gate Δ | partial Δ | verdicts (KEEP / SWITCH / DOWNGRADE / VETO) |
+|---|---|---|---|---|---|---|
+| 2026-10-26 | 31 | 16 | 0 | 19 | 0 | 20 / 12 / 3 / 1 |
+| 2026-10-23 | 38 | 34 | 0 | 19 | 0 | 25 / 6 / 5 / 2 |
+| 2026-10-04 | 19 | 0 | 0 | 14 | 0 | 15 / 7 / 1 / 2 |
+| 2026-10-03 | 26 | 25 | 0 | 15 | 0 | 15 / 6 / 3 / 2 |
+
+- **Phase 3 acceptance: MET.** `rank="tiebreak"` moved **0** picks and **0** board rows on all
+  four slates, against a threshold of ≤2 — and the tie count (75 fixtures) says the slate
+  actually contained ties, so this is not the vacuous "no tie existed" result.
+- **Phase 4 acceptance: MET on all three checks.** 31 candidates excluded across the four
+  slates, **0** without a named `killerRow`, **0** NO BET records without a reason, and §3b held
+  (≤39 rows, one leg per fixture, no Over+Under twin). The gate is *not* cosmetic: 14-19 picks
+  per slate change under it, which is the number an owner has to accept before flipping.
+- **Phase 5 provenance: measured, and the measurement is why `report.intel_verdict` exists** —
+  every verdict in that table came off the record, which is the path that was previously dead.
+- **The inertness licence, measured end-to-end:** with `enabled` on but the *real* intake's
+  blocks (no panel, so all 45/45 `partial`), **0** picks and **0** board rows changed on any
+  slate. §4.5 row 6 holds on real data, not just in a unit test.
+
+### Two real defects the measurement found (both fixed here)
+
+1. **A vetoed fixture was still slipped.** Row 5 sets `pick = None` but keeps the candidate
+   pool on the record, so `directive_slips.build_slip` slotted an eligible market from a
+   pick-less fixture into TOP39 and `select_board` died with
+   `TypeError: 'NoneType' object is not subscriptable`. Any flip of `gate` would have crashed
+   the first slate containing one veto. Fixed by carrying an `intelVetoed` fact on the record
+   and refusing eligibility for it (`is_eligible`), the same gate every other exclusion uses.
+2. **A SWITCH was recorded as KEEP.** `intelExcluded` lives on the candidate objects and the
+   analyst's rebuild pass re-runs the choice on the same pool: pass 2 read the already-switched
+   market as "not contradicted, support unknown" and overwrote the verdict with KEEP, while
+   `intelVerdictSource` still said `INTEL_SWITCH` and `intelTo` still named the target (measured:
+   12 switch fixtures on one slate, all labelled KEEP). Fixed by clearing the derived mark at
+   the top of every pass; pinned by
+   `test_intel_verdict.py::test_a_second_identical_decision_pass_returns_the_same_switch`.
+
+Both were invisible while the flags are off, which is exactly what Phase 4's acceptance exists
+to catch.
+
+## Known gaps, carried forward deliberately (each named, none hidden)
 
 - **The `k_f` tie-break now prefers evidence over silence.** With `rank="tiebreak"`, a market
   the matrix is silent about can lose a tie it would have won before intel existed. That is a
-  bias, not a neutral tie-break, and Phase 3's acceptance ("≤2 picks change on a 39-board") is
-  what decides whether it is tolerable. The flag ships off until then.
+  bias, not a neutral tie-break. The measurement above bounds it at **0 changed picks on four
+  slates with 75 tie fixtures**, but a synthetic-support run is a sensitivity bound, not the
+  39-board the owner will see; re-run the harness on the first panel-populated slate before the
+  flip.
 
 - **`verify_fetch.confirm_claim` has tests but no caller.** The §6.4 "confirm the claim a veto
   rests on" step is implemented and now covered (`test_verify_fetch.py`, 15 tests, no socket

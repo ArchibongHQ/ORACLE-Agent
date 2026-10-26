@@ -132,3 +132,96 @@ def test_the_card_never_recomputes_a_number_it_was_not_given():
     card = R.intel_section(fx)
     assert card["support"][0]["support"] is None
     assert json.dumps(card).count("50") == 0
+
+
+# ── 3. §7 Phase 2: the quotes the plan asks for ─────────────────────────────
+def test_the_card_carries_each_source_quote(enabled):
+    """"source list with URLs **and quotes**" is the plan's sentence (§7 Phase 2).
+
+    A card that names the publisher and hides the sentence asks the owner to believe a
+    support number. The quote is the only part of it a human can check without leaving
+    the card, so its absence is a Phase 2 shortfall rather than a formatting choice.
+    """
+    fx = {"eventId": "e1"}
+    C._attach_intel(_ev(True), [], fx)
+    card = R.intel_section(fx)
+    assert card["sources"][0]["claims"] == [
+        {"market": "ou_o25", "side": "for", "quote": "Тотал больше 2.5"}]
+    assert card["sources"][1]["claims"] == [
+        {"market": "btts_yes", "side": "against", "quote": "No both teams to score"}]
+
+
+def test_a_source_that_carries_no_claims_renders_an_empty_list():
+    """A blocked or quote-less publisher is still a source: `[]`, not a missing key."""
+    fx = {"intel": {"status": "partial", "sources": [{"name": "forebet_ru", "url": "u"}]}}
+    assert R.intel_section(fx)["sources"][0]["claims"] == []
+    assert R.intel_section(fx)["sources"][0]["url"] == "u"
+
+
+# ── 4. §7 Phase 5: one KEEP/MODIFY line, and the price comparison ────────────
+def test_a_block_without_a_record_verdict_carries_no_verdict(enabled):
+    """Evidence is not a decision: no record ⇒ no verdict, and never a default KEEP."""
+    fx = {"eventId": "e1"}
+    C._attach_intel(_ev(True), [], fx)
+    assert R.intel_section(fx)["verdict"] is None
+    assert R.intel_verdict({"eventId": "e1"}) is None
+    assert R.intel_verdict({"intelVerdict": ""}) is None
+
+
+@pytest.mark.parametrize("rec,line", [
+    ({"intelVerdict": "KEEP", "intelVerdictSource": None,
+      "intelPrice": {"pick": {"label": "Away Corners Over 3.5"}}},
+     "KEEP: Away Corners Over 3.5"),
+    ({"intelVerdict": "DOWNGRADE", "intelVerdictSource": "INTEL_WEAK",
+      "intelPrice": {"pick": {"label": "Over 2.5"}}},
+     "MODIFY (downgrade): Over 2.5"),
+    ({"intelVerdict": "SWITCH", "intelVerdictSource": "INTEL_SWITCH", "intelTo": "dc_home",
+      "intelPrice": {"pick": {"label": "AH -0.5"}}},
+     "MODIFY: AH -0.5 → dc_home"),
+    ({"intelVerdict": "VETO", "intelVerdictSource": "INTEL_CONTRADICTION"},
+     "MODIFY: NO BET (intel contradiction)"),
+    ({"intelVerdict": "KEEP"}, "KEEP"),          # no price block: a shorter line, not an invented one
+])
+def test_the_verdict_renders_one_keep_or_modify_line(rec, line):
+    """§7 Phase 5: "the KEEP/MODIFY line the attachment's analyses end with" (I6)."""
+    assert R.intel_verdict(rec)["line"] == line
+
+
+def test_the_price_comparison_is_carried_through_never_recomputed():
+    """The numbers are computed where the pool is; the renderer copies them (I7)."""
+    price = {"pick": {"market": "ou_o25", "label": "Over 2.5", "odds": 1.85},
+             "topSupported": {"market": "btts_yes", "label": "BTTS Yes", "support": 81.4,
+                              "odds": 1.92},
+             "impliedPp": {"pick": 54.05, "topSupported": 52.08, "delta": 1.97}}
+    out = R.intel_verdict({"intelVerdict": "KEEP", "intelPrice": dict(price)})
+    assert out["price"] == price
+    assert out["verdict"] == "KEEP" and out["source"] is None
+
+
+# ── 5. the card stamp: the record is where the verdict lives ────────────────
+def test_the_card_stamp_is_a_noop_while_the_master_flag_is_down(monkeypatch):
+    """Byte-identical output is the licence: no flag, no stamped key."""
+    from . import directive_select as D
+    from . import run as RUN
+
+    monkeypatch.setattr(D, "_P", {"intel": {"enabled": False, "gate": "off", "rank": "off"}})
+    slate = {"fixtureReports": [{"key": "e1", "intel": {"status": "complete"}}]}
+    RUN._stamp_intel_cards(slate, [{"eventId": "e1", "intelVerdict": "KEEP"}])
+    assert "verdict" not in slate["fixtureReports"][0]["intel"]
+
+
+def test_the_card_stamp_writes_the_records_verdict_when_the_flag_is_up(monkeypatch):
+    from . import directive_select as D
+    from . import run as RUN
+
+    monkeypatch.setattr(D, "_P", {"intel": {"enabled": True, "gate": "on", "rank": "off"}})
+    slate = {"fixtureReports": [{"key": "e1", "intel": {"status": "complete"}},
+                                {"key": "e2", "intel": None}]}
+    RUN._stamp_intel_cards(slate, [
+        {"eventId": "e1", "intelVerdict": "SWITCH", "intelVerdictSource": "INTEL_SWITCH",
+         "intelTo": "dc_home", "intelPrice": {"pick": {"label": "AH -0.5"}}},
+        {"eventId": "e2", "intelVerdict": "KEEP"},
+    ])
+    assert slate["fixtureReports"][0]["intel"]["verdict"]["line"] == "MODIFY: AH -0.5 → dc_home"
+    assert slate["fixtureReports"][1]["intel"] is None
+

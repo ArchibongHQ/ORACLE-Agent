@@ -1,0 +1,248 @@
+{
+ "acceptance": {
+  "board": "39-board",
+  "metric": "picks changed by intel.rank='tiebreak' with gate off",
+  "threshold": 2
+ },
+ "command": "python -m tools.oracle_engine.measure_intel_shadow",
+ "generatedBy": "tools/oracle_engine/measure_intel_shadow.py",
+ "kind": "shadow measurement; no flag flipped (directive_select._P shadowed in-process)",
+ "skipped": [],
+ "slates": [
+  {
+   "boardRows": 31,
+   "both": {
+    "boardMembershipChanged": 40,
+    "boardRows": 27,
+    "gateAudit": {
+     "boardRows": 27,
+     "boardUnderCeiling": true,
+     "excludedCandidates": 12,
+     "excludedWithoutKillerRow": [],
+     "noBetFixtures": 14,
+     "noBetWithoutReason": [],
+     "oneLegPerFixture": true,
+     "overUnderTwins": [],
+     "supportedRows": 4
+    },
+    "picksChanged": 19,
+    "picksChangedFixtures": [
+     "sr:match:66887112",
+     "sr:match:67126426",
+     "sr:match:67682058",
+     "sr:match:68823424",
+     "sr:match:71925060",
+     "sr:match:71998232",
+     "sr:match:71998238",
+     "sr:match:72036250",
+     "sr:match:72230830",
+     "sr:match:72477520",
+     "sr:match:72530976",
+     "sr:match:72531626"
+    ],
+    "recordsCarryingVerdict": 36,
+    "verdicts": {
+     "DOWNGRADE": 3,
+     "KEEP": 20,
+     "SWITCH": 12,
+     "VETO": 1
+    }
+   },
+   "dataKind": "synthetic-complete",
+   "date": "2026-10-26",
+   "fixturesWithKeyTies": 16,
+   "picks": 32,
+   "rank": {
+    "boardMembershipChanged": 0,
+    "boardRows": 31,
+    "picksChanged": 0,
+    "picksChangedFixtures": [],
+    "recordsCarryingVerdict": 43,
+    "verdicts": {
+     "KEEP": 43
+    }
+   },
+   "sidecar": "sportybet_today.json",
+   "sidecarSha256": "353d526ab0701c06943691e211af8be04468845ad7bedeca919ee4f67aabe46b",
+   "sliceN": 45
+  },
+  {
+   "boardRows": 38,
+   "both": {
+    "boardMembershipChanged": 41,
+    "boardRows": 31,
+    "gateAudit": {
+     "boardRows": 31,
+     "boardUnderCeiling": true,
+     "excludedCandidates": 6,
+     "excludedWithoutKillerRow": [],
+     "noBetFixtures": 9,
+     "noBetWithoutReason": [],
+     "oneLegPerFixture": true,
+     "overUnderTwins": [],
+     "supportedRows": 5
+    },
+    "picksChanged": 19,
+    "picksChangedFixtures": [
+     "sr:match:66887108",
+     "sr:match:67682064",
+     "sr:match:71925066",
+     "sr:match:72036242",
+     "sr:match:72037404",
+     "sr:match:72037408",
+     "sr:match:72037414",
+     "sr:match:72043216",
+     "sr:match:72044750",
+     "sr:match:72044754",
+     "sr:match:72044758",
+     "sr:match:72044760"
+    ],
+    "recordsCarryingVerdict": 38,
+    "verdicts": {
+     "DOWNGRADE": 5,
+     "KEEP": 25,
+     "SWITCH": 6,
+     "VETO": 2
+    }
+   },
+   "dataKind": "synthetic-complete",
+   "date": "2026-10-23",
+   "fixturesWithKeyTies": 34,
+   "picks": 38,
+   "rank": {
+    "boardMembershipChanged": 0,
+    "boardRows": 38,
+    "picksChanged": 0,
+    "picksChangedFixtures": [],
+    "recordsCarryingVerdict": 44,
+    "verdicts": {
+     "KEEP": 44
+    }
+   },
+   "sidecar": "sportybet_2026-10-23.json",
+   "sidecarSha256": "065a8795ae6faf8651ba7696e7473864681b3f922472ac513673c284a7fced33",
+   "sliceN": 45
+  },
+  {
+   "boardRows": 19,
+   "both": {
+    "boardMembershipChanged": 26,
+    "boardRows": 17,
+    "gateAudit": {
+     "boardRows": 17,
+     "boardUnderCeiling": true,
+     "excludedCandidates": 7,
+     "excludedWithoutKillerRow": [],
+     "noBetFixtures": 27,
+     "noBetWithoutReason": [],
+     "oneLegPerFixture": true,
+     "overUnderTwins": [],
+     "supportedRows": 1
+    },
+    "picksChanged": 14,
+    "picksChangedFixtures": [
+     "sr:match:67018194",
+     "sr:match:72044708",
+     "sr:match:72151204",
+     "sr:match:72335170",
+     "sr:match:72477462",
+     "sr:match:72477466",
+     "sr:match:72477470",
+     "sr:match:73293226",
+     "sr:match:73293232",
+     "sr:match:73293970",
+     "sr:match:73294716",
+     "sr:match:74352002"
+    ],
+    "recordsCarryingVerdict": 25,
+    "verdicts": {
+     "DOWNGRADE": 1,
+     "KEEP": 15,
+     "SWITCH": 7,
+     "VETO": 2
+    }
+   },
+   "dataKind": "synthetic-complete",
+   "date": "2026-10-04",
+   "fixturesWithKeyTies": 0,
+   "picks": 20,
+   "rank": {
+    "boardMembershipChanged": 0,
+    "boardRows": 19,
+    "picksChanged": 0,
+    "picksChangedFixtures": [],
+    "recordsCarryingVerdict": 36,
+    "verdicts": {
+     "KEEP": 36
+    }
+   },
+   "sidecar": "sportybet_2026-10-04.golden.json",
+   "sidecarSha256": "f5244c629039284fcb5a10a29670f3f57e5ce7bf239c2bba8fabdb8438686192",
+   "sliceN": 45
+  },
+  {
+   "boardRows": 26,
+   "both": {
+    "boardMembershipChanged": 31,
+    "boardRows": 21,
+    "gateAudit": {
+     "boardRows": 21,
+     "boardUnderCeiling": true,
+     "excludedCandidates": 6,
+     "excludedWithoutKillerRow": [],
+     "noBetFixtures": 21,
+     "noBetWithoutReason": [],
+     "oneLegPerFixture": true,
+     "overUnderTwins": [],
+     "supportedRows": 3
+    },
+    "picksChanged": 15,
+    "picksChangedFixtures": [
+     "sr:match:68823338",
+     "sr:match:72044696",
+     "sr:match:72044702",
+     "sr:match:72202670",
+     "sr:match:72335160",
+     "sr:match:72341224",
+     "sr:match:72341232",
+     "sr:match:72342094",
+     "sr:match:72342110",
+     "sr:match:72342122",
+     "sr:match:72342132",
+     "sr:match:72477452"
+    ],
+    "recordsCarryingVerdict": 26,
+    "verdicts": {
+     "DOWNGRADE": 3,
+     "KEEP": 15,
+     "SWITCH": 6,
+     "VETO": 2
+    }
+   },
+   "dataKind": "synthetic-complete",
+   "date": "2026-10-03",
+   "fixturesWithKeyTies": 25,
+   "picks": 26,
+   "rank": {
+    "boardMembershipChanged": 0,
+    "boardRows": 26,
+    "picksChanged": 0,
+    "picksChangedFixtures": [],
+    "recordsCarryingVerdict": 40,
+    "verdicts": {
+     "KEEP": 40
+    }
+   },
+   "sidecar": "sportybet_2026-10-03.golden.json",
+   "sidecarSha256": "6e64655387f32ee2ec673fe57bdad2158c82c71145d86b2b5f16d01a98f13889",
+   "sliceN": 45
+  }
+ ],
+ "totals": {
+  "acceptanceMet": true,
+  "fixturesWithKeyTies": 75,
+  "maxPicksChangedOnOneSlate": 0,
+  "picksChangedByRank": 0,
+  "slatesMeasured": 4
+ }
+}

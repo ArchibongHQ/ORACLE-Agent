@@ -165,3 +165,85 @@ def test_disabled_intel_returns_the_result_untouched(monkeypatch):
     assert out["pick"] is dead
     assert not any(k.startswith("intel") for k in out), "no verdict key at all"
     assert not any(k.startswith("intel") for k in dead), "and nothing stamped on the pool"
+
+
+# ── the price comparison §7 Phase 5 asks the report to show (I7) ─────────────
+def test_the_price_comparison_names_the_pick_and_the_best_supported_market(monkeypatch):
+    """The report only formats this, so it is computed and pinned at the decision.
+
+    Both halves are facts that already existed on the board — the pick's decimal price
+    and the price of the market the alignment rates highest. Deriving it in the renderer
+    would mean matching market ids to labels there, i.e. guessing.
+    """
+    pick = _cand("ou_o25", "Over/Under Over 2.5", edge=0.07)
+    other = _cand("btts_yes", "BTTS Yes", edge=0.02)
+    out = _run(monkeypatch, [pick, other], {"ou_o25": (70.0, False), "btts_yes": (81.4, False)})
+    assert out["intelVerdict"] == "KEEP"
+    price = out["intelPrice"]
+    assert price["pick"]["market"] == "ou_o25"
+    assert price["topSupported"]["market"] == "btts_yes"
+    assert price["topSupported"]["support"] == 81.4
+    assert price["impliedPp"]["pick"] == pytest.approx(round(100 / 1.8, 2))
+    assert price["impliedPp"]["delta"] == pytest.approx(0.0)      # both priced at 1.8 here
+
+
+def test_a_market_the_alignment_is_silent_about_cannot_be_the_top_supported(monkeypatch):
+    """§4.3: an unknown market is unknown, so it cannot be "the most supported" one."""
+    pick = _cand("ou_o25", "Over/Under Over 2.5", edge=0.07)
+    quiet = _cand("corners_o85", "Corners Over 8.5", edge=0.01)
+    out = _run(monkeypatch, [pick, quiet], {"ou_o25": (70.0, False)})
+    assert out["intelPrice"]["topSupported"]["market"] == "ou_o25"
+
+
+def test_a_second_identical_decision_pass_returns_the_same_switch(monkeypatch):
+    """The analyst rebuild re-runs `choose` on the same pool. It must not drift.
+
+    `intelExcluded` is derived inside one pass, but it lives on the candidate objects, so
+    the mark survived into pass 2: the already-switched market read as "not contradicted,
+    support unknown" and pass 2 recorded `KEEP` while `intelVerdictSource` still said
+    `INTEL_SWITCH` and `intelTo` still named the target. Measured 2026-10-26 on a real
+    slate: 12 switch fixtures, all labelled KEEP. `_stamp_intel` now clears the mark.
+    """
+    dead = _cand("ou_o25", "Over/Under Over 2.5", edge=0.12)
+    alt = _cand("btts_yes", "Both Teams to Score Yes", edge=0.04)
+    align = {"ou_o25": (40.0, True), "btts_yes": (72.0, False)}      # 72 >= 40 + 10
+    first = _run(monkeypatch, [dead, alt], align)
+    assert first["intelVerdict"] == "SWITCH" and first["intelVerdictSource"] == "INTEL_SWITCH"
+    second = D.choose([dead, alt], D._profile_cfg("normative"), rec=_rec())
+    assert second["intelVerdict"] == "SWITCH", "a stale exclusion corrupted the second pass"
+    assert second["intelVerdictSource"] == "INTEL_SWITCH"
+
+
+def test_the_exclusion_mark_does_not_survive_into_the_next_pass(monkeypatch):
+    cand = _cand("ou_o25", "Over/Under Over 2.5", edge=0.07)
+    cand["intelExcluded"] = True                      # left over from a previous pass
+    monkeypatch.setattr(D, "_intel_cfg",
+                        lambda: {"enabled": True, "gate": "on", "rank": "off", "support_min": 60})
+    monkeypatch.setattr(D, "_ic", lambda: _IC({"ou_o25": (70.0, False)}))
+    D._stamp_intel(_rec(), [cand])
+    assert "intelExcluded" not in cand
+
+
+def test_a_fixture_the_rule_vetoed_is_not_eligible_for_any_slip(monkeypatch):
+    """§4.5 row 5 + the slip builder: the veto must reach eligibility, not just the pick.
+
+    The veto keeps the candidate pool on the record (the report and the audit show what
+    was refused), so before this pin `build_slip` happily slotted an eligible market from
+    a fixture with `pick=None` into TOP39, and `select_board` raised
+    `TypeError: 'NoneType' object is not subscriptable`. Found by the Phase 4 shadow
+    measurement on 2026-10-26; the flag ships off, so nothing in production had hit it.
+    """
+    cand = _cand("ou_o25", "Over/Under Over 2.5", edge=0.07)
+    rec = _rec()
+    assert D.is_eligible(cand, rec) is True, "the candidate is eligible on its merits"
+    rec["intelVetoed"] = True
+    assert D.is_eligible(cand, rec) is False, "and out once the fixture is vetoed"
+
+
+def test_the_comparison_is_absent_when_the_pool_carries_no_support_at_all(monkeypatch):
+    """Never a comparison against a made-up zero: row 1 leaves the pick standing and
+    the price block simply does not exist."""
+    pick = _cand("ou_o25", "Over/Under Over 2.5", edge=0.07)
+    out = _run(monkeypatch, [pick], {})
+    assert out["intelVerdict"] == "KEEP" and out["intelVerdictSource"] == "INTEL_NA"
+    assert "intelPrice" not in out

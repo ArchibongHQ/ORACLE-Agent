@@ -35,17 +35,17 @@ manifest being updated):
 - pivot:              3496133aaffb4eac
 - selection:          aa7ffdea2540c4aa
 - staking:            0f6d270bfa4cbe8d
-- report:             fee9a17b2c4f487a
+- report:             2a3dc417f83ff650
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
 - analyst: 73c778667c8590bc
 - audit:               7a4a8933dbc1331c
 - market_map:          3e83cb344b250b6e
 - candidates:          86b6d87d85a2569f
-- run:                 78c3a6505dbde7ee
+- run:                 9cb8f7e97ee15148
 - intel_contract:      2cbf538b01d61597
 - intel_alignment:     9d76386a8473bec9
-- directive_select:    576b30e52591c988
+- directive_select:    f7d957d7c81144c4
 - 2026-10-24 (SOT / shots separation, review D1-D7): `market_map` 3e83cb344b250b6e
   and `run` 78c3a6505dbde7ee. `market_map` now maps SportyBet id 900393 (Shots on
   Target) to `sot_*` and id 900394 (total shots) to `shots_*`; both ladders are

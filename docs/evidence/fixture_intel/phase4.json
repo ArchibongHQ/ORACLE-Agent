@@ -1,0 +1,121 @@
+{
+ "acceptance": {
+  "(a)": "every excluded candidate carries a named killerRow (a source) \u2014 excludedWithoutKillerRow must be empty",
+  "(b)": "no fixture loses its only candidate without a NO BET reason",
+  "(c)": "\u00a73b holds: \u226439 rows, one leg per fixture, no Over+Under twin"
+ },
+ "archivedSlatesAvailable": {
+  "count": 16,
+  "whyNotUsed": "the archived method_*.json are DELIVERED slates, produced with intel off, so they contain no intel exclusion to audit; the (a)/(b) checks need a gate-on run, which needs that slate's sidecar. Four sidecars with dated events exist, so N=4 here \u2014 fewer than the 10 the plan's acceptance names, and said so rather than substituted."
+ },
+ "command": "python -m tools.oracle_engine.measure_intel_shadow",
+ "generatedBy": "tools/oracle_engine/measure_intel_shadow.py",
+ "kind": "shadow measurement with intel.gate shadowed to 'on'; no flag flipped",
+ "skipped": [],
+ "slates": [
+  {
+   "dataKind": "gate audit on synthetic-complete; inertness on real-intake partial",
+   "date": "2026-10-26",
+   "gateAudit": {
+    "boardRows": 27,
+    "boardUnderCeiling": true,
+    "excludedCandidates": 12,
+    "excludedWithoutKillerRow": [],
+    "noBetFixtures": 14,
+    "noBetWithoutReason": [],
+    "oneLegPerFixture": true,
+    "overUnderTwins": [],
+    "supportedRows": 4
+   },
+   "partialInertness": {
+    "boardMembershipChanged": 0,
+    "picksChanged": 0,
+    "realBlockStatus": {
+     "partial": 45
+    }
+   },
+   "sidecar": "sportybet_today.json",
+   "sliceN": 45
+  },
+  {
+   "dataKind": "gate audit on synthetic-complete; inertness on real-intake partial",
+   "date": "2026-10-23",
+   "gateAudit": {
+    "boardRows": 31,
+    "boardUnderCeiling": true,
+    "excludedCandidates": 6,
+    "excludedWithoutKillerRow": [],
+    "noBetFixtures": 9,
+    "noBetWithoutReason": [],
+    "oneLegPerFixture": true,
+    "overUnderTwins": [],
+    "supportedRows": 5
+   },
+   "partialInertness": {
+    "boardMembershipChanged": 0,
+    "picksChanged": 0,
+    "realBlockStatus": {
+     "partial": 45
+    }
+   },
+   "sidecar": "sportybet_2026-10-23.json",
+   "sliceN": 45
+  },
+  {
+   "dataKind": "gate audit on synthetic-complete; inertness on real-intake partial",
+   "date": "2026-10-04",
+   "gateAudit": {
+    "boardRows": 17,
+    "boardUnderCeiling": true,
+    "excludedCandidates": 7,
+    "excludedWithoutKillerRow": [],
+    "noBetFixtures": 27,
+    "noBetWithoutReason": [],
+    "oneLegPerFixture": true,
+    "overUnderTwins": [],
+    "supportedRows": 1
+   },
+   "partialInertness": {
+    "boardMembershipChanged": 0,
+    "picksChanged": 0,
+    "realBlockStatus": {
+     "partial": 45
+    }
+   },
+   "sidecar": "sportybet_2026-10-04.golden.json",
+   "sliceN": 45
+  },
+  {
+   "dataKind": "gate audit on synthetic-complete; inertness on real-intake partial",
+   "date": "2026-10-03",
+   "gateAudit": {
+    "boardRows": 21,
+    "boardUnderCeiling": true,
+    "excludedCandidates": 6,
+    "excludedWithoutKillerRow": [],
+    "noBetFixtures": 21,
+    "noBetWithoutReason": [],
+    "oneLegPerFixture": true,
+    "overUnderTwins": [],
+    "supportedRows": 3
+   },
+   "partialInertness": {
+    "boardMembershipChanged": 0,
+    "picksChanged": 0,
+    "realBlockStatus": {
+     "partial": 45
+    }
+   },
+   "sidecar": "sportybet_2026-10-03.golden.json",
+   "sliceN": 45
+  }
+ ],
+ "totals": {
+  "excludedCandidates": 31,
+  "excludedWithoutKillerRow": 0,
+  "invariantsHeld": true,
+  "noBetWithoutReason": 0,
+  "partialBlocksChangedAPick": 0,
+  "slatesMeasured": 4
+ }
+}

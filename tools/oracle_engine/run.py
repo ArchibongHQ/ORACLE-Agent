@@ -808,6 +808,8 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
         "total": len(ares["vetoCensus"]), "vetoes": ares["vetoCensus"], "downgraded": ares["downgraded"],
         "status": ares["analystStatus"], "promptVersion": ares.get("promptVersion"), "model": ares.get("model")}
     _stamp_cards(slate, kept, ares["vetoCensus"])
+    # [§7 Phase 5] the intel verdict, from the records the board was built from.
+    _stamp_intel_cards(slate, method_res.get("records") if method_res else None)
 
     # pre-ship audit: row-level fail-closed, infrastructure fail-open
     catalogue = {(fx["eventId"], mt): od for fx in fixtures for mt, od in (fx.get("catalogue") or {}).items()}
@@ -1017,6 +1019,33 @@ def _stamp_odds_open(method_res: dict, store: Path, mpath: Optional[Path] = None
             tmp.unlink(missing_ok=True)
             raise
     return stamped
+
+
+def _stamp_intel_cards(slate: dict, records: list[dict] | None) -> None:
+    """[§7 Phase 5] fixtureReports[].intel.verdict from the pick record.
+
+    The report card is built from the fixture dict, and the §4.5 verdict is decided on
+    the record — two different objects. This is the one place they meet, kept separate
+    from `build_fixture_reports` for the same reason `_stamp_cards` is separate from
+    `assemble_slate`: the renderer must not reach into the method's records.
+
+    No-op unless `intel.enabled`. With the flag down there is no card to stamp (the
+    block never rides the fixture) and no verdict on any record, so this loop would
+    iterate to no effect — the guard makes that a fact rather than a coincidence.
+    """
+    if not records or not directive_select._intel_cfg().get("enabled"):
+        return
+    by_event = {str(r.get("eventId")): r for r in records if r.get("intelVerdict")}
+    if not by_event:
+        return
+    for card in slate.get("fixtureReports") or []:
+        rec = by_event.get(str(card.get("key")))
+        section = card.get("intel")
+        if rec is None or not isinstance(section, dict):
+            continue
+        verdict = report.intel_verdict(rec)
+        if verdict is not None:
+            section["verdict"] = verdict
 
 
 def _fx_name(fx: Optional[dict]) -> Optional[str]:
