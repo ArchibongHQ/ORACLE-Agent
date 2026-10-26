@@ -10,9 +10,9 @@ Frozen interfaces: `docs/plans/FIXTURE_INTEL_INTERFACE_FREEZE.md`.
 | 1 — the intake exists and does nothing | **done (agent + matrix + merge)** | `tools/fixture_intel/*` (23 tests); full-slate run: 819 blocks, `{partial: 809, unavailable: 10}`, exit 0 |
 | 2 — visible to reviewer + report | **done** | `candidates._attach_intel`, `report.intel_section`, `analyst.build_stats_packet` intel keys (61 tests incl. `test_analyst`) |
 | 3 — `support` as a tie-break only | **done (flag off)** | `k_f` appends support LAST; `test_intel_rank_tiebreak.py` pins that it cannot outrank an earlier key |
-| 4 — `contradicted` as an exclusion | **done (flag off)** | one line in `is_eligible`; red-test inventory at `phase4_redtests.md` |
-| 5 — MODIFY as a verdict | **done (flag off)** | `intelVerdict` ∈ {KEEP, DOWNGRADE, SWITCH, VETO} + `to`; `test_intel_verdict.py` |
-| 6 — the four golden fixtures | **done at the decision layer** | `phase6.json`: Brugge KEEP, Crevillente **SWITCH** (AH −0.5 → DC), Toulouse KEEP, Viking KEEP — matches all four transcript verdicts |
+| 4 — `contradicted` as an exclusion | **done (flag off)** | the §4.5 rule applied to the pick in `_intel_rule` (row 4 exclusion needs `support ≥ support(pick) + switch_delta`; row 5 vetoes the fixture when nothing clears it); red-test inventory at `phase4_redtests.md` |
+| 5 — MODIFY as a verdict | **done (flag off)** | `intelVerdict` ∈ {KEEP, DOWNGRADE, SWITCH, VETO} + `to`; all six §4.5 rows pinned one-per-test in `test_intel_verdict.py` |
+| 6 — the four golden fixtures | **done at the decision layer, one tolerance UNMET** | `phase6.json`: Brugge KEEP, Crevillente **SWITCH** (AH −0.5 → DC), Toulouse KEEP, Viking KEEP — the verdicts and markets hold; **Toulouse's stated ordering tolerance does not** (the recorded matrix scores corners 72.0 vs Over 1.5 66.0, the plan asks for Over 1.5 ≥ corners), recorded as `tolerance.met = false` rather than edited into agreement |
 | 7 — support as a rank key / 1X2 | **not started, by design** | needs ≥150 scored picks; refusals R9 and the plan's §7 Phase 7 |
 
 ## What is deliberately NOT done
@@ -38,3 +38,66 @@ Frozen interfaces: `docs/plans/FIXTURE_INTEL_INTERFACE_FREEZE.md`.
   before the xG-proxy fix, 18.9 after) — the ≥15 requirement is reachable, not aspirational.
 - The sidecar's xG block marks its proxy sides (`src: "gismo-proxy"`), and those rows are now
   dropped rather than scored — §9.1 R7 enforced in code, not just in prose.
+
+## Review pass, 2026-10-26 (two-axis review of the first commit)
+
+The commit was reviewed along two axes (repo standards, and the plan as spec). Three defects
+were in the headline claim itself — "ships inert" — so they were fixed here rather than filed:
+
+1. **`candidates._attach_intel` published blocks with `enabled=false`.** That put
+   `intel.support.*` in the analyst packet, where the reviewer may cite it and VETO — a
+   selection change with every switch off. The master flag now gates the function;
+   `test_intel_report.py::test_a_block_publishes_nothing_while_the_master_flag_is_down` pins it.
+2. **The tier downgrade rode `enabled` alone**, so Phase 3 (`rank=tiebreak`) would have shipped
+   Phase-4 behaviour and its "≤2 picks change on a 39-board" acceptance could never have been
+   met. `intelWeak` is now stamped only when `gate = "on"`.
+3. **§4.5 was approximated.** `contradicted` excluded unconditionally — looser than row 4, which
+   requires an alternative at `support(pick) + switch_delta` — and the verdict named SWITCH for
+   any contradicted market in the pool while row 1 (`INTEL_NA`) was unreachable. The rule now
+   applies to the PICK, one test per row, and row 5 vetoes the fixture (`reason
+   INTEL_CONTRADICTION`) when nothing clears the delta.
+
+Also fixed: §5.2 TTL is enforced where the block enters the run (`_live_intel`, against the run
+clock) instead of being a flag nobody read; `intel_contract` / `intel_alignment` are registered in
+`test_manifest.NAMES` so "guarded" is true rather than a claim in prose; the deleted
+`## Crown-mode shadow procedure` heading in `docs/PROMOTION_CHECKLIST.md` is restored.
+
+Also fixed in the same pass, from the gstack-style red-team lens rather than the two-axis
+review (each was a way the "inert" claim could be true of the *code paths we tested* and
+false in production):
+
+- **The intake wrote `"enabled": false` into every block**, and `parse_intel` refuses such a
+  block while the merge was plain fill-only — so those blocks were un-replaceable. Flipping
+  `intel.enabled` and re-running the intake would have printed "merged, exit 0" and changed
+  nothing. The key is no longer written, a dead/partial block is refillable, and the audit row
+  now carries `mergeFilled` / `mergeReplaced` / `mergeSkipped`.
+- **A block rode the RECORD with the flags off**, so it would have been copied into the
+  delivered `method_<date>.json` (unvalidated, and enough to make a same-date rerun archive the
+  previous artifact). `_intel_record_block` gates on the master flag;
+  `test_intel_absent_is_noop.py::test_a_sidecar_that_carries_intel_adds_nothing_to_the_record`
+  pins it — the old licence test could not, because today's sidecar has no `intel` key.
+- **`intelSupport: None` became `-1.0` in `k_f`**, ranking a market the matrix never scored
+  BELOW one it scored 0.0. The key is written only when support exists and the tie-break
+  component is `(1, support)` / `(0, 0.0)`.
+- **The report path never applied the TTL** and always published `stale: false`, because
+  `intel_summary` needs `now` to measure an age. The run clock is now threaded through
+  `build_fixture` → `_attach_intel`.
+- **`directive_select.py` was outside the digest lock** — the file that owns the entire §4.5
+  rule was the one file a silent edit could move without a manifest failure. It is now in
+  `test_manifest.NAMES`, and the test parses the canonical `- <short>: <digest>` lines instead
+  of substring-matching the document (a hash pasted into prose no longer satisfies the lock).
+
+**Known gaps, carried forward deliberately (each named, none hidden):**
+
+- **The `k_f` tie-break now prefers evidence over silence.** With `rank="tiebreak"`, a market
+  the matrix is silent about can lose a tie it would have won before intel existed. That is a
+  bias, not a neutral tie-break, and Phase 3's acceptance ("≤2 picks change on a 39-board") is
+  what decides whether it is tolerable. The flag ships off until then.
+
+- `intel.min_prediction_sources` is pinned in the contract but reads as dead code: the agent's
+  `partial` decision counts rows and sources, not *prediction-class* sources. §6.2 asks for the
+  latter. Cheap to wire, not wired.
+- §5.4's "quotes are capped (≤280 chars)" has no enforcement anywhere in the intake.
+- `intel.retention_days = 30` is pinned and unpruned — nothing deletes an old block.
+- Appendix A items 1, 2, 3 and 6 of the plan were documented, not executed.
+

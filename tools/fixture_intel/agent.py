@@ -234,7 +234,14 @@ def _run_locked(out: dict, cfg: dict, path: Path, events: list[dict], *, date: s
             "coverageLine": _coverage_line(status, len(srcs), len(SR.panel()), n_ru,
                                            mx["coverageN"],
                                            mx["coverageN"] + len(mx["missing"]), blocked_fx),
-            "enabled": bool(cfg["enabled"]),
+            # NO ``enabled`` key. The block is CACHED DATA; ``intel.enabled`` is a
+            # RUNTIME switch and lives in `contract/method_params.json`. Stamping the
+            # switch into the cache coupled the two: every block written while the flag
+            # was off declared itself dead to `parse_intel`, and because the merge used
+            # to be fill-only those dead blocks were then un-replaceable — flipping the
+            # flag and re-running would have reported "merged, exit 0" while the engine
+            # still read nothing. `parse_intel` still honours an ``enabled: false`` that
+            # someone writes by hand, as a kill-switch for one block.
         }
         errs, _warns = IC.validate_intel(blocks[fid])
         if errs:
@@ -250,7 +257,13 @@ def _run_locked(out: dict, cfg: dict, path: Path, events: list[dict], *, date: s
         out["merge"] = MG.merge_intel(path, blocks)
         out["merged"] = bool(out["merge"].get("ok"))
     _audit({"date": date, "ts": now, "blocks": len(blocks), "status": counts,
-            "calls": calls, "blocked": out["blocked"], "merged": out["merged"]},
+            "calls": calls, "blocked": out["blocked"], "merged": out["merged"],
+            # The merge numbers ride the audit row because a merge that changed NOTHING
+            # is the failure mode worth seeing: it still returns ok=True, and without
+            # these counters a latched sidecar looks exactly like a healthy write.
+            "mergeFilled": (out.get("merge") or {}).get("filled", 0),
+            "mergeReplaced": (out.get("merge") or {}).get("replaced", 0),
+            "mergeSkipped": (out.get("merge") or {}).get("skipped", 0)},
            date=date, audit_dir=audit_dir)
     return out
 

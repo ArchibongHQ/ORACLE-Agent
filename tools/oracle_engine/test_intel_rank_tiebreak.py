@@ -59,7 +59,10 @@ def test_rank_on_appends_exactly_one_element_and_keeps_the_prefix(monkeypatch):
     on = D.k_f(_rec(), c, cfg)
     assert len(on) == len(off) + 1
     assert on[:-1] == off, "support must be the LAST element, never an earlier one"
-    assert on[-1] == pytest.approx(71.5)
+    # One appended COMPONENT, and it carries the fact as well as the number: `(1, sup)`
+    # means "the matrix scored this market", `(0, 0.0)` means "it did not". Encoding
+    # absence as a number (-1.0, or 0.0) would be the imputation §4.3 forbids.
+    assert on[-1] == (1, 71.5)
 
 
 def test_support_separates_an_exact_tie(rank_on):
@@ -72,12 +75,20 @@ def test_support_separates_an_exact_tie(rank_on):
 
 
 def test_no_evidence_loses_a_tie_but_a_real_zero_still_ranks(rank_on):
+    """Absence never fabricates a score; it only fails to supply one.
+
+    The pre-review key turned ``None`` into ``-1.0``, i.e. it ranked a market the matrix
+    never spoke to BELOW one it scored 0.0 ("total disagreement"). Now the component
+    says which case it is, so a real zero still outranks silence without anyone inventing
+    a number for silence.
+    """
     cfg = D._profile_cfg("normative")
     unknown = _cand("Over 2.5", A4, A4, edge=0.06)              # no intelSupport at all
     zero = _cand("Under 2.5", A4, A4, edge=0.06, support=0.0)
     rec = _rec()
     ranked = sorted([unknown, zero], key=lambda c: D.k_f(rec, c, cfg), reverse=True)
-    assert ranked[0] is zero, "None must become -1.0, not 0.0 — a real 0 is evidence"
+    assert ranked[0] is zero, "a real 0 is evidence; silence is not"
+    assert D.k_f(rec, unknown, cfg)[-1] == (0, 0.0)
 
 
 def test_support_can_never_override_an_earlier_key(rank_on):

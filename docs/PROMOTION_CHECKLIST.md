@@ -56,6 +56,7 @@ The `intel` block in `contract/method_params.json` ships **inert** (`enabled=fal
    A change that lets intel promote a leg through `p_min` or the EV gate is a bug, not
    a feature — it is refused by name in the plan (§9.1 R5).
 
+## Crown-mode shadow procedure (plan Phase 1.1/B1)
 
 `tools/replay_crown.py` compares support-mode vs ev-mode crowns on recorded
 candidate sets — it does NOT reprice. Accrual (required before any

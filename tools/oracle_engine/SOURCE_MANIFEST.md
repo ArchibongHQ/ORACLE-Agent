@@ -41,8 +41,11 @@ manifest being updated):
 - analyst: 73c778667c8590bc
 - audit:               7a4a8933dbc1331c
 - market_map:          3e83cb344b250b6e
-- candidates:          c021463dc2b8032e
+- candidates:          86b6d87d85a2569f
 - run:                 78c3a6505dbde7ee
+- intel_contract:      2cbf538b01d61597
+- intel_alignment:     9d76386a8473bec9
+- directive_select:    576b30e52591c988
 - 2026-10-24 (SOT / shots separation, review D1-D7): `market_map` 3e83cb344b250b6e
   and `run` 78c3a6505dbde7ee. `market_map` now maps SportyBet id 900393 (Shots on
   Target) to `sot_*` and id 900394 (total shots) to `shots_*`; both ladders are
@@ -967,17 +970,64 @@ Changelog (post-merge edits reflected above):
   73c778667c8590bc — `build_stats_packet` adds `intel.*` keys only when a block exists, so
   a verdict citing `intel.support.<id>` resolves against the packet or is dropped by the
   existing unknown-key rule; the analyst stays veto-only. `candidates.py`
-  c021463dc2b8032e — `_attach_intel` publishes the block and stamps `intelSupport` /
-  `intelContradicted` on the REPORT path, only for markets the evidence speaks to.
-  New guarded modules: `intel_contract.py` 2cbf538b01d61597 (parse/validate/hash; a
-  malformed block is `None`, never a raise) and `intel_alignment.py` 9d76386a8473bec9
-  (§4.4 driver table → a/b/c, support, contradicted; neutral scores 0, a partial alignment
-  cannot veto). Unguarded files in the same item: `directive_select.py` — `intelSupport`
-  appended LAST in `k_f`, ONE `contradicted` line in `is_eligible`, one `is_strong`
-  downgrade, `intelVerdict` names the decision; `tools/fixture_intel/` — new package
-  (registry, Tier-A matrix, one-call panel, confirm-fetch, fill-only atomic merge,
-  orchestrator + CLI). No gate value, probability, price or selection weight moved:
-  `intel.enabled=false`, `gate="off"`, `rank="off"`. Proof: `test_intel_absent_is_noop`
-  (4) plus the inert selection pins, 206 passed in 361.7 s.
+  19529cc7ca9fed71 — `_attach_intel` publishes the block and stamps `intelSupport` /
+  `intelContradicted` on the REPORT path, only for markets the evidence speaks to, and
+  only while `intel.enabled` is true (see the review row below for why that gate is not
+  decoration). New guarded modules, registered in `test_manifest.NAMES` in this commit:
+  `intel_contract.py` 2cbf538b01d61597 (parse/validate/hash; a malformed block is `None`,
+  never a raise) and `intel_alignment.py` 9d76386a8473bec9 (§4.4 driver table → `a/b/c`,
+  support, contradicted; neutral scores 0, a partial alignment cannot veto). Unguarded
+  files in the same item: `directive_select.py` — `intelSupport` appended LAST in `k_f`,
+  the §4.5 rule applied to the pick, `intelVerdict` names the decision;
+  `tools/fixture_intel/` — new package (registry, Tier-A matrix, one-call panel,
+  confirm-fetch, fill-only atomic merge, orchestrator + CLI). No gate value, probability,
+  price or selection weight moved: `intel.enabled=false`, `gate="off"`, `rank="off"`.
+  Proof: `test_intel_absent_is_noop` (4) plus the inert selection pins, 206 passed in
+  361.7 s.
+
+- 2026-10-26 (fixture-intelligence review pass, second row, ALL FLAGS STILL OFF):
+  `candidates.py` c021463dc2b8032e → 19529cc7ca9fed71 → 86b6d87d85a2569f, and
+  `directive_select.py` 576b30e52591c988 JOINS the lock (it was outside `NAMES`, so the
+  file that owns the whole §4.5 rule was the one file a silent edit could move without a
+  manifest failure). Six defects found by review, all of them in the "shipped inert"
+  claim itself:
+  (a) `_attach_intel` published the block while `intel.enabled` was false, which put
+      `intel.support.*` in the analyst packet and let the reviewer cite it — a SELECTION
+      change with every switch down. The master flag now gates the whole function, and
+      `test_intel_report.py::test_a_block_publishes_nothing_while_the_master_flag_is_down`
+      pins it.
+  (b) the tier downgrade rode `enabled` alone, so Phase 3 (`rank=tiebreak`) would have
+      shipped Phase-4 behaviour and its "≤2 picks change" acceptance could never have been
+      met. `intelWeak` is now stamped only when `intel.gate = on`.
+  (c) the §4.5 rows were approximated: `contradicted` excluded unconditionally (a looser
+      rule than row 4's `support ≥ support(pick) + switch_delta`), and `_intel_verdict`
+      named SWITCH for any contradicted market in the pool while row 1 (`INTEL_NA`) was
+      unreachable. The rule is now applied to the PICK, rows 1-6 are each pinned by a test
+      in `test_intel_verdict.py`, and row 5 vetoes the fixture (`reason
+      INTEL_CONTRADICTION`) when nothing clears the delta. `_live_intel` also drops a block
+      past its own TTL at the point it enters the run (§5.2), against the run clock, so a
+      stale block can never veto.
+  (d) the intake stamped ``"enabled": false`` INTO every block it wrote, and
+      ``parse_intel`` refuses such a block while the merge was plain fill-only — so those
+      dead blocks were un-replaceable. Flipping ``intel.enabled`` and re-running the
+      intake would have printed "merged, exit 0" and changed nothing. The key is no longer
+      written (a cache must not record a runtime switch), a dead/partial block is now
+      refillable, and the audit row carries ``mergeFilled`` / ``mergeReplaced`` /
+      ``mergeSkipped`` so a merge that latched nothing cannot look healthy.
+  (e) ``_stamp_intel`` wrote ``intelSupport: None`` and ``k_f`` turned it into ``-1.0``,
+      i.e. a market the matrix never spoke to ranked BELOW one it scored 0.0 — the
+      imputation §4.3 forbids. The key is now written only when support exists, and the
+      tie-break component is ``(1, support)`` / ``(0, 0.0)``: it states whether evidence
+      exists instead of inventing a number for silence. The bias that creates (absence can
+      lose a tie) is named in `docs/evidence/fixture_intel/PHASE_STATUS.md` for Phase 3's
+      acceptance to measure.
+  (f) the report path never applied the TTL and always published ``stale: false``
+      (``intel_summary`` needs ``now`` to measure an age), so the card and the analyst
+      packet offered evidence the selection path had already dropped. ``build_fixture``
+      now passes the run clock into ``_attach_intel``.
+  `directive_select.py` is now IN `NAMES` (see above), and `test_manifest.py` parses the
+  canonical ``- <short>: <digest>`` lines instead of substring-matching the document, so a
+  hash pasted into prose can no longer satisfy the lock. Still no flag flipped, no cron
+  row, no paid call.
 
 

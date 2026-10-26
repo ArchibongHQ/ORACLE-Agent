@@ -420,6 +420,26 @@ def test_slate_carries_no_intel_text(pinned):
         f"{_intel_paths(slate)[:10]}")
 
 
+def test_a_sidecar_that_carries_intel_adds_nothing_to_the_record(monkeypatch):
+    """The licence, tested against a sidecar that DOES carry a block.
+
+    ``test_slate_carries_no_intel_text`` passes only because today's sidecar has no
+    ``intel`` key at all — it cannot catch a block the intake has already written. The
+    record build is where a block would enter the engine, and with the master flag down
+    it must not ride the record: the raw block is third-party (and partly LLM-authored)
+    text, and anything on the record lands in the delivered ``method_<date>.json`` —
+    unvalidated, and enough to make a same-date rerun archive the previous artifact as
+    ``supersedes``.
+    """
+    from tools.oracle_engine import directive_select as D
+
+    block = {"version": 1, "status": "complete", "alignment": {"ou_o25": {"support": 70.0}}}
+    monkeypatch.setattr(D, "_intel_cfg", lambda: {"enabled": False, "gate": "off", "rank": "off"})
+    assert D._intel_record_block(block, None) is None
+    monkeypatch.setattr(D, "_intel_cfg", lambda: {"enabled": True, "gate": "off", "rank": "off"})
+    assert D._intel_record_block(block, None) == block
+
+
 def test_board_matches_recorded_phase0_snapshot(pinned):
     """Today's board equals the snapshot ``record()`` wrote — the permanent pin.
 

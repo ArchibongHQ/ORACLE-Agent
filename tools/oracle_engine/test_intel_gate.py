@@ -65,13 +65,16 @@ def _cfg(gate: str):
     return _f
 
 
-def test_contradicted_market_is_not_eligible_when_the_gate_is_on(monkeypatch):
+def test_the_rule_excludes_the_pick_and_is_eligible_honours_the_mark(monkeypatch):
     monkeypatch.setattr(D, "_intel_cfg", _cfg("on"))
-    monkeypatch.setattr(D, "_ic", lambda: _IC({"ou_o25": (81.0, True)}))
-    rec, c = _rec(), _live("ou_o25", "Over/Under Over 2.5", A4, A4)
-    D._stamp_intel(rec, [c])
-    assert c["intelContradicted"] is True
-    assert D.is_eligible(c, rec) is False
+    monkeypatch.setattr(D, "_ic", lambda: _IC({"ou_o25": (85.0, True), "btts_yes": (96.0, False)}))
+    rec = _rec()
+    dead = _live("ou_o25", "Over/Under Over 2.5", A4, A4, edge=0.12)
+    alive = _live("btts_yes", "Both Teams to Score Yes", A4[:3], A4, edge=0.04)
+    D.choose([dead, alive], D._profile_cfg("normative"), rec=rec)
+    assert dead["intelExcluded"] is True
+    assert D.is_eligible(dead, rec) is False, "the mark is the exclusion, not the flag"
+    assert D.is_eligible(alive, rec) is True
 
 
 def test_the_same_market_stays_eligible_when_the_gate_is_off(monkeypatch):
@@ -114,7 +117,7 @@ def test_weak_support_downgrades_the_tier_and_never_vetoes(monkeypatch):
 
 def test_the_choice_books_the_remaining_market_instead_of_the_contradicted_one(monkeypatch):
     monkeypatch.setattr(D, "_intel_cfg", _cfg("on"))
-    monkeypatch.setattr(D, "_ic", lambda: _IC({"ou_o25": (85.0, True), "btts_yes": (70.0, False)}))
+    monkeypatch.setattr(D, "_ic", lambda: _IC({"ou_o25": (85.0, True), "btts_yes": (96.0, False)}))
     rec = _rec()
     # The contradicted market is the stronger candidate: it would win without intel.
     dead = _live("ou_o25", "Over/Under Over 2.5", A4, A4, edge=0.12)
@@ -132,14 +135,15 @@ def test_an_analyst_switch_cannot_reinstate_an_intel_excluded_market(monkeypatch
     this test is what keeps that construction true.
     """
     monkeypatch.setattr(D, "_intel_cfg", _cfg("on"))
-    monkeypatch.setattr(D, "_ic", lambda: _IC({"ou_o25": (85.0, True), "btts_yes": (70.0, False)}))
+    monkeypatch.setattr(D, "_ic", lambda: _IC({"ou_o25": (85.0, True), "btts_yes": (96.0, False)}))
     rec = _rec()
     keep = _live("btts_yes", "Both Teams to Score Yes", A4[:3], A4, edge=0.04)
     banned = _live("ou_o25", "Over/Under Over 2.5", A4, A4, edge=0.12)
     cands = [keep, banned]
-    D._stamp_intel(rec, cands)
+    ch = D.choose(cands, D._profile_cfg("normative"), rec=rec)
+    assert ch["pick"] is keep and banned["intelExcluded"] is True
     rec["_cands"] = cands
-    rec["_pick_cand"] = keep
+    rec["_pick_cand"] = ch["pick"]
     D.apply_analyst_verdicts([rec], {"1|Both Teams to Score Yes":
                                      {"action": "SWITCH", "to": "Over/Under Over 2.5"}})
     assert rec["_pick_cand"] is keep, "intel excluded it; the analyst may not bring it back"

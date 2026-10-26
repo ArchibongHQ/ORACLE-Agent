@@ -51,6 +51,13 @@ def _ev(with_block: bool) -> dict:
     return ev
 
 
+@pytest.fixture
+def enabled(monkeypatch):
+    """§7: publishing requires the master flag. The flag itself is pinned in
+    ``test_method_params``; here we only need the consumer's half of the licence."""
+    monkeypatch.setattr(C, "_intel_enabled", lambda: True)
+
+
 # ── the block itself is contract-valid (otherwise every assertion below is about nothing) ──
 def test_the_fixture_block_passes_the_contract_validator():
     errors, _warnings = IC.validate_intel(dict(BLOCK))
@@ -65,6 +72,19 @@ def test_no_block_adds_no_fixture_key_and_no_candidate_key():
     assert all("intelSupport" not in c and "intelContradicted" not in c for c in cands)
 
 
+def test_a_block_publishes_nothing_while_the_master_flag_is_down():
+    """The freeze's hardest line: every consumer is a no-op when ``enabled`` is false.
+
+    Not decoration — the analyst packet is built from this fixture dict, so a block
+    published here would hand the reviewer an ``intel.support.*`` key to cite and a
+    VETO to land, i.e. a selection change with every switch off.
+    """
+    fx, cands = {}, [{"market_id": "ou_o25"}, {"market_id": "btts_yes"}]
+    C._attach_intel(_ev(True), cands, fx)                 # flag left at the shipped value
+    assert fx == {}, "no card, and no value to cite"
+    assert all(not any(k.startswith("intel") for k in c) for c in cands)
+
+
 def test_no_block_means_no_intel_card():
     assert R.intel_section({"eventId": "e1"}) is None
     assert R.intel_section({"intel": None}) is None
@@ -72,7 +92,7 @@ def test_no_block_means_no_intel_card():
 
 
 # ── 2. a block is published, and only what it says ─────────────────────────────────────────
-def test_block_publishes_support_per_market_and_never_a_default():
+def test_block_publishes_support_per_market_and_never_a_default(enabled):
     fx, cands = {}, [{"market_id": "ou_o25"}, {"market_id": "ou_o15"}]
     C._attach_intel(_ev(True), cands, fx)
     assert cands[0]["intelSupport"] == pytest.approx(81.4)
@@ -83,7 +103,7 @@ def test_block_publishes_support_per_market_and_never_a_default():
     assert "intelContradicted" not in cands[0], "ou_o25 is not contradicted in this block"
 
 
-def test_the_card_carries_the_matrix_count_sources_and_support_table():
+def test_the_card_carries_the_matrix_count_sources_and_support_table(enabled):
     fx = {"eventId": "e1"}
     C._attach_intel(_ev(True), [], fx)
     card = R.intel_section(fx)

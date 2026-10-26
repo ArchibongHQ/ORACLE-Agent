@@ -11,6 +11,7 @@ exact failure the lock exists to catch — for a port, drift from the TS it
 mirrors is a defect, not a local preference.
 """
 import hashlib
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,6 +47,17 @@ NAMES = [
     "candidates.py",
     "run.py",
     "analyst.py",
+    # intel (plan FIXTURE_INTELLIGENCE_ENGINE_PLAN_2026_10_25): the two new engine
+    # modules are guarded from the day they land. They hold the alignment formula and
+    # the block contract — the two pieces a silent tweak could move a `support` value
+    # through, which is exactly what this lock is for.
+    "intel_contract.py",
+    "intel_alignment.py",
+    # `directive_select.py` joins the lock with the intel work: it now owns the §4.5
+    # rule (the `support_min` comparison, the `switch_delta` test, the tier downgrade,
+    # the `k_f` tie-break). A silent edit to any of those moves a support-driven
+    # decision, which is precisely what a digest lock is for.
+    "directive_select.py",
 ]
 
 
@@ -54,10 +66,35 @@ def digest_of(name: str) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+def digest_lines() -> set[tuple[str, str]]:
+    """The canonical ``- <short>: <digest>`` pairs, parsed.
+
+    Parsed rather than substring-matched: the old assertion (`digest in MANIFEST`) was
+    satisfied by a hash pasted anywhere in the prose — including the changelog — so a file
+    could show a stale digest on its canonical line while a fresh copy of the same hash sat
+    in a sentence.
+
+    Membership is pair-wise because two files legitimately share the short name ``run``
+    (``oracle_indep_run.py`` and ``run.py``), so a name -> digests dict cannot say which
+    line belongs to which file. A pair that exists on its own canonical line is still a
+    real anchor; a hash that only appears in prose is not.
+    """
+    pairs: set[tuple[str, str]] = set()
+    for line in MANIFEST.splitlines():
+        m = re.match(r"^- ([A-Za-z][A-Za-z0-9_]*):\s+([0-9a-f]{16})\s*$", line)
+        if m:
+            pairs.add((m.group(1), m.group(2)))
+    return pairs
+
+
 def test_manifest_matches_files():
+    recorded = digest_lines()
     for name in NAMES:
+        short = name.replace("oracle_indep_", "").replace(".py", "")
         digest = digest_of(name)
-        assert digest in MANIFEST, f"{name} changed without SOURCE_MANIFEST.md update"
+        assert (short, digest) in recorded, (
+            f"{name} changed without SOURCE_MANIFEST.md update "
+            f"(expected a canonical `- {short}: {digest}` line)")
 
 
 def test_manifest_names_all_files():

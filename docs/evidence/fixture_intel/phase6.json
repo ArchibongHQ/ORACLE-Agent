@@ -5,7 +5,8 @@
     "enabled": true,
     "gate": "on",
     "rank": "tiebreak",
-    "support_min": 60
+    "support_min": 60,
+    "switch_delta": 10
   },
   "fixtures": [
     {
@@ -15,6 +16,10 @@
       "expected": {
         "verdict": "KEEP",
         "eligible": true
+      },
+      "tolerance": {
+        "plan": "corners support within +-10 pts of the top market",
+        "met": true
       },
       "measured": {
         "pick": "Away Team Total Corners Over 3.5",
@@ -36,6 +41,10 @@
       "expected": {
         "verdict": "SWITCH_or_VETO",
         "excludedMarket": "ah_h_-0.5"
+      },
+      "tolerance": {
+        "plan": "the excluded market must be the same one (AH -0.5); a DC/DNB candidate booked OR an honest NO BET",
+        "met": true
       },
       "measured": {
         "pick": "Double Chance Home or Draw",
@@ -62,6 +71,10 @@
         "eligible": true,
         "ordering": "over15_at_least_corners"
       },
+      "tolerance": {
+        "plan": "support ordering: Over 1.5 >= corners",
+        "met": false
+      },
       "measured": {
         "pick": "Total Corners Over 8.5",
         "market": "cor_t_o85",
@@ -82,6 +95,10 @@
       "expected": {
         "verdict": "KEEP",
         "eligible": true
+      },
+      "tolerance": {
+        "plan": "same market",
+        "met": true
       },
       "measured": {
         "pick": "Away Team Total Corners Over 2.5",

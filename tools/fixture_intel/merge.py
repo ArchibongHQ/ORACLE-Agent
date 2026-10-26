@@ -26,15 +26,40 @@ def _non_empty(block: Any) -> bool:
     return isinstance(block, dict) and bool(block)
 
 
+def _usable(block: Any) -> bool:
+    """True when an existing block is one the engine can actually READ.
+
+    "Fill-only" protects settled evidence; it must not also protect a block the engine
+    refuses. An intake run made while ``intel.enabled`` was false wrote blocks stamped
+    ``enabled: false`` — which `parse_intel` refuses — and a plain fill-only rule then
+    latched them forever: flipping the flag and re-running would report success, change
+    nothing, and leave the engine reading zero blocks. So a block is only protected when
+    it is complete, not self-disabled, and carries an alignment to read.
+
+    A *partial* block is also refillable, for the same reason: partial cannot pass
+    `_stamp_intel`'s `is_complete` test, so keeping it would protect nothing and block a
+    later, better run. The reverse direction stays forbidden — a complete block is never
+    replaced by a partial one, because the incoming block still has to be complete for
+    the fill to be worth anything (checked below).
+    """
+    if not _non_empty(block):
+        return False
+    return (block.get("status") == "complete" and block.get("enabled") is not False
+            and bool(block.get("alignment")))
+
+
 def merge_intel(sidecar: str | Path, blocks: dict[str, dict]) -> dict:
     """Write ``blocks`` into the sidecar, keyed by eventId. Returns a result dict.
 
-    ``{"ok": bool, "changed": int, "skipped": int, "reason": str | None}``.
+    ``{"ok": bool, "changed": int, "filled": int, "replaced": int, "skipped": int,
+    "reason": str | None}``. ``changed = filled + replaced``; both are reported because
+    "wrote 819 blocks" and "replaced 819 dead blocks" are different facts and the audit
+    row must be able to tell them apart.
     A missing sidecar or unparseable JSON is ``ok=False`` with a named reason — never an
     exception, because the caller is a cron job whose exit code other jobs read.
     """
     path = Path(sidecar)
-    result = {"ok": False, "changed": 0, "skipped": 0, "reason": None}
+    result = {"ok": False, "changed": 0, "filled": 0, "replaced": 0, "skipped": 0, "reason": None}
     if not blocks:
         result.update(ok=True, reason="no_blocks")
         return result
@@ -53,7 +78,7 @@ def merge_intel(sidecar: str | Path, blocks: dict[str, dict]) -> dict:
         result["reason"] = "sidecar_unexpected_shape"
         return result
 
-    changed = skipped = missing = 0
+    changed = filled = replaced = skipped = missing = 0
     for ev in events:
         if not isinstance(ev, dict):
             continue
@@ -61,16 +86,24 @@ def merge_intel(sidecar: str | Path, blocks: dict[str, dict]) -> dict:
         block = blocks.get(fid)
         if block is None:
             continue
-        if _non_empty(ev.get("intel")):
-            skipped += 1                                   # fill-only
+        existing = ev.get("intel")
+        if existing == block:
+            skipped += 1                                   # idempotent: nothing to do
             continue
+        if _usable(existing):
+            skipped += 1                                   # fill-only: settled evidence
+            continue
+        if _non_empty(existing):
+            replaced += 1                                  # dead/partial block, refilled
+        else:
+            filled += 1
         ev["intel"] = block
         changed += 1
     for fid in blocks:
         if not any(isinstance(ev, dict) and str(ev.get("eventId")) == fid for ev in events):
             missing += 1
 
-    result.update(changed=changed, skipped=skipped)
+    result.update(changed=changed, filled=filled, replaced=replaced, skipped=skipped)
     if missing:
         result["reason"] = f"events_not_found:{missing}"
     if changed == 0:

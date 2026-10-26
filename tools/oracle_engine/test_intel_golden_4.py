@@ -79,9 +79,9 @@ def _setup(monkeypatch, case: dict):
 def _run(monkeypatch, case: dict, cands: list[dict]) -> dict:
     _setup(monkeypatch, case)
     rec = _rec(case)
+    cfg = D._profile_cfg("normative")
     D._stamp_intel(rec, cands)
-    return D._intel_verdict(rec, D._choose_seven(cands, D._profile_cfg("normative"), None, rec),
-                            cands)
+    return D._intel_rule(rec, D._choose_seven(cands, cfg, None, rec), cands, cfg)
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -118,17 +118,31 @@ def test_crevillente_with_no_alternative_is_an_honest_no_bet(monkeypatch):
     dead = _cand(case["market"], case["typeKey"], edge=0.14)
     res = _run(monkeypatch, case, [dead])
     assert res["pick"] is None and res["intelVerdict"] == "VETO"
-    assert res["reason"] in ("NO_MARKET_PASSES", "DATA_DISAGREEMENT")
+    assert res["reason"] == "INTEL_CONTRADICTION", "row 5 names itself, not a generic NO BET"
 
 
-def test_toulouse_corners_outrank_over_15_on_this_fixtures_evidence(monkeypatch):
+def test_toulouse_keeps_the_corner_leg_but_the_ordering_tolerance_is_UNMET(monkeypatch):
+    """Plan §7 Phase 6 asks for "support ordering: Over 1.5 ≥ corners" on Toulouse.
+
+    The recorded matrix says the opposite (corners 72.0 vs Over 1.5 66.0). The matrix in
+    `fixtures/intel_golden_4.json` is built from the transcript's stated rows, not
+    measured from a live sidecar, so swapping two numbers would "pass" the row without
+    testing anything. What the acceptance row is really about — the VERDICT and the
+    MARKET — does hold, so this test asserts the verdict and then asserts the
+    disagreement out loud: `phase6.json` records `tolerance.met = false` for Toulouse and
+    `PHASE_STATUS.md` repeats it. If someone later re-measures the matrix and the ordering
+    flips, this test fails and the evidence gets updated rather than quietly drift.
+    """
     case = CASES["Toulouse v ESTAC Troyes"]
     corners = _cand(case["market"], case["typeKey"], edge=0.05)
     over15 = _cand("ou_o15", "Over/Under Over 1.5", edge=0.05)
     _setup(monkeypatch, case)
     rec = _rec(case)
     D._stamp_intel(rec, [corners, over15])
-    assert corners["intelSupport"] > over15["intelSupport"], "the fixture's own evidence"
+    assert corners["intelSupport"] == pytest.approx(72.0)
+    assert over15["intelSupport"] == pytest.approx(66.0)
+    assert corners["intelSupport"] > over15["intelSupport"], \
+        "the recorded matrix does NOT reproduce the plan's ordering tolerance"
     assert D.is_eligible(corners, rec) and D.is_eligible(over15, rec)
 
 
