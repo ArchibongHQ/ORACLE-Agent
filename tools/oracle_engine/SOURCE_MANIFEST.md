@@ -35,13 +35,13 @@ manifest being updated):
 - pivot:              3496133aaffb4eac
 - selection:          aa7ffdea2540c4aa
 - staking:            0f6d270bfa4cbe8d
-- report:             adaf8c9729ff0e9c
+- report:             fee9a17b2c4f487a
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst: 1d38ca5e407370bc
+- analyst: 73c778667c8590bc
 - audit:               7a4a8933dbc1331c
 - market_map:          3e83cb344b250b6e
-- candidates:          a3aac0f01cff80df
+- candidates:          c021463dc2b8032e
 - run:                 78c3a6505dbde7ee
 - 2026-10-24 (SOT / shots separation, review D1-D7): `market_map` 3e83cb344b250b6e
   and `run` 78c3a6505dbde7ee. `market_map` now maps SportyBet id 900393 (Shots on
@@ -959,4 +959,25 @@ Changelog (post-merge edits reflected above):
   New evidence: `docs/evidence/{CORNERS_COVERAGE,Q8A_ANCHOR_STATUS,
   PHASE0_OBSERVABILITY,PYTEST_TIMING,REVIEW_9423772B}_2026-10-24.md`. 569 tests
   green across fourteen `tools/oracle_engine` files plus this manifest.
+
+- 2026-10-26 (fixture-intelligence intake, METHOD_VERSION unchanged, ALL FLAGS OFF):
+  `report.py` fee9a17b2c4f487a — `intel_section` renders the sidecar block's own coverage
+  count, sources and support table when a fixture carries one, and returns None (no key)
+  when it does not, so a pre-intel slate keeps exactly the keys it had. `analyst.py`
+  73c778667c8590bc — `build_stats_packet` adds `intel.*` keys only when a block exists, so
+  a verdict citing `intel.support.<id>` resolves against the packet or is dropped by the
+  existing unknown-key rule; the analyst stays veto-only. `candidates.py`
+  c021463dc2b8032e — `_attach_intel` publishes the block and stamps `intelSupport` /
+  `intelContradicted` on the REPORT path, only for markets the evidence speaks to.
+  New guarded modules: `intel_contract.py` 2cbf538b01d61597 (parse/validate/hash; a
+  malformed block is `None`, never a raise) and `intel_alignment.py` 9d76386a8473bec9
+  (§4.4 driver table → a/b/c, support, contradicted; neutral scores 0, a partial alignment
+  cannot veto). Unguarded files in the same item: `directive_select.py` — `intelSupport`
+  appended LAST in `k_f`, ONE `contradicted` line in `is_eligible`, one `is_strong`
+  downgrade, `intelVerdict` names the decision; `tools/fixture_intel/` — new package
+  (registry, Tier-A matrix, one-call panel, confirm-fetch, fill-only atomic merge,
+  orchestrator + CLI). No gate value, probability, price or selection weight moved:
+  `intel.enabled=false`, `gate="off"`, `rank="off"`. Proof: `test_intel_absent_is_noop`
+  (4) plus the inert selection pins, 206 passed in 361.7 s.
+
 

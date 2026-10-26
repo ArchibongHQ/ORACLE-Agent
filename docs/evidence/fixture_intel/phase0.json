@@ -1,0 +1,152 @@
+{
+ "date": "2026-10-25",
+ "inputsPath": "C:\\Users\\HP PC\\Documents\\ORACLE\\ORACLE Agent\\.tmp\\oracle_engine\\inputs_2026-10-25.json",
+ "inputsFellBackToNewerDoc": false,
+ "sidecarPath": "C:\\Users\\HP PC\\Documents\\ORACLE\\ORACLE Agent\\.tmp\\fixtures\\sportybet_today.json",
+ "sidecarSha256": "4d8e0e8de7946177448647316dd56f1300788bc88558018750184d5e804cdc3c",
+ "sliceFile": "sidecar_slice.json (written into a temp dir by this module)",
+ "sliceSha256": "11608081e1b7900201d8262105edfff2d0dbeaefc3f33e1b160edea71b389ace",
+ "nowUtc": "2026-10-25T08:20:54.300Z",
+ "methodVersion": "2026-10-19.3",
+ "fixtures": [
+  "sr:match:72221346",
+  "sr:match:72478654",
+  "sr:match:72221348"
+ ],
+ "boardLines": 2,
+ "pickCount": 2,
+ "coverageLine": "coverage: census unavailable (no market_census_2026-10-25*.json in .tmp)",
+ "boardHash": "1d586a9ec835dfc3acecdd576d1b4ac30a8d4be544ad19c5a66711653b725a05",
+ "fullSlateIdentical": true,
+ "fullSlateSha256": "db439adab9b68c050405583de70ed67045346f94d51054de647a5bdaa5905020",
+ "engineSettings": {
+  "analyst": "off",
+  "workers": 1,
+  "profile": "normative",
+  "underAudit": false,
+  "memoClearedBetweenRuns": true,
+  "runs": 2,
+  "independentOutDirs": true
+ },
+ "projectionDoc": {
+  "hash": "sha256 of UTF-8 bytes of json.dumps(projection, sort_keys=True, ensure_ascii=False, separators=(',',':'), allow_nan=False)",
+  "sliceRule": "3 fixtures from the sidecar above, marketCount descending then eventId ascending (see _slice_ids for why not the alphabetically first three)",
+  "keptRowFields": {
+   "rank": "1-based index in slate.selectedTop39",
+   "fixtureId": "eventId",
+   "marketId": "marketType",
+   "side": "market",
+   "odds": "bookOdds",
+   "edge": "edge",
+   "p": "pShip",
+   "ev": "evShip",
+   "tier": "tier",
+   "track": "track",
+   "stakePct": "stakePct",
+   "kickoffUtc": "kickoffUtc"
+  },
+  "keptSlateFields": [
+   "rows (the board, in order)",
+   "boardLines",
+   "pickCount (distinct fixtures picked)",
+   "coverageLine"
+  ],
+  "droppedByName": [
+   {
+    "group": "volatile by construction — never allowed to reach a reproducibility hash",
+    "fields": [
+     {
+      "field": "generatedAt, nowUtc",
+      "why": "run clock stamps: pinned to inputs.nowUtc here, so they would match; dropped so the hash answers 'what did the board decide', not 'what time was it'"
+     },
+     {
+      "field": "engineMeta.sidecar",
+      "why": "the CALLER's sidecar file NAME — this module hands the engine a tmp_path slice, so it differs per run and host"
+     },
+     {
+      "field": "engineMeta.sidecarSha256, engineMeta.inputsHash",
+      "why": "identity hashes of the caller's bytes; they move with the capture, never with a decision"
+     }
+    ]
+   },
+   {
+    "group": "deterministic but not the decision — reported evidence, kept out because the rows above and the full-slate comparison below already cover it",
+    "fields": [
+     {
+      "field": "engineMeta (census/method/audit/warnings), fixtureReports, divergenceReport, noBet, noBetFixtures, noBetCause, verdictTable, verdictSummary, gapManifest, vetoCensus, candidateCensus, boardPolicyCensus, tailGuardedRows, nullMapCensus, priceIntegrityCensus, sanityGates, reserves",
+      "why": "run-level reports and censuses: derived summaries, not picks"
+     },
+     {
+      "field": "top39",
+      "why": "the pre-cap ranking — it can only differ when the board does"
+     },
+     {
+      "field": "boardCounts, fixturesAnalyzed, viableCount, fixtureCount, date, schemaVersion, engine",
+      "why": "run identity; boardCounts.selectedRows IS boardLines and fixtureReports is the slice size"
+     },
+     {
+      "field": "row: modelProb, marketFair, pBlend, pModel, modelWeight",
+      "why": "pricing intermediates behind the shipped p"
+     },
+     {
+      "field": "row: tally, cPrime, xPrime, dqs, corroborationCount, gatesPassed, marginSource",
+      "why": "the evidence trail that PRODUCED the gate verdicts, already reflected in tier/track"
+     },
+     {
+      "field": "row: lambdaBase, liveOdds, evLive, lamMarket, lamStats, tiltPct, fitResidual, lambdaFitError, calibrationK, calibrationSource",
+      "why": "diagnostics; null on this slice"
+     },
+     {
+      "field": "row: finishingShadow, refereeShadow",
+      "why": "shadow-only, never priced"
+     },
+     {
+      "field": "row: pickId",
+      "why": "redundant with fixtureId+marketId"
+     },
+     {
+      "field": "row: home, away, league",
+      "why": "fixture identity: fixtureId already names it"
+     }
+    ]
+   }
+  ],
+  "projection": {
+   "rows": [
+    {
+     "rank": 1,
+     "fixtureId": "sr:match:72221346",
+     "marketId": "corners_away_over_4_5",
+     "side": "Away Team Total Corners Over 4.5",
+     "odds": 2.1,
+     "edge": 0.024303308300667292,
+     "p": 0.47170087197720256,
+     "ev": -0.009428168847874563,
+     "tier": "STRONG",
+     "track": "value",
+     "stakePct": 2.0,
+     "kickoffUtc": "2026-10-25T14:00:00Z"
+    },
+    {
+     "rank": 2,
+     "fixtureId": "sr:match:72221348",
+     "marketId": "cards_over_4_5",
+     "side": "Bookings - Over/Under Over 4.5",
+     "odds": 2.2,
+     "edge": 0.09741030127721712,
+     "p": 0.5102176197450059,
+     "ev": 0.1224787634390131,
+     "tier": "STRONG",
+     "track": "banker",
+     "stakePct": 0.5,
+     "kickoffUtc": "2026-10-25T14:00:00Z"
+    }
+   ],
+   "boardLines": 2,
+   "pickCount": 2,
+   "coverageLine": "coverage: census unavailable (no market_census_2026-10-25*.json in .tmp)"
+  }
+ },
+ "generatedBy": "tools/oracle_engine/test_intel_absent_is_noop.py record() — no value in this file is hand-typed",
+ "command": "python -m tools.oracle_engine.test_intel_absent_is_noop --record"
+}

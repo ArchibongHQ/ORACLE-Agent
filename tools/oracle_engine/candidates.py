@@ -896,7 +896,48 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     best = max(cands, key=lambda c: (not c["gate_reasons"], not c["is_under"], c["ev_ship"]), default=None)
     if best is not None and best["tally"].get("claim"):
         fx["tally"] = best["tally"]
+    _attach_intel(ev, cands, fx)
     return {"candidates": cands, "fixture": fx, "census": census}
+
+
+def _attach_intel(ev: dict, cands: list[dict], fx: dict) -> None:
+    """[Phase 2 intel] Publish the fixture's ``intel`` block and per-candidate support.
+
+    Why this is conditional and additive rather than a fixed key: with no block the
+    slate must be BYTE-IDENTICAL to the pre-intel engine — that is the licence the
+    whole feature rests on (`test_intel_absent_is_noop.py`). So nothing here runs,
+    and no key is created, unless the sidecar event actually carries ``intel``.
+
+    ``intelSupport`` is only set when the block speaks to that market: an absent
+    alignment entry means *unknown*, and writing ``None`` (or worse, 50) would put
+    a number on the board that no evidence produced (``intel_contract`` §4.3).
+    """
+    raw = ev.get("intel")
+    if not isinstance(raw, dict):
+        return
+    try:
+        from . import intel_contract as IC
+    except Exception:                                   # noqa: BLE001 - module is optional here
+        return
+    block = IC.parse_intel(ev)
+    if block is None:
+        return
+    summary = dict(IC.intel_summary(block))
+    # `intel_summary` reports the source COUNT under "sources"; the report card needs the
+    # list (name/url/lang) to be auditable, so keep the count under its own name and hand
+    # the card the real entries. Two different questions, two different keys — never one
+    # key silently doing both.
+    summary["sourceCount"] = summary.pop("sources", 0)
+    summary["sources"] = [dict(s) for s in block.sources if isinstance(s, dict)]
+    summary["alignment"] = dict(block.alignment)
+    fx["intel"] = summary
+    for c in cands:
+        mid = c.get("market_id")
+        sup = IC.support_of(block, mid)
+        if sup is not None:
+            c["intelSupport"] = sup
+        if IC.contradicted_of(block, mid):
+            c["intelContradicted"] = True
 
 
 def _report_candidates(cands: list[dict]) -> list[dict]:

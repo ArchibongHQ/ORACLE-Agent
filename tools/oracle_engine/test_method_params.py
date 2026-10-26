@@ -29,6 +29,35 @@ def _get(path: str):
 
 APPROVED = {
     "METHOD_VERSION": "2026-10-19.3",
+    # [intel 2026-10-26] The fixture-intelligence block ships INERT and stays that way until
+    # the owner flips it. Pinning the values here is the point: `enabled`/`gate`/`rank` are a
+    # selection change (docs/PROMOTION_CHECKLIST.md), and `support_min`/`weights` are the
+    # provisional, uncalibrated numbers the plan names as provisional — a silent edit of any
+    # of them must fail this file, not reach a board.
+    # docs/plans/FIXTURE_INTELLIGENCE_ENGINE_PLAN_2026_10_25.md §4.3, §4.5, §7.
+    "intel.enabled": False,
+    "intel.gate": "off",
+    "intel.rank": "off",
+    "intel.support_calibrated": False,
+    "intel.support_min": 60,
+    "intel.switch_delta": 10,
+    "intel.min_sources": 10,
+    "intel.min_prediction_sources": 6,
+    "intel.min_matrix_rows": 15,
+    "intel.require_ru_source": True,
+    "intel.weights.matrix": 0.4,
+    "intel.weights.sources": 0.4,
+    "intel.weights.green": 0.2,
+    "intel.row_weight.model": 1.0,
+    "intel.row_weight.source": 0.7,
+    "intel.row_weight.soft": 0.25,
+    "intel.max_fixtures": 60,
+    "intel.max_panel_calls_per_day": 120,
+    "intel.max_confirm_fetches_per_fixture": 3,
+    "intel.ttl_minutes.predictions": 360,
+    "intel.ttl_minutes.news": 120,
+    "intel.ttl_minutes.matrix": 10080,
+    "intel.retention_days": 30,
     # §23.15 (2026-10-19.2): Under 3.5 / 4.5 LOW_ENV screen + rank gap cap
     # (8 days of evidence; re-check after >= 150 more settled Under legs).
     "sop.under_env.enabled": True,

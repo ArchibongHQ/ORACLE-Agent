@@ -1035,6 +1035,52 @@ def _news_rows(rows: Optional[list[dict]]) -> list[dict]:
     ]
 
 
+def intel_section(fx: dict) -> Optional[dict]:
+    """[Phase 2 intel] The reviewer-facing ``intel`` card for one fixture, or ``None``.
+
+    It reads what the sidecar block says and never recomputes, re-ranks or re-vetoes
+    anything: the decision was taken in selection (plan §4.5), and a report that
+    derived its own support number would be a second, unauditable opinion. ``None``
+    (no key on the card) whenever the fixture carries no block, which keeps the
+    pre-intel report byte-identical.
+    """
+    raw = fx.get("intel")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    alignment = raw.get("alignment") if isinstance(raw.get("alignment"), dict) else {}
+    support = [
+        {
+            "market": mid,
+            "support": (entry or {}).get("support"),
+            "contradicted": bool((entry or {}).get("contradicted")),
+            "killerRows": list((entry or {}).get("killerRows") or []),
+            "status": (entry or {}).get("status"),
+        }
+        for mid, entry in sorted(alignment.items())
+        if isinstance(entry, dict)
+    ]
+    sources = [
+        {
+            "name": s.get("name") or s.get("id") or "",
+            "url": s.get("url") or "",
+            "lang": s.get("lang") or "",
+            "weight": s.get("weight"),
+        }
+        for s in (raw.get("sources") or [])
+        if isinstance(s, dict)
+    ]
+    return {
+        "status": raw.get("status"),
+        "sha256": raw.get("sha256"),
+        "coverageN": raw.get("coverageN"),
+        "sources": sources,
+        "support": support,
+        "blocked": list(raw.get("blocked") or []),
+        "coverageLine": raw.get("coverageLine") or "",
+        "stale": bool(raw.get("stale")),
+    }
+
+
 _PASSTHROUGH = ("qc", "consensusExam", "consistency", "movement", "protocol", "familyLadder")
 
 
@@ -1079,6 +1125,11 @@ def build_fixture_reports(fixtures: list[dict]) -> list[dict]:
         panel = build_panel(fx) if analyzed else None
         if panel is not None:
             card["panel"] = panel
+        # [Phase 2 intel] Only when the fixture carries a block, so a pre-intel slate
+        # keeps exactly the keys it had.
+        intel_card = intel_section(fx)
+        if intel_card is not None:
+            card["intel"] = intel_card
         for k in _PASSTHROUGH:
             if fx.get(k) is not None:
                 card[k] = fx[k]

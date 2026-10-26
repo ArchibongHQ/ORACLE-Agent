@@ -745,7 +745,143 @@ def _flags_supported(c: dict) -> bool:
     return a >= _G["supported_min_applicable"] and g == a and o == 0
 
 
+# ── intel (§4.5 of docs/plans/FIXTURE_INTELLIGENCE_ENGINE_PLAN_2026_10_25.md) ──
+# One exclusion and one downgrade. The *existing* one-pick-per-fixture rule then
+# re-aims the fixture on its own, which is why "MODIFY to another market" needs no
+# new pivot and no new selector (R1). Intel may only REMOVE a leg or re-rank one:
+# it never touches p, fair, EV or stake (R5, R10), and a missing/short block is the
+# same thing as no block — `None`, never 50 (§4.3).
+
+def _intel_cfg() -> dict:
+    """The ``intel`` contract block, read at CALL time so a params reload or a test
+    monkeypatch of ``_P`` is visible without re-importing the module."""
+    return _P.get("intel") or {}
+
+
+def _intel_gate_on() -> bool:
+    """§4.5: the veto is only live when the owner has flipped ``intel.gate``."""
+    ic = _intel_cfg()
+    return bool(ic.get("enabled")) and str(ic.get("gate") or "off") == "on"
+
+
+def _intel_rank_on() -> bool:
+    """§7 Phase 3: ``intel.rank = tiebreak`` appends support to ``k_f``."""
+    ic = _intel_cfg()
+    return bool(ic.get("enabled")) and str(ic.get("rank") or "off") == "tiebreak"
+
+
+def _ic():
+    """The ``intel_contract`` module, or ``None`` when it is not importable.
+
+    One accessor, imported lazily, so this module (a) keeps importing on its own
+    in script mode and (b) can be unit-tested with a stub contract.
+    """
+    try:
+        from . import intel_contract as IC
+        return IC
+    except Exception:                                    # noqa: BLE001 - partial tree / script mode
+        try:
+            import intel_contract as IC                  # type: ignore[no-redef]
+            return IC
+        except Exception:                                # noqa: BLE001
+            return None
+
+
+def intel_block_of(rec: dict | None):
+    """The parsed ``intel`` block for a record, or ``None``.
+
+    Never raises: a malformed block, a missing module and an absent key all
+    resolve to ``None``, because a raise here would turn a data outage into a
+    board outage.
+    """
+    raw = (rec or {}).get("intel")
+    if raw is None:
+        raw = ((rec or {}).get("fixture") or {}).get("intel")
+    if not isinstance(raw, dict):
+        return None
+    IC = _ic()
+    if IC is None:
+        return None
+    try:
+        return IC.parse_intel({"intel": raw})
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def _stamp_intel(rec: dict | None, cands: list[dict] | None) -> None:
+    """Stamp ``intelSupport`` / ``intelContradicted`` / ``intelWeak`` on the pool.
+
+    The single authority for the selection layer. ``candidates.build_fixture``
+    stamps the *report* path; ``run_method`` scores through ``market_scorer``, so
+    the board would otherwise never see a support value.
+
+    Fail-open by construction: no block, a partial block, or a market the
+    alignment does not speak to leaves the candidate exactly as it was.
+    """
+    ic = _intel_cfg()
+    if not cands:
+        return
+    if not ic.get("enabled"):
+        return
+    blk = intel_block_of(rec)
+    if blk is None or not blk.is_complete:               # §4.5 row 6: nothing happens
+        return
+    IC = _ic()
+    if IC is None:
+        return
+    smin = float(ic.get("support_min", 60))
+    for c in cands:
+        mid = c.get("market_id")
+        sup = IC.support_of(blk, mid)
+        # §4.3: never impute a neutral 50 — an unknown market stays unknown.
+        c["intelSupport"] = sup
+        c["intelContradicted"] = bool(IC.contradicted_of(blk, mid))
+        c["intelWeak"] = bool(sup is not None and sup < smin and not c["intelContradicted"])
+        c["intelAlignment"] = IC.alignment_status(blk, mid)
+
+
+def _intel_verdict(rec: dict | None, res: dict, cands: list[dict] | None) -> dict:
+    """§4.5 made citable: stamp ``intelVerdict`` (+ ``to``) on a choice result.
+
+    The decision was already taken by eligibility/ranking; this only names it, so
+    the report and the analyst packet can quote the same word the engine acted on.
+    """
+    ic = _intel_cfg()
+    if not ic.get("enabled") or not res:
+        return res
+    blk = intel_block_of(rec)
+    if blk is None or not blk.is_complete:
+        res.setdefault("intelVerdict", "KEEP")
+        res["intelVerdictSource"] = "INTEL_PARTIAL"
+        return res
+    pick = res.get("pick") or {}
+    blocked = [c for c in (cands or []) if c.get("intelContradicted")]
+    if pick and pick.get("intelWeak"):
+        verdict, to = "DOWNGRADE", None
+    elif pick and blocked:
+        # The pick stands only because a contradicted market was excluded first.
+        verdict, to = "SWITCH", pick.get("type_key")
+    elif pick:
+        verdict, to = "KEEP", None
+    elif blocked:
+        verdict, to = "VETO", None
+    else:
+        verdict, to = "KEEP", None
+    res["intelVerdict"] = verdict
+    if to:
+        res["intelTo"] = to
+    res["intelVerdictSource"] = ("INTEL_CONTRADICTION" if verdict in ("SWITCH", "VETO")
+                                 else ("INTEL_WEAK" if verdict == "DOWNGRADE" else None))
+    return res
+
+
 def is_strong(c: dict) -> bool:
+    # §4.5 row 3: a weak-but-not-contradicted market is DOWNGRADEd, never vetoed.
+    # Forcing this predicate false is the whole downgrade: `is_supported` already
+    # reads `not is_strong(c)`, and `_tier_rank_of` follows, so the existing
+    # STRONG→SUPPORTED fallback in `choose` does the work.
+    if c.get("intelWeak"):
+        return False
     g = gate_flags(c)
     return _flags_strong(c) and g["edge"] and g["veto"] and g["p"] and g["ev"]
 
@@ -818,6 +954,13 @@ def is_eligible(c: dict, rec: dict | None) -> bool:
     if c.get("direction_ok") is False:
         return False
     if (c.get("analyst") or {}).get("action") == "VETO":
+        return False
+    # [intel §4.5 rows 4-5] A contradicted market is never eligible. The existing
+    # one-pick rule then books the best REMAINING candidate — that *is* the switch,
+    # so this single line is the whole "MODIFY to another market" feature. Only a
+    # COMPLETE block can reach here (`_stamp_intel` refuses to stamp otherwise), and
+    # only when the owner has flipped `intel.gate` to "on".
+    if c.get("intelContradicted") and _intel_gate_on():
         return False
     return True
 
@@ -1237,7 +1380,11 @@ def choose(cands: list[dict], cfg: dict, labels: dict | None = None, rec: dict |
     ``NO_MARKET_PASSES``.
     """
     if cfg.get("seven"):
-        return _choose_seven(cands, cfg, labels, rec)
+        # §4.5: stamp support/contradiction on the pool BEFORE eligibility runs, then
+        # name the verdict on the way out. Both are no-ops unless `intel.enabled`.
+        # The reference profile deliberately keeps the 2026-10-09 behaviour untouched.
+        _stamp_intel(rec, cands)
+        return _intel_verdict(rec, _choose_seven(cands, cfg, labels, rec), cands)
     sel = [c for c in cands if c["selectable"] and not c.get("ah_blocked")]
     lab = labels or {}
     ref = bool(cfg.get("reference"))
@@ -1390,16 +1537,28 @@ def _closest(sel: list[dict], labels: dict | None = None, dropped_ah: set | None
 
 # ── ranking + slips (§9.3-§10) ───────────────────────────────────────────────
 def k_f(rec: dict, c: dict, cfg: dict) -> tuple:
-    """Cross-fixture key, compared descending (§9.3); reference = ``rk``."""
+    """Cross-fixture key, compared descending (§9.3); reference = ``rk``.
+
+    §7 Phase 3 (intel): when ``intel.rank == "tiebreak"`` the candidate's
+    ``intelSupport`` is appended LAST, so it can only separate keys that are
+    otherwise exactly equal — it can never outrank ``g``, ``share``, ``prio``,
+    ``edge``, ``p`` or DQ. ``None`` becomes ``-1.0`` so "no evidence" loses a tie
+    rather than winning one (and can never be confused with a real 0).
+    """
     g, _, _, share = counts(c)
     edge, p = c.get("edge_vote", c["edge"]), c.get("p_vote", c["p"])      # §17.1 vote probability
-    if cfg["rank_reference"]:
-        return (g, share, edge, p)
     lab = rec["labels"]
     prio = 2 if lab["goal_rich"] else (1 if lab["senior"] else 0)
-    if cfg.get("kf_market_chance"):              # §19.6: the market's chance before edge
-        return (g, share, prio, c["fair"], edge, p, rec["dq"]["score"])
-    return (g, share, prio, edge, p, rec["dq"]["score"])
+    if cfg["rank_reference"]:
+        base = (g, share, edge, p)
+    elif cfg.get("kf_market_chance"):            # §19.6: the market's chance before edge
+        base = (g, share, prio, c["fair"], edge, p, rec["dq"]["score"])
+    else:
+        base = (g, share, prio, edge, p, rec["dq"]["score"])
+    if not _intel_rank_on():
+        return base
+    sup = c.get("intelSupport")
+    return base + (-1.0 if sup is None else float(sup),)
 
 
 def _rank(items: list[tuple[dict, dict]], cfg: dict) -> list[tuple[dict, dict]]:
@@ -1935,6 +2094,10 @@ def run_method(events: list[dict], now: datetime, *, profile: str = "normative",
         rec = dict(method_version=METHOD_VERSION, eventId=str(ev.get("eventId")), home=ev.get("home"),
                    away=ev.get("away"), league=ev.get("league"), leagueId=ev.get("leagueId"),
                    kickoff_utc=ev.get("kickoff_utc"), labels=labels_for(ev, cfg, tier_b),
+                   # [intel §4.2] The raw sidecar block rides the record so `_stamp_intel`
+                   # can read it without re-loading the sidecar. `None` when absent, which is
+                   # the same thing as "no intel" everywhere downstream.
+                   intel=ev.get("intel"),
                    # [2026-10-21] XG_BACKED ("xG backed") reads this: does the
                    # fixture carry an xG pair at all (any tier)? The raw event is
                    # the only place that knows — the families table drops the

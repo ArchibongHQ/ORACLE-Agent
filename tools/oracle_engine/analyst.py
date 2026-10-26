@@ -188,6 +188,24 @@ def build_stats_packet(fx: dict) -> dict:
         "nullMapGaps": build_null_map_row(fx)["missing"],
         "oddsAgeMin": _num(fx.get("oddsAgeMin")),
     }
+    # [Phase 2 intel] The reviewer's evidence, flattened so a verdict can cite
+    # `intel.support.<marketId>` and be resolved by `validate_verdict` exactly like
+    # any other packet key. Added only when the fixture carries a block: a verdict
+    # citing `intel.*` on a blockless fixture is then rejected by the existing
+    # unknown-key rule (:667-669) rather than silently accepted.
+    intel = fx.get("intel")
+    if isinstance(intel, dict) and intel:
+        alignment = intel.get("alignment") if isinstance(intel.get("alignment"), dict) else {}
+        pkt["intel"] = {
+            "status": intel.get("status"),
+            "coverageN": intel.get("coverageN"),
+            "stale": bool(intel.get("stale")),
+            "sources": len(intel.get("sources") or []),
+            "support": {mid: (e or {}).get("support") for mid, e in alignment.items()
+                        if isinstance(e, dict)},
+            "contradicted": [mid for mid, e in sorted(alignment.items())
+                             if isinstance(e, dict) and e.get("contradicted")],
+        }
     return _prune(pkt)
 
 
