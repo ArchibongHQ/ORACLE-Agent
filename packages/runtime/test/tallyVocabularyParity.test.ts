@@ -214,6 +214,22 @@ describe("python tally vocabulary parity (harness ⇄ engine source)", () => {
         "the Under-ban audit's classification keys (goals/team_totals/halves/corners/cards/other) - the same six names as the census fixture above, used to bucket the model-vs-stats table, never stamped as a tally block and never candidate evidence. Added with under_audit.py itself on 2026-10-24; the sentinel fired on it the first time this suite could actually run locally (the package's threads pool could not collect any test - see packages/runtime/vitest.config.ts), which is why the pin is landing in the same change that makes the suite runnable.",
       ],
       [
+        "tools/oracle_engine/intel_alignment.py::FAMILIES",
+        "the intel matrix's market-family classifier (over / under / team_home_over / corners_* / btts / ...) - the row labels §4.4's driver table keys evidence by. They are not tally block names and cannot become one: intel writes only `intel*` keys (`directive_select._stamp_intel`, `candidates._attach_intel`) and never writes `applicable`, the field run.py::_enrich stamps blocks from. Verified 2026-10-26: `tools/oracle_engine/intel_alignment.py` is imported only by its own test module (plus the intake), and the tuple itself is referenced only inside the module (its membership guards at :574 and :615).",
+      ],
+      [
+        "tools/oracle_engine/test_intel_absent_is_noop.py::_DROP_GROUPS",
+        "test fixture: the group keys the phase-0 identity check drops before comparing two runs; not a tally block and never candidate evidence",
+      ],
+      [
+        "tools/oracle_engine/test_intel_alignment.py::NON_CORNER_FAMILIES",
+        "test fixture: the intel families that must NOT map to a corner market, asserted by that suite itself; not a tally block",
+      ],
+      [
+        "tools/oracle_engine/test_intel_contract.py::JUNK_BLOCKS",
+        "test fixture: deliberately malformed intel blocks the parser must refuse; not a tally block",
+      ],
+      [
         "tools/oracle_engine/directive_select.py::GROUPS",
         "derived display mapping over method_params evidence_groups (see above)",
       ],
