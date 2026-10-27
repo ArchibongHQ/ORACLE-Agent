@@ -1431,12 +1431,12 @@
       "xga": 1.1895,
       "n": 8
     },
-    "npxg": 2.0772,
-    "npxga": 1.5863,
-    "ppda": 10.5118,
-    "oppda": 18.589,
-    "deep": 12.0,
-    "deep_allowed": 4.875,
+    "npxg": 2.0977,
+    "npxga": 1.3544,
+    "ppda": 10.1412,
+    "oppda": 19.6234,
+    "deep": 12.25,
+    "deep_allowed": 4.375,
     "adv_n": 8
   },
   "bastia": {
@@ -1742,12 +1742,12 @@
       "xga": 1.7634,
       "n": 8
     },
-    "npxg": 1.727,
-    "npxga": 1.3148,
-    "ppda": 11.8054,
-    "oppda": 13.6728,
-    "deep": 9.0,
-    "deep_allowed": 6.25,
+    "npxg": 1.6458,
+    "npxga": 1.1913,
+    "ppda": 13.2818,
+    "oppda": 12.2753,
+    "deep": 7.375,
+    "deep_allowed": 6.375,
     "adv_n": 8
   },
   "stade rennais": {
@@ -2915,12 +2915,12 @@
       "xga": 1.1085,
       "n": 8
     },
-    "npxg": 1.238,
-    "npxga": 1.4977,
-    "ppda": 12.125,
-    "oppda": 7.9086,
-    "deep": 6.375,
-    "deep_allowed": 6.0,
+    "npxg": 1.2264,
+    "npxga": 1.4093,
+    "ppda": 12.8168,
+    "oppda": 8.7178,
+    "deep": 6.875,
+    "deep_allowed": 5.0,
     "adv_n": 8
   },
   "valencia": {
@@ -3377,12 +3377,12 @@
       "xga": 1.9535,
       "n": 8
     },
-    "npxg": 1.156,
-    "npxga": 1.6051,
-    "ppda": 11.2188,
-    "oppda": 11.1084,
-    "deep": 4.375,
-    "deep_allowed": 6.0,
+    "npxg": 1.1066,
+    "npxga": 1.7009,
+    "ppda": 11.2346,
+    "oppda": 11.0599,
+    "deep": 4.25,
+    "deep_allowed": 6.125,
     "adv_n": 8
   },
   "alaves": {
