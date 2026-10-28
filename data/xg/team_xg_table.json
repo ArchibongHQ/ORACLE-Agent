@@ -2142,12 +2142,12 @@
       "xga": 1.0314,
       "n": 8
     },
-    "npxg": 2.5766,
-    "npxga": 1.3621,
-    "ppda": 8.8318,
-    "oppda": 16.6423,
-    "deep": 12.125,
-    "deep_allowed": 4.375,
+    "npxg": 2.5863,
+    "npxga": 1.5408,
+    "ppda": 8.95,
+    "oppda": 17.0597,
+    "deep": 12.0,
+    "deep_allowed": 4.625,
     "adv_n": 8
   },
   "fiorentina": {
@@ -2262,12 +2262,12 @@
       "xga": 1.282,
       "n": 8
     },
-    "npxg": 1.6223,
-    "npxga": 1.2135,
-    "ppda": 12.1075,
-    "oppda": 12.5092,
-    "deep": 8.5,
-    "deep_allowed": 5.875,
+    "npxg": 1.8758,
+    "npxga": 1.0889,
+    "ppda": 12.5278,
+    "oppda": 14.6364,
+    "deep": 9.375,
+    "deep_allowed": 6.0,
     "adv_n": 8
   },
   "palermo": {
@@ -2402,12 +2402,12 @@
       "xga": 1.8627,
       "n": 8
     },
-    "npxg": 1.5949,
-    "npxga": 1.8251,
-    "ppda": 17.292,
-    "oppda": 12.4911,
-    "deep": 7.625,
-    "deep_allowed": 7.375,
+    "npxg": 1.3907,
+    "npxga": 2.0638,
+    "ppda": 18.2481,
+    "oppda": 11.983,
+    "deep": 7.5,
+    "deep_allowed": 7.75,
     "adv_n": 8
   },
   "cagliari": {
@@ -2426,10 +2426,10 @@
       "xga": 1.3512,
       "n": 8
     },
-    "npxg": 1.0582,
-    "npxga": 1.7508,
-    "ppda": 16.4221,
-    "oppda": 10.7059,
+    "npxg": 1.1157,
+    "npxga": 2.1037,
+    "ppda": 18.9037,
+    "oppda": 10.3235,
     "deep": 2.875,
     "deep_allowed": 9.875,
     "adv_n": 8
@@ -2450,12 +2450,12 @@
       "xga": 1.7819,
       "n": 8
     },
-    "npxg": 1.2782,
-    "npxga": 1.2454,
-    "ppda": 14.4519,
-    "oppda": 14.828,
-    "deep": 4.25,
-    "deep_allowed": 7.0,
+    "npxg": 1.3183,
+    "npxga": 1.3661,
+    "ppda": 15.0236,
+    "oppda": 14.3057,
+    "deep": 4.0,
+    "deep_allowed": 7.5,
     "adv_n": 8
   },
   "internazionale": {
@@ -2843,12 +2843,12 @@
       "xga": 1.4326,
       "n": 8
     },
-    "npxg": 2.2292,
-    "npxga": 1.5084,
-    "ppda": 9.3459,
-    "oppda": 16.0838,
-    "deep": 10.0,
-    "deep_allowed": 6.5,
+    "npxg": 2.2695,
+    "npxga": 1.4247,
+    "ppda": 9.5862,
+    "oppda": 17.9189,
+    "deep": 10.875,
+    "deep_allowed": 5.625,
     "adv_n": 8
   },
   "malaga": {
