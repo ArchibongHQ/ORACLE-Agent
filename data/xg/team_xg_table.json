@@ -2118,12 +2118,12 @@
       "xga": 0.8426,
       "n": 8
     },
-    "npxg": 1.626,
-    "npxga": 0.5621,
-    "ppda": 8.7376,
-    "oppda": 15.6259,
-    "deep": 9.5,
-    "deep_allowed": 3.75,
+    "npxg": 1.4619,
+    "npxga": 0.6316,
+    "ppda": 9.4051,
+    "oppda": 17.0775,
+    "deep": 10.0,
+    "deep_allowed": 3.875,
     "adv_n": 8
   },
   "roma": {
@@ -2238,12 +2238,12 @@
       "xga": 1.0983,
       "n": 8
     },
-    "npxg": 1.9881,
-    "npxga": 1.246,
-    "ppda": 12.5887,
-    "oppda": 15.109,
-    "deep": 6.75,
-    "deep_allowed": 4.0,
+    "npxg": 2.0137,
+    "npxga": 1.3532,
+    "ppda": 11.6735,
+    "oppda": 14.8348,
+    "deep": 5.625,
+    "deep_allowed": 4.5,
     "adv_n": 8
   },
   "lazio": {
@@ -2354,12 +2354,12 @@
       "xga": 1.2688,
       "n": 8
     },
-    "npxg": 0.8402,
-    "npxga": 1.4683,
-    "ppda": 11.7086,
-    "oppda": 10.9053,
-    "deep": 3.375,
-    "deep_allowed": 10.0,
+    "npxg": 0.8928,
+    "npxga": 1.4866,
+    "ppda": 11.9943,
+    "oppda": 11.1509,
+    "deep": 3.5,
+    "deep_allowed": 9.875,
     "adv_n": 8
   },
   "napoli": {
@@ -2378,12 +2378,12 @@
       "xga": 0.6651,
       "n": 8
     },
-    "npxg": 2.054,
-    "npxga": 1.2552,
-    "ppda": 13.277,
-    "oppda": 13.0949,
-    "deep": 10.125,
-    "deep_allowed": 7.875,
+    "npxg": 2.221,
+    "npxga": 1.3136,
+    "ppda": 13.3688,
+    "oppda": 14.2,
+    "deep": 8.75,
+    "deep_allowed": 7.625,
     "adv_n": 8
   },
   "sassuolo": {
@@ -2474,12 +2474,12 @@
       "xga": 1.3545,
       "n": 8
     },
-    "npxg": 2.9112,
-    "npxga": 1.2405,
-    "ppda": 9.9483,
-    "oppda": 20.927,
+    "npxg": 2.9996,
+    "npxga": 1.2743,
+    "ppda": 9.7167,
+    "oppda": 22.0323,
     "deep": 14.0,
-    "deep_allowed": 4.375,
+    "deep_allowed": 4.875,
     "adv_n": 8
   },
   "udinese": {
@@ -2498,12 +2498,12 @@
       "xga": 1.511,
       "n": 8
     },
-    "npxg": 1.1299,
-    "npxga": 2.5728,
-    "ppda": 13.8471,
-    "oppda": 13.2115,
-    "deep": 5.875,
-    "deep_allowed": 7.125,
+    "npxg": 1.0674,
+    "npxga": 2.3169,
+    "ppda": 13.5912,
+    "oppda": 14.2778,
+    "deep": 6.0,
+    "deep_allowed": 6.75,
     "adv_n": 8
   },
   "empoli": {
@@ -2539,12 +2539,12 @@
       "xga": 1.0937,
       "n": 8
     },
-    "npxg": 1.4944,
-    "npxga": 1.3848,
-    "ppda": 14.2468,
-    "oppda": 12.1818,
-    "deep": 4.125,
-    "deep_allowed": 7.25,
+    "npxg": 1.4849,
+    "npxga": 1.5275,
+    "ppda": 15.1317,
+    "oppda": 12.1916,
+    "deep": 4.375,
+    "deep_allowed": 6.75,
     "adv_n": 8
   },
   "carpi": {
@@ -2672,12 +2672,12 @@
       "xga": 1.3239,
       "n": 8
     },
-    "npxg": 0.8615,
-    "npxga": 1.8694,
-    "ppda": 15.7676,
-    "oppda": 8.3553,
-    "deep": 5.875,
-    "deep_allowed": 8.75,
+    "npxg": 0.7751,
+    "npxga": 1.9148,
+    "ppda": 16.6202,
+    "oppda": 8.2279,
+    "deep": 5.375,
+    "deep_allowed": 9.125,
     "adv_n": 8
   },
   "brescia": {
@@ -2771,12 +2771,12 @@
       "xga": 1.7879,
       "n": 8
     },
-    "npxg": 1.6634,
-    "npxga": 2.1376,
-    "ppda": 11.7756,
-    "oppda": 13.3136,
-    "deep": 5.125,
-    "deep_allowed": 7.25,
+    "npxg": 1.45,
+    "npxga": 2.1117,
+    "ppda": 14.0473,
+    "oppda": 12.1538,
+    "deep": 5.25,
+    "deep_allowed": 7.75,
     "adv_n": 8
   },
   "monza": {
@@ -2795,12 +2795,12 @@
       "xga": 2.2292,
       "n": 8
     },
-    "npxg": 1.5919,
-    "npxga": 1.7247,
-    "ppda": 15.0573,
-    "oppda": 10.4424,
-    "deep": 5.25,
-    "deep_allowed": 7.625,
+    "npxg": 1.5608,
+    "npxga": 1.844,
+    "ppda": 15.5608,
+    "oppda": 10.1353,
+    "deep": 5.375,
+    "deep_allowed": 7.25,
     "adv_n": 8
   },
   "cremonese": {
