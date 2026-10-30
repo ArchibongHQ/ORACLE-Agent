@@ -2166,12 +2166,12 @@
       "xga": 1.5859,
       "n": 8
     },
-    "npxg": 1.4351,
-    "npxga": 1.8852,
-    "ppda": 12.9821,
-    "oppda": 7.9091,
-    "deep": 8.125,
-    "deep_allowed": 7.125,
+    "npxg": 1.6394,
+    "npxga": 1.5643,
+    "ppda": 12.0726,
+    "oppda": 8.3575,
+    "deep": 9.0,
+    "deep_allowed": 7.25,
     "adv_n": 8
   },
   "atalanta": {
@@ -2190,12 +2190,12 @@
       "xga": 1.1124,
       "n": 8
     },
-    "npxg": 1.5298,
-    "npxga": 1.9043,
-    "ppda": 17.9463,
-    "oppda": 14.0133,
-    "deep": 6.375,
-    "deep_allowed": 8.875,
+    "npxg": 1.5654,
+    "npxga": 1.807,
+    "ppda": 17.0909,
+    "oppda": 12.5849,
+    "deep": 6.5,
+    "deep_allowed": 9.375,
     "adv_n": 8
   },
   "hellas verona": {
@@ -2580,12 +2580,12 @@
       "xga": 1.4997,
       "n": 8
     },
-    "npxg": 1.6695,
-    "npxga": 2.2982,
-    "ppda": 7.8241,
-    "oppda": 6.7778,
-    "deep": 7.625,
-    "deep_allowed": 10.25,
+    "npxg": 2.0553,
+    "npxga": 2.1661,
+    "ppda": 7.1204,
+    "oppda": 7.0,
+    "deep": 8.375,
+    "deep_allowed": 8.75,
     "adv_n": 8
   },
   "pescara": {
@@ -2713,12 +2713,12 @@
       "xga": 1.4259,
       "n": 8
     },
-    "npxg": 1.5752,
-    "npxga": 2.2752,
-    "ppda": 12.7143,
-    "oppda": 9.9108,
-    "deep": 4.5,
-    "deep_allowed": 6.75,
+    "npxg": 1.4636,
+    "npxga": 2.3073,
+    "ppda": 11.4,
+    "oppda": 9.5404,
+    "deep": 3.875,
+    "deep_allowed": 7.5,
     "adv_n": 8
   },
   "spezia": {
