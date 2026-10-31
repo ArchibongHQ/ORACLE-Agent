@@ -361,12 +361,12 @@
       "xga": 1.5909,
       "n": 8
     },
-    "npxg": 2.3906,
-    "npxga": 1.4815,
-    "ppda": 12.5976,
-    "oppda": 13.6894,
-    "deep": 7.0,
-    "deep_allowed": 6.375,
+    "npxg": 2.1471,
+    "npxga": 1.2447,
+    "ppda": 11.8778,
+    "oppda": 14.0,
+    "deep": 6.875,
+    "deep_allowed": 6.0,
     "adv_n": 8
   },
   "borussia mgladbach": {
@@ -1431,12 +1431,12 @@
       "xga": 1.1895,
       "n": 8
     },
-    "npxg": 2.0977,
-    "npxga": 1.3544,
-    "ppda": 10.1412,
-    "oppda": 19.6234,
-    "deep": 12.25,
-    "deep_allowed": 4.375,
+    "npxg": 2.3197,
+    "npxga": 1.3216,
+    "ppda": 8.9556,
+    "oppda": 21.9412,
+    "deep": 13.25,
+    "deep_allowed": 3.875,
     "adv_n": 8
   },
   "bastia": {
@@ -1564,12 +1564,12 @@
       "xga": 1.5952,
       "n": 8
     },
-    "npxg": 1.3279,
-    "npxga": 1.5505,
-    "ppda": 12.7202,
-    "oppda": 12.3065,
+    "npxg": 1.4416,
+    "npxga": 1.3688,
+    "ppda": 12.4759,
+    "oppda": 12.15,
     "deep": 7.125,
-    "deep_allowed": 8.125,
+    "deep_allowed": 7.625,
     "adv_n": 8
   },
   "metz": {
@@ -1670,12 +1670,12 @@
       "xga": 1.905,
       "n": 8
     },
-    "npxg": 1.7726,
-    "npxga": 1.3423,
-    "ppda": 11.3284,
-    "oppda": 15.0833,
-    "deep": 6.875,
-    "deep_allowed": 6.125,
+    "npxg": 1.3734,
+    "npxga": 1.4895,
+    "ppda": 11.6683,
+    "oppda": 14.8841,
+    "deep": 5.375,
+    "deep_allowed": 6.0,
     "adv_n": 8
   },
   "ogc nice": {
@@ -1694,12 +1694,12 @@
       "xga": 1.7014,
       "n": 8
     },
-    "npxg": 1.111,
-    "npxga": 1.5673,
-    "ppda": 12.0611,
-    "oppda": 16.2112,
+    "npxg": 1.2503,
+    "npxga": 1.5854,
+    "ppda": 13.0,
+    "oppda": 14.9017,
     "deep": 6.5,
-    "deep_allowed": 6.25,
+    "deep_allowed": 6.625,
     "adv_n": 8
   },
   "toulouse": {
@@ -1766,11 +1766,11 @@
       "xga": 1.4767,
       "n": 8
     },
-    "npxg": 1.8934,
-    "npxga": 1.786,
-    "ppda": 10.1237,
-    "oppda": 13.1264,
-    "deep": 9.125,
+    "npxg": 1.9157,
+    "npxga": 1.9198,
+    "ppda": 10.4315,
+    "oppda": 13.0909,
+    "deep": 9.25,
     "deep_allowed": 7.75,
     "adv_n": 8
   },
@@ -2077,12 +2077,12 @@
       "xga": 1.9215,
       "n": 8
     },
-    "npxg": 1.2736,
-    "npxga": 1.7322,
-    "ppda": 10.2449,
-    "oppda": 8.4566,
+    "npxg": 1.4014,
+    "npxga": 1.8888,
+    "ppda": 11.6818,
+    "oppda": 8.5519,
     "deep": 6.0,
-    "deep_allowed": 5.625,
+    "deep_allowed": 6.25,
     "adv_n": 8
   },
   "chievo verona": {
@@ -3021,12 +3021,12 @@
       "xga": 1.4823,
       "n": 8
     },
-    "npxg": 1.1047,
-    "npxga": 1.5958,
-    "ppda": 11.5706,
-    "oppda": 10.1018,
-    "deep": 6.5,
-    "deep_allowed": 7.875,
+    "npxg": 1.0534,
+    "npxga": 1.3097,
+    "ppda": 11.4545,
+    "oppda": 10.0741,
+    "deep": 5.75,
+    "deep_allowed": 7.5,
     "adv_n": 8
   },
   "eibar": {
@@ -3206,12 +3206,12 @@
       "xga": 1.4577,
       "n": 8
     },
-    "npxg": 2.3606,
-    "npxga": 1.3512,
-    "ppda": 9.545,
-    "oppda": 15.814,
-    "deep": 13.25,
-    "deep_allowed": 7.0,
+    "npxg": 2.2577,
+    "npxga": 1.3017,
+    "ppda": 9.867,
+    "oppda": 15.8765,
+    "deep": 12.0,
+    "deep_allowed": 6.875,
     "adv_n": 8
   },
   "real madrid": {
@@ -3526,18 +3526,18 @@
     }
   },
   "elversberg": {
-    "xgf": 1.615,
-    "xga": 2.5484,
-    "n": 7,
+    "xgf": 1.5561,
+    "xga": 2.4749,
+    "n": 8,
     "div": "D1",
     "src": "understat",
-    "npxg": 1.3748,
-    "npxga": 2.3319,
-    "ppda": 10.7633,
-    "oppda": 8.3452,
-    "deep": 5.8571,
-    "deep_allowed": 9.8571,
-    "adv_n": 7
+    "npxg": 1.3459,
+    "npxga": 2.2854,
+    "ppda": 10.9337,
+    "oppda": 8.4356,
+    "deep": 5.375,
+    "deep_allowed": 9.25,
+    "adv_n": 8
   },
   "coventry": {
     "xgf": 1.0233,
