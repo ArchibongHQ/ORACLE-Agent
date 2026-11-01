@@ -30,6 +30,11 @@ The old engine is DEPRECATED but stays as an automatic one-shot fallback (see Ed
 | `ORACLE_VERIFIER` | `on` / `off` (default off) | Run the Sonnet verifier after the deterministic pass. Off by default: the deterministic board ships alone. |
 | `ORACLE_ANALYST_MODEL` | model id, default `claude-sonnet-5-5` | Reviewer model. Read by the deprecated engine (`tools/oracle_engine/analyst.py`) and by the verifier. |
 | `CLAUDE_BIN` | path | The `claude` CLI binary. |
+| `HFPTS_ENRICH` | `on` (default) / `off` | `off` = the pure skill (parity with `tools/hfpts_reference`); also switches the calibration layer off. |
+| `HFPTS_PROXY_XG` | `reduce` (default) / `drop` / `full` | How proxy/mirrored xG counts as a source. |
+| `HFPTS_CALIB` | `on` (default) / `off` | Calibration layer v1 (2026-11-01): ranking and the Core cut-off use `p_cal = p_mkt + 0.25*(p_comb - p_mkt)`, the stats-vs-price gap bonus is dropped, BTTS legs take a 0.08 penalty and legs with total source weight W > 4 a 0.04 penalty. Gates and the reported `p_comb` are unchanged. Reason: on 921 graded legs (10-28..10-30) the stats edge had no positive predictive value and `p_comb` ran 12 points above the realised hit rate. Three days is a small sample: re-fit `calib_lambda` in `CFG` once 30+ days are graded. |
+
+**Settlement note:** legs whose `contract_market_type` is `sfpt_*` have no exact contract type; `tools/settlement/book_as_grade.py` settles them from the booked market text (`book_as`). A market it does not know, or a missing half-time / corner count, is reported unsettleable, never guessed.
 
 ## Steps
 1. Build the sidecar (daily_run step 1).

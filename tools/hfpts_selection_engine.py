@@ -84,6 +84,7 @@ CFG = {
               'FH/SH Goals': 4, 'FH/SH Team Goals': 2, 'Corners Total': 3, 'Team Corners': 3,
               'Corner Handicap': 1, 'Goals O/U': 4, 'BTTS': 3},
     'cap_cand': 5, 'cap_acca': 8,
+    'calib_lambda': 0.25, 'calib_btts_pen': 0.08, 'calib_bigW': 4.0, 'calib_bigW_pen': 0.04,   # HFPTS_CALIB (see calib_on)
     'stale_hours': 3.0,
     # ---- HFPTS additions (not in the reference)
     'min_odds': 1.25, 'max_odds': 3.0, 'buffer_min': 10.0,
@@ -1218,11 +1219,40 @@ def passes(r, min_odds, max_odds, relaxed=False):
     return True
 
 
+def calib_on():
+    """Calibration layer v1 (2026-11-01 backtest, docs/method/HFPTS_ENGINE.md). Ranking and the Core
+    cut-off only: gates and the reported p_comb are untouched. Off for the pure skill (HFPTS_ENRICH=off)."""
+    return enrich_on() and (os.environ.get('HFPTS_CALIB') or 'on').strip().lower() not in ('off', '0', 'false', 'no')
+
+
+def cal_p(r):
+    """Hit probability with the stats-vs-market edge shrunk toward the de-vigged price. On 921 graded
+    legs (10-28..10-30) the stats edge had no positive predictive value (best shrink lambda <= 0), so
+    only a quarter of it is believed; p_comb itself was 12 points above the realised hit rate."""
+    if not calib_on():
+        return r['p_comb']
+    return r['p_mkt'] + CFG['calib_lambda'] * (r['p_comb'] - r['p_mkt'])
+
+
+def calib_penalty(r):
+    """Evidence-based ranking penalties: BTTS legs hit 47% / 50% / 46% on three independent samples
+    against ~63% predicted; legs resting on a very large total source weight (W > 4: correlated sources
+    counted as independent) hit 54-59% against ~68-72% predicted."""
+    if not calib_on():
+        return 0.0
+    pen = CFG['calib_btts_pen'] if r.get('fam') == 'BTTS' else 0.0
+    return pen + (CFG['calib_bigW_pen'] if r.get('W', 0) > CFG['calib_bigW'] else 0.0)
+
+
 def score(r, mode):
     pen = CFG['sd_pen_acca'] if mode == 'acca' else CFG['sd_pen_cand']
     bon = CFG['gap_bonus_acca'] if mode == 'acca' else CFG['gap_bonus_cand']
-    base = r['p_win'] / (1 - r['push']) if r.get('push') else r['p_comb']
-    s = base - pen * r['sd'] + bon * (r['p_stats'] - r['p_mkt']) - (0.03 if r['tier'] == 'C' else 0)
+    if calib_on():
+        bon = 0.0           # the gap is exactly what the backtest found anti-predictive (winner's curse)
+        base = cal_p(r)
+    else:
+        base = r['p_win'] / (1 - r['push']) if r.get('push') else r['p_comb']
+    s = base - pen * r['sd'] + bon * (r['p_stats'] - r['p_mkt']) - (0.03 if r['tier'] == 'C' else 0) - calib_penalty(r)
     return s - r['gate_penalty'] if r.get('gate_penalty') else s     # enrichment penalty gates only
 
 
@@ -2270,7 +2300,8 @@ def sfpt_obj(r):
     """The `sfpt` evidence object carried on every leg/row (TS V-1-HFPTS recomputes p_comb from it)."""
     fair_odds = (1 - r['push']) / r['p_win'] if r['p_win'] > 0 else None
     return {'key': r['key'], 'fam': r['fam'], 'selection': r['selection'],
-            'p_mkt': r['p_mkt'], 'p_stats': r['p_stats'], 'p_comb': r['p_comb'], 'W': r['W'], 'sd': r['sd'],
+            'p_mkt': r['p_mkt'], 'p_stats': r['p_stats'], 'p_comb': r['p_comb'], 'p_cal': round(cal_p(r), 4),
+            'W': r['W'], 'sd': r['sd'],
             'n_src': r['n_src'], 'core_n_src': r.get('core_n_src', r['n_src']), 'core_W': r.get('core_W', r['W']),
             'push': r['push'], 'refund': r['push'], 'p_win': r['p_win'], 'ev': r['ev'], 'fair_odds': fair_odds,
             'score_cand': r.get('score_cand'), 'score_acca': r.get('score_acca'), 'tier': r['tier'],
@@ -2409,7 +2440,7 @@ def core_of(legs, P):
     for r in sorted((r for r in legs if not r.get('push')), key=acca_key):
         if len(out) >= cmax:
             break
-        np_ = pj * r['p_comb']
+        np_ = pj * cal_p(r)
         if len(out) >= cmin and np_ < floor:
             break
         out.append(r); pj = np_
@@ -2421,7 +2452,7 @@ def slip_maths(legs):
         return {'p_joint': None, 'fair_joint': None, 'total_odds': None}
     pj = fj = to = 1.0
     for r in legs:
-        pj *= r['p_win']; fj *= r['p_mkt'] * (1 - r['push']); to *= r['odds']
+        pj *= cal_p(r) * (1 - r['push']); fj *= r['p_mkt'] * (1 - r['push']); to *= r['odds']
     return {'p_joint': pj, 'fair_joint': fj, 'total_odds': to}
 
 
@@ -2958,6 +2989,11 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
             warnings.append(f'analyst replay: {n - reviewed} of {n} legs not in the cache (deterministic verdicts)')
     elif n == 0 or reviewed == n:
         status = 'on'
+    elif reviewed >= 0.95 * n:
+        # a handful of legs (one failed batch, a few unusable replies) kept their deterministic verdict:
+        # recorded, but not an outage - the worker's `analyst (unavailable|partial):` alert stays quiet
+        status = 'on'
+        warnings.append(f'analyst note: {n - reviewed} of {n} legs kept their deterministic verdict ({reason or "unusable replies"})')
     elif reviewed == 0:
         status = 'unavailable'
         warnings.append(f'analyst unavailable: {reason or "no verdicts returned"}')

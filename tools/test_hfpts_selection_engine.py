@@ -1011,3 +1011,18 @@ def test_coerced_verdict_is_not_a_review():
     assert H.validate_verdict({'verdict': 'REMOVE'}, pk).get('coerced') is True
     assert H.parse_verdicts(json.dumps({'verdicts': [{'pickId': 'x', 'verdict': 'REMOVE'}]}), {'x': pk}) == {}
     assert H.parse_verdicts(json.dumps({'verdicts': []}), {'x': pk}) == {}
+
+
+def test_calibration_shrinks_edge_and_is_off_for_the_pure_skill(monkeypatch):
+    r = {'p_mkt': 0.70, 'p_comb': 0.80, 'p_stats': 0.85, 'W': 3.0, 'sd': 0.05, 'push': 0.0, 'tier': 'A', 'fam': 'Goals O/U'}
+    monkeypatch.delenv('HFPTS_ENRICH', raising=False)
+    monkeypatch.delenv('HFPTS_CALIB', raising=False)
+    assert H.cal_p(r) == pytest.approx(0.70 + H.CFG['calib_lambda'] * 0.10)
+    assert H.calib_penalty(r) == 0.0
+    assert H.calib_penalty(dict(r, fam='BTTS')) == H.CFG['calib_btts_pen']
+    assert H.calib_penalty(dict(r, W=4.5)) == H.CFG['calib_bigW_pen']
+    monkeypatch.setenv('HFPTS_CALIB', 'off')
+    assert H.cal_p(r) == 0.80 and H.calib_penalty(dict(r, fam='BTTS')) == 0.0
+    monkeypatch.delenv('HFPTS_CALIB')
+    monkeypatch.setenv('HFPTS_ENRICH', 'off')          # pure skill: parity with the reference, never calibrated
+    assert H.cal_p(r) == 0.80
