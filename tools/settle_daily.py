@@ -95,6 +95,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools.settlement import book_as_grade  # noqa: E402
 from tools.settlement import directive  # noqa: E402
 from tools.settlement import families as fam  # noqa: E402
 from tools.settlement import grading  # noqa: E402
@@ -975,10 +976,14 @@ def settle_leg(
         source=result.source,
     )
     grade = grading.grade_leg(leg.market_type, mr, odds=leg.odds, line=leg.line)
+    book_why = None
+    if grade is None and leg.market_type.startswith("sfpt_"):
+        # HFPTS engine legs with no exact contract type: settle from the booked market text (never guessed).
+        grade, book_why = book_as_grade.grade_book_as((leg.extra or {}).get("book_as"), mr, odds=leg.odds)
     if grade is None:
         return SettledLeg(
             leg, None, None, None,
-            grading.unsettled_reason(leg.market_type, mr, leg.line) or "unsettleable",
+            book_why or grading.unsettled_reason(leg.market_type, mr, leg.line) or "unsettleable",
             result.source, result.matched_by, quote.odds, clv,
             f"{result.home_goals}-{result.away_goals}", suspect, note,
         )

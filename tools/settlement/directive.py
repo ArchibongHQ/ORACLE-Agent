@@ -444,6 +444,8 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
         "pivot": pivot,
         "type_key": cand.get("type_key"),
         "contract_market_type": cand.get("contract_market_type"),
+        # HFPTS legs with an `sfpt_*` type are settled from the booked market text (book_as_grade)
+        "book_as": cand.get("book_as") if isinstance(cand.get("book_as"), dict) else None,
         "dq_score": _num(dq.get("score")),
         "goal_rich": bool(labels.get("goal_rich")),
     }

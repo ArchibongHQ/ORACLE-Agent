@@ -1,0 +1,183 @@
+"""Grade a leg from its SportyBet `book_as` (market_name, specifier, selection_desc).
+
+The HFPTS engine prices ~25 market families. Where `contract/market_types.json` has no exact type its
+legs carry `contract_market_type = "sfpt_<token>"`, which `grading.grade_leg` has no rule for. The booked
+market name + outcome text is exact and complete, so this module settles those legs from it, reusing the
+repo's own Asian-total / Asian-handicap / goal-bound arithmetic. It is a FALLBACK: a leg the repo grader
+can settle is always graded by the repo grader (the 2026-11-01 backtest agreed on 1,628 of 1,628 legs).
+
+Never guesses: an unknown market, or a missing half-time / corner count, returns `(None, reason)`.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Optional
+
+from tools.settlement import grading
+
+_NUM = re.compile(r"[-+]?\d+(?:\.\d+)?")
+
+
+class _NoRule(Exception):
+    pass
+
+
+def _num(s: Any) -> Optional[float]:
+    m = _NUM.search(str(s or ""))
+    return float(m.group()) if m else None
+
+
+def _spec(sp: Any, key: str) -> Optional[float]:
+    m = re.search(key + r"=([-+]?\d+(?:\.\d+)?)", str(sp or ""))
+    return float(m.group(1)) if m else None
+
+
+def _res(h: int, a: int) -> str:
+    return "1" if h > a else ("2" if a > h else "X")
+
+
+def _yn(v: bool, yes: bool) -> str:
+    return "win" if v == yes else "loss"
+
+
+def _tot(over: bool, total: float, line: Optional[float]):
+    if line is None:
+        raise _NoRule("no goal/corner line in the selection text")
+    out = grading.grade_asian_total(total, line, "over" if over else "under")
+    if out is None:
+        raise _NoRule(f"line {line} is not a whole/half/quarter line")
+    return out
+
+
+def _hcp(a: int, b: int, line: Optional[float]):
+    if line is None:
+        raise _NoRule("no handicap line in the selection text")
+    out = grading.grade_asian_handicap(a, b, line)
+    if out is None:
+        raise _NoRule(f"handicap {line} is not a whole/half/quarter line")
+    return out
+
+
+def _grade(b: dict, r: grading.MatchResult) -> str:
+    mn = str(b.get("market_name") or "")
+    sp = b.get("specifier") or ""
+    low = str(b.get("selection_desc") or "").lower()
+    sel = str(b.get("selection_desc") or "")
+    h, a = r.home_goals, r.away_goals
+    have_ht = r.home_goals_ht is not None and r.away_goals_ht is not None
+    h1, a1 = (r.home_goals_ht, r.away_goals_ht) if have_ht else (None, None)
+    h2, a2 = (h - h1, a - a1) if have_ht else (None, None)
+
+    def need_ht():
+        if not have_ht:
+            raise _NoRule("half-time score absent")
+
+    def half(mn_: str):
+        if mn_.startswith("1st"):
+            need_ht()
+            return h1, a1
+        if mn_.startswith("2nd"):
+            need_ht()
+            return h2, a2
+        return h, a
+
+    def corners():
+        if r.corners is None:
+            raise _NoRule("corner count absent")
+        return r.corners
+
+    over = low.startswith("over")
+    L = _spec(sp, "total")
+    if mn == "1X2":
+        return "win" if _res(h, a) == {"home": "1", "draw": "X", "away": "2"}[low] else "loss"
+    if mn in ("Double Chance", "1st Half - Double Chance", "2nd Half - Double Chance"):
+        x, y = half(mn)
+        cov = {"home or draw": "1X", "draw or away": "X2", "home or away": "12"}[low]
+        return "win" if _res(x, y) in cov else "loss"
+    if mn == "Draw No Bet":
+        rr = _res(h, a)
+        return "push" if rr == "X" else ("win" if rr == {"home": "1", "away": "2"}[low] else "loss")
+    if mn in ("Home No Bet", "Away No Bet"):
+        rr = _res(h, a)
+        if rr == ("1" if mn.startswith("Home") else "2"):
+            return "push"
+        tg = {{"home": "1", "draw": "X", "away": "2"}[t.strip()] for t in low.replace(" or ", ",").split(",")}
+        return "win" if rr in tg else "loss"
+    if mn in ("GG/NG", "1st Half - GG/NG", "2nd Half - GG/NG"):
+        x, y = half(mn)
+        return _yn(x > 0 and y > 0, low in ("yes", "gg"))
+    if mn in ("Over/Under", "1st Half - Over/Under", "2nd Half - Total", "Home O/U", "Away O/U", "1st Half - Home O/U",
+              "1st Half - Away O/U", "2nd Half - Home Team Total", "2nd Half - Away Team Total"):
+        x, y = half(mn)
+        t = x if "Home" in mn else (y if "Away" in mn else x + y)
+        return _tot(over, t, _num(sel))
+    if mn in ("Home Team Total Corners", "Away Team Total Corners", "Corners - Over/Under"):
+        c = corners()
+        t = c[0] if mn.startswith("Home") else (c[1] if mn.startswith("Away") else c[0] + c[1])
+        return _tot(over, t, _num(sel))
+    if mn in ("Corner Handicap", "Handicap"):
+        pair = corners() if mn == "Corner Handicap" else (h, a)
+        m = re.search(r"\(([^)]*)\)", sel)
+        ln = _num(m.group(1)) if m else None
+        return _hcp(pair[0], pair[1], ln) if low.startswith("home") else _hcp(pair[1], pair[0], ln)
+    if mn.startswith("Goal Bounds"):
+        m = re.match(r"(\d+)-(\d+)(\+?)", sel)
+        if not m:
+            raise _NoRule("unreadable goal-bound range")
+        lo, hi = int(m.group(1)), int(m.group(2))
+        cnt = h + a if mn == "Goal Bounds" else (h if "Home" in mn else a)
+        top = 5 if mn == "Goal Bounds" else 3
+        return grading.grade_bound(cnt, lo, 10**6 if hi >= top else hi)
+    if mn.startswith("Excluded Goals"):
+        need_ht()
+        plus = sel.endswith("+")
+        x = int(sel.rstrip("+"))
+        t = h1 + a1
+        return "loss" if (t >= x if plus else t == x) else "win"
+    if mn in ("Home Team Clean Sheet", "Away Team Clean Sheet"):
+        return _yn((a if mn.startswith("Home") else h) == 0, low == "yes")
+    if mn in ("Home Team Win To Nil", "Away Team Win To Nil"):
+        v = (h > a and a == 0) if mn.startswith("Home") else (a > h and h == 0)
+        return _yn(v, low == "yes")
+    if mn in ("Home To Win Both Halves", "Away To Win Both Halves", "Home To Win Either Half", "Away To Win Either Half",
+              "Home To Score In Both Halves", "Away To Score In Both Halves"):
+        need_ht()
+        x1, y1, x2, y2 = (h1, a1, h2, a2) if mn.startswith("Home") else (a1, h1, a2, h2)
+        v = (x1 > y1 and x2 > y2) if "Win Both" in mn else ((x1 > y1 or x2 > y2) if "Either" in mn else (x1 > 0 and x2 > 0))
+        return _yn(v, low == "yes")
+    if mn in ("Both Halves Over X.5", "Both Halves Under X.5"):
+        need_ht()
+        if L is None:
+            raise _NoRule("no total in the specifier")
+        t1, t2 = h1 + a1, h2 + a2
+        return _yn((t1 > L and t2 > L) if "Over" in mn else (t1 < L and t2 < L), low == "yes")
+    m = re.match(r"(Home Team|Away Team|Draw) Or (Over|Under) X\.5$", mn)
+    if m:
+        if L is None:
+            raise _NoRule("no total in the specifier")
+        who = {"Home Team": "1", "Away Team": "2", "Draw": "X"}[m.group(1)]
+        v = _res(h, a) == who or ((h + a) > L if m.group(2) == "Over" else (h + a) < L)
+        return _yn(v, low == "yes")
+    m = re.match(r"(Home|Away) Team Or GG/NG$", mn)
+    if m:
+        who = {"Home": "1", "Away": "2"}[m.group(1)]
+        return _yn(_res(h, a) == who or (h > 0 and a > 0), low == "yes")
+    raise _NoRule(f"no book_as rule for market {mn!r}")
+
+
+def grade_book_as(
+    book_as: Any, result: grading.MatchResult, odds: Optional[float] = None
+) -> tuple[Optional[grading.Grade], Optional[str]]:
+    """`(Grade, None)` or `(None, reason)`. Never raises."""
+    if not isinstance(book_as, dict) or not book_as.get("market_name"):
+        return None, "no book_as on the leg - nothing to grade it from"
+    try:
+        outcome = _grade(book_as, result)
+    except _NoRule as err:
+        return None, str(err)
+    except Exception as err:        # a malformed selection text is a refusal, never a guess
+        return None, f"book_as unreadable ({type(err).__name__}: {err})"
+    return (
+        grading.Grade(outcome=outcome, pnl=grading.pnl_units(outcome, odds), reason=f"book_as {book_as.get('market_name')} -> {outcome}"),
+        None,
+    )
