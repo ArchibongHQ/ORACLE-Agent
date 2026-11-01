@@ -469,6 +469,27 @@ export type BookingCodeKind =
   | ElevenSlipKind
   | LegacySlipKind;
 
+/** [2026-10-28 HFPTS D6] The new engine writes, next to each `slips[KIND]` (Full), a
+ *  `slips[KIND + "_CORE"]` list: a PREFIX of the ranked Full legs. Plain English: the
+ *  Core code is the Full code's strongest first N legs, booked as its own ticket.
+ *  Core keys exist only for the seven + themed (booked) slips and the display slip. */
+export const CORE_SUFFIX = "_CORE";
+export type CoreSlipKind = `${SevenSlipKind | ThemedSlipKind | DisplaySlipKind}_CORE`;
+/** Any key of a method file's `slips` / `slips_meta`: a base kind or its Core. */
+export type SlipKey = BookingCodeKind | CoreSlipKind;
+const CORE_ELIGIBLE: readonly string[] = [
+  ...SLIP_KINDS_SEVEN,
+  ...SLIP_KINDS_THEMED,
+  ...SLIP_KINDS_DISPLAY,
+];
+export const coreKeyOf = (kind: BookingCodeKind): CoreSlipKind =>
+  `${kind}${CORE_SUFFIX}` as CoreSlipKind;
+export const isCoreKind = (key: string): key is CoreSlipKind =>
+  key.endsWith(CORE_SUFFIX) && CORE_ELIGIBLE.includes(key.slice(0, -CORE_SUFFIX.length));
+/** `TOP39_CORE` -> `TOP39`; a base kind comes back unchanged. */
+export const baseKindOf = (key: SlipKey): BookingCodeKind =>
+  (isCoreKind(key) ? key.slice(0, -CORE_SUFFIX.length) : key) as BookingCodeKind;
+
 export const isSevenKind = (kind: string): kind is SevenSlipKind =>
   (SLIP_KINDS_SEVEN as readonly string[]).includes(kind);
 export const isThemedKind = (kind: string): kind is ThemedSlipKind =>
@@ -499,7 +520,7 @@ export function slipKindsOf(file: {
 /** Human (plain-English) names for captions / labels. */
 export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   ELITE_BANKERS: "Elite / Bankers",
-  TOP39: "Top best 39",
+  TOP39: "Top best 40", // [2026-10-28 D11] the key stays TOP39; only the label changed
   BTTS_GG: "BTTS/GG",
   GOALS_ONLY: "Goals",
   CORNERS_OVER: "Corners",
@@ -532,6 +553,13 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
 
 /** The 39-leg ceiling (caps.max_picks) — a MAXIMUM, never a quota. */
 export const BOOKING_CODE_MAX_LEGS = 39;
+/** [2026-10-28 D11] "Top best 40": TOP39 ALONE may carry 40 legs; every other kind keeps 39. */
+export const TOP_BEST_MAX_LEGS = 40;
+
+/** [2026-10-29 D11] The booking pick limit for ONE slip: the contract's `caps.max_picks` (39) for every kind,
+ *  except 'Top best 40' (TOP39), which may carry TOP_BEST_MAX_LEGS. Without it the booking cap trims its 40th leg. */
+export const bookingMaxPicks = (kind: string, contractMax: number): number =>
+  kind === "TOP39" ? Math.max(contractMax, TOP_BEST_MAX_LEGS) : contractMax;
 
 /** [§17.3 / METHOD_VERSION 2026-10-12.1] The two slips the report still shows but
  *  the runtime does NOT book by default: ACCA39 and FULL need every leg to win, so
@@ -555,7 +583,7 @@ export const MAX_SAME_CAP_TYPE_PER_SLIP = 12;
 /** Per-slip leg ceilings. FULL = null: spec §10.6 sets no count limit. */
 export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   ELITE_BANKERS: 15, // §23.5: slips7.max_legs
-  TOP39: BOOKING_CODE_MAX_LEGS,
+  TOP39: TOP_BEST_MAX_LEGS,
   BTTS_GG: BOOKING_CODE_MAX_LEGS,
   GOALS_ONLY: BOOKING_CODE_MAX_LEGS,
   CORNERS_OVER: BOOKING_CODE_MAX_LEGS,
@@ -722,7 +750,7 @@ export interface TrimmedLeg {
 }
 
 export interface BookingCode {
-  kind: BookingCodeKind;
+  kind: SlipKey;
   label: string;
   legs: SlipLeg[];
   combinedOdds: number;
@@ -755,8 +783,10 @@ export interface MethodSlipMeta {
   /** [§18.4] Planned leg count and the slip's plain-English rule. */
   legs?: number | null;
   description?: string;
+  /** [2026-10-28 D6] On a `<KIND>_CORE` meta: the Full kind this Core is a prefix of. */
+  core_of?: string;
 }
-export type MethodSlipMetas = Partial<Record<BookingCodeKind, MethodSlipMeta>>;
+export type MethodSlipMetas = Partial<Record<SlipKey, MethodSlipMeta>>;
 
 /** One entry of `method_<date>.json` → `slips.<KIND>[]`. */
 export interface MethodSlipEntry {
@@ -765,7 +795,7 @@ export interface MethodSlipEntry {
   tier?: string;
   odds?: number;
 }
-export type MethodSlips = Partial<Record<BookingCodeKind, MethodSlipEntry[]>>;
+export type MethodSlips = Partial<Record<SlipKey, MethodSlipEntry[]>>;
 
 /** The slice of a method candidate / pick this layer reads (spec §12). */
 export interface MethodCandidateLike {
@@ -902,13 +932,41 @@ export function methodLegIndex(file: MethodFileLike): Map<string, SlipLeg> {
 export function methodSlipsOf(file: MethodFileLike): MethodSlips {
   const out: MethodSlips = {};
   for (const k of slipKindsOf(file)) {
-    const arr = file.slips?.[k];
-    if (!Array.isArray(arr)) continue;
-    out[k] = arr.filter(
-      (e): e is MethodSlipEntry => !!e && typeof e === "object" && typeof e.eventId === "string"
-    );
+    for (const key of CORE_ELIGIBLE.includes(k) ? [k, coreKeyOf(k)] : [k]) {
+      const arr = file.slips?.[key];
+      if (!Array.isArray(arr)) continue;
+      out[key] = arr.filter(
+        (e): e is MethodSlipEntry => !!e && typeof e === "object" && typeof e.eventId === "string"
+      );
+    }
   }
   return out;
+}
+
+const _legSig = (es: readonly MethodSlipEntry[]): string =>
+  es
+    .map((e) => methodLegKey(e.eventId, e.type_key ?? ""))
+    .sort()
+    .join("|");
+
+/** [D6] The slip keys to build, in delivery order: every base kind, then its Core
+ *  when the method wrote a NON-EMPTY Core whose leg set differs from the Full's.
+ *  A Core identical to its Full is the same ticket twice, so it is booked once. */
+export function slipKeysOf(file: {
+  slips?: object | undefined;
+  slips_meta?: object | undefined;
+  method?: { seven?: unknown } | undefined;
+}): SlipKey[] {
+  const slips = file.slips as Record<string, readonly MethodSlipEntry[] | undefined> | undefined;
+  const keys: SlipKey[] = [];
+  for (const k of slipKindsOf(file)) {
+    keys.push(k);
+    if (!CORE_ELIGIBLE.includes(k)) continue;
+    const core = slips?.[coreKeyOf(k)];
+    if (!Array.isArray(core) || core.length === 0) continue;
+    if (_legSig(core) !== _legSig(slips?.[k] ?? [])) keys.push(coreKeyOf(k));
+  }
+  return keys;
 }
 
 /** The well-formed `slips_meta` entries of a method file (anything else ignored). */
@@ -917,8 +975,10 @@ export function methodSlipMetaOf(file: MethodFileLike): MethodSlipMetas {
   const raw = file.slips_meta;
   if (!raw || typeof raw !== "object") return out;
   for (const k of slipKindsOf(file)) {
-    const m = raw[k];
-    if (m && typeof m === "object") out[k] = m;
+    for (const key of CORE_ELIGIBLE.includes(k) ? [k, coreKeyOf(k)] : [k]) {
+      const m = raw[key];
+      if (m && typeof m === "object") out[key] = m;
+    }
   }
   return out;
 }
@@ -973,7 +1033,12 @@ export function slipCeiling(
   // [§23] seven kinds: the method's own `slips_meta[kind].max_legs` wins; the
   // fixed value (15 Elite / 39 others) is only the fallback when it is absent.
   // Never above the 39-leg booking-code limit.
-  if (isSevenKind(kind)) return m === null ? fixed : Math.min(m, BOOKING_CODE_MAX_LEGS);
+  // [2026-10-28 D11] TOP39 alone may reach 40; the others stay at 39.
+  if (isSevenKind(kind)) {
+    return m === null
+      ? fixed
+      : Math.min(m, kind === "TOP39" ? TOP_BEST_MAX_LEGS : BOOKING_CODE_MAX_LEGS);
+  }
   if (fixed === null) return m;
   return m === null ? fixed : Math.min(fixed, m);
 }
@@ -1002,8 +1067,12 @@ export interface BuildMethodSlipsInput {
   /** eventId → why it is out (verifier DROP, removed from the board, ...). */
   exclude?: ReadonlyMap<string, string>;
   /** Restrict the walk to these kinds (default: the eleven, or the legacy five
-   *  when `slips` carries none of the eleven keys). */
-  kinds?: readonly BookingCodeKind[];
+   *  when `slips` carries none of the eleven keys; plus a distinct `_CORE` per
+   *  kind when the method wrote one). */
+  kinds?: readonly SlipKey[];
+  /** [2026-10-28 D5] True for an hfpts method: the "no Under leg" defensive drop is
+   *  off (the owner relaxed the rule). Default false = every other engine unchanged. */
+  allowUnder?: boolean;
 }
 
 /** Turn the method's slip lists into the five codes, in method order, applying
@@ -1014,9 +1083,13 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
 } {
   const codes: BookingCode[] = [];
   const omissions: string[] = [];
-  const kinds = input.kinds ?? slipKindsOf({ slips: input.slips, slips_meta: input.slipMeta });
-  for (const kind of kinds) {
-    const entries = input.slips[kind] ?? [];
+  const kinds = input.kinds ?? slipKeysOf({ slips: input.slips, slips_meta: input.slipMeta });
+  for (const key of kinds) {
+    // [D6] A `<KIND>_CORE` key books under its base kind's rules; only its label and
+    // ticket kind differ.
+    const kind = baseKindOf(key);
+    const isCore = isCoreKind(key);
+    const entries = input.slips[key] ?? [];
     const legs: SlipLeg[] = [];
     const dropped: TrimmedLeg[] = [];
     const seenEvents = new Set<string>();
@@ -1040,6 +1113,7 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
       } else if (!(leg.odds > 1)) {
         why(`unpriced leg (odds ${String(leg.odds)})`);
       } else if (
+        input.allowUnder !== true &&
         leg.marketId !== "ou_u35" &&
         leg.marketId !== "ou_u45" &&
         leg.marketType !== "under35" &&
@@ -1072,7 +1146,7 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
     }
     if (legs.length === 0) {
       omissions.push(
-        `${kind}: ${
+        `${key}: ${
           entries.length === 0
             ? "the method listed no qualifying legs today"
             : `all ${entries.length} method legs were dropped (${dropped[0]?.reason ?? "unknown"})`
@@ -1080,9 +1154,19 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
       );
       continue;
     }
+    // [D6] Core / Full tags appear only when the method wrote a distinct Core.
+    const coreEntries = input.slips[coreKeyOf(kind)];
+    const variant = isCore
+      ? " (Core)"
+      : CORE_ELIGIBLE.includes(kind) &&
+          Array.isArray(coreEntries) &&
+          coreEntries.length > 0 &&
+          _legSig(coreEntries) !== _legSig(entries)
+        ? " (Full)"
+        : "";
     codes.push({
-      kind,
-      label: `${SLIP_NAMES[kind]} (${legs.length})`,
+      kind: key,
+      label: `${SLIP_NAMES[kind]}${variant} (${legs.length})`,
       legs,
       combinedOdds: _prod(legs.map((l) => (l.odds > 1 ? l.odds : 1))),
       ..._score(legs),
@@ -1108,6 +1192,8 @@ export interface ActiveMethod {
   boardEventIds: ReadonlySet<string>;
   /** eventId → reason, applied unconditionally (verifier DROP verdicts). */
   excluded: ReadonlyMap<string, string>;
+  /** [2026-10-28 D5] The method came from the hfpts engine: no Under-leg drop. */
+  allowUnder?: boolean;
 }
 
 let activeMethod: ActiveMethod | null = null;
@@ -1153,6 +1239,7 @@ function codesFromRows(
     legs: m.legs,
     exclude,
     ...(m.slipMeta ? { slipMeta: m.slipMeta } : {}),
+    ...(m.allowUnder ? { allowUnder: true } : {}),
   });
 }
 

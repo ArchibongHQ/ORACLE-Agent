@@ -385,6 +385,25 @@ describe("withBookingCodes — the seven slips, caption-only short names", () =>
     expect(out[2]).toContain("AMCODE");
     expect(out[3]).toContain("PMCODE");
   });
+
+  it("[2026-10-29] the 'Top 40' short name (deliveryCaption.CAPTION_SHORT_NAMES.TOP39) takes the booked 40-leg code", () => {
+    mkdirSync(join(root, ".tmp"), { recursive: true });
+    writeFileSync(
+      join(root, ".tmp", "booking_2026-10-29.json"),
+      JSON.stringify({
+        tickets: [{ kind: "TOP39", label: "Top best 40 (40)", code: "TOP40CODE", totalOdds: 55.5 }],
+      }),
+      "utf8"
+    );
+    const NL = String.fromCharCode(10);
+    const cap = [
+      "ORACLE · Thu 29 Oct 2026 · 40 picks (max 40)",
+      "🎟 Top 40 (40) — not booked (not booked yet)",
+    ].join(NL);
+    const out = withBookingCodes(cap, "2026-10-29", root).split(NL);
+    expect(out[1]).toContain("TOP40CODE");
+    expect(out[1]).not.toContain("not booked");
+  });
 });
 
 /** [2026-10-21 Q1 stage 4 — visibility] The delivered artifact, verbatim
@@ -473,7 +492,7 @@ const ARTIFACT_1021 = {
  *  themed ones), with the name the caption prints for it. */
 const KIND_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["ELITE_BANKERS", "Elite / Bankers"],
-  ["TOP39", "Top best 39"],
+  ["TOP39", "Top best 40"],
   ["BTTS_GG", "BTTS/GG"],
   ["GOALS_ONLY", "Goals"],
   ["CORNERS_OVER", "Corners"],
@@ -493,6 +512,26 @@ const expectPlain = (line: string): void => {
   expect(line).not.toMatch(/[a-z0-9]_[a-z0-9]/i);
   expect(line).not.toMatch(/[{}[\]"]/);
 };
+
+describe("slipKindLines — Core tickets (2026-10-28 D6)", () => {
+  it("a TOP39_CORE ticket gets its own line and code, after TOP39; the old 'Top best 39' label still resolves", () => {
+    const lines = slipKindLines({
+      tickets: [
+        { kind: "TOP39", label: "Top best 40 (Full) (30)", code: "FULL1", booked: 30 },
+        { kind: "TOP39_CORE", label: "Top best 40 (Core) (12)", code: "CORE1", booked: 12 },
+        { label: "Top best 39 (20)", code: "OLD1", booked: 20 },
+      ],
+    });
+    const top = lines.filter((l) => l.kind.startsWith("TOP39"));
+    expect(top.map((l) => l.kind)).toEqual(["TOP39", "TOP39_CORE"]);
+    expect(top.find((l) => l.kind === "TOP39_CORE")?.code).toBe("CORE1");
+    expect(top.find((l) => l.kind === "TOP39")?.name).toBe("Top best 40");
+    // not mentioned ⇒ no Core line is invented
+    expect(
+      slipKindLines({ tickets: [{ kind: "TOP39", code: "X", booked: 3 }] }).map((l) => l.kind)
+    ).not.toContain("TOP39_CORE");
+  });
+});
 
 describe("slipKindLines — one plain-English line per slip kind", () => {
   it("mixed day: says what happened to all eleven kinds, in delivery order, once each", () => {

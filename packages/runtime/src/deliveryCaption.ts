@@ -157,7 +157,7 @@ export function formatOneIn(chance: number | null | undefined): string | null {
  *  recognisable next to its booking ticket label. */
 export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   ELITE_BANKERS: "Elite / Bankers",
-  TOP39: "Top 39",
+  TOP39: "Top 40",
   BTTS_GG: "BTTS/GG",
   GOALS_ONLY: "Goals",
   CORNERS_OVER: "Corners",

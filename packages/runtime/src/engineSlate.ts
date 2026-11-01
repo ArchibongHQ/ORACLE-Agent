@@ -1,14 +1,17 @@
 /**
  * [2026-10-04 P8 / rewritten 2026-10-11 W5b] The ONE facade every board caller
- * uses to get a slate. PYTHON is the only deciding engine.
+ * uses to get a slate. A PYTHON engine is the only decider.
  *
- * Plain English: callers ask this file for "today's board". The Python engine
- * decides it, then an INDEPENDENT second program (`tools/oracle_verify`)
- * re-derives the same picks from the raw data and checks them. If Python fails,
- * the answer is a NO-BET card plus an operator alert - the old TS engine is never
- * asked to invent a board (owner decision D20a). If the verifier disagrees with
- * a pick, the pick is removed; if the verifier itself breaks, the picks ship
- * stamped UNVERIFIED with an alert. Nothing is ever silent.
+ * Plain English: callers ask this file for "today's board". The HFPTS engine
+ * (`tools.hfpts_selection_engine`, the default since 2026-10-28) decides it. If
+ * it fails in ANY way, the deprecated engine (`tools.oracle_engine`) is run ONCE
+ * for that day (D7; the cause rides on `engineMeta.warnings` and an alert); if
+ * both fail the answer is a NO-BET card plus an operator alert - the old TS
+ * engine is never asked to invent a board (owner decision D20a). An OPTIONAL
+ * second program (`tools/oracle_verify`, only when ORACLE_VERIFIER is on, D4)
+ * re-derives the picks and checks them: a disagreeing pick is removed; if the
+ * verifier itself breaks, the picks ship stamped UNVERIFIED with an alert.
+ * Off (the default) the board ships as the engine decided it. Nothing is silent.
  *
  * ── PUBLIC API ────────────────────────────────────────────────────────────────
  *
@@ -26,7 +29,7 @@
  *   const  ENGINE_DEFAULT_TIMEOUT_MS = 15 min · VERIFIER_DEFAULT_TIMEOUT_MS = 5 min
  *   const  PYTHON_EXIT_MEANING       - 0 ok · 2 bad args/inputs · 3 invalid slate · 4 crash
  *
- *   fn     spawnPythonEngine(opts)   - `python -m tools.oracle_engine run ...`
+ *   fn     spawnPythonEngine(opts)   - `python -m <HFPTS or legacy module> run ...`
  *   fn     spawnVerifier(opts)       - `python -m tools.oracle_verify ...` (same python,
  *                                      cwd, timeout + process-tree kill)
  *   fn     killProcessTree(pid)
@@ -39,7 +42,8 @@
  *   fn     runEngineSlate(opts)
  *
  * ── MODES (EngineMode from engineSeam.ts) ────────────────────────────────────
- *   python  The only deciding engine.
+ *   hfpts   DEFAULT. HFPTS engine, one fallback shot at the deprecated engine.
+ *   python  The deprecated engine on its own (logs a deprecation line).
  *   ts, shadow  RETIRED (D20a). Still readable from ORACLE_ENGINE for back-compat;
  *           each logs a deprecation warning and behaves exactly like `python`.
  *           `tsRun` is accepted for call compatibility and NEVER called.
@@ -69,19 +73,22 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   CONTRACT_VERSION,
-  MARKET_TYPE_CLASS,
   MARKET_TYPE_SET,
-  type MarketType,
   type OracleBetCandidate,
   type OracleBetMarketSlate,
 } from "@oracle/engine";
 import AjvModule, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
-import { type EngineMode, engineOutDir } from "./engineSeam.js";
+import {
+  type EngineMode,
+  engineOutDir,
+  HFPTS_ENGINE_MODULE,
+  LEGACY_ENGINE_MODULE,
+  verifierEnabled,
+} from "./engineSeam.js";
 import { ALERT_PREFIX } from "./pipelineAlerts.js";
 import type { ShadowDiff } from "./shadowDiff.js";
 import {
   type ActiveMethod,
-  ALL_SLIP_KINDS,
   type MethodFileLike,
   type MethodSlips,
   methodLegIndex,
@@ -101,6 +108,9 @@ export interface EngineMeta {
   analystStatus: "on" | "partial" | "unavailable" | "off" | "replay";
   inputsHash: string;
   engineVersion?: string;
+  /** [2026-10-28] `"hfpts"` on a slate the HFPTS engine wrote (the schema's `engine`
+   *  enum stays `"python"`, so the real id rides here); absent = the old engine. */
+  engineId?: string;
   [k: string]: unknown;
 }
 
@@ -200,7 +210,11 @@ export type EngineSpawnResult =
     };
 
 export type EngineValidation =
-  | { ok: true }
+  | {
+      ok: true;
+      /** Tolerated oddities (e.g. an hfpts marketType the contract json lacks). */
+      warnings?: string[];
+    }
   | { ok: false; cause: "schema" | "contract"; violations: string[] };
 
 export interface EngineRunRecord {
@@ -215,6 +229,7 @@ export interface EngineRunRecord {
 export interface EngineAlert {
   code:
     | "engine_failure"
+    | "engine_fallback"
     | "verifier_unverified"
     | "verifier_mismatch"
     | "verifier_safety_only"
@@ -258,6 +273,10 @@ export interface RunEngineSlateOpts {
   timeoutMs?: number;
   /** Verifier timeout; default VERIFIER_DEFAULT_TIMEOUT_MS. */
   verifierTimeoutMs?: number;
+  /** Environment for `ORACLE_VERIFIER`; default process.env. */
+  env?: NodeJS.ProcessEnv;
+  /** Millisecond clock for the hfpts + fallback budget; default Date.now. */
+  nowMs?: () => number;
   /** Repo root = Python cwd + schema location. Default: derived from this file. */
   repoRoot?: string;
   spawnFn?: SpawnFn;
@@ -279,6 +298,9 @@ export interface EngineSlateRun {
   engineUsed: "ts" | "python";
   mode: EngineMode;
   fallback?: { cause: EngineFailureCause; detail: string };
+  /** [2026-10-28 D7] Set when hfpts failed and the deprecated python engine decided
+   *  the board instead (the slate also carries an `engine-fallback:` warning). */
+  hfptsFailure?: { cause: EngineFailureCause; detail: string };
   /** The alerts raised this run (also on `slate.engineAlerts`). */
   alerts?: string[];
   /** Retired (shadow mode no longer exists); never set. */
@@ -293,6 +315,10 @@ export interface EngineSlateRun {
 // ── Constants ───────────────────────────────────────────────────────────────
 
 export const ENGINE_DEFAULT_TIMEOUT_MS = 25 * 60_000;
+/** [2026-10-28 D7] hfpts attempt + deprecated-python fallback together never exceed this. */
+export const ENGINE_TOTAL_BUDGET_MS = 60 * 60_000;
+/** A fallback with less than this left is not worth spawning. */
+export const ENGINE_FALLBACK_MIN_MS = 60_000;
 export const VERIFIER_DEFAULT_TIMEOUT_MS = 5 * 60_000;
 export const ENGINE_TAIL_BYTES = 4096;
 export const ENGINE_CAUSE_DETAIL_MAX = 300;
@@ -455,6 +481,8 @@ export interface SpawnPythonEngineOpts {
   /** Directory Python writes `slate_{date}.json` into (= engineOutDir(tmpRoot)). */
   outDir: string;
   analyst: AnalystMode;
+  /** Python module to run; default the HFPTS engine (the 2026-10-28 default). */
+  module?: string;
   repoRoot?: string;
   pythonBin?: string;
   timeoutMs?: number;
@@ -462,14 +490,14 @@ export interface SpawnPythonEngineOpts {
   killTree?: (pid: number | undefined) => void;
 }
 
-/** Run `python -m tools.oracle_engine run ...` and report how it ended. Only
+/** Run `python -m <engine module> run ...` and report how it ended. Only
  *  produces causes exit / timeout / spawn — reading and validating the slate
  *  is the caller's job (see runEngineSlate). Never rejects. */
 export async function spawnPythonEngine(opts: SpawnPythonEngineOpts): Promise<EngineSpawnResult> {
   const nowIso = opts.nowUtc instanceof Date ? opts.nowUtc.toISOString() : opts.nowUtc;
   const args = [
     "-m",
-    "tools.oracle_engine",
+    opts.module ?? HFPTS_ENGINE_MODULE,
     "run",
     "--date",
     opts.date,
@@ -609,31 +637,40 @@ const fixtureIdOf = (r: Record<string, unknown>): string =>
     ? `id:${r.eventId}`
     : `${normTeam(r.home)}|${normTeam(r.away)}`;
 
+/** [2026-10-28 D11] "Top best 40": the board ceiling, up from 39. Old-engine boards of
+ *  <= 39 rows still validate. */
+export const BOARD_ROW_CEILING = 40;
+
+/** True for a slate the HFPTS engine wrote (`engineMeta.engineId === "hfpts"`). */
+export const isHfptsSlate = (slate: unknown): boolean =>
+  isRecord(slate) && isRecord(slate.engineMeta) && slate.engineMeta.engineId === "hfpts";
+
 /** The owner-rule checks the schema cannot express. Pure; never throws.
- *  Checked on the shipped lists (`selectedTop39` and `top39`). */
+ *  Checked on the shipped lists (`selectedTop39` and `top39`).
+ *  [2026-10-28 D5] The "no Under markets except under35/under45" check is gone (the
+ *  owner relaxed it). An hfpts slate may carry a marketType the contract json does
+ *  not list yet: it must still be a non-empty string, and is reported by
+ *  `contractWarnings` instead of failing the card. */
 export function contractViolations(slate: unknown): string[] {
   if (!isRecord(slate)) return ["slate is not an object"];
   const v: string[] = [];
+  const hfpts = isHfptsSlate(slate);
   const sv = slate.schemaVersion;
   if (typeof sv === "string" && sv.split(".")[0] !== CONTRACT_VERSION.split(".")[0]) {
     v.push(`schemaVersion ${sv} is not major-compatible with ${CONTRACT_VERSION}`);
   }
   for (const list of ["selectedTop39", "top39"] as const) {
     const rows = rowsOf(slate[list]);
-    if (rows.length > 39) v.push(`${list}: ${rows.length} rows exceeds the 39 ceiling`);
+    if (rows.length > BOARD_ROW_CEILING)
+      v.push(`${list}: ${rows.length} rows exceeds the ${BOARD_ROW_CEILING} ceiling`);
     const seen = new Map<string, number>();
     rows.forEach((r, i) => {
       const at = `${list}[${i}] ${String(r.home ?? "?")} v ${String(r.away ?? "?")}`;
       const mt = r.marketType;
       if (typeof mt !== "string" || mt === "") {
         v.push(`${at}: missing marketType`);
-      } else if (!MARKET_TYPE_SET.has(mt)) {
+      } else if (!MARKET_TYPE_SET.has(mt) && !hfpts) {
         v.push(`${at}: unknown marketType "${mt}"`);
-      } else if (MARKET_TYPE_CLASS[mt as MarketType].underLeg) {
-        // [§23 / B12] Under 3.5 / Under 4.5 are allowed markets and ship.
-        if (mt !== "under35" && mt !== "under45") {
-          v.push(`${at}: Under leg "${mt}" on the board (owner rule 2 — pivot, never ship)`);
-        }
       }
       const fx = fixtureIdOf(r);
       const prev = seen.get(fx);
@@ -649,6 +686,24 @@ export function contractViolations(slate: unknown): string[] {
     });
   }
   return v;
+}
+
+/** Non-fatal notes on a slate: marketTypes an hfpts slate carries that
+ *  `contract/market_types.json` does not list (tolerated, but worth seeing). */
+export function contractWarnings(slate: unknown): string[] {
+  if (!isHfptsSlate(slate) || !isRecord(slate)) return [];
+  const unknown = new Set<string>();
+  for (const list of ["selectedTop39", "top39"] as const) {
+    for (const r of rowsOf(slate[list])) {
+      const mt = r.marketType;
+      if (typeof mt === "string" && mt !== "" && !MARKET_TYPE_SET.has(mt)) unknown.add(mt);
+    }
+  }
+  return unknown.size === 0
+    ? []
+    : [
+        `contract: marketType not in market_types.json (tolerated for hfpts): ${[...unknown].join(", ")}`,
+      ];
 }
 
 const errText = (errs: ErrorObject[] | null | undefined): string[] =>
@@ -672,7 +727,8 @@ export function validateEngineSlate(
   if (contract.length > 0)
     return { ok: false, cause: "contract", violations: [...contract, ...schemaErrors] };
   if (schemaErrors.length > 0) return { ok: false, cause: "schema", violations: schemaErrors };
-  return { ok: true };
+  const warnings = contractWarnings(slate);
+  return warnings.length > 0 ? { ok: true, warnings } : { ok: true };
 }
 
 // ── Python → TS adapter ─────────────────────────────────────────────────────
@@ -774,7 +830,7 @@ export function engineFailureSlate(args: {
       inputsHash: args.inputsHash ?? "unavailable",
       engineVersion: "none (engine failed)",
     },
-    boardCounts: { ceiling: 39, selectedRows: 0 },
+    boardCounts: { ceiling: BOARD_ROW_CEILING, selectedRows: 0 },
     fixturesAnalyzed: 0,
     viableCount: 0,
     fixtureCount: 0,
@@ -952,8 +1008,9 @@ export function verifierStatusLine(
 }
 
 function stampVerifierSlips(slips: MethodSlips, dropped: ReadonlyMap<string, string>): MethodSlips {
+  // Every key the method listed (base kinds and their `_CORE` lists alike).
   const out: MethodSlips = {};
-  for (const k of ALL_SLIP_KINDS) {
+  for (const k of Object.keys(slips) as Array<keyof MethodSlips>) {
     const arr = slips[k];
     if (arr) out[k] = arr.filter((e) => !dropped.has(e.eventId));
   }
@@ -966,7 +1023,11 @@ type PythonOutcome =
   | { ok: true; slate: PythonEngineSlate; raw: unknown }
   | { ok: false; cause: EngineFailureCause; detail: string; raw: unknown };
 
-async function runAndValidatePython(opts: RunEngineSlateOpts): Promise<PythonOutcome> {
+async function runAndValidatePython(
+  opts: RunEngineSlateOpts,
+  module: string,
+  timeoutMs: number | undefined
+): Promise<PythonOutcome> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.date)) {
     return { ok: false, cause: "spawn", detail: `bad date "${opts.date}"`, raw: null };
   }
@@ -986,9 +1047,10 @@ async function runAndValidatePython(opts: RunEngineSlateOpts): Promise<PythonOut
     nowUtc: opts.nowUtc,
     outDir,
     analyst: opts.analyst,
+    module,
     ...(opts.repoRoot ? { repoRoot: opts.repoRoot } : {}),
     ...(opts.pythonBin ? { pythonBin: opts.pythonBin } : {}),
-    ...(opts.timeoutMs != null ? { timeoutMs: opts.timeoutMs } : {}),
+    ...(timeoutMs != null ? { timeoutMs } : {}),
     ...(opts.spawnFn ? { spawnFn: opts.spawnFn } : {}),
     ...(opts.killTree ? { killTree: opts.killTree } : {}),
   });
@@ -1027,6 +1089,11 @@ async function runAndValidatePython(opts: RunEngineSlateOpts): Promise<PythonOut
       raw: null,
     };
   }
+  // Tolerated oddities travel on the slate itself so the alert / report paths see them.
+  if (v.warnings && v.warnings.length > 0 && isRecord(raw) && isRecord(raw.engineMeta)) {
+    const meta = raw.engineMeta;
+    meta.warnings = [...(Array.isArray(meta.warnings) ? meta.warnings : []), ...v.warnings];
+  }
   return { ok: true, slate: raw as PythonEngineSlate, raw };
 }
 
@@ -1054,6 +1121,9 @@ export const methodFilePath = (outDir: string, date: string): string =>
 export const verifyFilePath = (outDir: string, date: string): string =>
   join(outDir, `verify_${date}.json`);
 
+/** The `reason` of a VerifierRun that was skipped on purpose (ORACLE_VERIFIER off). */
+const VERIFIER_OFF_REASON = "verifier off (ORACLE_VERIFIER not enabled)";
+
 type VerifierRun =
   | { ok: true; out: VerifierOutput; clean: boolean; method: MethodFileLike }
   | { ok: false; reason: string; method: MethodFileLike | null };
@@ -1061,7 +1131,11 @@ type VerifierRun =
 /** Read this run's method file, run the verifier, read + parse its verdicts. A
  *  stale `verify_<date>.json` from an earlier run is deleted first so it can never
  *  be mistaken for this run's. Never throws. */
-async function runVerifier(opts: RunEngineSlateOpts, nowIso: string): Promise<VerifierRun> {
+async function runVerifier(
+  opts: RunEngineSlateOpts,
+  nowIso: string,
+  enabled: boolean
+): Promise<VerifierRun> {
   const outDir = engineOutDir(opts.tmpRoot);
   const methodPath = methodFilePath(outDir, opts.date);
   const outPath = verifyFilePath(outDir, opts.date);
@@ -1086,6 +1160,9 @@ async function runVerifier(opts: RunEngineSlateOpts, nowIso: string): Promise<Ve
       method: null,
     };
   }
+  // [2026-10-28 D4] OFF by default: the method file is still read (the slips need it)
+  // but nothing is spawned and nothing is judged.
+  if (!enabled) return { ok: false, reason: VERIFIER_OFF_REASON, method };
   if (!opts.sidecarPath) return { ok: false, reason: "no sidecar path for the verifier", method };
   try {
     rmSync(outPath, { force: true });
@@ -1167,27 +1244,68 @@ export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSl
     }
   };
 
-  if (opts.mode !== "python") {
+  // `hfpts` (the default) runs the HFPTS engine, with ONE shot at the old engine if it
+  // fails (D7). `python` is the deprecated old engine on its own; `ts` / `shadow` are
+  // retired and behave as `python`.
+  const primary: "hfpts" | "python" = opts.mode === "hfpts" ? "hfpts" : "python";
+  if (opts.mode === "python") {
+    safeLog("[engine][DEPRECATED] python engine (tools.oracle_engine) is deprecated; use hfpts");
+  } else if (opts.mode !== "hfpts") {
     safeLog(
       `[engine][DEPRECATED] ORACLE_ENGINE=${opts.mode} is retired (D20a): the TS engine no longer ` +
         `decides or backs up a board. Behaving as python.`
     );
   }
 
-  // ── 1. Python decides ───────────────────────────────────────────────────────
-  let py: PythonOutcome;
-  try {
-    py = await runAndValidatePython(opts);
-  } catch (e) {
-    py = { ok: false, cause: "spawn", detail: String(e), raw: null };
+  // ── 1. The engine decides ───────────────────────────────────────────────────
+  const clock = opts.nowMs ?? Date.now;
+  const startedAt = clock();
+  const attempt = async (module: string, timeoutMs: number | undefined): Promise<PythonOutcome> => {
+    try {
+      return await runAndValidatePython(opts, module, timeoutMs);
+    } catch (e) {
+      return { ok: false, cause: "spawn", detail: String(e), raw: null };
+    }
+  };
+  let py = await attempt(
+    primary === "hfpts" ? HFPTS_ENGINE_MODULE : LEGACY_ENGINE_MODULE,
+    opts.timeoutMs
+  );
+  let hfptsFailure: { cause: EngineFailureCause; detail: string } | undefined;
+  if (!py.ok && primary === "hfpts") {
+    hfptsFailure = { cause: py.cause, detail: truncate(py.detail, ENGINE_CAUSE_DETAIL_MAX) };
+    // The fallback gets its own budget, but hfpts + fallback together stay inside 60 min.
+    const left = ENGINE_TOTAL_BUDGET_MS - (clock() - startedAt);
+    const budget = Math.min(opts.timeoutMs ?? ENGINE_DEFAULT_TIMEOUT_MS, left);
+    if (budget < ENGINE_FALLBACK_MIN_MS) {
+      safeLog(
+        `[engine-fallback] hfpts failed (${hfptsFailure.cause}); no time left for the deprecated python engine`
+      );
+    } else {
+      safeLog(
+        `[engine-fallback] hfpts failed (${hfptsFailure.cause}); ran deprecated python engine`
+      );
+      const fb = await attempt(LEGACY_ENGINE_MODULE, budget);
+      if (fb.ok) {
+        py = fb;
+      } else {
+        py = {
+          ok: false,
+          cause: fb.cause,
+          detail: `hfpts ${hfptsFailure.cause}: ${hfptsFailure.detail}; fallback python ${fb.cause}: ${fb.detail}`,
+          raw: fb.raw,
+        };
+      }
+    }
   }
+  const recordMode: EngineMode = primary;
   if (!py.ok) {
     const detail = truncate(py.detail, ENGINE_CAUSE_DETAIL_MAX);
-    safeRecord(opts, { date: opts.date, ok: false, mode: "python", cause: py.cause, detail });
+    safeRecord(opts, { date: opts.date, ok: false, mode: recordMode, cause: py.cause, detail });
     setActiveMethod(null);
     raise(
       "engine_failure",
-      `python failed (${py.cause}: ${detail}) — NO-BET card shipped, no TS board invented`
+      `${primary === "hfpts" ? "hfpts" : "python"} failed (${py.cause}: ${detail}) — NO-BET card shipped, no TS board invented`
     );
     return {
       slate: engineFailureSlate({
@@ -1199,19 +1317,45 @@ export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSl
         alerts,
       }),
       engineUsed: "python",
-      mode: "python",
+      mode: recordMode,
       fallback: { cause: py.cause, detail },
+      ...(hfptsFailure ? { hfptsFailure } : {}),
       alerts,
     };
   }
-  safeRecord(opts, { date: opts.date, ok: true, mode: "python" });
-  safeLog(`[engine] python decided the board (${py.slate.selectedTop39.length} rows)`);
-  const decided = pythonSlateToResult(py.slate);
+  safeRecord(opts, { date: opts.date, ok: true, mode: recordMode });
+  const ranFallback = hfptsFailure !== undefined;
+  safeLog(
+    `[engine] ${ranFallback ? "deprecated python (hfpts fallback)" : primary} decided the board ` +
+      `(${py.slate.selectedTop39.length} rows)`
+  );
+  let decided = pythonSlateToResult(py.slate);
+  if (hfptsFailure) {
+    // Make the cause visible to every downstream surface (report, Telegram, learning log).
+    const warning = `engine-fallback: hfpts ${hfptsFailure.cause}: ${hfptsFailure.detail}`;
+    decided = {
+      ...decided,
+      engineMeta: {
+        ...(decided.engineMeta as EngineMeta),
+        warnings: [
+          ...(Array.isArray(decided.engineMeta?.warnings)
+            ? (decided.engineMeta.warnings as unknown[])
+            : []),
+          warning,
+        ],
+      },
+    };
+    raise(
+      "engine_fallback",
+      `hfpts failed (${hfptsFailure.cause}: ${hfptsFailure.detail}) — the deprecated python engine decided today's board`
+    );
+  }
 
-  // ── 2. The independent verifier checks it ───────────────────────────────────
+  // ── 2. The Sonnet verifier checks it (OFF unless ORACLE_VERIFIER is on, D4) ─────
+  const verifierOn = verifierEnabled(opts.env ?? process.env);
   let run: VerifierRun;
   try {
-    run = await runVerifier(opts, nowIso);
+    run = await runVerifier(opts, nowIso, verifierOn);
   } catch (e) {
     run = {
       ok: false,
@@ -1223,7 +1367,20 @@ export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSl
   let slate: SlateResult;
   let stamp: VerifierStamp;
   let droppedIds = new Map<string, string>();
-  if (!run.ok) {
+  if (!verifierOn) {
+    // Off: nothing spawned, no verdicts applied, rows keep the engine's own outcome
+    // (never stamped UNVERIFIED). The code below still gets the method file's slips.
+    slate = decided;
+    stamp = {
+      status: "OFF (Sonnet verifier is the reviewer)",
+      outcome: "unverified",
+      mode: null,
+      dropped: 0,
+      labelled: 0,
+      droppedEventIds: [],
+      reason: run.ok ? VERIFIER_OFF_REASON : run.reason,
+    };
+  } else if (!run.ok) {
     const applied = applyVerifierVerdicts(decided, null);
     slate = applied.slate;
     stamp = {
@@ -1288,6 +1445,7 @@ export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSl
         slate.selectedTop39.map((r) => eventIdOfRow(r)).filter((x): x is string => x !== null)
       ),
       excluded: droppedIds,
+      ...(decided.engineMeta?.engineId === "hfpts" ? { allowUnder: true } : {}),
     };
     setActiveMethod(active);
   } else {
@@ -1297,7 +1455,8 @@ export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSl
   return {
     slate: { ...slate, verifier: stamp, engineAlerts: alerts, methodSlips },
     engineUsed: "python",
-    mode: "python",
+    mode: recordMode,
+    ...(hfptsFailure ? { hfptsFailure } : {}),
     alerts,
   };
 }
@@ -1337,6 +1496,8 @@ export function loadPythonSlateFromDisk(args: {
   let slate = pythonSlateToResult(raw as PythonEngineSlate);
   let verified = false;
   try {
+    // [D4] Verdicts are applied only while the verifier is on (a stale verify file must not bite).
+    if (!verifierEnabled()) throw new Error("verifier off");
     const out = parseVerifierOutput(JSON.parse(read(verifyFilePath(outDir, args.date))));
     if (out !== null) {
       slate = applyVerifierVerdicts(slate, out).slate;

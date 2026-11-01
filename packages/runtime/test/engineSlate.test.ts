@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONTRACT_VERSION, type OracleBetMarketSlate } from "@oracle/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HFPTS_ENGINE_MODULE, LEGACY_ENGINE_MODULE } from "../src/engineSeam.js";
 import {
   applyVerifierVerdicts,
   type EngineAlert,
@@ -37,8 +38,12 @@ import { buildSlipPolicy, getActiveMethod, setActiveMethod } from "../src/slipPo
 let tmpRoot: string;
 beforeEach(() => {
   tmpRoot = mkdtempSync(join(tmpdir(), "engineSlate-"));
+  // [2026-10-28 D4] The Sonnet verifier is OFF by default; the verifier cases below
+  // exercise it, so the suite turns it on (the "verifier off" cases pass `env: {}`).
+  vi.stubEnv("ORACLE_VERIFIER", "on");
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   setActiveMethod(null);
   rmSync(tmpRoot, { recursive: true, force: true });
 });
@@ -293,9 +298,10 @@ describe("spawnPythonEngine", () => {
     expect(r.ok).toBe(true);
     expect(calls[0]?.cmd).toBe("py3");
     expect(calls[0]?.cwd).toBe("/repo");
+    // [2026-10-28] The default module is the HFPTS engine; the old one is opt-in.
     expect(calls[0]?.args).toEqual([
       "-m",
-      "tools.oracle_engine",
+      "tools.hfpts_selection_engine",
       "run",
       "--date",
       DATE,
@@ -311,6 +317,22 @@ describe("spawnPythonEngine", () => {
       "replay",
     ]);
     if (r.ok) expect(r.stdoutTail).toContain("python says hi");
+  });
+
+  it("module: 'tools.oracle_engine' spawns the deprecated engine with the same arguments", async () => {
+    const { spawnFn, calls } = fakeSpawn({ slate: pySlate([]) });
+    await spawnPythonEngine({
+      date: DATE,
+      inputsPath: "in.json",
+      sidecarPath: "side.json",
+      nowUtc: "2026-10-02T08:57:00Z",
+      outDir: tmpRoot,
+      analyst: "off",
+      module: LEGACY_ENGINE_MODULE,
+      spawnFn,
+    });
+    expect(calls[0]?.args.slice(0, 3)).toEqual(["-m", "tools.oracle_engine", "run"]);
+    expect(HFPTS_ENGINE_MODULE).toBe("tools.hfpts_selection_engine");
   });
 
   it("names the exit-code meaning on a non-zero exit", async () => {
@@ -390,13 +412,31 @@ describe("validateEngineSlate", () => {
     expect(validateEngineSlate(pySlate([pyRow(1), pyRow(2)]))).toEqual({ ok: true });
   });
 
-  it("flags an Under leg as a CONTRACT violation", () => {
-    const v = validateEngineSlate(pySlate([pyRow(1, { marketType: "under25" })]));
-    expect(v.ok).toBe(false);
-    if (!v.ok) {
-      expect(v.cause).toBe("contract");
-      expect(v.violations.join(" ")).toContain("Under leg");
-    }
+  it("accepts an Under leg now (D5: the owner relaxed the Under rule)", () => {
+    expect(validateEngineSlate(pySlate([pyRow(1, { marketType: "under25" })]))).toEqual({
+      ok: true,
+    });
+  });
+
+  it("flags an unknown marketType as a CONTRACT violation for the old engine, tolerates it (as a warning) for hfpts", () => {
+    const old = validateEngineSlate(pySlate([pyRow(1, { marketType: "not_a_market" })]));
+    expect(old.ok === false && old.cause).toBe("contract");
+    const slate = pySlate([pyRow(1, { marketType: "not_a_market" })]);
+    (slate.engineMeta as Record<string, unknown>).engineId = "hfpts";
+    const v = validateEngineSlate(slate);
+    expect(v.ok).toBe(true);
+    expect(v.ok && v.warnings?.join(" ")).toContain("not_a_market");
+    // still required to be present
+    const blank = pySlate([pyRow(1, { marketType: "" })]);
+    (blank.engineMeta as Record<string, unknown>).engineId = "hfpts";
+    expect(validateEngineSlate(blank).ok).toBe(false);
+  });
+
+  it("ceiling is 40: a 40-row board and an old 39-row board validate, 41 does not", () => {
+    const board = (n: number) => pySlate(Array.from({ length: n }, (_, i) => pyRow(i)));
+    expect(validateEngineSlate(board(39))).toEqual({ ok: true });
+    expect(validateEngineSlate(board(40))).toEqual({ ok: true });
+    expect(validateEngineSlate(board(41)).ok).toBe(false);
   });
 
   it("flags a missing marketType, a 41-row board, a duplicate fixture", () => {
@@ -406,7 +446,7 @@ describe("validateEngineSlate", () => {
     expect(a.ok === false && a.cause).toBe("contract");
     const b = validateEngineSlate(pySlate(Array.from({ length: 41 }, (_, i) => pyRow(i))));
     expect(b.ok === false && b.cause).toBe("contract");
-    expect(b.ok === false && b.violations.join(" ")).toContain("exceeds the 39 ceiling");
+    expect(b.ok === false && b.violations.join(" ")).toContain("exceeds the 40 ceiling");
     const c = validateEngineSlate(pySlate([pyRow(1), pyRow(1, { marketType: "btts_yes" })]));
     expect(c.ok === false && c.violations.join(" ")).toContain("second row on one fixture");
   });
@@ -505,9 +545,9 @@ describe("runEngineSlate — Python failure => NO-BET card (D20a)", () => {
       behaviour: { slate: { ...pySlate([pyRow(1)]), surpriseField: true } },
     },
     {
-      name: "Under leg",
+      name: "unknown marketType",
       cause: "contract",
-      behaviour: { slate: pySlate([pyRow(1, { marketType: "under25" })]) },
+      behaviour: { slate: pySlate([pyRow(1, { marketType: "not_a_market" })]) },
     },
     {
       name: "missing marketType",
@@ -845,10 +885,162 @@ describe("loadPythonSlateFromDisk (display-only)", () => {
     const d = outDir();
     writeFileSync(
       join(d, `slate_${DATE}.json`),
-      JSON.stringify(pySlate([pyRow(1, { marketType: "under25" })]))
+      JSON.stringify(pySlate([pyRow(1, { marketType: "not_a_market" })]))
     );
     const r = loadPythonSlateFromDisk({ tmpRoot, date: DATE });
     expect(r.ok).toBe(false);
+  });
+});
+
+/** One fake python that answers per engine module (hfpts vs the deprecated one). */
+function dispatchSpawn(
+  hfpts: Behaviour,
+  legacy: Behaviour
+): { spawnFn: SpawnFn; modules: string[] } {
+  const a = fakeSpawn(hfpts);
+  const b = fakeSpawn(legacy);
+  const modules: string[] = [];
+  const spawnFn: SpawnFn = (cmd, args, options) => {
+    modules.push(String(args[1]));
+    return (args[1] === HFPTS_ENGINE_MODULE ? a : b).spawnFn(cmd, args, options);
+  };
+  return { spawnFn, modules };
+}
+
+const hfptsSlate = (rows: Array<Record<string, unknown>>): Record<string, unknown> => {
+  const s = pySlate(rows);
+  (s.engineMeta as Record<string, unknown>).engineId = "hfpts";
+  return s;
+};
+
+describe("runEngineSlate — engine switch (2026-10-28)", () => {
+  it("mode hfpts spawns tools.hfpts_selection_engine with no deprecation log; the record names hfpts", async () => {
+    const rows = [pyRow(1), pyRow(2)];
+    const { spawnFn, modules } = dispatchSpawn({ slate: hfptsSlate(rows) }, {});
+    const logs: string[] = [];
+    const records: EngineRunRecord[] = [];
+    const r = await runEngineSlate(
+      baseOpts({
+        mode: "hfpts",
+        spawnFn,
+        log: (l) => logs.push(l),
+        recordRun: (x) => records.push(x),
+      })
+    );
+    expect(modules).toEqual([HFPTS_ENGINE_MODULE, "tools.oracle_verify"]);
+    expect(r.slate.noBet).toBe(false);
+    expect(r.slate.engineMeta?.engineId).toBe("hfpts");
+    expect(r.hfptsFailure).toBeUndefined();
+    expect(logs.some((l) => l.includes("DEPRECATED"))).toBe(false);
+    expect(records).toEqual([{ date: DATE, ok: true, mode: "hfpts" }]);
+  });
+
+  it("mode python runs the OLD engine only and logs the deprecation line", async () => {
+    const { spawnFn, modules } = dispatchSpawn({}, { slate: pySlate([pyRow(1)]) });
+    const logs: string[] = [];
+    await runEngineSlate(baseOpts({ mode: "python", spawnFn, log: (l) => logs.push(l) }));
+    expect(modules[0]).toBe(LEGACY_ENGINE_MODULE);
+    expect(logs).toContain(
+      "[engine][DEPRECATED] python engine (tools.oracle_engine) is deprecated; use hfpts"
+    );
+  });
+
+  it("an old engine in mode python that fails is NOT retried and has no fallback (NO-BET)", async () => {
+    const { spawnFn, modules } = dispatchSpawn({}, { code: 4 });
+    const r = await runEngineSlate(baseOpts({ mode: "python", spawnFn }));
+    expect(modules).toEqual([LEGACY_ENGINE_MODULE]);
+    expect(r.slate.noBet).toBe(true);
+  });
+});
+
+describe("runEngineSlate — hfpts failure falls back once to the old engine (D7)", () => {
+  const causes: Array<{ name: string; cause: string; hf: Behaviour }> = [
+    { name: "non-zero exit", cause: "exit", hf: { code: 4 } },
+    { name: "spawn throws", cause: "spawn", hf: { spawnThrows: true } },
+    { name: "invalid JSON", cause: "schema", hf: { rawSlate: "{not json" } },
+    {
+      name: "schema violation",
+      cause: "schema",
+      hf: { slate: { ...hfptsSlate([pyRow(1)]), surpriseField: true } },
+    },
+    {
+      name: "41-row board",
+      cause: "contract",
+      hf: { slate: hfptsSlate(Array.from({ length: 41 }, (_, i) => pyRow(i))) },
+    },
+  ];
+  for (const c of causes) {
+    it(`${c.name}: old engine decides, cause is visible in engineMeta.warnings, log and alert`, async () => {
+      const { spawnFn, modules } = dispatchSpawn(c.hf, { slate: pySlate([pyRow(1), pyRow(2)]) });
+      const logs: string[] = [];
+      const opts = baseOpts({ mode: "hfpts", spawnFn, log: (l) => logs.push(l) });
+      const r = await runEngineSlate(opts);
+      expect(modules).toEqual([HFPTS_ENGINE_MODULE, LEGACY_ENGINE_MODULE, "tools.oracle_verify"]);
+      expect(r.slate.noBet).toBe(false);
+      expect(r.slate.selectedTop39).toHaveLength(2);
+      expect(r.fallback).toBeUndefined();
+      expect(r.hfptsFailure?.cause).toBe(c.cause);
+      const warnings = (r.slate.engineMeta?.warnings ?? []) as string[];
+      expect(warnings.some((w) => w.startsWith(`engine-fallback: hfpts ${c.cause}`))).toBe(true);
+      expect(logs).toContain(
+        `[engine-fallback] hfpts failed (${c.cause}); ran deprecated python engine`
+      );
+      expect(opts.alerts.map((a) => a.code)).toContain("engine_fallback");
+      expect(r.slate.engineAlerts?.some((a) => a.includes("hfpts failed"))).toBe(true);
+    });
+  }
+
+  it("both engines fail: the existing NO-BET card, hfpts tried exactly once", async () => {
+    const { spawnFn, modules } = dispatchSpawn({ code: 4 }, { code: 4 });
+    const opts = baseOpts({ mode: "hfpts", spawnFn });
+    const r = await runEngineSlate(opts);
+    expect(modules).toEqual([HFPTS_ENGINE_MODULE, LEGACY_ENGINE_MODULE]);
+    expect(r.slate.noBet).toBe(true);
+    expect(r.slate.noBetCause?.startsWith("ENGINE_FAILURE exit: ")).toBe(true);
+    expect(r.slate.engineFailure?.detail).toContain("hfpts exit");
+    expect(r.slate.engineFailure?.detail).toContain("fallback python exit");
+    expect(opts.alerts.map((a) => a.code)).toContain("engine_failure");
+  });
+
+  it("no fallback when hfpts has already used the 60-minute budget", async () => {
+    const { spawnFn, modules } = dispatchSpawn({ code: 4 }, { slate: pySlate([pyRow(1)]) });
+    const ticks = [0, 59.5 * 60_000];
+    const r = await runEngineSlate(
+      baseOpts({ mode: "hfpts", spawnFn, nowMs: () => ticks.shift() ?? 59.5 * 60_000 })
+    );
+    expect(modules).toEqual([HFPTS_ENGINE_MODULE]);
+    expect(r.slate.noBet).toBe(true);
+  });
+});
+
+describe("runEngineSlate — the Sonnet verifier is OFF by default (D4)", () => {
+  it("off: nothing spawned, rows keep their outcome (no UNVERIFIED), slips still come from the method file", async () => {
+    const rows = [pyRow(1), pyRow(2)];
+    const { spawnFn, calls } = fakeSpawn({ slate: pySlate(rows) });
+    const opts = baseOpts({ spawnFn, env: {} });
+    const r = await runEngineSlate(opts);
+    expect(calls.map((c) => c.args[1])).toEqual(["tools.oracle_engine"]);
+    expect(
+      r.slate.selectedTop39.map((x) => (x as { verifierLabel?: string }).verifierLabel)
+    ).toEqual([undefined, undefined]);
+    expect(r.slate.verifier?.status).toContain("OFF");
+    expect(opts.alerts.map((a) => a.code)).not.toContain("verifier_unverified");
+    expect(Object.keys(r.slate.methodSlips ?? {}).length).toBeGreaterThan(0);
+    expect(getActiveMethod()).not.toBeNull();
+  });
+
+  it("on (ORACLE_VERIFIER=1|true|yes) spawns it", async () => {
+    for (const v of ["1", "true", "yes", "ON"]) {
+      const { spawnFn, calls } = fakeSpawn({ slate: pySlate([pyRow(1)]) });
+      await runEngineSlate(baseOpts({ spawnFn, env: { ORACLE_VERIFIER: v } }));
+      expect(calls.map((c) => c.args[1])).toContain("tools.oracle_verify");
+    }
+  });
+
+  it("an hfpts slate marks the active method allowUnder (D5)", async () => {
+    const { spawnFn } = dispatchSpawn({ slate: hfptsSlate([pyRow(1)]) }, {});
+    await runEngineSlate(baseOpts({ mode: "hfpts", spawnFn }));
+    expect(getActiveMethod()?.allowUnder).toBe(true);
   });
 });
 

@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONTRACT_VERSION } from "@oracle/engine";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const spawnSpy = vi.fn();
 vi.mock("node:child_process", async (orig) => {
@@ -120,6 +120,10 @@ const verdicts = (drop: string[]): Record<string, unknown> => ({
   all_checks_pass: drop.length === 0,
 });
 
+beforeEach(() => {
+  // [2026-10-28 D4] verdicts are applied only while the (default-off) verifier is on
+  vi.stubEnv("ORACLE_VERIFIER", "on");
+});
 afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllEnvs();

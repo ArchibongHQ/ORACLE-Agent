@@ -55,6 +55,7 @@ import {
   resolveEngineMode,
   resolveEngineTimeoutMs,
   sidecarSha256,
+  verifierEnabled,
   writeEngineInputs,
 } from "./engineSeam.js";
 import {
@@ -101,13 +102,15 @@ import {
   ALL_SLIP_KINDS,
   BOOKING_CODE_MAX_LEGS,
   type BookingCode,
-  type BookingCodeKind,
+  baseKindOf,
+  bookingMaxPicks,
   bookLongShotsEnabled,
   buildBookingCodes,
   buildMethodSlipCodes,
   buildSlipPolicy,
   buildSlipTicketPicks,
   goalRichOverFloorOf,
+  isCoreKind,
   isDisplayKind,
   isLongShotKind,
   isPushCapableMarketType,
@@ -122,10 +125,12 @@ import {
   pushProbOf,
   recordCandidatesOf,
   resolveSlipPolicyMode,
+  type SlipKey,
   type SlipLeg,
   type SlipRuleConstants,
   shouldBookSlip,
   slipFairJoint,
+  slipKeysOf,
   slipKindsOf,
   type TrimmedLeg,
 } from "./slipPolicy.js";
@@ -679,7 +684,7 @@ export interface Top39PipelineResult {
   pythonBoard?: { rows: number; agreed: number };
   /** [2026-10-04 P8] Which engine decided the board (ORACLE_ENGINE). */
   engine?: {
-    mode: "ts" | "shadow" | "python";
+    mode: "ts" | "shadow" | "python" | "hfpts";
     used: "ts" | "python";
     fallback?: { cause: string; detail: string };
     shadowDiffPath?: string | null;
@@ -799,7 +804,7 @@ export type DirectiveLeg = SlipLeg & {
 
 /** One booked (or failed) slip, as persisted and as the caption reads it. */
 export interface DirectiveBookedCode {
-  kind: BookingCodeKind;
+  kind: SlipKey;
   label: string;
   code: string | null;
   loadUrl: string | null;
@@ -1064,7 +1069,8 @@ export function loadDirectiveInputs(
   let verify: unknown | null = null;
   try {
     const vp = verifyFilePath(outDir, date);
-    if (existsSync(vp)) verify = JSON.parse(readFileSync(vp, "utf8"));
+    // [2026-10-28 D4] Verdicts count only while the verifier is on; a stale file never bites.
+    if (verifierEnabled() && existsSync(vp)) verify = JSON.parse(readFileSync(vp, "utf8"));
   } catch {
     verify = null;
   }
@@ -1082,6 +1088,8 @@ export async function bookDirectiveSlips(input: {
   /** [§17.3] Book the optional long shots (ACCA39, FULL) too. Default: the
    *  `ORACLE_BOOK_LONG_SHOTS` env (`on|true|1|yes`); off = they are reported only. */
   bookLongShots?: boolean;
+  /** [2026-10-28 D5] hfpts method: the slip builder's "no Under leg" drop is off. */
+  allowUnder?: boolean;
 }): Promise<DirectiveBookingOutcome> {
   const { method, verify, params, deps } = input;
   const bookLongShots = input.bookLongShots ?? bookLongShotsEnabled();
@@ -1101,8 +1109,10 @@ export async function bookDirectiveSlips(input: {
   // DROP fixtures, banned events, entries with no usable `book_as`, and whatever
   // the booking safety has blacklisted for this slip. Order is the method's, and
   // a dropped leg is refilled by the next-ranked entry of the SAME slip.
+  // [2026-10-28 D6] `kind` is a slip KEY: a base kind or its `<KIND>_CORE`. A Core books
+  // as its own ticket under the base kind's rules; `baseKindOf` maps it back.
   const buildSlip = (
-    kind: BookingCodeKind,
+    kind: SlipKey,
     blacklist: ReadonlySet<string>
   ): { code: BookingCode | null; legs: DirectiveLeg[]; omission: string | null } => {
     const entries = slips[kind] ?? [];
@@ -1111,7 +1121,7 @@ export async function bookDirectiveSlips(input: {
       if (exclude.has(e.eventId)) continue;
       const key = methodLegKey(e.eventId, e.type_key ?? "");
       const leg = legIndex.get(key);
-      const legDrop = verifierLegDrops.get(`${kind}|${key}`);
+      const legDrop = verifierLegDrops.get(`${baseKindOf(kind)}|${key}`);
       if (legDrop) exclude.set(e.eventId, legDrop);
       else if (deps.isBannedEventId(e.eventId))
         exclude.set(e.eventId, "banned event - never booked");
@@ -1122,11 +1132,12 @@ export async function bookDirectiveSlips(input: {
       }
     }
     const built = buildMethodSlipCodes({
-      slips: { [kind]: entries },
+      slips,
       slipMeta,
       legs: legIndex,
       exclude,
       kinds: [kind],
+      ...(input.allowUnder ? { allowUnder: true } : {}),
     });
     const code = built.codes.find((c) => c.kind === kind) ?? null;
     const legs: DirectiveLeg[] = (code?.legs ?? []).flatMap((l) => {
@@ -1135,7 +1146,9 @@ export async function bookDirectiveSlips(input: {
       // [§18.1/§18.3/§19.5] the slip's own odds floor, gate and cap exemption.
       // [§23] a seven-slip leg needs no constants: only the cap exemption (no odds rules).
       const rules =
-        params.slipRules || isSevenKind(kind) ? legBookingRules(kind, l, params.slipRules) : null;
+        params.slipRules || isSevenKind(baseKindOf(kind))
+          ? legBookingRules(baseKindOf(kind), l, params.slipRules)
+          : null;
       return [
         {
           ...l,
@@ -1160,7 +1173,7 @@ export async function bookDirectiveSlips(input: {
     return { code, legs, omission: built.omissions[0] ?? null };
   };
 
-  for (const kind of slipKindsOf(method)) {
+  for (const kind of slipKeysOf(method)) {
     const first = buildSlip(kind, new Set());
     if (!first.code || first.legs.length === 0) {
       omissions.push(first.omission ?? `${kind}: no bookable legs`);
@@ -1170,7 +1183,7 @@ export async function bookDirectiveSlips(input: {
 
     // [§17.3] ACCA39 / FULL are reported but not booked unless the long-shot env
     // is on; BANKERS / GOALS / GOALRICH follow the method's `book_by_default`.
-    if (!shouldBookSlip(kind, slipMeta[kind], bookLongShots)) {
+    if (!shouldBookSlip(baseKindOf(kind), slipMeta[kind], bookLongShots)) {
       const fair = slipFairJoint(code0, slipMeta[kind]);
       tickets.push({
         kind,
@@ -1179,7 +1192,7 @@ export async function bookDirectiveSlips(input: {
         loadUrl: null,
         totalOdds: 0,
         legCount: 0,
-        error: isDisplayKind(kind)
+        error: isDisplayKind(baseKindOf(kind))
           ? "display only - drawn on the board, never booked"
           : isLongShotKind(kind)
             ? "optional long shot - not booked"
@@ -1187,7 +1200,7 @@ export async function bookDirectiveSlips(input: {
         ...(isLongShotKind(kind) ? { optionalLongShot: true } : {}),
         // [2026-10-21 owner ruling] A display slip is shown and never delivered:
         // it can never issue a code, so it never enters the ledger.
-        ...(isDisplayKind(kind) ? { displayOnly: true } : {}),
+        ...(isDisplayKind(baseKindOf(kind)) ? { displayOnly: true } : {}),
         // D3: a themed slip whose contract `booked` flag is still false is
         // shown in the HTML but never delivered.
         notDelivered: !isLongShotKind(kind) && slipMeta[kind]?.book_by_default === false,
@@ -1285,7 +1298,9 @@ export async function bookDirectiveSlips(input: {
         ...(deps.now ? { now: deps.now } : {}),
         log,
       },
-      params
+      // [2026-10-29 D11] 'Top best 40' is the one slip allowed past the contract's caps.max_picks (39):
+      // without this the booking cap trims its 40th leg (SLIP_CAP) and the ticket books 39.
+      { ...params, maxPicks: bookingMaxPicks(kind, params.maxPicks) }
     );
     // Only a slip that actually got a code carries LIVE_UNVERIFIED legs.
     const liveUnverified = safety.outcome?.raw?.code ? safety.unverified : [];
@@ -1518,10 +1533,11 @@ function loadCalibrationFactor(root: string): number | undefined {
   return undefined;
 }
 
-/** R1 (owner 2026-10-02): 39 is a MAXIMUM daily pick count, never a quota. The
+/** R1 (owner 2026-10-02): the daily pick count is a MAXIMUM, never a quota. The
  *  engine's board ceiling, the delivered code's leg cap and the caption's
- *  "max N" all read this one constant so they cannot drift apart. */
-export const BOARD_MAX_PICKS = 39;
+ *  "max N" all read this one constant so they cannot drift apart.
+ *  [2026-10-28 D11] 39 -> 40 ("Top best 40"); the slip-key stays TOP39. */
+export const BOARD_MAX_PICKS = 40;
 
 // ── [2026-10-03 X5] NO-BET state after the validation gate ────────────────────
 // Pure (test seam). The gate can withhold rows, so "did we ship a card?" can no
@@ -1917,7 +1933,7 @@ export async function runTop39Pipeline(
     engineMode.mode,
     sidecarFixtureCensus
   );
-  if (engineMode.mode === "python") {
+  if (engineMode.mode === "python" || engineMode.mode === "hfpts") {
     process.stdout.write(
       `[pipeline] engine budget ${Math.round(engineTimeoutMs / 1000)}s for ${sidecarFixtureCensus} fixture(s)` +
         `${process.env.ORACLE_ENGINE_TIMEOUT_MS ? " (ORACLE_ENGINE_TIMEOUT_MS override)" : ""}\n`
@@ -1978,14 +1994,15 @@ export async function runTop39Pipeline(
   // failed (`python` mode fell back). In `shadow` Python is an observer, so a
   // Python miss must not alter the delivered caption (shadow never changes the
   // TS board); `ts` is the operator's explicit choice.
-  const singleEngine = engineRun.mode === "python" && !pythonDecided;
+  const singleEngine =
+    (engineRun.mode === "python" || engineRun.mode === "hfpts") && !pythonDecided;
   // ── [Phase 4 — dual-key second key] Python engine mode ONLY, on the TS
   // fallback board (when Python decided there are no TS rows to cross-check).
   // `shadow` (default) computes the verdict and logs it, NEVER withholds;
   // `on` withholds demoted rows; `off` skips. `ts` / `shadow` engine modes
   // never reach this block, so the default path is byte-identical.
   let selected = slateSelected;
-  if (engineRun.mode === "python" && !pythonDecided) {
+  if ((engineRun.mode === "python" || engineRun.mode === "hfpts") && !pythonDecided) {
     const dkRaw = process.env.ORACLE_DUALKEY ?? process.env.ORACLE_DUAL_KEY;
     const dkMode = resolveDualKeyMode(dkRaw);
     const dkWarn = dualKeyPipelineWarning(dkRaw);
@@ -2193,7 +2210,8 @@ export async function runTop39Pipeline(
           const detail = (eventByKey.get(k) as { detail?: unknown } | undefined)?.detail;
           return pythonTallySample(
             cr,
-            first ? ((detail ?? null) as Record<string, unknown> | null) : null
+            first ? ((detail ?? null) as Record<string, unknown> | null) : null,
+            { hfpts: slate.engineMeta?.engineId === "hfpts" }
           );
         })
       : deterministicSample(
@@ -3039,6 +3057,8 @@ export async function runTop39Pipeline(
               isBannedEventId,
               liveCache,
             },
+            // [2026-10-28 D5] hfpts may ship Under legs; the slip builder's drop is off for it.
+            ...(slate.engineMeta?.engineId === "hfpts" ? { allowUnder: true } : {}),
           });
           bookingSafety = directiveOutcome.bookingSafety;
           directiveBooked = directiveOutcome.tickets.map((t) => ({
@@ -3781,8 +3801,10 @@ export async function runTop39Pipeline(
     const built: CaptionSlip[] = (captionPolicy?.codes ?? [])
       .filter((c) => !hidden.has(c.kind))
       .map((c) => ({
-        kind: c.kind,
-        label: c.label,
+        // A `<KIND>_CORE` key has no emoji / short name; the caption falls back to its
+        // label (the caption adds the leg count itself, so the label's own is stripped).
+        kind: c.kind as CaptionSlip["kind"],
+        label: isCoreKind(c.kind) ? c.label.replace(/\s*\(\d+\)\s*$/, "") : c.label,
         legs: c.legs.length,
         combinedOdds: c.combinedOdds,
         code: null,

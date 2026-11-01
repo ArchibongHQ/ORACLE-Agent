@@ -50,7 +50,7 @@ import {
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
-import { alertAnalystOutage } from "./analystAlert.js";
+import { alertAnalystOutage, alertEngineFallback } from "./analystAlert.js";
 import { withBookingCodes } from "./captionCodes.js";
 import {
   minutesToKickoff,
@@ -1033,6 +1033,14 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
       // [2026-10-18] The board rendered, but its Opus review may have shipped short
       // (it was silently unavailable 10-16..10-18). Tell the owner once per day.
       await alertAnalystOutage({
+        jsonPath: pipeline?.jsonPath,
+        date: today,
+        botToken: hasCreds ? (env.TELEGRAM_BOT_TOKEN as string) : undefined,
+        chatId: hasCreds ? (env.TELEGRAM_CHAT_ID as string) : undefined,
+      });
+      // [2026-10-28 D7] HFPTS failed and the deprecated python engine decided the board:
+      // same once-per-day Telegram pattern.
+      await alertEngineFallback({
         jsonPath: pipeline?.jsonPath,
         date: today,
         botToken: hasCreds ? (env.TELEGRAM_BOT_TOKEN as string) : undefined,
