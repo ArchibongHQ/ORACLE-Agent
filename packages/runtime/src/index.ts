@@ -385,6 +385,30 @@ export {
   pickSafestGoalsLeg,
   selectGoalsAccumulator,
 } from "./selectGoals.js";
+// [2026-10-28 D9] Natural-English Telegram agent (Sonnet plans over a fixed action registry).
+export {
+  ACTIONS as SFPT_ACTIONS,
+  type ActionName as SfptActionName,
+  type ActionOutput as SfptActionOutput,
+  type AuditEntry as SfptAuditEntry,
+  buildAnswerPrompt,
+  buildPickMapPrompt,
+  buildPlanPrompt,
+  type ChatDeps as SfptChatDeps,
+  type CliResult as SfptCliResult,
+  callClaudeCli,
+  formatChunks,
+  isBareBookingCode,
+  keywordFallback,
+  marketToKey,
+  numbersGrounded,
+  type PickInput as SfptPickInput,
+  parsePastedPicks,
+  parsePlan,
+  resolvePicks,
+  runSfptChat,
+  SONNET_MODEL,
+} from "./sfptChat.js";
 export type {
   ShadowDiff,
   ShadowDiffCtx,

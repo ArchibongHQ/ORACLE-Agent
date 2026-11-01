@@ -22,7 +22,12 @@
  *    /today            Today's picks summary (fixture count, actionable picks, booking code)
  *    /goals            Goals ACCA status — slip leg counts, booking state, age of last run
  *    /yesterday        Yesterday's resolved fixtures + realised CLV
- *    /picks            Reprint today's actionable picks
+ *    /picks            Today's board legs (TOP39) from the engine's method file
+ *    /candidates [N]   SFPT bet candidates from the fixtures snapshot (default 40)
+ *    /acca [N]         SFPT accumulator, top N legs (default 10)
+ *    /adjudicate <picks>  KEEP / MODIFY / REMOVE verdicts on pasted picks
+ *    /keys <Home v Away>  Priceable market keys for one fixture
+ *    <free text>       Plain English: Sonnet 5.5 plans over a fixed action registry
  *    /report [date]    Send HTML report as a file (today or YYYY-MM-DD)
  *    /fixtures [date]  Send the raw scrape-fixtures report on demand (today or YYYY-MM-DD)
  *    /status           Worker heartbeat — last batch time, records, state
@@ -33,9 +38,18 @@
  */
 
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import https from "node:https";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { BatchSummary } from "@oracle/notify";
 import {
@@ -49,20 +63,28 @@ import {
 import {
   buildConfig,
   CLV_ELIGIBLE_LEAGUES,
+  callClaudeCli,
   fetchFixtureByName,
   fetchTodaysFixtures,
   findSidecarDetail,
+  formatChunks,
   formatPuntResult,
   generateAndWriteFixtureWorkbook,
+  isBareBookingCode,
   listFixtureReportFiles,
   loadEnv,
   loadSportyBetIndex,
   markFulfilled,
   ORACLE_PRIORITY_LEAGUES,
+  parsePastedPicks,
   resolveDay,
+  resolvePicks,
   resolvePythonBin,
   runAnalysis,
   runPuntAnalysis,
+  runSfptChat,
+  type SfptAuditEntry,
+  type SfptChatDeps,
   SLIP_LABELS,
   validateConfig,
 } from "@oracle/runtime";
@@ -92,6 +114,25 @@ function popPendingBooking(chatId: string): BatchSummary | null {
   pendingBookings.delete(chatId);
   if (!entry || Date.now() > entry.expiresAt) return null;
   return entry.summary;
+}
+
+/** A natural-English request that must be confirmed (`/confirm YES`) before it runs. */
+interface PendingAction {
+  desc: string;
+  run: () => Promise<void>;
+  expiresAt: number;
+}
+const pendingActions = new Map<string, PendingAction>();
+
+function setPendingAction(chatId: string, desc: string, run: () => Promise<void>): void {
+  pendingActions.set(chatId, { desc, run, expiresAt: Date.now() + 60_000 });
+}
+
+function popPendingAction(chatId: string): PendingAction | null {
+  const entry = pendingActions.get(chatId);
+  pendingActions.delete(chatId);
+  if (!entry || Date.now() > entry.expiresAt) return null;
+  return entry;
 }
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -213,6 +254,13 @@ async function sendTo(chatId: string, text: string): Promise<void> {
   await sendTelegramText(token, chatId, text);
 }
 
+/** Send long text as <=4000-char chunks (Telegram's limit is 4096) on line boundaries. */
+async function sendChunks(chatId: string, text: string): Promise<void> {
+  for (const chunk of formatChunks(text, 4000)) {
+    if (chunk.trim()) await sendTo(chatId, chunk);
+  }
+}
+
 async function sendMessage(text: string): Promise<void> {
   await sendTo(CHAT_ID(), text);
 }
@@ -305,11 +353,22 @@ function checkWorkerProcess(): Promise<boolean> {
 
 function helpText(forAdmin: boolean): string {
   const user = [
-    "*ORACLE — Available Commands*\n",
-    "*Analysis & Picks*",
+    "*ORACLE*\n",
+    "Just type what you want in plain English. Examples:",
+    "• best picks, top 30",
+    "• an acca of 12 legs",
+    "• check my picks (paste them, one per line: Home v Away - market - selection @odds)",
+    "• keys for Man City v Brighton",
+    "Attach a fixtures .json or .json.gz file and I will run the engine on it.",
+    "",
+    "*Commands*",
+    "/candidates \\[N\\] — SFPT bet candidates from the fixtures snapshot (default 40)",
+    "/acca \\[N\\] — SFPT accumulator, top N legs (default 10)",
+    "/adjudicate _picks_ — KEEP / MODIFY / REMOVE verdicts on your pasted picks",
+    "/keys _Home v Away_ — priceable market keys for one fixture",
+    "/picks — Today's board legs",
     "/today — Today's picks summary with fixture count, actionable picks, and booking code",
     "/goals — Today's goals ACCA slips (top picks, lottery)",
-    "/picks — Reprint actionable picks from the most recent batch",
     "/yesterday — Yesterday's resolved fixtures and realised CLV scores",
     "/analyze _Home vs Away_ \\[league\\] — Run an ad-hoc analysis on any fixture right now",
     "/punt _CODE_ — Load a SportyBet slip, counter-analyse every leg, return an adjusted code",
@@ -445,8 +504,46 @@ async function handleYesterday(chatId: string): Promise<void> {
   await sendTo(chatId, lines.join("\n"));
 }
 
+/** [2026-10-28] Today's board legs (slips.TOP39) from the engine's method file.
+ *  Null when the file is absent/unreadable so /picks falls back to heartbeat counts. */
+function readBoardLines(today: string): string[] | null {
+  try {
+    const file = join(ROOT, ".tmp", "oracle_engine", `method_${today}.json`);
+    if (!existsSync(file)) return null;
+    const doc = JSON.parse(readFileSync(file, "utf8")) as {
+      slips?: { TOP39?: Array<Record<string, unknown>> };
+      records?: Array<{ eventId?: string; home?: string; away?: string }>;
+    };
+    const legs = doc.slips?.TOP39;
+    if (!Array.isArray(legs) || !legs.length) return null;
+    const names = new Map<string, string>();
+    for (const r of doc.records ?? []) {
+      if (r.eventId && r.home && r.away) names.set(r.eventId, `${r.home} v ${r.away}`);
+    }
+    return legs.map((l, i) => {
+      const ko = typeof l.kickoff_utc === "string" ? new Date(l.kickoff_utc) : null;
+      const hhmm =
+        ko && !Number.isNaN(ko.getTime())
+          ? new Date(ko.getTime() + 3_600_000).toISOString().slice(11, 16)
+          : "--:--";
+      const fixture = names.get(String(l.eventId ?? "")) ?? String(l.eventId ?? "?");
+      return `${i + 1}. ${hhmm} | ${fixture} | ${String(l.type_key ?? "?")} @${String(l.odds ?? "?")}`;
+    });
+  } catch {
+    return null;
+  }
+}
+
 async function handlePicks(chatId: string): Promise<void> {
   const today = new Date().toISOString().slice(0, 10);
+  const board = readBoardLines(today);
+  if (board) {
+    await sendChunks(
+      chatId,
+      [`Board ${today}: ${board.length} legs (kickoff WAT)`, ...board].join("\n")
+    );
+    return;
+  }
   const hb = readHeartbeat();
   const batch = hb.lastBatch;
   const batchDate = batch?.at?.slice(0, 10);
@@ -454,7 +551,7 @@ async function handlePicks(chatId: string): Promise<void> {
   if (batchDate !== today) {
     await sendTo(
       chatId,
-      `ℹ️ Last batch was on ${batchDate ?? "unknown"}, not today.\n` +
+      `ℹ️ No board for today yet. Last batch was on ${batchDate ?? "unknown"}.\n` +
         (isAdmin(chatId)
           ? "Use /run to trigger a fresh batch."
           : "Picks will be available after the 09:00 run.")
@@ -885,6 +982,15 @@ async function handleScrape(chatId: string): Promise<void> {
 }
 
 async function handleConfirm(chatId: string, answer: string): Promise<void> {
+  const action = popPendingAction(chatId);
+  if (action) {
+    if (answer.toUpperCase() !== "YES") {
+      await sendTo(chatId, "✅ Cancelled — nothing was changed.");
+      return;
+    }
+    await action.run();
+    return;
+  }
   const summary = popPendingBooking(chatId);
   if (!summary) {
     await sendTo(
@@ -1199,6 +1305,383 @@ async function handleLineups(chatId: string): Promise<void> {
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
+// SFPT ENGINE + NATURAL-ENGLISH AGENT (owner decision D9)
+// ══════════════════════════════════════════════════════════════════════════════
+// Free text is planned by Sonnet 5.5 (local Claude CLI) over a FIXED action
+// registry (@oracle/runtime sfptChat.ts). Sonnet never runs a command: the
+// executors below are the only things that execute, and they call the same
+// handlers the slash commands use.
+
+const ENGINE_PY = join(ROOT, "tools", "hfpts_selection_engine.py");
+const DEFAULT_SNAPSHOT = join(ROOT, ".tmp", "fixtures", "sportybet_today.json");
+const CHAT_DIR = join(ROOT, ".tmp", "hfpts_chat");
+const AUDIT_FILE = join(CHAT_DIR, "audit.jsonl");
+
+function newRunDir(): string {
+  const dir = join(CHAT_DIR, new Date().toISOString().replace(/[:.]/g, "-"));
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Runs the SFPT engine CLI and resolves with its stdout. Rejects with a short reason. */
+function runEngine(mode: string, snapshots: string[], extra: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!existsSync(ENGINE_PY)) {
+      reject(new Error("the SFPT engine (tools/hfpts_selection_engine.py) is not installed yet"));
+      return;
+    }
+    const missing = snapshots.find((s) => !existsSync(s));
+    if (missing) {
+      reject(
+        new Error(
+          `no fixtures snapshot at ${basename(missing)}. Attach a fixtures .json/.json.gz file, or run /scrape first.`
+        )
+      );
+      return;
+    }
+    execFile(
+      resolvePythonBin(),
+      ["-I", ENGINE_PY, mode, ...snapshots, ...extra],
+      { cwd: ROOT, timeout: 240_000, maxBuffer: 32 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          const tail = (stderr || err.message).trim().split("\n").slice(-4).join(" | ");
+          reject(new Error(`engine ${mode} failed: ${tail.slice(0, 400)}`));
+          return;
+        }
+        resolve(stdout.trim() || "(the engine returned no lines)");
+      }
+    );
+  });
+}
+
+const engineCommon = (dir: string): string[] => [
+  "--out",
+  dir,
+  "--now",
+  new Date().toISOString().replace(/\.\d+Z$/, "Z"),
+  "--tz-offset",
+  "1",
+];
+
+const clampN = (v: unknown, def: number, max: number): number => {
+  const n = typeof v === "number" ? Math.floor(v) : Number.NaN;
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : def;
+};
+
+/** Hours since the (first) snapshot was written; null when unknown. */
+function snapshotAgeHours(snapshots: string[]): number | null {
+  try {
+    return (Date.now() - statSync(snapshots[0] as string).mtimeMs) / 3_600_000;
+  } catch {
+    return null;
+  }
+}
+
+async function engineCandidates(a: Record<string, unknown>, snaps: string[]): Promise<string> {
+  const extra = ["--n", String(clampN(a.n, 40, 60))];
+  if (typeof a.minOdds === "number") extra.push("--min-odds", String(a.minOdds));
+  if (typeof a.maxOdds === "number") extra.push("--max-odds", String(a.maxOdds));
+  return runEngine("candidates", snaps, [...extra, ...engineCommon(newRunDir())]);
+}
+
+interface AccaRow {
+  eventId?: string;
+  home?: string;
+  away?: string;
+  league?: string;
+  ko?: string;
+  selection?: string;
+  odds?: number;
+  p_comb?: number;
+  book_as?: { market_name: string; specifier: string; selection_desc: string; odds?: number };
+}
+
+/** Book the first `n` engine legs on SportyBet (anonymous, no stake) - same call as runPunt. */
+async function bookAccaRows(dir: string, n: number): Promise<string> {
+  let rows: AccaRow[];
+  try {
+    rows = JSON.parse(readFileSync(join(dir, "acca.json"), "utf8")) as AccaRow[];
+  } catch {
+    return "Booking skipped: the engine wrote no acca.json.";
+  }
+  const picks = rows
+    .slice(0, n)
+    .filter((r) => r.eventId && r.home && r.away && typeof r.odds === "number")
+    .map((r) => ({
+      home: r.home as string,
+      away: r.away as string,
+      league: r.league ?? "",
+      kickoff: r.ko ?? "",
+      market: r.book_as
+        ? `${r.book_as.market_name} ${r.book_as.selection_desc}`
+        : (r.selection ?? ""),
+      side: null,
+      odds: r.odds as number,
+      stakePct: 0,
+      confidence: Math.round((r.p_comb ?? 0) * 100),
+      eventId: r.eventId as string,
+      ...(r.book_as ? { bookAs: r.book_as } : {}),
+    }));
+  if (!picks.length) return "Booking skipped: no legs with a SportyBet event id.";
+  const { bookAccumulator } = await import("@oracle/booking");
+  const booking = await bookAccumulator(picks);
+  if (!booking.code) return `Booking failed: ${booking.error ?? "no code returned"}`;
+  return (
+    `Booked ${booking.bookedLegs.length} legs. SportyBet code: ${booking.code}` +
+    (booking.loadUrl ? `\nLoad: ${booking.loadUrl}` : "") +
+    (booking.unmatched?.length ? `\n${booking.unmatched.length} leg(s) could not be matched.` : "")
+  );
+}
+
+async function engineAcca(a: Record<string, unknown>, snaps: string[]): Promise<string> {
+  const n = clampN(a.n, 10, 40);
+  const dir = newRunDir();
+  const out = await runEngine("acca", snaps, ["--n", String(n), ...engineCommon(dir)]);
+  if (a.book !== true) return out;
+  try {
+    return `${out}\n\n${await bookAccaRows(dir, n)}`;
+  } catch (err) {
+    return `${out}\n\nBooking failed: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+/** Group the engine's per-pick lines as KEEP / MODIFY / REMOVE / REVIEW; caveats stay on top. */
+function groupAdjudication(stdout: string): string {
+  const order = ["KEEP", "MODIFY", "REMOVE", "REVIEW"] as const;
+  const groups: Record<string, string[]> = { KEEP: [], MODIFY: [], REMOVE: [], REVIEW: [] };
+  const other: string[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = line.match(/^(KEEP|MODIFY|REMOVE|REVIEW)\s+(.*)$/);
+    if (m) (groups[m[1] as string] as string[]).push(`- ${m[2]}`);
+    else if (line.trim()) other.push(line);
+  }
+  if (order.every((v) => (groups[v] as string[]).length === 0)) return stdout;
+  return [
+    ...other,
+    ...order.flatMap((v) => {
+      const g = groups[v] as string[];
+      return g.length ? [`${v} (${g.length})`, ...g] : [];
+    }),
+  ].join("\n");
+}
+
+async function engineAdjudicate(a: Record<string, unknown>, snaps: string[]): Promise<string> {
+  const dir = newRunDir();
+  const picksFile = join(dir, "picks.json");
+  const picks = (a.picks as Array<{ home: string; away: string; key: string; odds: number }>).map(
+    (p) => ({ home: p.home, away: p.away, key: p.key, odds: p.odds })
+  );
+  writeFileSync(picksFile, JSON.stringify(picks), "utf8");
+  const out = await runEngine("adjudicate", snaps, ["--picks", picksFile, ...engineCommon(dir)]);
+  return groupAdjudication(out);
+}
+
+/** A natural-English request for an irreversible/expensive action: park it behind /confirm YES. */
+function gatedAction(chatId: string, desc: string, run: () => Promise<void>): Promise<string> {
+  setPendingAction(chatId, desc, run);
+  return Promise.resolve(`Reply /confirm YES within 60 s to ${desc} (/confirm NO cancels).`);
+}
+
+function buildChatDeps(chatId: string, snapshots?: string[]): SfptChatDeps {
+  const snaps = snapshots?.length ? snapshots : [DEFAULT_SNAPSHOT];
+  type Exec = (a: Record<string, unknown>) => Promise<string>;
+  /** Wrap a handler that sends its own Telegram messages: nothing left to return. */
+  const sent =
+    (fn: (a: Record<string, unknown>) => Promise<void>): Exec =>
+    async (a) => {
+      await fn(a);
+      return "";
+    };
+  const adminOnly =
+    (fn: Exec): Exec =>
+    async (a) => {
+      if (!isAdmin(chatId)) throw new Error("admin-only action");
+      return fn(a);
+    };
+  const optDate = (a: Record<string, unknown>): string | undefined =>
+    typeof a.date === "string" ? a.date : undefined;
+  return {
+    chatId,
+    today: new Date().toISOString().slice(0, 10),
+    snapshotAgeHours: snapshotAgeHours(snaps),
+    keysFor: (fixture) => runEngine("keys", snaps, ["--fixture", fixture]),
+    audit: (entry: SfptAuditEntry) => {
+      try {
+        mkdirSync(CHAT_DIR, { recursive: true });
+        appendFileSync(AUDIT_FILE, `${JSON.stringify(entry)}\n`, "utf8");
+      } catch {
+        /* audit is best-effort */
+      }
+    },
+    exec: {
+      candidates: (a) => engineCandidates(a, snaps),
+      acca: (a) => engineAcca(a, snaps),
+      adjudicate: (a) => engineAdjudicate(a, snaps),
+      keys: (a) => runEngine("keys", snaps, ["--fixture", String(a.fixture)]),
+      report: sent((a) => handleReport(chatId, optDate(a))),
+      fixtures: sent((a) => handleFixturesReport(chatId, optDate(a))),
+      today: sent(() => handleToday(chatId)),
+      yesterday: sent(() => handleYesterday(chatId)),
+      status: sent(() => handleStatus(chatId)),
+      picks: sent(() => handlePicks(chatId)),
+      analyse: sent((a) =>
+        handleAnalyze(
+          chatId,
+          `${String(a.home)} vs ${String(a.away)}`,
+          typeof a.league === "string" ? a.league : undefined
+        )
+      ),
+      punt: sent((a) => handlePunt(chatId, String(a.code))),
+      run: adminOnly(() =>
+        gatedAction(chatId, "run the full daily analysis batch now", () => handleRun(chatId))
+      ),
+      scrape: adminOnly(sent(() => handleScrape(chatId))),
+      goals_run: adminOnly(sent(() => handleGoalsRun(chatId))),
+      resolve: adminOnly(sent(() => handleResolve(chatId))),
+      validate: adminOnly(sent(() => handleValidate(chatId))),
+      coverage: adminOnly(sent(() => handleCoverage(chatId))),
+      config: adminOnly((a) =>
+        gatedAction(chatId, `set ${String(a.k).toUpperCase()} to ${String(a.v)}`, () =>
+          handleConfigSet(chatId, String(a.k), String(a.v))
+        )
+      ),
+    },
+  };
+}
+
+async function handleFreeText(chatId: string, text: string, snapshots?: string[]): Promise<void> {
+  try {
+    const { replies } = await runSfptChat({
+      text,
+      isAdmin: isAdmin(chatId),
+      deps: buildChatDeps(chatId, snapshots),
+      callCli: (prompt) => callClaudeCli(prompt),
+    });
+    for (const r of replies) if (r.trim()) await sendTo(chatId, r);
+  } catch (err) {
+    await sendTo(chatId, `⚠️ ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** /candidates, /acca, /keys: call the same executor the agent would, no LLM involved. */
+async function handleEngineCommand(
+  chatId: string,
+  name: "candidates" | "acca" | "keys",
+  args: Record<string, unknown>,
+  snapshots?: string[]
+): Promise<void> {
+  try {
+    const exec = buildChatDeps(chatId, snapshots).exec[name];
+    await sendChunks(chatId, exec ? await exec(args) : "not available");
+  } catch (err) {
+    await sendTo(chatId, `⚠️ ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** /adjudicate <pasted picks>: parse, map to engine keys (table, then Sonnet, else REVIEW), adjudicate. */
+async function handleAdjudicateCommand(
+  chatId: string,
+  body: string,
+  snapshots?: string[]
+): Promise<void> {
+  const { picks, unparsed } = parsePastedPicks(body);
+  if (!picks.length) {
+    await sendTo(
+      chatId,
+      "⚠️ Paste your picks after /adjudicate, one per line:\nMan City v Brighton - Home Team to Win Either Half - Yes @1.38"
+    );
+    return;
+  }
+  try {
+    const deps = buildChatDeps(chatId, snapshots);
+    const { mapped, review } = await resolvePicks({
+      picks,
+      keysFor: deps.keysFor,
+      callCli: (prompt) => callClaudeCli(prompt),
+    });
+    const parts: string[] = [];
+    const adjudicate = deps.exec.adjudicate;
+    if (mapped.length && adjudicate) parts.push(await adjudicate({ picks: mapped }));
+    parts.push(...review);
+    if (unparsed.length) {
+      parts.push(`Could not read ${unparsed.length} line(s):\n${unparsed.join("\n")}`);
+    }
+    await sendChunks(chatId, parts.join("\n"));
+  } catch (err) {
+    await sendTo(chatId, `⚠️ ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** Download a Telegram file (bots can fetch files up to 20 MB). */
+function downloadTo(url: string, dest: string, timeoutMs = 120_000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      new URL(url),
+      { agent: NO_KEEPALIVE_AGENT, timeout: timeoutMs },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error(`download HTTP ${String(res.statusCode)}`));
+          return;
+        }
+        const ws = createWriteStream(dest);
+        res.pipe(ws);
+        ws.on("finish", () => resolve());
+        ws.on("error", reject);
+        res.on("error", reject);
+      }
+    );
+    req.on("error", reject);
+    req.on("timeout", () => req.destroy(new Error("download timeout")));
+  });
+}
+
+interface TgDocument {
+  file_id: string;
+  file_name?: string;
+  file_size?: number;
+}
+
+/** An attached .json / .json.gz is a fixtures snapshot: download it and run the caption (or candidates) on it. */
+async function handleDocument(chatId: string, doc: TgDocument, caption?: string): Promise<void> {
+  if (!isAllowed(chatId)) {
+    await sendTo(chatId, "⛔ You are not authorised to use ORACLE.");
+    return;
+  }
+  const name = basename(doc.file_name ?? "snapshot.json").replace(/[^\w.-]/g, "_");
+  if (!/\.json(\.gz)?$/i.test(name)) {
+    await sendTo(chatId, "ℹ️ Attach a fixtures snapshot as .json or .json.gz.");
+    return;
+  }
+  if ((doc.file_size ?? 0) > 20 * 1024 * 1024) {
+    await sendTo(
+      chatId,
+      "⚠️ Telegram only lets bots download files up to 20 MB. Send it gzipped (.json.gz)."
+    );
+    return;
+  }
+  try {
+    const info = (await tgRequest(
+      `${API(TOKEN(), "getFile")}?file_id=${encodeURIComponent(doc.file_id)}`,
+      { timeoutMs: 15_000 }
+    )) as { ok: boolean; result?: { file_path?: string } };
+    const filePath = info.result?.file_path;
+    if (!info.ok || !filePath) throw new Error("Telegram would not give a download path");
+    const dest = join(newRunDir(), name);
+    await downloadTo(`https://api.telegram.org/file/bot${TOKEN()}/${filePath}`, dest);
+    await handleMessage(chatId, caption?.trim() || "bet candidates from this file", {
+      snapshots: [dest],
+    });
+  } catch (err) {
+    await sendTo(
+      chatId,
+      `⚠️ Could not read the attachment: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
 // Router
 // ══════════════════════════════════════════════════════════════════════════════
 
@@ -1211,7 +1694,11 @@ function extractCode(text: string): string | null {
   return null;
 }
 
-async function handleMessage(chatId: string, text: string): Promise<void> {
+async function handleMessage(
+  chatId: string,
+  text: string,
+  opts: { snapshots?: string[] } = {}
+): Promise<void> {
   const t = text.trim();
   const parts = t.split(/\s+/);
   const cmd = (parts[0] ?? "").toLowerCase().replace(/@\w+$/, "");
@@ -1230,6 +1717,42 @@ async function handleMessage(chatId: string, text: string): Promise<void> {
   if (cmd === "/yesterday") return handleYesterday(chatId);
   if (cmd === "/picks") return handlePicks(chatId);
   if (cmd === "/goals") return handleGoals(chatId);
+
+  // SFPT engine commands: same executors the natural-English agent uses, no LLM.
+  if (cmd === "/candidates") {
+    const n = Number.parseInt(args[0] ?? "", 10);
+    return handleEngineCommand(
+      chatId,
+      "candidates",
+      Number.isFinite(n) ? { n } : {},
+      opts.snapshots
+    );
+  }
+  if (cmd === "/acca") {
+    const n = Number.parseInt(args[0] ?? "", 10);
+    const book = args.some((a) => a.toLowerCase() === "book");
+    return handleEngineCommand(
+      chatId,
+      "acca",
+      { ...(Number.isFinite(n) ? { n } : {}), book },
+      opts.snapshots
+    );
+  }
+  if (cmd === "/adjudicate") {
+    return handleAdjudicateCommand(
+      chatId,
+      t.replace(/^\/adjudicate(?:@\w+)?\s*/i, ""),
+      opts.snapshots
+    );
+  }
+  if (cmd === "/keys") {
+    const fixture = args.join(" ").trim();
+    if (!fixture) {
+      await sendTo(chatId, "⚠️ Usage: `/keys Home v Away`");
+      return;
+    }
+    return handleEngineCommand(chatId, "keys", { fixture }, opts.snapshots);
+  }
 
   if (cmd === "/report") {
     return handleReport(chatId, args[0]);
@@ -1261,15 +1784,17 @@ async function handleMessage(chatId: string, text: string): Promise<void> {
     return handlePunt(chatId, code);
   }
 
-  // Bare booking code
-  const bareCode = extractCode(t);
-  if (bareCode) return handlePunt(chatId, bareCode);
+  // Bare booking code: only a token that mixes digits and letters, or is all
+  // upper-case. Plain words ("picks", "acca", "value") are free text for the agent.
+  if (isBareBookingCode(t)) return handlePunt(chatId, t);
 
   // ── Admin-only commands ────────────────────────────────────────────────────
   if (!isAdmin(chatId)) {
     if (t.startsWith("/")) {
       await sendTo(chatId, "⛔ That command is admin-only. Use /help to see available commands.");
+      return;
     }
+    if (t) return handleFreeText(chatId, t, opts.snapshots);
     return;
   }
 
@@ -1305,6 +1830,9 @@ async function handleMessage(chatId: string, text: string): Promise<void> {
 
   // Unknown slash command
   if (t.startsWith("/")) return handleHelp(chatId);
+
+  // Everything else is plain English for the Sonnet-planned agent.
+  if (t) return handleFreeText(chatId, t, opts.snapshots);
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1340,7 +1868,12 @@ export async function sendBoardWithheldNotice(reason: string): Promise<void> {
 
 interface TgUpdate {
   update_id: number;
-  message?: { chat: { id: number }; text?: string };
+  message?: {
+    chat: { id: number };
+    text?: string;
+    caption?: string;
+    document?: { file_id: string; file_name?: string; file_size?: number };
+  };
 }
 
 /** Liveness signal for external monitoring (the worker's checkBotHeartbeatFreshness
@@ -1401,7 +1934,11 @@ async function registerCommandMenu(): Promise<void> {
   const publicCommands = [
     { command: "today", description: "Today's picks summary + booking code" },
     { command: "goals", description: "Today's goals ACCA slips" },
-    { command: "picks", description: "Reprint today's actionable picks" },
+    { command: "picks", description: "Today's board legs" },
+    { command: "candidates", description: "SFPT bet candidates (optional N)" },
+    { command: "acca", description: "SFPT accumulator, top N legs" },
+    { command: "adjudicate", description: "Keep/modify/remove verdicts on pasted picks" },
+    { command: "keys", description: "Market keys for a fixture: Home v Away" },
     { command: "yesterday", description: "Yesterday's results + realised CLV" },
     { command: "report", description: "HTML analysis report as a file" },
     { command: "fixtures", description: "Raw scrape-fixtures data report" },
@@ -1519,10 +2056,14 @@ export async function runBot(): Promise<void> {
         for (const upd of data.result) {
           offset = upd.update_id + 1;
           const msg = upd.message;
-          if (!msg?.text) continue;
+          if (!msg?.text && !msg?.document) continue;
           busyProcessing = true;
           try {
-            await handleMessage(String(msg.chat.id), msg.text);
+            if (msg.document) {
+              await handleDocument(String(msg.chat.id), msg.document, msg.caption);
+            } else if (msg.text) {
+              await handleMessage(String(msg.chat.id), msg.text);
+            }
           } finally {
             busyProcessing = false;
           }
