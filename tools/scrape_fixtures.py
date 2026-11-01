@@ -1270,6 +1270,41 @@ def entity_mismatch(listing: Optional[str], stats_name: Optional[str]) -> bool:
 _AVAILABILITY_TABLE_PATH = ROOT / ".tmp" / "squad-availability" / "availability_features.csv"
 
 
+#: [2026-11-01 Kaggle-mapping audit] The Kaggle/Understat club tables describe SENIOR MEN'S first teams, but the
+#: lookups matched on a normalised club name only (normalise() even strips U-age suffixes), so a U19 / Juvenil /
+#: reserve / women's fixture of the same club silently received the senior side's availability index and xG
+#: (12 of 13 Kaggle availability matches and ~21 xG sides on 2026-11-01 were such false matches).
+_NON_SENIOR_LEAGUE_RE = re.compile(
+    r"\b(u-?\d{2}|juvenil|youth|reserves?|primavera|nachwuchsliga|diski|women'?s?|ladies|f[eé]minin[ae]?|"
+    r"academy|junior(es)?|under[- ]?\d{2})\b",
+    re.IGNORECASE,
+)
+_NON_SENIOR_TEAM_RE = re.compile(
+    r"(\bu-?\d{2}|[\s-](ii|b|2|w|wfc|women|ladies|reserves?|youth|juvenil))$", re.IGNORECASE
+)
+
+
+def is_senior_men_fixture(ev: dict) -> bool:
+    """False for a youth / reserve / B-team / women's fixture (league or team-name markers)."""
+    league = " ".join(str(ev.get(k) or "") for k in ("league", "category", "tournament"))
+    if _NON_SENIOR_LEAGUE_RE.search(league):
+        return False
+    return not any(_NON_SENIOR_TEAM_RE.search(str(ev.get(k) or "").strip()) for k in ("home", "away"))
+
+
+def _fold_accents(name: str) -> str:
+    """'Borussia Mönchengladbach' -> 'Borussia Monchengladbach'. normalise() DELETES accented letters
+    ('mnchengladbach'), which can never match a table key; fold them first on the lookup path only."""
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+
+
+#: Availability rows older than this are not "current" squad state (the table kept each club's LAST row, however
+#: old: QPR 2015, Hull 2017, Norwich 2020 were served as today's availability).
+AVAILABILITY_MAX_AGE_DAYS = int(os.environ.get("ORACLE_AVAIL_MAX_AGE_DAYS", "365"))
+
+
 def _load_availability_table() -> dict[str, dict]:
     """Load the squad-availability CSV, keyed by normalise()'d club name, keeping
     only each club's most recent row (by date). Missing/corrupt file or row →
@@ -1298,7 +1333,13 @@ def _load_availability_table() -> dict[str, dict]:
                 # the WHOLE day's sidecar file, not just this one row/fixture).
                 if not math.isfinite(idx) or not (0.0 <= idx <= 1.0):
                     continue
-                key = normalise(club)
+                try:
+                    age_days = (datetime.now(timezone.utc).date() - datetime.fromisoformat(date[:10]).date()).days
+                except ValueError:
+                    continue
+                if age_days > AVAILABILITY_MAX_AGE_DAYS:
+                    continue
+                key = normalise(_fold_accents(club))
                 existing = table.get(key)
                 if existing is not None and existing["date"] >= date:
                     continue
@@ -1316,7 +1357,7 @@ def _load_availability_table() -> dict[str, dict]:
 def _availability_for(table: dict[str, dict], team: str) -> Optional[dict]:
     """Look up a team's most recent {idx, keyPlayerPresent} by normalised name.
     None when uncovered (team outside top-5 Kaggle coverage, or table absent)."""
-    rec = table.get(normalise(team))
+    rec = table.get(normalise(_fold_accents(team)))
     if not rec:
         return None
     out: dict = {"idx": rec["idx"]}
@@ -5828,12 +5869,16 @@ def enrich_sportybet_events(
     injuries_table = _load_injuries_table()
 
     def _xg_block(ev: dict) -> dict:
+        if not is_senior_men_fixture(ev):          # youth / reserve / women's: never the senior club's xG
+            return {"home": None, "away": None}
         return {
-            "home": _xg_for(xg_table, ev.get("home", ""), venue="home"),
-            "away": _xg_for(xg_table, ev.get("away", ""), venue="away"),
+            "home": _xg_for(xg_table, _fold_accents(ev.get("home", "")), venue="home"),
+            "away": _xg_for(xg_table, _fold_accents(ev.get("away", "")), venue="away"),
         }
 
     def _availability_block(ev: dict) -> dict:
+        if not is_senior_men_fixture(ev):          # youth / reserve / women's: never the senior club's squad index
+            return {"home": None, "away": None}
         return {
             "home": _availability_for(availability_table, ev.get("home", "")),
             "away": _availability_for(availability_table, ev.get("away", "")),
