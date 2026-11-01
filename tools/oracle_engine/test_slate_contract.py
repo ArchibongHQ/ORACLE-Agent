@@ -109,10 +109,12 @@ def test_zero_rows_is_a_no_bet_day_not_a_violation():
     contract.validate_slate(_slate_of_size(0))
 
 
-def test_thirty_nine_rows_validates_and_forty_does_not():
+def test_forty_rows_validate_and_forty_one_do_not():
+    """[2026-10-29 D11] 'Top best 40': the board ceiling is 40 (an old-engine board of <= 39 still validates)."""
     contract.validate_slate(_slate_of_size(39))
+    contract.validate_slate(_slate_of_size(40))
     with pytest.raises(contract.ContractError):
-        contract.validate_slate(_slate_of_size(40))
+        contract.validate_slate(_slate_of_size(41))
 
 
 def test_no_bet_board_must_state_its_cause():
