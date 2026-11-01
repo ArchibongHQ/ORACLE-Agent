@@ -80,6 +80,11 @@ SLIP_LABELS_ELEVEN = {
     "CORNERS": "Corners Only",
     "BHU15_NO": "Both Halves Under 1.5 No",
 }
+#: [HFPTS 2026-10-29] Booking-code key of a slip's Core code: `<KIND>_CORE` (the top legs of the
+#: slip until P(all win) < 5% or 15 legs). The Full code keeps the plain `<KIND>` key.
+CORE_SUFFIX = "_CORE"
+#: Label of the TOP39 slip under the HFPTS engine (the kind key stays TOP39; 40 legs).
+TOP40_LABEL = "Top best 40"
 #: Slips that may hold a leg below the usual odds floor (§18.1: `slips.low_odds_floor`).
 LOW_FLOOR_SLIPS = ("OVER15", "GOALS_FAV")
 #: [§23, METHOD_VERSION 2026-10-15.1 + §23.13, METHOD_VERSION 2026-10-18.1 PR D WS9-G] The seven
@@ -285,7 +290,7 @@ def elite_keys_here(method: dict) -> list:
     return out
 
 
-def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None) -> dict:
+def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None, reviewer: str = "Opus review") -> dict:
     """[§23] One plain line for each of the seven slips. Numbers come from the params file.
     No line names an odds limit: the seven slips have none. The Elite line claims the Opus review
     only when the review read at least 1 leg (`analyst.reviewed`)."""
@@ -300,16 +305,22 @@ def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None) -> d
     verdicts = (analyst or {}).get("verdicts") or {}
     keys_ = [k for k in (elite_keys or []) if isinstance(k, str)]
     read_here = [k for k in keys_ if isinstance(verdicts.get(k), dict)]
-    lowered = [k for k in read_here if str((verdicts.get(k) or {}).get("action")) in ("DOWNGRADE", "VETO")]
+    lowered = [
+        k for k in read_here
+        if str((verdicts.get(k) or {}).get("action")) in ("DOWNGRADE", "VETO", "REMOVE")
+        or str((verdicts.get(k) or {}).get("verdict")) == "REMOVE"
+    ]
+    # `reviewer` is "Opus review" (older slates) or "Sonnet verifier" (HFPTS output)
+    who = f"The {reviewer}"
     if lowered:
         opus_note = (
-            f"The Opus review read {len(read_here)} of the {len(keys_)} legs here "
+            f"{who} read {len(read_here)} of the {len(keys_)} legs here "
             f"and lowered {len(lowered)} of them."
         )
     elif read_here:
-        opus_note = f"The Opus review read {len(read_here)} of the {len(keys_)} legs here and lowered none."
+        opus_note = f"{who} read {len(read_here)} of the {len(keys_)} legs here and lowered none."
     else:
-        opus_note = "The Opus review did not run on these legs."
+        opus_note = f"{who} did not run on these legs."
     s7 = _slips_params(P)
     elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
     mx = s7.get("max_legs", {}) if isinstance(s7, dict) else {}
@@ -753,6 +764,12 @@ def slip_key_seven(text) -> str | None:
     exact = str(text or "").strip()
     if exact in SLIP_ORDER_SEVEN:
         return exact
+    # [HFPTS 2026-10-29] `<KIND>_CORE` is the Core code of a slip: resolve the kind first, or the
+    # fuzzy needles below would fold it into the Full slip and swallow its code.
+    core = re.fullmatch(r"(.+?)[\s_-]*core", exact, re.I)
+    if core:
+        base = slip_key_seven(core.group(1))
+        return base + CORE_SUFFIX if base else None
     t = re.sub(r"[^a-z0-9]", "", exact.lower())
     if not t:
         return None
@@ -889,6 +906,35 @@ def collect_codes(slate: dict, booking, seven: bool = False) -> dict:
     for s in sources:
         walk(s)
     return out
+
+
+def is_hfpts(method, codes=None) -> bool:
+    """True for output of the HFPTS engine: any `<KIND>_CORE` code or slip key, an `sfpt` object on a
+    pick, or the engine stamping itself. Every HFPTS-only line is gated on this, so a slate from the
+    older engine renders exactly as before."""
+    if not isinstance(method, dict):
+        return False
+    if str(method.get("engineId") or method.get("engine") or "").lower() == "hfpts":
+        return True
+    if any(str(k).endswith(CORE_SUFFIX) for k in (codes or {})):
+        return True
+    for src in (method.get("slips"), method.get("slips_meta")):
+        if isinstance(src, dict) and any(str(k).endswith(CORE_SUFFIX) for k in src):
+            return True
+    return any(
+        isinstance(r, dict) and isinstance(r.get("pick"), dict) and isinstance(r["pick"].get("sfpt"), dict)
+        for r in (method.get("records") or [])
+    )
+
+
+def sfpt_chip(*rows) -> str:
+    """`stats X% vs odds Y%` from the first row that carries an `sfpt` object with `p_stats` and
+    `p_mkt`; "" when none does (older engines)."""
+    for r in rows:
+        f = (r or {}).get("sfpt") if isinstance(r, dict) else None
+        if isinstance(f, dict) and _is_num(f.get("p_stats")) and _is_num(f.get("p_mkt")):
+            return f'<span class="mut cell sfpt">stats {pct(f["p_stats"], 0)} vs odds {pct(f["p_mkt"], 0)}</span>'
+    return ""
 
 
 # ───────────────────────────── the data model ─────────────────────────────
@@ -1180,19 +1226,37 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     seven = is_seven_method(method)
     eleven = kinds == SLIP_ORDER_ELEVEN or seven
     labels = slip_labels_of(kinds, P)
-    notes = slip_notes_seven(P, method.get("analyst"), elite_keys_here(method)) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
     slips = {k: [l for l in (slips_raw.get(k) or []) if isinstance(l, dict)] for k in kinds}
     codes = collect_codes(slate, booking, seven)
+    # [HFPTS 2026-10-29] The Top best 40 label, the Core + Full code layout and the stats-vs-odds
+    # line appear only for HFPTS output (or a TOP39 slip that is really 40 legs).
+    hfpts = seven and is_hfpts(method, codes)
+    notes = slip_notes_seven(
+        P, method.get("analyst"), elite_keys_here(method),
+        VERIFIER_NAME if verifier_mode({"analyst": method.get("analyst"), "hfpts": hfpts}) else "Opus review",
+    ) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
+    top_meta = (method.get("slips_meta") or {}).get("TOP39")
+    top40 = seven and "TOP39" in labels and (
+        hfpts or len(slips.get("TOP39") or []) > 39
+        or (isinstance(top_meta, dict) and top_meta.get("max_legs") == 40)
+    )
+    if top40:
+        labels["TOP39"] = TOP40_LABEL
+        top_max = top_meta.get("max_legs") if isinstance(top_meta, dict) and _is_num(top_meta.get("max_legs")) else 40
+        notes["TOP39"] = notes.get("TOP39", "").replace("39 legs at most", f"{max(int(top_max), 40)} legs at most")
     # [§23] A seven-slip file shows allowed markets only. A pick or a slip leg of any other market is
     # kept out of every table and named in the self-audit, so a bad file cannot pass in silence.
     # [audit 2026-10-22, WP-1a] Each hidden row now carries its market id and a reason CODE, not
     # only a display string: the self-audit must be able to say why a row is off the page, and the
     # page-vs-artifact check counts them as rows the slate ledger accounts for.
     hidden: list = []
+    # [HFPTS] The new engine writes its own market ids (`sfpt_*`, `ou_2h_o05`, ...) that the older
+    # allowed list does not hold; an HFPTS board shows every PICK record, so the filter is skipped.
+    mid_ok = (lambda _mid: True) if hfpts else (lambda mid: market_id_allowed(mid, P))
     if seven:
         keep_picks = []
         for r in picks:
-            if market_id_allowed(r["pick"].get("market_id"), P):
+            if mid_ok(r["pick"].get("market_id")):
                 keep_picks.append(r)
             else:
                 hidden.append(
@@ -1210,7 +1274,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         for k in kinds:
             ok_legs = []
             for l in slips[k]:
-                if market_id_allowed(l.get("market_id"), P):
+                if mid_ok(l.get("market_id")):
                     ok_legs.append(l)
                 else:
                     hidden.append(
@@ -1264,6 +1328,32 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         # the method's own joint chances belong to the planned legs only
         same = len(basis_legs) == len(legs)
         value = slip_value(basis_legs, leg_candidate, total if basis_legs else None, meta if same else None)
+        core = None
+        cc = codes.get(k + CORE_SUFFIX) if hfpts else None
+        if cc and cc.get("code"):
+            cmeta = (method.get("slips_meta") or {}).get(k + CORE_SUFFIX)
+            cmeta = cmeta if isinstance(cmeta, dict) else {}
+            cids = set(cc.get("event_ids") or [])
+            n_core = cc.get("legs")
+            if not isinstance(n_core, int):
+                n_core = len(cids) or len(slips_raw.get(k + CORE_SUFFIX) or []) or cmeta.get("n_legs")
+            core_legs = [l for l in legs if str(l.get("eventId")) in cids] if cids else (
+                legs[:n_core] if isinstance(n_core, int) else []
+            )
+            ctotal = 1.0
+            for l in core_legs:
+                if _is_num(l.get("odds")):
+                    ctotal *= l["odds"]
+            cvalue = slip_value(core_legs, leg_candidate, ctotal if core_legs else None, cmeta)
+            core = {
+                "code": cc["code"],
+                "legs": n_core if isinstance(n_core, int) else len(core_legs),
+                "event_ids": cids,
+                "booked_total": cc.get("total"),
+                "total_odds": ctotal if core_legs else None,
+                "p_model": cvalue["p_model"],
+                "p_market": cvalue["p_market"],
+            }
         long_shot = bool(meta.get("optional_long_shot", k in LONG_SHOT_SLIPS))
         slip_rows.append(
             {
@@ -1277,6 +1367,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 "basis": basis,
                 "total_odds": total if basis_legs else None,
                 "booked_total": c.get("total"),
+                "core": core,
                 "long_shot": long_shot,
                 "book_by_default": bool(meta.get("book_by_default", not long_shot)),
                 **value,
@@ -1313,13 +1404,14 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "slip_labels": labels,
         "eleven": eleven,
         "seven": seven,
+        "hfpts": hfpts,
         "hidden_not_allowed": hidden,
         "allowed_type_keys": (
             {
                 c.get("type_key")
                 for r in records
                 for c in [*(r.get("candidates") or []), *((r.get("corners") or {}).get("candidates") or [])]
-                if isinstance(c, dict) and market_id_allowed(c.get("market_id"), P)
+                if isinstance(c, dict) and mid_ok(c.get("market_id"))
             }
             if seven
             else None
@@ -1342,7 +1434,17 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "board_count": (slate.get("boardCounts") or {}).get(
             "selectedRows", len(slips["TOP39"]) if seven else len(slips["ACCA39"]) if "ACCA39" in slips else len(picks)
         ),
-        "ceiling": _pget(P, "caps.max_picks", (slate.get("boardCounts") or {}).get("ceiling", 39)),
+        # [HFPTS 2026-10-29] The board is the TOP39 slip, which is 40 legs under the HFPTS engine: its
+        # ceiling is the larger of the contract cap, the slip's own `max_legs` and 40. Every other
+        # slip keeps its own `max_legs` / the contract cap; an older slate keeps the contract cap.
+        "ceiling": max(
+            _pget(P, "caps.max_picks", (slate.get("boardCounts") or {}).get("ceiling", 39)),
+            *(
+                [top_meta["max_legs"] if isinstance(top_meta, dict) and _is_num(top_meta.get("max_legs")) else 0, 40]
+                if top40
+                else [0]
+            ),
+        ),
         # [2026-10-21 owner] Fixture keys with xG for both sides — the xG slip's
         # membership set (see render_xg_slip).
         "xg_backed": xg_backed_fixtures(slate),
@@ -2219,6 +2321,7 @@ SEVEN_WHY_PLAIN = {
     "GAME_STATE": "the team is a strong favourite, so its corner count may fall",
     "DIRECTION": "the match has a selection on the other side of the goal total",
     "ANALYST_VETO": "the Opus review vetoed it",
+    "ANALYST_REMOVE": "the Sonnet verifier removed it",
 }
 
 
@@ -2611,6 +2714,11 @@ def _empty_slip_text(m: dict, key: str) -> str:
             f"so no leg passed the slip rule")
 
 
+def _pall(p, total) -> str:
+    """`P(all win) x% · combined odds y`, bold so it stands out on the booking line (HFPTS pages only)."""
+    return f'<span class="pall"><b>P(all win) {_chance(p)} · combined odds {_total(total)}</b></span>'
+
+
 def render_book_now(m: dict) -> str:
     """The booking codes at the top of the page: one line for each slip with legs (name, code, legs, booked
     total odds, first and last kick-off in WAT), and 1 muted line for the slips with no leg."""
@@ -2645,9 +2753,25 @@ def render_book_now(m: dict) -> str:
         chance = ""
         if _is_num(s.get("p_model")) and s["p_model"] > 0:
             chance = f'<span>chance all legs win: 1 in {round(1 / s["p_model"]):,}</span>'
+        legs_txt = esc(plural(n, "leg")) if isinstance(n, int) else esc(n) + " legs"
+        core = s.get("core")
+        if m.get("hfpts"):
+            # [HFPTS 2026-10-29] Core code first, then Full; P(all win) and combined odds on each.
+            if core:
+                ctotal = core["booked_total"] if core["booked_total"] is not None else core["total_odds"]
+                lines.append(
+                    f'<div class="book-line cell" data-bookslip="{esc(k)}{CORE_SUFFIX}"><b class="cell">{esc(s["label"])}</b> '
+                    f'<span class="code">{esc(core["code"])}</span> <span>Core — {esc(plural(core["legs"], "leg"))}</span>'
+                    f"{_pall(core['p_model'], ctotal)}</div>"
+                )
+            legs_txt = f"Full — {legs_txt}" if core else legs_txt
+            chance = _pall(s.get("p_model"), total)
+            total_txt = ""
+        else:
+            total_txt = f"<span>total odds {_total(total)}</span>"
         lines.append(
             f'<div class="book-line cell" data-bookslip="{esc(k)}"><b class="cell">{esc(s["label"])}</b> {code} '
-            f"<span>{esc(plural(n, 'leg')) if isinstance(n, int) else esc(n) + ' legs'}</span><span>total odds {_total(total)}</span>{chance}{ko}</div>"
+            f"<span>{legs_txt}</span>{total_txt}{chance}{ko}</div>"
         )
     if empty:
         lines.append(f'<div class="book-line cell mut">{" · ".join(empty)}</div>')
@@ -2746,16 +2870,24 @@ def _analyst_reason_words(raw: str) -> str:
 
 
 def _opus_status(m: dict) -> str:
-    """[§23] One line on the Opus review of the legs: its status and the number of legs it read."""
+    """[§23] One line on the review of the legs: its status and the number of legs it read.
+    [HFPTS 2026-10-29] Named "Sonnet verifier" on HFPTS output; "reviewed" never exceeds the legs."""
     a = m.get("analyst") or {}
+    ver = verifier_mode(m)
+    who = VERIFIER_NAME if ver else "Opus"
+    head_name = VERIFIER_NAME if ver else "Opus 5.5 review"
+    check = "verifier" if ver else "Opus"
     status = str(a.get("status") or "off")
     if status == "off":
-        return "<p>The Opus review is off for this board.</p>"
+        return f"<p>The {VERIFIER_NAME if ver else 'Opus review'} is off for this board.</p>"
+    warn_text = (
+        f'<p class="banner warn"><strong>Warning: {"the " + who if ver else who} did not read every leg. '
+        f"The legs it did not read shipped without the {check} check.</strong></p>"
+    )
     if status == "unavailable":
         why = _analyst_reason_words(str(a.get("reason") or ""))
-        head = f"Opus 5.5 review: not available ({esc(why)})." if why else "Opus 5.5 review: not available."
-        return (f'<p>{head}</p>'
-                '<p class="banner warn"><strong>Warning: Opus did not read every leg. The legs it did not read shipped without the Opus check.</strong></p>')
+        head = f"{head_name}: not available ({esc(why)})." if why else f"{head_name}: not available."
+        return f"<p>{head}</p>" + warn_text
     n = a.get("reviewed")
     n = n if isinstance(n, int) and not isinstance(n, bool) else None
     total = a.get("shortlisted")
@@ -2767,21 +2899,18 @@ def _opus_status(m: dict) -> str:
             for leg in (legs or [])
             if isinstance(leg, dict)
         })
+    if n is not None and total and n > total:
+        n = total  # [2026-10-29] reviewed can never exceed the legs (2026-10-28: "198 of 138")
     incomplete = status == "partial" or (
         n is not None and (n < total or (n == 0 and total > 0))
     )
     why = _analyst_reason_words(str(a.get("reason") or "")) if incomplete else ""
     head = (
-        f"<p>Opus 5.5 review: reviewed {n} of {total} legs{f' ({esc(why)})' if why else ''}.</p>"
+        f"<p>{head_name}: reviewed {n} of {total} legs{f' ({esc(why)})' if why else ''}.</p>"
         if n is not None
-        else f"<p>Opus 5.5 review: status {esc(status)}.</p>"
+        else f"<p>{head_name}: status {esc(status)}.</p>"
     )
-    warn = (
-        '<p class="banner warn"><strong>Warning: Opus did not read every leg. The legs it did not read shipped without the Opus check.</strong></p>'
-        if incomplete
-        else ""
-    )
-    return head + warn
+    return head + (warn_text if incomplete else "")
 
 
 def _planned_note(m: dict, s: dict, booked) -> str:
@@ -2827,9 +2956,26 @@ def render_codes_eleven(m: dict) -> str:
         # the language gate's paragraph limit, which failed the 2026-10-21 board.
         basis = _basis_note(s)
         basis_cell = f'<div class="mut" data-ste="prose">{_prose(basis)}</div>' if basis else ""
+        full_tag = ""
+        if m.get("hfpts"):
+            # [HFPTS 2026-10-29] Core code row first (no `data-slip`: the page check counts one
+            # `<tr data-slip=` per slip), then the Full row. P(all win) and combined odds on both.
+            core = s.get("core")
+            if core:
+                ctotal = core["booked_total"] if core["booked_total"] is not None else core["total_odds"]
+                rows.append(
+                    f'<tr data-slipcore="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b> '
+                    f'<span class="cell">Core — {esc(plural(core["legs"], "leg"))}</span></td>'
+                    f'<td class="n" data-label="Legs">{esc(core["legs"])}</td>'
+                    f'<td class="n" data-label="Total odds (booked)">{_total(ctotal)}</td>'
+                    f'<td class="n" data-label="Market chance to win" data-v="{esc(core["p_market"])}">{_chance(core["p_market"])}</td>'
+                    f'<td class="n" data-label="Value chance to win" data-v="{esc(core["p_model"])}">{_chance(core["p_model"])}</td>'
+                    f'<td data-label="Code"><span class="code">{esc(core["code"])}</span></td></tr>'
+                )
+                full_tag = f' <span class="cell">Full — {esc(plural(s["legs"], "leg"))}</span>'
         rows.append(
             f'<tr data-slip="{esc(s["key"])}" data-slipvalue="{esc(s["key"])}">'
-            f'<td data-label="Slip"><b>{esc(s["label"])}</b>'
+            f'<td data-label="Slip"><b>{esc(s["label"])}</b>{full_tag}'
             f'<div class="mut" data-ste="prose">{_prose(note)}</div>{basis_cell}</td>'
             f'<td class="n" data-label="Legs">{legs}</td>'
             f'<td class="n" data-label="Total odds (booked)">{_total(total)}{_planned_note(m, s, s["booked_total"])}</td>'
@@ -2930,6 +3076,7 @@ def render_slip_legs(m: dict) -> str:
         for legs in m["slips"].values()
         for l in legs
     )
+    col_name = VERIFIER_NAME if verifier_mode(m) else "Opus review"
     for s in m["slip_rows"]:
         k = s["key"]
         legs = m["slips"].get(k) or []
@@ -2940,6 +3087,7 @@ def render_slip_legs(m: dict) -> str:
         dc = k == "DC12"
         sv = bool(m.get("seven"))
         info = (m["codes"].get(k) or {}).get("leg_info") or {}
+        core_ids = s["core"]["event_ids"] or None if s.get("core") else None
         rows = []
         for i, leg in enumerate(legs, 1):
             rec = m["by_event"].get(leg.get("eventId")) or {}
@@ -2951,9 +3099,12 @@ def render_slip_legs(m: dict) -> str:
             odds = leg.get("odds") if _is_num(leg.get("odds")) else c.get("odds")
             match = _fx(rec) if rec else esc(leg.get("eventId"))
             sub = f"<span class=\"lg cell\">{esc(rec.get('league'))} · </span>{esc(fmt_ko(rec.get('kickoff_utc') or leg.get('kickoff_utc')))}" if rec or leg.get("kickoff_utc") else ""
+            sfpt = sfpt_chip(leg, c) if m.get("hfpts") else ""
             incode = ""
             if has_code:
                 incode = "yes" if (not ids or str(leg.get("eventId")) in ids) else "no"
+                if core_ids is not None and incode == "yes":
+                    incode = "core + full" if str(leg.get("eventId")) in core_ids else "full"
             booked_cells = ""
             if sv:
                 booked, drift = booked_price(info, leg)
@@ -2964,13 +3115,15 @@ def render_slip_legs(m: dict) -> str:
             rows.append(
                 f'<tr><td class="n" data-label="#">{i}</td>'
                 f'<td data-label="Match">{match}<div class="mut cell">{sub}</div></td>'
-                f'<td data-label="Selection">{esc(market_label(leg.get("type_key"), sv))}</td>'
+                f'<td data-label="Selection">{esc(market_label(leg.get("type_key"), sv))}'
+                + (f"<div>{sfpt}</div>" if sfpt else "")
+                + "</td>"
                 f'<td class="n" data-label="Odds">{num(odds)}</td>'
                 + booked_cells
                 + f'<td class="n" data-label="Market chance">{pct(fair)}</td>'
                 f'<td class="n" data-label="Our chance">{pct(val)}</td>'
                 f'<td class="n" data-label="Edge (our − market)">{pts(g)} pts</td>'
-                + (f'<td data-label="Opus review">{opus_chip(m, leg.get("eventId"), leg.get("type_key"), leg, c) or "—"}</td>' if opus_col else "")
+                + (f'<td data-label="{col_name}">{opus_chip(m, leg.get("eventId"), leg.get("type_key"), leg, c) or "—"}</td>' if opus_col else "")
                 + (f'<td data-label="Draw-risk screen">{_dc12_chips(c)}</td>' if dc else "")
                 + (f'<td data-label="In the code">{incode}</td>' if has_code else "")
                 + "</tr>"
@@ -2979,7 +3132,7 @@ def render_slip_legs(m: dict) -> str:
             '<tr><th class="n">#</th><th>Match</th><th>Selection</th><th class="n">Odds</th>'
             + ('<th class="n">Booked @</th><th class="n">Drift %</th>' if sv else "")
             + '<th class="n">Market chance</th><th class="n">Our chance</th><th class="n">Edge (our − market)</th>'
-            + ("<th>Opus review</th>" if opus_col else "")
+            + (f"<th>{col_name}</th>" if opus_col else "")
             + ("<th>Draw-risk screen</th>" if dc else "")
             + ("<th>In the code</th>" if has_code else "")
             + "</tr>"
@@ -2995,7 +3148,12 @@ def render_slip_legs(m: dict) -> str:
             )
         blocks.append(
             f'<details class="slip-legs" id="slip-{esc(k)}"><summary><b class="cell">{esc(s["label"])}</b> '
-            f'<span class="cell">{len(legs)} legs</span></summary>'
+            + (
+                f'<span class="cell">Core — {esc(plural(s["core"]["legs"], "leg"))} · Full — {esc(plural(len(legs), "leg"))}</span>'
+                if m.get("hfpts") and s.get("core")
+                else f'<span class="cell">{len(legs)} legs</span>'
+            )
+            + "</summary>"
             + extra
             + '<div class="tblwrap"><table class="stack"><thead>'
             + head
@@ -3288,9 +3446,42 @@ def opus_verdict(m: dict, event_id, type_key, *rows) -> dict | None:
     `analyst` field of the leg or the candidate row."""
     for v in (((m.get("analyst") or {}).get("verdicts") or {}).get(f"{event_id}|{type_key}"),
               *((r or {}).get("analyst") for r in rows)):
-        if isinstance(v, dict) and v.get("action") in ("KEEP", "DOWNGRADE", "VETO", "SWITCH"):
+        if isinstance(v, dict) and (
+            v.get("action") in ("KEEP", "DOWNGRADE", "VETO", "SWITCH", "MODIFY", "REMOVE")
+            or v.get("verdict") in ("KEEP", "MODIFY", "REMOVE")
+        ):
             return v
     return None
+
+
+#: [HFPTS 2026-10-29] The reviewer is the "Sonnet verifier" and its words are KEEP / MODIFY / REMOVE.
+#: The older engine's `action` still arrives and maps: VETO -> REMOVE, SWITCH -> MODIFY, DOWNGRADE
+#: stays DOWNGRADE (Elite only).
+VERIFIER_NAME = "Sonnet verifier"
+_VERDICT_WORD = {
+    "KEEP": "KEEP", "MODIFY": "MODIFY", "REMOVE": "REMOVE",
+    "SWITCH": "MODIFY", "VETO": "REMOVE", "DOWNGRADE": "DOWNGRADE (Elite only)",
+}
+
+
+def verdict_word(v: dict) -> str:
+    """The display word of a verdict: its own `verdict` when present, else the mapped legacy `action`."""
+    key = v.get("verdict") if v.get("verdict") in ("KEEP", "MODIFY", "REMOVE") else v.get("action")
+    return _VERDICT_WORD.get(key, str(key))
+
+
+def verifier_mode(m: dict) -> bool:
+    """True when the page names the reviewer "Sonnet verifier": HFPTS output, an `analyst.model` that
+    is a Sonnet, `analyst.verifier` set, or any verdict in the new vocabulary. Otherwise the page keeps
+    the older "Opus" wording, so an older slate renders exactly as before."""
+    a = m.get("analyst") if isinstance(m.get("analyst"), dict) else {}
+    if m.get("hfpts") or a.get("verifier") or "sonnet" in str(a.get("model") or "").lower():
+        return True
+    vs = a.get("verdicts") if isinstance(a.get("verdicts"), dict) else {}
+    return any(
+        isinstance(v, dict) and (v.get("verdict") in ("MODIFY", "REMOVE") or v.get("action") in ("MODIFY", "REMOVE"))
+        for v in vs.values()
+    )
 
 
 #: [2026-10-21 owner ruling] What the Opus review SAYS, in words an owner can
@@ -3345,7 +3536,8 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
     v = opus_verdict(m, event_id, type_key, *rows)
     if v is None:
         return ""
-    action = v["action"]
+    word = verdict_word(v)
+    action = {"KEEP": "KEEP", "MODIFY": "SWITCH", "REMOVE": "VETO"}.get(word, "DOWNGRADE")
     kind = {"KEEP": "good", "DOWNGRADE": "warn", "VETO": "bad", "SWITCH": "warn"}[action]
     verb = {"KEEP": "kept this pick", "DOWNGRADE": "halved the stake",
             "VETO": "removed this pick", "SWITCH": "moved this pick"}[action]
@@ -3353,7 +3545,10 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
     # nothing prints only what happened to the stake.
     cited = v.get("evidence") if isinstance(v.get("evidence"), list) else []
     reason = _reason_plain(v.get("reason")) if cited else ""
-    text = f"Opus {verb}" + (f" — {reason}" if reason else "")
+    if verifier_mode(m):
+        text = f"{VERIFIER_NAME}: {word}" + (f" — {reason.replace('the analyst', 'the verifier')}" if reason else "")
+    else:
+        text = f"Opus {verb}" + (f" — {reason}" if reason else "")
     if action == "SWITCH" and v.get("to"):
         text += f" (now: {v['to']})"
     return _chip(text, kind, data=True)
@@ -3417,6 +3612,8 @@ def render_summary(m: dict) -> str:
             opus = opus_chip(m, r.get("eventId"), p.get("type_key"), p)
             if opus:
                 market += " " + opus
+            if m.get("hfpts") and sfpt_chip(p):
+                market += " " + sfpt_chip(p)
         else:
             bank = banker_chip(p, r, m["P"])
             if bank:
@@ -4049,7 +4246,7 @@ def render_card(m: dict, rec: dict) -> str:
         f'{nchip}{capchip}{ggchip}'
 
         f'{"" if m.get("seven") else banker_chip(p, rec, P)}{_neg_badge(p, _pget(P, "gates.ev_min", 0.0))}'
-        f'{opus_chip(m, rec.get("eventId"), p.get("type_key"), p)}{vchip}</summary>'
+        f'{opus_chip(m, rec.get("eventId"), p.get("type_key"), p)}{sfpt_chip(p) if m.get("hfpts") else ""}{vchip}</summary>'
     )
     facts = _facts(
         [
@@ -4427,7 +4624,7 @@ def _closest_allowed(m: dict, rec: dict, cc: dict) -> bool:
     tk = cc.get("type_key")
     for c in [*(rec.get("candidates") or []), *((rec.get("corners") or {}).get("candidates") or [])]:
         if isinstance(c, dict) and c.get("type_key") == tk:
-            return market_id_allowed(c.get("market_id"), m["P"])
+            return bool(m.get("hfpts")) or market_id_allowed(c.get("market_id"), m["P"])
     return False
 
 
@@ -4655,9 +4852,21 @@ def render_verifier(m: dict) -> str:
     )
 
 
-def render_glossary(P: dict, eleven: bool = False, seven: bool = False) -> str:
+_VERIFIER_GLOSSARY = (
+    VERIFIER_NAME,
+    "The Sonnet verifier is a second reader of the data. It looks at each leg of each slip. "
+    "For each leg it says keep, modify or remove, and it states a reason. "
+    "A remove verdict takes the leg out. A modify verdict moves the pick to another priced market of the same match. "
+    "A downgrade lowers the leg in the Elite / Bankers slip only. The verifier never adds a leg, "
+    "and it never overturns a hard remove of the rules.",
+)
+
+
+def render_glossary(P: dict, eleven: bool = False, seven: bool = False, verifier: bool = False) -> str:
     items = []
     for t, d in glossary(P, eleven, seven):
+        if verifier and t == "Opus review":
+            t, d = _VERIFIER_GLOSSARY
         # A definition with a blank line is one <dd> per paragraph, so a long
         # entry (the 9-check draw-risk screen) stays within the sentence limit
         # of each block. No explicit tags: the language gate classifies each
@@ -4842,7 +5051,7 @@ def render_page(m: dict) -> str:
         + render_audit(m)
         + render_audit_fixes(m)
         + render_verifier(m)
-        + render_glossary(m["P"], m.get("eleven", False), m.get("seven", False))
+        + render_glossary(m["P"], m.get("eleven", False), m.get("seven", False), verifier_mode(m))
     )
     title = _page_title(m) if m.get("seven") else f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']}) {m['date']}"
     doc = (

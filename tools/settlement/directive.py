@@ -79,7 +79,7 @@ SLIP_LABELS: dict[str, str] = {
     "FULL": "Full",
     # [§23] the seven slips
     "ELITE_BANKERS": "Elite / Bankers",
-    "TOP39": "Top best 39",
+    "TOP39": "Top best 40",
     "BTTS_GG": "BTTS/GG",
     "GOALS_ONLY": "Goals",
     "CORNERS_OVER": "Corners",
@@ -551,6 +551,18 @@ def _booked_type_key(leg: dict, rec: Optional[dict], prefer: Any = ()) -> Option
     return hits[0]["type_key"]
 
 
+def _base_kind(kind: str) -> str:
+    """[2026-10-29] HFPTS engine: `<KIND>_CORE` is the Core code of `<KIND>` (a real booked slip)."""
+    return kind[:-5] if kind.endswith("_CORE") else kind
+
+
+def _slip_label(kind: str) -> str:
+    if kind.endswith("_CORE"):
+        base = _base_kind(kind)
+        return f"{SLIP_LABELS.get(base, base)} (Core)"
+    return SLIP_LABELS.get(kind, kind)
+
+
 def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], list[dict]]:
     """`(leg specs, slips)` for the whole directive board and all slips.
 
@@ -653,11 +665,11 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
             dropped = len([k for k in method_keys if k not in members])
         entry = {
             "kind": kind,
-            "label": SLIP_LABELS.get(kind, kind),
+            "label": _slip_label(kind),
             "legs": members,
             "dropped": dropped,
             "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
-            "known_kind": kind in METHOD_SLIP_KINDS,
+            "known_kind": _base_kind(kind) in METHOD_SLIP_KINDS,
             "booked": booked,
         }
         if booked:
