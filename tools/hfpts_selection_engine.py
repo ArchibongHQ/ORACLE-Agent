@@ -348,7 +348,8 @@ def load_snapshots(paths, dups=None):
 
 
 def parse_ts(s):
-    return dt.datetime.fromisoformat(s.replace('Z', '+00:00'))
+    t = dt.datetime.fromisoformat(s.replace('Z', '+00:00'))
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)      # a naive stamp is read as UTC, never compared naive
 
 
 def iso_z(t):
@@ -1126,6 +1127,12 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
             for s in ss:
                 s['p_mkt'] = min(0.995, 1 / s['odds'])
             continue
+        if len(ss) < 2:
+            # A lone priced outcome (the rest suspended at 0.00) cannot be de-vigged: p_mkt would collapse
+            # onto the model's own probability and the market price would be ignored. Price nothing.
+            for s in ss:
+                s['p_mkt'] = None
+            continue
         if any(s['push'] for s in ss) and len(ss) == 2:
             # push market: de-vig the two prices -> conditional (no-push) probability
             tot = sum(inv)
@@ -1143,7 +1150,7 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
             for s, i in zip(ss, inv):
                 s['p_mkt'] = min(0.995, i * cover / tot)
     for s in sels:
-        if not (min_odds <= s['odds'] <= max_odds):
+        if s.get('p_mkt') is None or not (min_odds <= s['odds'] <= max_odds):
             continue
         rs = row_sources(c, s['pred'], s['needs_half'], '')
         base = rs + s['msrc'] + s['extra']
@@ -2519,7 +2526,7 @@ MAX_LEGS_PER_CALL = 8
 # 181 of 236 legs (CLI cold start ~17 s + 8-leg packets). 6 / 150 s / 780 s fits the TS engine timeout (>= 900 s).
 MAX_PARALLEL = 6
 CALL_TIMEOUT_S = 150.0
-TOTAL_BUDGET_S = 780.0
+TOTAL_BUDGET_S = 600.0       # pricing ~60 s + this + kill overhead must stay well inside the TS spawn timeout floor (900 s)
 MAX_ALTERNATIVES = 5
 _NON_EVIDENCE = frozenset({'leg', 'model', 'stats', 'context', 'alternatives', 'deterministic', 'pickId',
                            'leg.legId', 'leg.eventId', 'leg.type_key', 'leg.fixture', 'model.srcs'})
@@ -2649,7 +2656,7 @@ def _strip_fences(text):
 
 
 def _keep(note):
-    return {'verdict': 'KEEP', 'reason': None, 'evidence': [], 'note': str(note)[:NOTE_MAX], 'to': None}
+    return {'verdict': 'KEEP', 'reason': None, 'evidence': [], 'note': str(note)[:NOTE_MAX], 'to': None, 'coerced': True}
 
 
 def validate_verdict(raw, packet):
@@ -2705,7 +2712,9 @@ def parse_verdicts(text, packets):
         if isinstance(raw, dict):
             pid = str(raw.get('pickId') or '')
             if pid in packets and pid not in out:
-                out[pid] = validate_verdict(raw, packets[pid])
+                v = validate_verdict(raw, packets[pid])
+                if not v.get('coerced'):      # an invalid / uncited / bad-target reply is NOT a review: the deterministic verdict stands
+                    out[pid] = v
     return out
 
 
@@ -2881,20 +2890,20 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
 
         def one(batch):
             pk = {pid: packets[pid] for pid in batch}
-            sha = hashlib.sha256(json.dumps({'v': PROMPT_VERSION, 'm': model, 'p': pk}, sort_keys=True, ensure_ascii=False)
-                                 .encode('utf-8')).hexdigest()
+            prompt = build_prompt(pk)
+            sha = hashlib.sha256(json.dumps({'v': PROMPT_VERSION, 'm': model, 'p': pk, 'prompt': prompt}, sort_keys=True,
+                                            ensure_ascii=False).encode('utf-8')).hexdigest()   # prompt text in the key: an edit never replays stale verdicts
             cp = cdir / f'{sha}.json'
             if cp.is_file():
                 try:
                     with open(cp, encoding='utf-8') as f:
                         got = json.load(f).get('verdicts')
-                    if isinstance(got, dict):
+                    if isinstance(got, dict) and got:
                         return {k: v for k, v in got.items() if k in pk}, True, None
                 except Exception:
                     pass
             if mode == 'replay':
                 return None, False, 'replay cache miss'
-            prompt = build_prompt(pk)
             for attempt in range(2):                 # one retry
                 left = budget_s - (clock() - t0)
                 if left <= 1:
@@ -2905,7 +2914,7 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
                     text = None
                     _note_failure(f'call_fn raised {type(err).__name__}: {err}')
                 got = parse_verdicts(text, pk)
-                if got is not None:
+                if got:                              # an empty / all-coerced reply is retried, never cached as a success
                     try:
                         cdir.mkdir(parents=True, exist_ok=True)
                         tmp = cp.with_suffix(f'.{os.getpid()}.{threading.get_ident()}.tmp')
@@ -2987,7 +2996,10 @@ SEMVER_RX = re.compile(r'^\d+\.\d+\.\d+$')
 def _price_event(arg):         # top-level for ProcessPoolExecutor (--workers N)
     e, state = arg
     ENRICH_STATE.update(state)
-    return price_fixture(build_ctx(e), CFG['min_odds'], CFG['max_odds'])
+    try:
+        return price_fixture(build_ctx(e), CFG['min_odds'], CFG['max_odds'])
+    except Exception:             # one malformed fixture prices to nothing; it never aborts the pool
+        return []
 
 
 def why_rejected(r):
@@ -3180,7 +3192,12 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         em = entity_gate(e) if enrich_on() else None
         if em:
             status[eid] = ('GATE_VETOED', 'DATA_ENTITY_MISMATCH', f'entity mismatch: {em}'); continue
-        ctx_by_eid[eid] = build_ctx(e)
+        try:
+            ctx_by_eid[eid] = build_ctx(e)
+        except Exception as err:          # one malformed fixture must never kill the whole run
+            status[eid] = ('INSUFFICIENT_DATA', 'INSUFFICIENT_DATA', f'unreadable market data: {type(err).__name__}')
+            warnings.append(f'fixture {eid} skipped: {type(err).__name__}: {str(err)[:80]}')
+            continue
         status[eid] = ('ANALYZED', None, None)
     rows_by_eid = {}
     ids = list(ctx_by_eid)
@@ -3191,7 +3208,11 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                 rows_by_eid[eid] = rows
     else:
         for eid in ids:
-            rows_by_eid[eid] = price_fixture(ctx_by_eid[eid], CFG['min_odds'], CFG['max_odds'])
+            try:
+                rows_by_eid[eid] = price_fixture(ctx_by_eid[eid], CFG['min_odds'], CFG['max_odds'])
+            except Exception as err:      # one malformed fixture prices to nothing; it never aborts the run
+                rows_by_eid[eid] = []
+                warnings.append(f'fixture {eid} not priced: {type(err).__name__}: {str(err)[:80]}')
     pool = []
     for eid in ids:
         for r in rows_by_eid[eid]:
@@ -3277,8 +3298,10 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
             kinds_of[leg_id(r)].append(kind)
     top_ids = [r['eventId'] for r in slips['TOP39']]
     fixture_legs = collections.defaultdict(list)
-    for lid, r in shipped.items():
-        fixture_legs[str(r['eventId'])].append(r)
+    booked_lids = {leg_id(r) for kind in SLIP_KINDS if kind not in DISPLAY_ONLY for r in slips[kind]}
+    for lid, r in shipped.items():        # a display-only (XG_BACKED) leg is never a PICK: staking stakes every PICK record
+        if lid in booked_lids:
+            fixture_legs[str(r['eventId'])].append(r)
     pick_rows = {}
     for eid, legs in fixture_legs.items():
         top = next((r for r in slips['TOP39'] if str(r['eventId']) == eid), None)

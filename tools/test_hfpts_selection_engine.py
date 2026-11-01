@@ -473,8 +473,9 @@ def test_verifier_asymmetric_hard_remove_and_modify_targets(tmp_path):
     assert final[H.leg_id(bad)]['source'] == 'deterministic'
     for pid, t in target.items():
         assert final[pid]['verdict'] == 'MODIFY' and final[pid]['to'] == t and final[pid]['source'] == 'llm'
-    coerced = [v for pid, v in final.items() if pid not in target and pid != H.leg_id(bad) and v['source'] == 'llm']
-    assert coerced and all(v['verdict'] == 'KEEP' and 'not a priced alternative' in v['note'] for v in coerced)
+    # an invalid MODIFY target is NOT a review: the leg keeps its deterministic verdict (review finding 4)
+    rest = [pid for pid in final if pid not in target and pid != H.leg_id(bad)]
+    assert rest and all(final[pid]['source'] == 'deterministic' and final[pid]['verdict'] == det[pid]['verdict'] for pid in rest)
 
 
 def test_validate_verdict_rules():
@@ -998,3 +999,15 @@ def test_verifier_prompt_forbids_cross_slip_one_per_fixture_removals():
     assert 'NEVER REMOVE or MODIFY a leg because another leg of the same fixture' in p
     assert 'EVERY slip' in p
     assert H.PROMPT_VERSION == 'sfpt-verifier-v2'
+
+
+def test_parse_ts_naive_is_utc_and_comparable():
+    assert H.parse_ts('2026-11-01T10:00:00').tzinfo is not None
+    assert H.parse_ts('2026-11-01T10:00:00') == H.parse_ts('2026-11-01T10:00:00Z')
+
+
+def test_coerced_verdict_is_not_a_review():
+    pk = {'pickId': 'x', 'alternatives': []}
+    assert H.validate_verdict({'verdict': 'REMOVE'}, pk).get('coerced') is True
+    assert H.parse_verdicts(json.dumps({'verdicts': [{'pickId': 'x', 'verdict': 'REMOVE'}]}), {'x': pk}) == {}
+    assert H.parse_verdicts(json.dumps({'verdicts': []}), {'x': pk}) == {}
