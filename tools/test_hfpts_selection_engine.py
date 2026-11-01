@@ -1116,3 +1116,20 @@ def test_xg_slip_uses_real_xg_only_and_books_its_own_code(monkeypatch):
     meta = H.slips_meta_of(slips, cores, reasons, P)
     assert meta['XG_BACKED']['book_by_default'] and not meta['XG_BACKED']['display_only']
     assert 'XG_BACKED_CORE' in meta
+
+
+def test_modify_goes_to_any_family_by_pattern_strength_and_the_swap_keeps_the_rank(monkeypatch):
+    monkeypatch.setenv('HFPTS_ENRICH', 'on')
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    weak = patrow('m1', key='29|No', fam='BTTS', freq=0.62, ps=0.64, pm=0.60, ev=0.0)
+    strong_other_family = patrow('m1', key='18|U|3.5', fam='Goals O/U', freq=0.90, ps=0.86, pm=0.70, ev=0.0)
+    mid_same_family = patrow('m1', key='29|Yes', fam='BTTS', freq=0.66, ps=0.66, pm=0.60, ev=0.0)
+    for r in (weak, strong_other_family, mid_same_family):
+        r.update(n_src=5, core_n_src=5, W=2.5, core_W=2.5, gate_penalty=0)
+    priced = [weak, strong_other_family, mid_same_family]
+    tgt = H.pattern_target(weak, priced, 1.25, 3.0)
+    assert tgt is strong_other_family                        # best pattern across ALL families, not the same-family sibling
+    alts = H.alternatives_of(weak, priced, 1.25, 3.0)
+    assert alts[0]['key'] == '18|U|3.5' and {a['market'] for a in alts} == {'Goals O/U', 'BTTS'}
+    strong_other_family['pat_inherit'] = 0.99                # a Sonnet-approved swap takes the original's place
+    assert H.pat_rank('GOALS_ONLY', strong_other_family) == 0.99

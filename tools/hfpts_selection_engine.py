@@ -1364,6 +1364,23 @@ def find_fixture(ctxs, home, away):
     return best if bs >= 0.6 else None
 
 
+def pattern_modify(r):
+    """Pattern-first MODIFY (enrichment on, HFPTS_RANK=pattern): any market of the fixture may replace the leg."""
+    return enrich_on() and rank_mode() == 'pattern'
+
+
+def pattern_target(me, priced, min_odds, max_odds, need=0.06):
+    """The best MODIFY target for ``me`` among ALL priced markets of its fixture (any family): it must pass the gates and
+    the pattern qualifier and beat the leg's pattern strength by ``need``. Price is not considered."""
+    if not hasattr(me, 'get') or 'srcs' not in me:
+        return None
+    cands = [x for x in priced if x['key'] != me['key'] and passes(x, min_odds, max_odds) and pat_ok(x)]
+    if not cands:
+        return None
+    best = max(cands, key=lambda x: (pat_score(x), x['key']))
+    return best if pat_score(best) >= pat_score(me) + need else None
+
+
 def adjudicate_leg(me, priced, uo, min_odds, max_odds):
     """The skill's section-8 rules for ONE priced selection ``me`` among its fixture's ``priced``
     rows, at the user's odds ``uo``. Returns (verdict, alt_row, numbers). Shared by ``adjudicate``
@@ -1380,11 +1397,13 @@ def adjudicate_leg(me, priced, uo, min_odds, max_odds):
     thin = me['n_src'] < CFG['min_src'] or me['W'] < w_floor(me)
     if gap >= 0 and ev >= -0.06 and me['p_comb'] >= 0.60 and not thin:
         verdict, alt = 'KEEP', None
-    elif best_same and best_same['score'] > me['score'] + 0.04:
+    elif pattern_modify(me) and (pattern_target(me, priced, min_odds, max_odds) is not None):
+        verdict, alt = 'MODIFY', pattern_target(me, priced, min_odds, max_odds)
+    elif not pattern_modify(me) and best_same and best_same['score'] > me['score'] + 0.04:
         verdict, alt = 'MODIFY', best_same
     elif gap < -0.03 or ev < -0.08:
         verdict, alt = 'REMOVE', best_any
-    elif best_any and best_any['score'] > me['score'] + 0.06:
+    elif not pattern_modify(me) and best_any and best_any['score'] > me['score'] + 0.06:
         verdict, alt = 'MODIFY', best_any
     else:
         verdict, alt = ('KEEP' if gap >= 0 else 'REMOVE'), None
@@ -2552,7 +2571,7 @@ def pat_rank(kind, r):
     if kind == 'XG_BACKED':
         v = [x['raw'] for x in r['srcs'] if x['name'] == 'xG model']
         base += 0.3 * (v[0] if v else 0.0)
-    return base
+    return max(base, r.get('pat_inherit', 0.0))
 
 
 def _line(r):
@@ -2804,7 +2823,7 @@ MAX_LEGS_PER_CALL = 8
 MAX_PARALLEL = 6
 CALL_TIMEOUT_S = 150.0
 TOTAL_BUDGET_S = 600.0       # pricing ~60 s + this + kill overhead must stay well inside the TS spawn timeout floor (900 s)
-MAX_ALTERNATIVES = 5
+MAX_ALTERNATIVES = 5          # 8 in pattern mode (see alternatives_of)
 _NON_EVIDENCE = frozenset({'leg', 'model', 'stats', 'context', 'alternatives', 'deterministic', 'pickId',
                            'leg.legId', 'leg.eventId', 'leg.type_key', 'leg.fixture', 'model.srcs'})
 
@@ -2837,13 +2856,19 @@ def det_verdict(r, fixture_rows, min_odds, max_odds):
 def alternatives_of(r, fixture_rows, min_odds, max_odds, det=None):
     """<= 5 priced siblings of the same fixture that pass the relaxed gate: the only legal MODIFY targets.
     The deterministic MODIFY target (when any) is always included."""
+    pat = pattern_modify(r)
     alts = [x for x in fixture_rows if x['key'] != r['key'] and passes(x, min_odds, max_odds, relaxed=True)]
-    alts.sort(key=lambda x: (-score(x, 'candidates'), x['key']))
-    out = alts[:MAX_ALTERNATIVES]
+    if pat:        # any family, gated and pattern-qualified, strongest pattern first (price is not a criterion)
+        alts = [x for x in alts if passes(x, min_odds, max_odds) and pat_ok(x)]
+        alts.sort(key=lambda x: (-pat_score(x), x['key']))
+    else:
+        alts.sort(key=lambda x: (-score(x, 'candidates'), x['key']))
+    mx_alt = 8 if pat else MAX_ALTERNATIVES
+    out = alts[:mx_alt]
     if det and det.get('to'):
         t = next((x for x in alts if market_names(x)[2] == det['to']), None)
         if t is not None and t not in out:
-            out = out[:MAX_ALTERNATIVES - 1] + [t]
+            out = out[:mx_alt - 1] + [t]
     return [{'type_key': market_names(x)[2], 'key': x['key'], 'selection': x['selection'], 'market': x['fam'],
              'odds': x['odds'], 'p_comb': round(x['p_comb'], 4), 'p_stats': round(x['p_stats'], 4), 'p_mkt': round(x['p_mkt'], 4),
              'edge_pts': round((x['p_stats'] - x['p_mkt']) * 100, 1), 'score': round(score(x, 'candidates'), 4),
@@ -3530,6 +3555,8 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                 v['note'] = (v.get('note', '') + '; target not gated, leg dropped')[:NOTE_MAX]
                 continue
             targets.add(sib_lid)
+            if pattern_modify(orig):          # the swap takes the original's place in every slip it is eligible for
+                sib['pat_inherit'] = max(sib.get('pat_inherit', 0.0), pat_rank('TOP39', orig))
             for kind in FILL_ORDER:
                 if any(leg_id(x) == lid for x in slips0[kind]):
                     inherit[(kind, sib_lid)] = rank_key(kind, orig)
