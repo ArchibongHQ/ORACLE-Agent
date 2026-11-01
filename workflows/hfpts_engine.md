@@ -1,0 +1,56 @@
+# SOP: HFPTS Selection Engine (Highest Frequency Patterns, Trends and Signals)
+
+## Objective
+Pick the day's board from the scraped slate with `tools/hfpts_selection_engine.py`. Plain English: it replaces the old Python engine (`python -m tools.oracle_engine run`). It turns the stats on each fixture into a hit probability, keeps only the picks whose stats-based chance beats the bookmaker's de-vigged chance (the price with the bookmaker's margin removed) by at least 2 points, then cuts the slips. An optional Sonnet 5.5 "verifier" reads the result and may tighten it. Spec of the maths: `.claude/skills/highest-frequency-patterns-trends-signals/SKILL.md`. Spec of the output files: `docs/method/HFPTS_ENGINE.md`.
+
+The old engine is DEPRECATED but stays as an automatic one-shot fallback (see Edge cases).
+
+## Required Inputs
+- `sportybet_sidecar_<date>.json` (the day's odds and stats, built by step 1 of `workflows/daily_run.md`).
+- `--date`, `--now <ISO time>` (pins the clock; a match kicking off within 25 minutes is not analysed), `--out <dir>` (default `.tmp/oracle_engine`). The CLI matches the old engine's, so the TS caller (`engineSlate.ts`) is unchanged.
+- `.env`: `CLAUDE_BIN` (path to the `claude` CLI). The worker runs as LocalSystem, so also set `CLAUDE_USERPROFILE` (the owner profile that holds the CLI login).
+
+## Tools Used
+- `tools/hfpts_selection_engine.py` - the deterministic SFPT maths, the slips and the output files.
+- Sonnet 5.5 verifier (`claude -p --model claude-sonnet-5-5`; model set by `ORACLE_ANALYST_MODEL`) - optional second reader.
+- `tools/oracle_verify` - the older independent re-derivation of the picks from raw data. It is a different thing from the Sonnet verifier; it still runs on `method_<date>.json` (see `docs/method/HFPTS_ENGINE.md` section 6 for how it behaves with this engine).
+- `packages/runtime/scripts/render_top39_html.py` -> `render_directive.py` - the HTML report.
+
+## Outputs
+- `<out>/slate_<date>.json` and `<out>/method_<date>.json` (same shape the old engine wrote; the extra fields below are tolerated by the contract).
+- Slips: the same kinds as before. **Top best 40** is the old TOP39 slip: the kind key stays `TOP39`, it holds up to 40 legs, and it is exempt from the per-fixture slip cap. Every other slip keeps its own maximum (usually 39, Elite / Bankers 15).
+- Per bookable slip two booking codes: **Core** (`<KIND>_CORE`: the top legs, stopping when the chance that all of them win falls below 5%, or at 15 legs) and **Full** (`<KIND>`). The report shows, per slip, the cumulative P(all win) and the combined odds.
+- Each row may carry `sfpt` with `p_stats` (chance from the stats) and `p_mkt` (chance from the odds). The report shows it as "stats X% vs odds Y%".
+- `analyst.verdicts` (only when the verifier ran): an object keyed `<eventId>|<type_key>`, each `{verdict: KEEP|MODIFY|REMOVE, action: KEEP|DOWNGRADE|VETO|SWITCH (legacy word), source: llm|deterministic, reason, evidence[], note, to?}`. The report maps the legacy words: VETO -> REMOVE, SWITCH -> MODIFY, DOWNGRADE stays "DOWNGRADE (Elite only)".
+
+## Environment flags
+| Flag | Values | Meaning |
+|---|---|---|
+| `ORACLE_ENGINE` | `hfpts` (default) / `python` | Which engine the worker spawns. `python` = the deprecated engine. |
+| `ORACLE_VERIFIER` | `on` / `off` (default off) | Run the Sonnet verifier after the deterministic pass. Off by default: the deterministic board ships alone. |
+| `ORACLE_ANALYST_MODEL` | model id, default `claude-sonnet-5-5` | Reviewer model. Read by the deprecated engine (`tools/oracle_engine/analyst.py`) and by the verifier. |
+| `CLAUDE_BIN` | path | The `claude` CLI binary. |
+
+## Steps
+1. Build the sidecar (daily_run step 1).
+2. Run the engine: `python -m tools.hfpts_selection_engine run --date <date> --sidecar <sidecar> --inputs <inputs> --now <ISO time> --out <dir>` (same arguments as the old engine; the worker passes them). Confirm the exact entry point with the file's `--help`.
+3. If `ORACLE_VERIFIER=on`, the engine calls the Sonnet verifier on the shortlisted legs and applies the verdicts under the rule below.
+4. Run `tools.oracle_verify`, book, render and settle as in `workflows/daily_run.md`.
+
+## Sonnet verifier: the asymmetric safety rule
+The verifier may only make a verdict stricter. Plain English: Sonnet can say "remove this leg", "move it to another priced market of the same match", or "lower it (Elite only)", but it can never rescue a leg that the deterministic rules already removed.
+- A deterministic hard REMOVE (a rule failure such as stale data, a banned market, kicked off, price missing) is final. A Sonnet KEEP or MODIFY on that leg is ignored and logged.
+- Sonnet may turn a deterministic KEEP into MODIFY or REMOVE, citing evidence keys that exist in the packet. A non-KEEP verdict without cited evidence is treated as KEEP.
+- Sonnet never adds a leg and never changes a number.
+- If the CLI is down, times out or returns junk, the board ships on the deterministic verdicts alone (`analyst.status` = `unavailable` or `partial`, with a reason). The report shows "Sonnet verifier: not available (reason)" and the warning that the legs it did not read shipped without the verifier check.
+
+## Expected Output
+A board and slips as above, `analystStatus` in `engineMeta`, and the usual HTML report with Top best 40, Core + Full codes per slip, and P(all win) with combined odds on each code.
+
+## Edge Cases & Known Constraints
+- **Automatic fallback:** if the HFPTS engine crashes or writes an invalid slate, the caller runs the old engine once with the same arguments and records the cause. No second retry. Both failing gives the NO-BET card plus an alert.
+- **Contract limits that still bind:** the slate schema caps `selectedRows` at 39, so the 40th Top-best-40 leg lives in the method file's `slips.TOP39` only unless the schema is relaxed. The renderer's board ceiling is raised to 40 for HFPTS boards (`render_directive.py`); `contract/method_params.json` (`caps.max_picks`) is deliberately not edited.
+- **Renderer hard requirements:** `analyst.verdicts` must be an object, not a list; all slip keys must exist as lists; `method.calibration` must exist; a null in any printed field fails the page check `noPlaceholders`.
+- **Settlement:** `*_CORE` slip keys look like an extra slip kind to the settlement code; see `docs/method/HFPTS_ENGINE.md` (the `*_CORE` row of the extensions table).
+- **Rollback:** set `ORACLE_ENGINE=python` and `ORACLE_VERIFIER=on`, then restart the `OracleWorker` Windows service (Servy-managed, admin shell). That returns to the old engine with its Sonnet review on. Check the worker log after the next 06:00 WAT chain.
+- **Data is never a blocker:** a missing key means use the Playwright / Google AI Mode fallback tier (CLAUDE.md rule 6), not a stop.

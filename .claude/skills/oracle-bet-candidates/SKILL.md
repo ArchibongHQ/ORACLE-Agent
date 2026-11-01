@@ -1,9 +1,15 @@
 ---
 name: oracle-bet-candidates
-description: Generate and deliver ORACLE's daily picks board under the allowed-markets method (METHOD_VERSION 2026-10-15.1). Only 17 market families are analysed and picked (goals, BTTS, corners, Under 3.5/4.5, Both Halves Under 1.5 No); every fixture is analysed, each market is checked by its own SOP screens, and the live Opus 5.5 review is veto-only. Seven slips, each a maximum and never padded - Elite / Bankers, Top best 39, BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs. No odds gates - legs book at whatever live price SportyBet shows (only exception - Over 1.5, Home Over 0.5 and Away Over 0.5 are picked only above 1.25). The 13 older slips, the Under-to-Asian-Handicap pivot, the 6-code and 5-slip (2026-10-09) layouts and the older odds bands are history.
+description: (Engine replaced 2026-10-29 by tools/hfpts_selection_engine.py - see workflows/hfpts_engine.md; the text below describes the DEPRECATED fallback engine.) Generate and deliver ORACLE's daily picks board under the allowed-markets method (METHOD_VERSION 2026-10-15.1). Only 17 market families are analysed and picked (goals, BTTS, corners, Under 3.5/4.5, Both Halves Under 1.5 No); every fixture is analysed, each market is checked by its own SOP screens, and the live Opus 5.5 review is veto-only. Seven slips, each a maximum and never padded - Elite / Bankers, Top best 39, BTTS/GG, Goals, Corners, Morning kickoffs, Evening kickoffs. No odds gates - legs book at whatever live price SportyBet shows (only exception - Over 1.5, Home Over 0.5 and Away Over 0.5 are picked only above 1.25). The 13 older slips, the Under-to-Asian-Handicap pivot, the 6-code and 5-slip (2026-10-09) layouts and the older odds bands are history.
 triggers: /oracle-bet-candidates
 ---
-## Read this first — current method (METHOD_VERSION 2026-10-15.1: allowed markets + seven slips, no price gates)
+## Read this first — engine replaced 2026-10-29 (HFPTS)
+
+The daily board is now chosen by `tools/hfpts_selection_engine.py` (the Highest Frequency Patterns, Trends and Signals Selection Engine). Maths: `.claude/skills/highest-frequency-patterns-trends-signals/SKILL.md`. SOP and flags: `workflows/hfpts_engine.md`. Output contract: `docs/method/HFPTS_ENGINE.md`. Owner decisions: the "Opus analyst" is now the **Sonnet verifier** (`claude-sonnet-5-5`, verdicts KEEP / MODIFY / REMOVE, off by default, never overturns a deterministic hard REMOVE); **Top best 39 is now Top best 40** (key `TOP39`, 40 legs, exempt from the per-fixture slip cap); each bookable slip has a Core code (`<KIND>_CORE`) next to its Full code. Rollback: `ORACLE_ENGINE=python` + `ORACLE_VERIFIER=on`, restart `OracleWorker`.
+
+Everything from the next heading down (the 17-family allowed-markets list, the Opus 5.5 veto-only review, Top best 39) is the method of the **DEPRECATED Python engine** (`tools/oracle_engine/`). It still runs when the fallback fires or `ORACLE_ENGINE=python`.
+
+## Read this first — DEPRECATED engine method (METHOD_VERSION 2026-10-15.1: allowed markets + seven slips, no price gates)
 
 The live selection is the directive method with an allowed-market list (`ORACLE_SELECTION_MODE=directive`, the default; `legacy` is the rollback). Spec: `docs/method/ORACLE_METHOD.md` §23. Every number: `contract/method_params.json` (`allowed_markets`, `slips7`). Engine: Python in `tools/oracle_engine/` (module table in the `oracle-engine` skill, §1c).
 
