@@ -1656,8 +1656,12 @@ export async function runWeeklyKaggleRefresh(): Promise<void> {
       ".tmp/kaggle/player-scores",
     ])
   );
+  // [2026-11-01] This step used to be `fetch_xg.py --kaggle-ppda-dir ...`, a flag fetch_xg.py has never
+  // accepted (argparse exit 2), so the "xg" step FAILED on every run while the downloaded xg-ppda file
+  // (understat_per_game.csv) was never processed. fetch_xg.py already runs every day inside gapfill_daily;
+  // the Kaggle file is read by fetch_ppda.py, which is what belongs here.
   results.push(
-    await runKaggleTool("xg", "fetch_xg.py", ["--kaggle-ppda-dir", ".tmp/kaggle/xg-ppda"])
+    await runKaggleTool("ppda", "fetch_ppda.py", ["--kaggle-dir", ".tmp/kaggle/xg-ppda"])
   );
   // build_xg_table MUST run AFTER both fetch_fbref (adds xG columns) and fetch_xg
   // (Understat per-match CSVs) — it merges both into the rolling team-xG prior,

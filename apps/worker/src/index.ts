@@ -56,6 +56,7 @@ import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
 import {
   isStatsGapFillFreshForToday,
+  runSidecarGapFillPass,
   runStatsGapFill,
   statsGapFillStateForToday,
 } from "./statsGapFill.js";
@@ -530,12 +531,20 @@ const chainPreambleGate = new TriggerGate({
 // finished today's run — never a duplicate.
 function onScrapeComplete(count: number): void {
   if (count > 0)
-    logJob("unified-batch@scrape-complete", () =>
+    logJob("unified-batch@scrape-complete", async () => {
+      // [2026-11-01] The sidecar-dependent gap-fill steps (injuries/referee AI-mode + remerge) can only run
+      // once today's sidecar exists, so they run HERE, before the engine reads it. Best-effort, bounded.
+      try {
+        await runSidecarGapFillPass();
+      } catch (err) {
+        process.stderr.write(`[stats-gapfill] sidecar pass failed: ${String(err)}
+`);
+      }
       // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
       // (booking → render → Telegram) the moment analysis completes, instead
       // of leaving it chained behind the (possibly slow/hung) acquire job.
-      runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport())
-    );
+      return runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport());
+    });
 }
 
 // ── Daily chain @06:00 WAT + heartbeats @09:00/11:00 WAT ──────────────────────
@@ -1323,8 +1332,11 @@ if (!IS_ONE_SHOT) {
     { timezone: WAT_TZ }
   );
 
-  // 6. Weekly Kaggle refresh — Saturday 04:00 WAT.
-  cron.schedule("0 4 * * 6", () => logJob("kaggle-refresh", runWeeklyKaggleRefresh), {
+  // 6. Kaggle refresh — DAILY 04:00 WAT (was Saturday-only until 2026-11-01). kaggle_fetch.py skips any
+  //    dataset still inside its own cadence window, so on a day the Kaggle files have not moved this is
+  //    the cheap local re-derivation (transfermarkt, availability, xG table); on a day they have, the
+  //    06:00 WAT chain reads them fresh. The function keeps its historical name.
+  cron.schedule("0 4 * * *", () => logJob("kaggle-refresh", runWeeklyKaggleRefresh), {
     timezone: WAT_TZ,
   });
 
