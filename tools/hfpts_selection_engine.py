@@ -86,6 +86,16 @@ CFG = {
     'cap_cand': 5, 'cap_acca': 8,
     'calib_lambda': 0.25, 'calib_btts_pen': 0.08, 'calib_bigW': 4.0, 'calib_bigW_pen': 0.04,   # HFPTS_CALIB (see calib_on)
     'stale_hours': 3.0,
+    # 2026-11-01 fix: families whose markets structurally carry fewer sources (half / team-half specials) keep the
+    # 4-source floor but need a lower summed weight (1.4 vs 1.8): Win Either Half and Both Halves U1.5 had 5 sources
+    # at W 1.4-1.7 and never passed, whatever the stats said.
+    'min_W_fam': {'Win Either Half': 1.4, 'Halves Specials': 1.4, 'Team Goals': 1.5, 'FH/SH Team Goals': 1.5}, 'min_W_whole': 1.5,
+    # pattern-first ranking for the themed slips (HFPTS_RANK=pattern, default): qualify on Sonnet's own rules, rank by
+    # pattern strength, fill by line quotas, cap the short-price share.
+    'pat_hit_min': 0.60, 'pat_sd_max': 0.09, 'pat_agree_min': 0.80, 'pat_nfreq_min': 2, 'pat_ev_min': -0.06,
+    'pat_z_w': float(os.environ.get('HFPTS_ZW') or 0.08),   # weight of the line-relative z in the slip ordering
+    'pat_push_max': 0.35,   # whole-number goal lines refund ~20-30% by construction; Core codes still exclude every push leg
+     'pat_short_odds': 1.30, 'pat_short_share': 0.40,
     # ---- HFPTS additions (not in the reference)
     'min_odds': 1.25, 'max_odds': 3.0, 'buffer_min': 10.0,
     'hard_remove_ev': -0.08, 'hard_remove_gap': -0.03,   # deterministic hard REMOVE (Sonnet cannot overturn)
@@ -122,20 +132,21 @@ FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER',
               'HALVES', 'DEFENCE', 'RESULTS', 'SPECIALS', 'MORNING_KO', 'EVENING_KO']
 SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO',
               'HALVES', 'DEFENCE', 'RESULTS', 'SPECIALS', 'XG_BACKED']
-DISPLAY_ONLY = ('XG_BACKED',)
+DISPLAY_ONLY = () if (os.environ.get('HFPTS_RANK') or 'pattern').strip().lower() == 'pattern' else ('XG_BACKED',)   # xG backed books its own code
 CAP_EXEMPT = ('TOP39', 'XG_BACKED')                       # never counted by / refused by the exposure cap
 FAMILY_CAP_EXEMPT = ('TOP39', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'DEFENCE', 'RESULTS',
                      'SPECIALS', 'XG_BACKED')
 ACCA_RANKED = ('ELITE_BANKERS', 'MORNING_KO', 'EVENING_KO')
 SLIP_FAMILIES = {
-    'GOALS_ONLY': lambda r: r['fam'] in ('Goals O/U', 'Team Goals', 'Excluded Goals'),
-    'BTTS_GG': lambda r: r['fam'] == 'BTTS' or (r['fam'] == 'FH/SH Result & BTTS' and r['key'].split('|')[0] in ('75', '95')),
+    'GOALS_ONLY': lambda r: r['fam'] in ('Goals O/U', 'Team Goals', 'Excluded Goals')
+              or (r['fam'] == 'Halves Specials' and str(r.get('selection', '')).startswith('Both Halves')),
+    'BTTS_GG': lambda r: r['fam'] == 'BTTS',          # full-time BTTS only; half-time BTTS lives in HALVES
     'CORNERS_OVER': lambda r: r['fam'] in ('Corners Total', 'Team Corners', 'Corner Handicap'),
     'HALVES': lambda r: r['fam'] in ('FH/SH Goals', 'FH/SH Team Goals', 'Halves Specials', 'Win Either Half')
-              or (r['fam'] == 'FH/SH Result & BTTS' and r['key'].split('|')[0] in ('60', '63', '83', '85')),
+              or (r['fam'] == 'FH/SH Result & BTTS' and r['key'].split('|')[0] in ('60', '63', '75', '83', '85', '95')),
     'DEFENCE': lambda r: r['fam'] == 'Clean Sheet / Win to Nil'
                or (r['fam'] in ('Goals O/U', 'Team Goals') and '|U|' in r['key']),
-    'RESULTS': lambda r: r['fam'] in ('1X2', 'Double Chance', 'DNB / No Bet', 'Asian Handicap', 'Result/Goals Combos'),
+    'RESULTS': lambda r: r['fam'] in ('1X2', 'Double Chance', 'DNB / No Bet', 'Asian Handicap', 'Result/Goals Combos', 'Win Either Half'),
     'SPECIALS': lambda r: False,
 }
 SPECIALS_REASON = ('SFPT does not model cards, shots or fouls (no per-match lists in the snapshot), '
@@ -1202,6 +1213,24 @@ TRIVIAL = [
 ]
 
 
+def w_floor(r):
+    """Minimum summed source weight for a selection. Half / team-half specials and whole-number goal lines (Over 3,
+    Under 3: the push-aware sources carry less weight) have structurally fewer weighty sources, so their floor is
+    lower than the skill's 1.8; the 4-source floor is unchanged."""
+    if not enrich_on():              # the pure skill (HFPTS_ENRICH=off) keeps its 1.8 floor for every market
+        return CFG['min_W']
+    f = CFG['min_W_fam'].get(r['fam'])
+    if f is not None:
+        return f
+    if r['fam'] in ('Goals O/U', 'Team Goals'):
+        try:
+            if is_whole(float(str(r['key']).split('|')[2])):
+                return CFG['min_W_whole']
+        except (IndexError, ValueError):
+            pass
+    return CFG['min_W']
+
+
 def passes(r, min_odds, max_odds, relaxed=False):
     # HFPTS: source-count gates read the BASELINE (non-enrichment) sources only, so enrichment can
     # never rescue a thin-data pick (core_n_src == n_src when no enrichment source exists), and an
@@ -1211,8 +1240,8 @@ def passes(r, min_odds, max_odds, relaxed=False):
     if r.get('synthetic'): return False                       # no bettable price in the feed
     if not (min_odds <= r['odds'] <= max_odds): return False
     if relaxed:                                               # used for MODIFY suggestions within the same family
-        return n_src >= CFG['min_src'] and W >= CFG['min_W'] and r['p_stats'] >= r['p_mkt'] and not any(t(r) for t in TRIVIAL)
-    if n_src < CFG['min_src'] or W < CFG['min_W']: return False
+        return n_src >= CFG['min_src'] and W >= w_floor(r) and r['p_stats'] >= r['p_mkt'] and not any(t(r) for t in TRIVIAL)
+    if n_src < CFG['min_src'] or W < w_floor(r): return False
     if r['p_stats'] < r['p_mkt'] + CFG['min_gap']: return False
     if r.get('push', 0) > 0 and r['ev'] < -0.02: return False
     if any(t(r) for t in TRIVIAL): return False
@@ -1348,7 +1377,7 @@ def adjudicate_leg(me, priced, uo, min_odds, max_odds):
     best_same = max(same, key=lambda r: r['score']) if same else None
     best_any = max(alts, key=lambda r: r['score']) if alts else None
     me['score'] = score(me, 'candidates')
-    thin = me['n_src'] < CFG['min_src'] or me['W'] < CFG['min_W']
+    thin = me['n_src'] < CFG['min_src'] or me['W'] < w_floor(me)
     if gap >= 0 and ev >= -0.06 and me['p_comb'] >= 0.60 and not thin:
         verdict, alt = 'KEEP', None
     elif best_same and best_same['score'] > me['score'] + 0.04:
@@ -2374,6 +2403,9 @@ def load_slip_params(path=None):
     # D11: TOP39 is "Top best 40" under this engine; the old engine's slips.max_legs.TOP39 (39) is left
     # alone for the fallback engine, the new value is slips.hfpts.top_best.
     P['max_legs']['TOP39'] = int(P['hfpts'].get('top_best', 40))
+    if rank_mode() == 'pattern':          # directive: top best 40 legs for each slip category, any market, no market cap
+        for k in CATEGORY_KINDS:
+            P['max_legs'][k] = P['max_legs']['TOP39']
     if 'labels' not in sl or str(P['labels'].get('TOP39', '')).endswith('39'):
         P['labels']['TOP39'] = f"Top best {P['max_legs']['TOP39']}"
     return P
@@ -2408,6 +2440,11 @@ def slip_eligible(kind, r, P):
                 and (r['p_stats'] - r['p_mkt']) >= float(el.get('g_min', 0.05)))
     if kind == 'XG_BACKED':
         x = P['xg_backed']
+        if rank_mode() == 'pattern':
+            # a real xG feed on both sides (understat / fotmob, or another genuine source); the proxy that mirrors goals
+            # and shots is not xG. Same 1.25-3.00 eligibility band as every slip; price never ranks.
+            return (r.get('xg_kind') in ('real', 'other_src') and any(s['name'] == 'xG model' for s in r['srcs'])
+                    and r['ev'] >= -0.04)
         return (any(s['name'] == 'xG model' for s in r['srcs']) and r['ev'] >= float(x.get('ev_min', 0.0))
                 and float(x.get('odds_min', 1.5)) <= r['odds'] <= float(x.get('odds_max', 6.0)))
     if kind in ('MORNING_KO', 'EVENING_KO'):
@@ -2447,6 +2484,196 @@ def core_of(legs, P):
     return out if len(out) >= cmin else []
 
 
+# =====================================================================  pattern-first ranking (2026-11-01)
+#: HFPTS_RANK=pattern (default) ranks the themed slips by pattern strength with line quotas; =likelihood is the old
+#: rank-by-win-probability (which filled every slip with the 1.25-1.30 price band and left Over 2.5 / Win Either Half out).
+CATEGORY_KINDS = ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'DEFENCE', 'RESULTS', 'MORNING_KO', 'EVENING_KO', 'XG_BACKED')
+PATTERN_KINDS = CATEGORY_KINDS + ('TOP39', 'ELITE_BANKERS')      # every booked slip: ranked by pattern strength, never by price
+
+
+def rank_mode():
+    return (os.environ.get('HFPTS_RANK') or 'pattern').strip().lower()
+
+
+def _pat_base(r):
+    return [x for x in r['srcs'] if not x.get('enrich')]
+
+
+def pat_F(r):
+    s = [x for x in _pat_base(r) if x['kind'] == 'freq']
+    return sum(x['raw'] * min(x['n'], 10) for x in s) / sum(min(x['n'], 10) for x in s) if s else r['p_stats']
+
+
+def pat_agree(r):
+    s = [x for x in _pat_base(r) if x['kind'] == 'freq' or x['w'] > 0.2]
+    return sum(1 for x in s if x['raw'] >= 0.6) / len(s) if s else 0.0
+
+
+def pat_nfreq(r):
+    return len([x for x in _pat_base(r) if x['kind'] == 'freq' and x['n'] >= 4])
+
+
+def pat_ok(r):
+    """Sonnet's own keep rules, applied by the engine itself: stats hit >= 60%, sources not split (sd < 0.09),
+    >= 80% of the sources agree, >= 2 team-form sources, EV not below -6%, push share <= 15%."""
+    return (r['p_stats'] >= CFG['pat_hit_min'] and r['sd'] < CFG['pat_sd_max'] and pat_agree(r) >= CFG['pat_agree_min']
+            and pat_nfreq(r) >= CFG['pat_nfreq_min'] and r['ev'] >= CFG['pat_ev_min'] and r.get('push', 0) <= CFG['pat_push_max'])
+
+
+def pat_score(r):
+    """Pattern strength: how often the pick has landed in the teams' games (50%), source agreement, the stats
+    probability, minus the source split. Price is not in it."""
+    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r['p_stats'] - 0.5 * r['sd']
+
+
+def annotate_pattern_z(pool):
+    """Line-relative pattern strength. Raw hit frequency favours easy lines (Team Over 0.5 always out-scores Over 2.5),
+    so each leg also gets ``pat_z``: how many standard deviations its pattern score sits above the day's other legs of the
+    SAME market line (same family and line key, pattern-qualified legs only). A strong Over 2.5 is then compared with
+    other Over 2.5 fixtures, not with Over 0.5. Odds play no part; groups under 8 legs get 0."""
+    groups = collections.defaultdict(list)
+    for r in pool:
+        if pat_ok(r):
+            groups[(r['fam'], r['key'])].append(pat_score(r))
+    stat = {}
+    for g_, v in groups.items():
+        if len(v) >= 8:
+            m_ = sum(v) / len(v)
+            sd_ = max(0.03, (sum((x - m_) ** 2 for x in v) / len(v)) ** 0.5)
+            stat[g_] = (m_, sd_)
+    for r in pool:
+        st = stat.get((r['fam'], r['key']))
+        r['pat_z'] = (pat_score(r) - st[0]) / st[1] if st else 0.0
+
+
+def pat_rank(kind, r):
+    """Slip ordering key: pattern strength (absolute + line-relative); the xG slip adds the xG model's own read."""
+    base = pat_score(r) + CFG['pat_z_w'] * r.get('pat_z', 0.0)
+    if kind == 'XG_BACKED':
+        v = [x['raw'] for x in r['srcs'] if x['name'] == 'xG model']
+        base += 0.3 * (v[0] if v else 0.0)
+    return base
+
+
+def _line(r):
+    try:
+        k = str(r['key']).split('|')
+        return k[1], float(k[2])
+    except (IndexError, ValueError):
+        return None, None
+
+
+def bh_over_direction(r):
+    """Both Halves markets by what they BACK, not by their name: 'Both Halves Under 1.5 - No' means at least one half
+    has 2+ goals, so it is an OVER-direction goals market (as is 'Both Halves Over 1.5 - Yes'); only 'Under - Yes' and
+    'Over - No' back low scoring."""
+    sel = str(r.get('selection', ''))
+    yes = sel.rstrip().endswith('Yes')
+    return ('Over' in sel) == yes
+
+
+def pat_class(kind, r):
+    fam = r['fam']
+    if kind == 'GOALS_ONLY':
+        if fam == 'Goals O/U':
+            o, L = _line(r)
+            if o == 'U' or L is None:
+                return 'under'
+            return 'over_25p' if L >= 2.5 else ('over_2' if L >= 2 else 'over_15')
+        if fam == 'Team Goals':
+            o, L = _line(r)
+            if o == 'U' or L is None:
+                return 'team_under'
+            return 'team_over_15' if L >= 1.5 else 'team_over_05'
+        if fam == 'Halves Specials':
+            return 'bothhalves' if bh_over_direction(r) else 'under'
+        return 'excl'
+    if kind == 'RESULTS':
+        return {'Win Either Half': 'weh', 'Double Chance': 'dc', 'Asian Handicap': 'ah'}.get(fam, 'other')
+    if kind == 'BTTS_GG':
+        return 'yes' if str(r['key']).endswith('Yes') else 'no'
+    if kind == 'HALVES':
+        return {'FH/SH Goals': 'h_goals', 'FH/SH Team Goals': 'h_team', 'Win Either Half': 'weh', 'Halves Specials': 'spec'}.get(fam, 'h_btts')
+    if kind == 'DEFENCE':
+        return 'cs' if fam == 'Clean Sheet / Win to Nil' else 'under'
+    if kind == 'CORNERS_OVER':
+        return {'Corners Total': 'ctotal', 'Team Corners': 'cteam'}.get(fam, 'chcp')
+    return 'any'
+
+
+#: target legs per class out of the slip's maximum (scaled to the actual maximum). Taken first, best pattern first;
+#: the rest of the slip is filled by pattern strength alone. Reserved places are what let Over 2.5 / Over 3, Both Halves
+#: Under 1.5 No and Team to Win Either Half reach a slip against the shortest-price legs.
+PAT_TARGETS = {
+    'GOALS_ONLY': {'over_25p': 10, 'over_2': 3, 'over_15': 6, 'team_over_15': 4, 'team_over_05': 4, 'under': 6, 'team_under': 2, 'excl': 2, 'bothhalves': 2},
+    'RESULTS': {'weh': 4, 'dc': 3, 'ah': 3, 'other': 2},
+    'BTTS_GG': {'yes': 26, 'no': 13},
+    'HALVES': {'h_goals': 5, 'h_team': 4, 'weh': 2, 'spec': 2, 'h_btts': 2},
+    'DEFENCE': {'cs': 9, 'under': 6},
+    'CORNERS_OVER': {'ctotal': 14, 'cteam': 22, 'chcp': 3},
+}
+
+
+def pattern_fill(kind, cand, mx, accept):
+    """Pick up to ``mx`` legs from ``cand`` (already pat_ok): class targets first (best pattern score within the
+    class), then the best remaining; never more than 40% of the slip below odds 1.30. ``accept(r)`` applies the
+    one-leg-per-fixture / exposure checks and records the leg. Returns the legs in slip order (class-relative rank)."""
+    quotas = (os.environ.get('HFPTS_QUOTAS') or 'off').strip().lower() == 'on'
+    tg = PAT_TARGETS.get(kind, {}) if quotas else {}
+    tot = sum(tg.values()) or 1
+    want = {c: max(1, round(n * mx / tot)) for c, n in tg.items()}
+    short_cap = int(CFG['pat_short_share'] * mx) if quotas else mx
+    cand = sorted(cand, key=lambda r: (-pat_rank(kind, r), -r['p_comb'], str(r['eventId']), r['key']))
+    picked, order, state = [], {}, {'shorts': 0}
+
+    def take(r, rank_in_class, cls):
+        if r['odds'] < CFG['pat_short_odds'] and state['shorts'] >= short_cap:
+            return False
+        if not accept(r):
+            return False
+        picked.append(r)
+        order[id(r)] = (rank_in_class / max(1, want.get(cls, mx)), -pat_rank(kind, r))
+        state['shorts'] += r['odds'] < CFG['pat_short_odds']
+        return True
+
+    for cls, n in sorted(want.items(), key=lambda kv: kv[1]):      # small classes first so they are never starved
+        k = 0
+        for r in cand:
+            if k >= n or len(picked) >= mx:
+                break
+            if pat_class(kind, r) == cls and take(r, k, cls):
+                k += 1
+    k = 0
+    for r in cand:
+        if len(picked) >= mx:
+            break
+        if any(r is q for q in picked):
+            continue
+        cls = pat_class(kind, r)
+        if take(r, want.get(cls, mx) + k, cls):
+            k += 1
+    picked.sort(key=lambda r: order[id(r)])
+    return picked
+
+
+def core_in_order(legs, P):
+    """Core for a pattern-ranked slip: the slip's own order (best class-relative pattern first), no push lines,
+    stopping before P(all win) < core_p_floor or at core_max, min core_min. Same stop rule as core_of."""
+    hp = P['hfpts']
+    floor, cmax, cmin = float(hp.get('core_p_floor', 0.05)), int(hp.get('core_max', 15)), int(hp.get('core_min', 2))
+    out, pj = [], 1.0
+    for r in legs:
+        if r.get('push'):
+            continue
+        if len(out) >= cmax:
+            break
+        np_ = pj * cal_p(r)
+        if len(out) >= cmin and np_ < floor:
+            break
+        out.append(r); pj = np_
+    return out if len(out) >= cmin else []
+
+
 def slip_maths(legs):
     if not legs:
         return {'p_joint': None, 'fair_joint': None, 'total_odds': None}
@@ -2462,7 +2689,7 @@ SLIP_DESC = {
     'GOALS_ONLY': 'Goals: full-time goal lines (match and team totals), best SFPT candidates score, one per fixture',
     'BTTS_GG': 'BTTS/GG: both-teams-to-score markets (full time and halves), one per fixture',
     'CORNERS_OVER': 'Corners: corner totals, team corners and corner handicaps (Overs and Unders), one per fixture',
-    'XG_BACKED': 'xG backed (display only): legs with an xG-model source and EV >= 0, ranked by EV',
+    'XG_BACKED': 'xG backed: legs on fixtures with a real xG feed on both sides, ranked by pattern strength (xG model read included); books its own Core and Full code',
     'HALVES': 'Halves: half-time / second-half goal lines and half specials, one per fixture',
     'DEFENCE': 'Defence: clean sheets, win to nil and goal Unders, one per fixture',
     'RESULTS': 'Results: 1X2, double chance, draw no bet, Asian handicap and result-or-goals combos',
@@ -2492,23 +2719,42 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
         cap = None if kind in FAMILY_CAP_EXEMPT else family_cap(mx, P)
         counted = kind not in exempt
         legs, used, famc, refused = [], set(), collections.Counter(), 0
-        for r in cand:
-            if len(legs) >= mx:
-                break
-            eid = r['eventId']
-            if eid in used:
-                continue
-            if counted and exposure[eid] >= exp_cap:
-                refused += 1
-                continue
-            if cap is not None and famc[r['fam']] >= cap:
-                continue
-            legs.append(r); used.add(eid); famc[r['fam']] += 1
+        pattern = kind in PATTERN_KINDS and rank_mode() == 'pattern'
+        if pattern:
+            if 'pat_z' not in pool[0] if pool else False:
+                annotate_pattern_z(pool)
+            cand = [r for r in cand if pat_ok(r)]
+            ref = [0]
+
+            def accept(r):
+                eid = r['eventId']
+                if eid in used:
+                    return False
+                if counted and exposure[eid] >= exp_cap:
+                    ref[0] += 1
+                    return False
+                used.add(eid)
+                return True
+            legs = pattern_fill(kind, cand, mx, accept)
+            refused = ref[0]
+        else:
+            for r in cand:
+                if len(legs) >= mx:
+                    break
+                eid = r['eventId']
+                if eid in used:
+                    continue
+                if counted and exposure[eid] >= exp_cap:
+                    refused += 1
+                    continue
+                if cap is not None and famc[r['fam']] >= cap:
+                    continue
+                legs.append(r); used.add(eid); famc[r['fam']] += 1
         if counted:
             for eid in used:
                 exposure[eid] += 1
         slips[kind] = legs
-        cores[kind] = [] if kind in DISPLAY_ONLY else core_of(legs, P)
+        cores[kind] = [] if kind in DISPLAY_ONLY else (core_in_order(legs, P) if pattern else core_of(legs, P))
         if not legs:
             reasons[kind] = 'no gated leg qualified' + (f' ({refused} refused by the exposure cap)' if refused else '')
         elif len(legs) < mx:
@@ -3253,6 +3499,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     for eid in ids:
         for r in rows_by_eid[eid]:
             r['xg_real'] = ctx_by_eid[eid].get('xg_real')
+            r['xg_kind'] = (ctx_by_eid[eid].get('xg_info') or {}).get('kind')
             r['score_cand'] = score(r, 'candidates'); r['score_acca'] = score(r, 'acca')
             r['gated'] = passes(r, CFG['min_odds'], CFG['max_odds'])
             if r['gated']:

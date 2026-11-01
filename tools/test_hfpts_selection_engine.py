@@ -302,13 +302,17 @@ P0 = None
 
 
 def params():
-    global P0
-    if P0 is None:
-        P0 = H.load_slip_params()
-    return copy.deepcopy(P0)
+    return H.load_slip_params()
 
 
-def test_top_best_40_exactly_40_one_per_fixture_and_never_padded():
+@pytest.fixture
+def likelihood(monkeypatch):
+    """The slip-builder mechanics tests below were written for the old rank-by-win-probability builder; they run on it
+    (HFPTS_RANK=likelihood, the documented rollback). Pattern-first behaviour has its own tests at the end of the file."""
+    monkeypatch.setenv('HFPTS_RANK', 'likelihood')
+
+
+def test_top_best_40_exactly_40_one_per_fixture_and_never_padded(likelihood):
     pool = [mkrow(f'e{i:03d}', p=0.6 + i * 0.003) for i in range(50)] + \
            [mkrow(f'e{i:03d}', key='29|Yes', fam='BTTS', p=0.5) for i in range(50)]
     slips, cores, _ = H.build_slips(pool, params())
@@ -323,7 +327,7 @@ def test_top_best_40_exactly_40_one_per_fixture_and_never_padded():
     assert len(cores['TOP39']) >= 2 and meta['TOP39_CORE']['core_of'] == 'TOP39'
 
 
-def test_exposure_cap_counts_every_booked_slip_but_not_top40_or_xg():
+def test_exposure_cap_counts_every_booked_slip_but_not_top40_or_xg(likelihood):
     P = params()
     pool = []
     for i in range(6):
@@ -342,7 +346,7 @@ def test_exposure_cap_counts_every_booked_slip_but_not_top40_or_xg():
     assert not slips['MORNING_KO'] or len(slips['MORNING_KO']) < 6     # refused by the cap once 3 are used
 
 
-def test_family_cap_and_exemptions():
+def test_family_cap_and_exemptions(likelihood):
     P = params()
     pool = [mkrow(f'f{i:02d}', p=0.9, ps=0.95, pm=0.8, ko='2026-10-28T16:00:00Z') for i in range(30)]
     slips, _, _ = H.build_slips(pool, P)
@@ -352,7 +356,7 @@ def test_family_cap_and_exemptions():
     assert H.family_cap(39, P) == 5 and H.family_cap(15, P) == 3 and H.family_cap(12, P) == 2
 
 
-def test_volatile_and_push_exclusions():
+def test_volatile_and_push_exclusions(likelihood):
     P = params()
     pool = [mkrow('v1', volatile=True, p=0.99), mkrow('p1', key='18|O|2', p=0.95, ps=0.97, pm=0.8, push=0.2),
             mkrow('n1', p=0.9, ps=0.95, pm=0.8), mkrow('n2', p=0.88, ps=0.95, pm=0.8)]
@@ -513,7 +517,7 @@ def test_writers_schema_valid_and_contract_shape(syn_run):
         assert isinstance(method['slips'][k], list) and k in method['slips_meta']
         if k not in H.DISPLAY_ONLY:
             assert isinstance(method['slips'][k + '_CORE'], list) and method['slips_meta'][k + '_CORE']['core_of'] == k
-    assert method['slips_meta']['TOP39']['max_legs'] == 40 and method['slips_meta']['XG_BACKED']['book_by_default'] is False
+    assert method['slips_meta']['TOP39']['max_legs'] == 40 and method['slips_meta']['XG_BACKED']['book_by_default'] is True
     assert isinstance(method['analyst']['verdicts'], dict)
     assert all(v['action'] in ('KEEP', 'SWITCH', 'VETO') for v in method['analyst']['verdicts'].values())
     assert len(method['records']) == len(slate['fixtureReports']) == 14
@@ -1026,3 +1030,89 @@ def test_calibration_shrinks_edge_and_is_off_for_the_pure_skill(monkeypatch):
     monkeypatch.delenv('HFPTS_CALIB')
     monkeypatch.setenv('HFPTS_ENRICH', 'off')          # pure skill: parity with the reference, never calibrated
     assert H.cal_p(r) == 0.80
+
+
+
+# =====================================================================  pattern-first ranking (2026-11-01)
+def patrow(eid, key='18|O|2.5', fam='Goals O/U', odds=1.4, freq=0.85, ps=0.8, pm=0.7, sd=0.04, sel=None, **kw):
+    """A row whose sources carry real team-form frequencies, so it passes the pattern qualifier."""
+    r = mkrow(eid, key=key, fam=fam, odds=odds, ps=ps, pm=pm, sd=sd, p=(ps + pm) / 2, **kw)
+    if sel:
+        r['selection'] = sel
+    r['srcs'] = [{'name': 'home last games', 'p': freq, 'raw': freq, 'n': 5, 'w': 1.0, 'kind': 'freq'},
+                 {'name': 'away last games', 'p': freq, 'raw': freq, 'n': 5, 'w': 1.0, 'kind': 'freq'},
+                 {'name': 'form-goals model', 'p': ps, 'raw': ps, 'n': 5, 'w': 0.8, 'kind': 'model'}]
+    r['score_cand'] = H.score(r, 'candidates'); r['score_acca'] = H.score(r, 'acca')
+    return r
+
+
+def test_source_weight_floor_is_lower_for_half_markets_and_whole_lines_only_with_enrichment(monkeypatch):
+    monkeypatch.setenv('HFPTS_ENRICH', 'on')
+    base = dict(n_src=5, core_n_src=5, W=1.5, core_W=1.5, p_stats=0.8, p_mkt=0.7, odds=1.4, push=0.0, ev=0.0, synthetic=False)
+    weh = dict(base, fam='Win Either Half', key='50|Yes')
+    over25 = dict(base, fam='Goals O/U', key='18|O|2.5')
+    over3 = dict(base, fam='Goals O/U', key='18|O|3')
+    assert H.passes(weh, 1.25, 3.0) and H.passes(over3, 1.25, 3.0)             # 1.4 / 1.5 floors
+    assert not H.passes(over25, 1.25, 3.0)                                       # half lines keep the skill's 1.8
+    assert not H.passes(dict(weh, W=1.3, core_W=1.3), 1.25, 3.0)
+    monkeypatch.setenv('HFPTS_ENRICH', 'off')                                   # the pure skill keeps 1.8 everywhere
+    assert not H.passes(weh, 1.25, 3.0) and not H.passes(over3, 1.25, 3.0)
+
+
+def test_both_halves_under_15_no_is_an_over_direction_market():
+    assert H.bh_over_direction({'selection': 'Both Halves Under 1.5 - No'})       # at least one half with 2+ goals
+    assert H.bh_over_direction({'selection': 'Both Halves Over 1.5 - Yes'})
+    assert not H.bh_over_direction({'selection': 'Both Halves Under 1.5 - Yes'})
+    assert not H.bh_over_direction({'selection': 'Both Halves Over 1.5 - No'})
+    r = {'fam': 'Halves Specials', 'selection': 'Both Halves Under 1.5 - No', 'key': '59|1.5|No'}
+    assert H.pat_class('GOALS_ONLY', r) == 'bothhalves'
+    assert H.SLIP_FAMILIES['GOALS_ONLY'](r)                                       # eligible for the Goals slip, not DEFENCE
+    assert not H.SLIP_FAMILIES['DEFENCE'](r)
+
+
+def test_pattern_qualifier_applies_sonnets_rules():
+    assert H.pat_ok(patrow('q1'))
+    assert not H.pat_ok(patrow('q2', ps=0.55))                   # stats hit < 60%
+    assert not H.pat_ok(patrow('q3', sd=0.10))                   # sources split
+    assert not H.pat_ok(patrow('q4', ev=-0.1))                   # EV < -6%
+    thin = patrow('q5'); thin['srcs'] = thin['srcs'][:1]
+    assert not H.pat_ok(thin)                                    # fewer than 2 team-form sources
+
+
+def test_pattern_ranking_ignores_price_and_books_whole_set(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    P = params()
+    assert P['max_legs']['GOALS_ONLY'] == 40 and P['max_legs']['ELITE_BANKERS'] == 15
+    # same pattern strength, very different prices: price must not decide the order
+    pool = [patrow('a1', odds=1.25, freq=0.80, ev=0.0), patrow('a2', odds=2.60, freq=0.90, ev=0.0), patrow('a3', odds=1.60, freq=0.85, ev=0.0)]
+    slips, cores, _ = H.build_slips(pool, P)
+    assert [r['eventId'] for r in slips['GOALS_ONLY']] == ['a2', 'a3', 'a1']       # by frequency strength, not by price
+    assert [r['eventId'] for r in slips['TOP39']] == ['a2', 'a3', 'a1']
+    # a weak pattern is not padded in
+    pool.append(patrow('a4', freq=0.55, ps=0.58, ev=0.0))
+    assert 'a4' not in {r['eventId'] for r in H.build_slips(pool, P)[0]['GOALS_ONLY']}
+
+
+def test_line_relative_z_lets_a_strong_over_25_compete_with_an_easy_line(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    easy = [patrow(f'z{i}', key='1|O|0.5', fam='Team Goals', freq=0.90 - i * 0.002, ps=0.85) for i in range(9)]
+    hard = [patrow(f'h{i}', key='18|O|2.5', freq=0.62 + i * 0.01, ps=0.66) for i in range(8)] + [patrow('hx', key='18|O|2.5', freq=0.92, ps=0.90)]
+    H.annotate_pattern_z(easy + hard)
+    hx = next(r for r in hard if r['eventId'] == 'hx')
+    assert hx['pat_z'] > 2 and max(r['pat_z'] for r in easy) < hx['pat_z']
+    assert H.pat_rank('GOALS_ONLY', hx) > H.pat_score(hx)
+
+
+def test_xg_slip_uses_real_xg_only_and_books_its_own_code(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    P = params()
+    real = patrow('xr', xg=True); real['xg_kind'] = 'real'
+    proxy = patrow('xp', xg=True); proxy['xg_kind'] = 'proxy'
+    for r in (real, proxy):
+        r['srcs'].append({'name': 'xG model', 'p': 0.8, 'raw': 0.8, 'n': 10, 'w': 0.5, 'kind': 'model'})
+    assert H.slip_eligible('XG_BACKED', real, P) and not H.slip_eligible('XG_BACKED', proxy, P)
+    slips, cores, reasons = H.build_slips([real, proxy], P)
+    assert [r['eventId'] for r in slips['XG_BACKED']] == ['xr']
+    meta = H.slips_meta_of(slips, cores, reasons, P)
+    assert meta['XG_BACKED']['book_by_default'] and not meta['XG_BACKED']['display_only']
+    assert 'XG_BACKED_CORE' in meta
