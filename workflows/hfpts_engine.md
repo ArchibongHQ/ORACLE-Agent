@@ -38,7 +38,15 @@ The old engine is DEPRECATED but stays as an automatic one-shot fallback (see Ed
 | `HFPTS_ZW` | number, default `0.08` | Weight of the line-relative z-score in the pattern ordering. |
 | `HFPTS_ALLOWLIST` | `on` (default) / `off` | The 2026-11-02 directive's market list: only those markets are bookable, and Goal Bounds, 1X2-1UP and First Goal are priced. `off` = the reference engine (used by the parity tests). |
 | `HFPTS_EDGE_CEIL` | number, default `0.08` / `off` | A stats-over-market gap above 8 points is clipped to 8 (not rejected) before the blend. |
-| `HFPTS_LINE_CAP` | share, default `0.40` / `off` | No single market line fills more than 40% of a slip (BTTS/GG exempt). A diversity rule, not a quota. |
+| `HFPTS_LINE_CAP` | share, default `0.25` / `off` | No single market line fills more than 25% of a slip (BTTS/GG exempt). Was 40% until the 11-02 review (Both Halves Under 1.5 No was 38-40% of five slips). |
+| `HFPTS_SCRIPT_CAP` | share, default `0.60` / `off` | Goals-volume legs (goal lines, Goal Bounds, team/half goals, Both Halves Under 1.5 No) fill at most 60% of Top best and Bankers: one game script must not carry the board. |
+| `HFPTS_COVERAGE` | `on` (default) / `off` | Every allowed market with a pattern-qualified candidate gets one slot (up to 30% of a slip), rarest market first. 1UP, Draw No Bet and First Goal may qualify for this slot only, at a 55% hit floor (they sit at 45-65% by nature). |
+| `HFPTS_CORE` / `HFPTS_CORE_EV_MIN` | `hybrid` (default) / `order`; default `-0.035` | Core codes rank by acca score (likelihood) and take only legs with expected value >= -3.5%. `0` left 7 of 10 Core codes empty on 11-02. |
+| `HFPTS_KO_SPLIT` | `median` (default) / `fixed` | Morning / Evening KO = earlier / later half of the Top best 40 by kickoff. `fixed` restores 10:00-14:00 / 14:00+ UTC. |
+| `HFPTS_FIXTURE_FILTER` | `on` (default) / `off` | No women's matches and no side with < 6 played games (table; no table: < 5 recent rows). |
+| `HFPTS_SD` | `stats` (default) / `all` | The pattern gate's source-spread test reads the stats sources only; `all` restores the old market-inclusive spread. |
+
+Other 2026-11-02 changes: E10 keeps one season (365 d) of the 25-match history rows (the 5-10 row block still uses 120 d); DNB / AH / whole lines (push markets) gate down to the pattern EV floor (-6%) in pattern mode; the verifier prompt (`sfpt-verifier-v3`) asks Sonnet to REMOVE capped-edge, negative-EV legs, and legs refilled after a REMOVE/MODIFY get up to two extra review passes (`analyst.passes`). Total corners: 32 of 195 fixtures offer them and 55 of 60 priced Overs fail only the 2-point stats-over-market gap (the model finds the line fairly priced) - not a data gap. Themed slips are exempt from the 12-per-type booking cap (`reprice.ts` `typeCapExempt`).
 
 **Settlement note:** legs whose `contract_market_type` is `sfpt_*` have no exact contract type; `tools/settlement/book_as_grade.py` settles them from the booked market text (`book_as`). A market it does not know, or a missing half-time / corner count, is reported unsettleable, never guessed.
 
