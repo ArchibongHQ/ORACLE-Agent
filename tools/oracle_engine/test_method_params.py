@@ -17,6 +17,8 @@ from . import directive as D
 _REPO = Path(__file__).resolve().parents[2]
 PARAMS_PATH = _REPO / "contract" / "method_params.json"
 P = json.loads(PARAMS_PATH.read_text(encoding="utf-8"))
+# The legacy python engine reads its 12-kind `slips` from method_params_legacy.json.
+P["slips"] = json.loads((_REPO / "contract" / "method_params_legacy.json").read_text(encoding="utf-8"))["slips"]
 
 
 def _get(path: str):
