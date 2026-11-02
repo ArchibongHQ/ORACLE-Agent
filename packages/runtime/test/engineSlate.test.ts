@@ -1023,7 +1023,7 @@ describe("runEngineSlate — the Sonnet verifier is OFF by default (D4)", () => 
     expect(
       r.slate.selectedTop39.map((x) => (x as { verifierLabel?: string }).verifierLabel)
     ).toEqual([undefined, undefined]);
-    expect(r.slate.verifier?.status).toContain("OFF");
+    expect(r.slate.verifier?.status).toContain("cross-check off");
     expect(opts.alerts.map((a) => a.code)).not.toContain("verifier_unverified");
     expect(Object.keys(r.slate.methodSlips ?? {}).length).toBeGreaterThan(0);
     expect(getActiveMethod()).not.toBeNull();

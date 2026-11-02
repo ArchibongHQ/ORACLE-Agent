@@ -4923,6 +4923,16 @@ def render_audit(m: dict) -> str:
 def render_verifier(m: dict) -> str:
     v = m["verify"]
     if not v:
+        a = m.get("analyst") if isinstance(m.get("analyst"), dict) else {}
+        if verifier_mode(m) and a.get("status") in ("on", "partial"):
+            # The Sonnet review is the verifier on HFPTS boards; the old second-engine cross-check is switched off (D4).
+            n, tot = a.get("reviewed"), a.get("shortlisted")
+            return (
+                '<section class="panel" id="verifier"><h2>Verifier</h2>'
+                f'<p>Sonnet verifier: reviewed {esc(str(n))} of {esc(str(tot))} legs. '
+                "The older second-engine cross-check is switched off for this board.</p>"
+                "</section>"
+            )
         return (
             '<section class="panel" id="verifier"><h2>Verifier</h2>'
             '<div class="banner warn"><p>The Verifier did not run for this board. Do not treat the selections as checked.</p></div>'
