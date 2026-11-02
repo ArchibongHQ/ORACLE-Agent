@@ -1011,7 +1011,7 @@ def test_verifier_prompt_forbids_cross_slip_one_per_fixture_removals():
     assert 'ONE-PER-FIXTURE IS THE ENGINE' in p
     assert 'NEVER REMOVE or MODIFY a leg because another leg of the same fixture' in p
     assert 'EVERY slip' in p
-    assert H.PROMPT_VERSION == 'sfpt-verifier-v2'
+    assert H.PROMPT_VERSION == 'sfpt-verifier-v3'
 
 
 def test_parse_ts_naive_is_utc_and_comparable():

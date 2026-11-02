@@ -80,15 +80,17 @@ def test_goals_first_and_the_ten_slips(monkeypatch):
     corner = patrow('g2', key='166|O|8.5', fam='Corners Total', ps=0.80, pm=0.70)
     assert H.goals_first(goal) and not H.goals_first(corner)
     assert H.pat_rank('TOP39', goal) > H.pat_rank('TOP39', corner) + 0.5
-    lines = ('18|O|1.5', '18|O|2.5', '18|O|2', '18|O|3')              # one line may fill only 40% of a slip, so the pool spans several
-    pool = [patrow(f'd{i:02d}', key=lines[i % 4], ps=0.9 - i * 0.002, pm=0.7, ko=f'2026-10-28T{8 + i % 12:02d}:00:00Z', xg=True) for i in range(60)]
+    lines = (('18|O|1.5', 'Goals O/U'), ('18|O|2.5', 'Goals O/U'), ('166|O|8.5', 'Corners Total'), ('166|O|9.5', 'Corners Total'))
+    # one line fills at most 25% of a slip and goals-volume legs at most 60% of Top best, so the pool spans several lines and families
+    pool = [patrow(f'd{i:02d}', key=lines[i % 4][0], fam=lines[i % 4][1], ps=0.9 - i * 0.002, pm=0.7, ko=f'2026-10-28T{8 + i % 12:02d}:00:00Z', xg=True) for i in range(60)]
     slips, _cores, _reasons = H.build_slips(pool, P)
     top = {r['eventId'] for r in slips['TOP39']}
     assert len(slips['TOP39']) == 40 and len(slips['RANDOM_25']) == 25
     for k in ('RANDOM_25', 'MORNING_KO', 'EVENING_KO'):
         assert {r['eventId'] for r in slips[k]} <= top
-    assert slips['MORNING_KO'] and all(10 <= H.parse_ts(r['ko']).hour < 14 for r in slips['MORNING_KO'])
-    assert slips['EVENING_KO'] and all(H.parse_ts(r['ko']).hour >= 14 for r in slips['EVENING_KO'])
+    morning, evening = slips['MORNING_KO'], slips['EVENING_KO']       # owner 2026-11-02: split at the Top best's median kickoff
+    assert len(morning) == len(evening) == 20 and not ({r['eventId'] for r in morning} & {r['eventId'] for r in evening})
+    assert max(H.parse_ts(r['ko']) for r in morning) <= min(H.parse_ts(r['ko']) for r in evening)
     again = H.build_slips(pool, P)[0]['RANDOM_25']
     assert [r['eventId'] for r in again] == [r['eventId'] for r in slips['RANDOM_25']]        # seeded by the slate
     order = [r['eventId'] for r in slips['TOP39']]
@@ -96,7 +98,7 @@ def test_goals_first_and_the_ten_slips(monkeypatch):
     assert rnd == [e for e in order if e in set(rnd)]                                         # keeps Top best order
 
 
-def test_one_market_line_never_fills_more_than_40_percent_of_a_slip(monkeypatch):
+def test_one_market_line_never_fills_more_than_25_percent_of_a_slip(monkeypatch):
     monkeypatch.delenv('HFPTS_RANK', raising=False)
     monkeypatch.delenv('HFPTS_LINE_CAP', raising=False)
     P = params()
@@ -105,10 +107,11 @@ def test_one_market_line_never_fills_more_than_40_percent_of_a_slip(monkeypatch)
     other = [patrow(f'o{i:02d}', key=lines[i % 3][0], fam=lines[i % 3][1], freq=0.70, ps=0.75, pm=0.7, xg=True) for i in range(60)]
     slips = H.build_slips(same + other, P)[0]
     n_same = sum(1 for r in slips['HALVES'] if r['key'] == '59|1.5|No')
-    assert len(slips['HALVES']) == 40 and n_same == 16                  # 40% of 40; the rest are the next-best lines
-    assert sum(1 for r in slips['TOP39'] if r['key'] == '59|1.5|No') == 16
+    assert len(slips['HALVES']) == 40 and n_same == 10                  # 25% of 40; the rest are the next-best lines
+    assert sum(1 for r in slips['TOP39'] if r['key'] == '59|1.5|No') == 10
     monkeypatch.setenv('HFPTS_LINE_CAP', 'off')
-    assert sum(1 for r in H.build_slips(same + other, P)[0]['HALVES'] if r['key'] == '59|1.5|No') == 40
+    # line cap off: coverage still reserves one slot for each of the three other lines, so the dominant line fills the other 37
+    assert sum(1 for r in H.build_slips(same + other, P)[0]['HALVES'] if r['key'] == '59|1.5|No') == 37
 
 
 def test_btts_slip_is_exempt_from_the_line_cap(monkeypatch):
@@ -354,3 +357,47 @@ def test_verifier_resume_needs_a_short_previous_run_and_timeout_scales(tmp_path)
     cached[0].unlink()                                       # a cache miss after a COMPLETE run is not a resume
     _f, block2, _w, _d = H.run_verifier(legs, ctx_by, rows_by, 'on', tmp_path, call_fn=keep)
     assert block2['status'] == 'on' and not block2['resumed']
+
+
+def test_goals_volume_legs_fill_at_most_60_percent_of_top_best(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    P = params()
+    goals = [patrow(f'v{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], fam=('Goals O/U', 'Goals O/U', 'Goal Bounds', 'FH/SH Goals')[i % 4],
+                    ps=0.9, pm=0.7, xg=True) for i in range(60)]
+    other = [patrow(f'w{i:02d}', key=('166|O|8.5', '11|home', '10|12', '16|home|1')[i % 4], fam=('Corners Total', 'DNB / No Bet', 'Double Chance', 'Asian Handicap')[i % 4],
+                    ps=0.78, pm=0.7, xg=True) for i in range(60)]
+    top = H.build_slips(goals + other, P)[0]['TOP39']
+    assert len(top) == 40 and sum(1 for r in top if H.goals_volume(r)) <= 24
+
+
+def test_coverage_gives_a_rare_market_one_slot(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    monkeypatch.setenv('HFPTS_SCRIPT_CAP', 'off')
+    P = params()
+    main = [patrow(f'm{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], fam='Goals O/U', freq=0.95, ps=0.93, pm=0.7, xg=True) for i in range(80)]
+    rare = [patrow('r1', key='60200|Home', fam='1UP', freq=0.85, ps=0.80, pm=0.70, xg=True)]
+    slips = H.build_slips(main + rare, P)[0]
+    assert 'r1' in {r['eventId'] for r in slips['TOP39']}
+    monkeypatch.setenv('HFPTS_COVERAGE', 'off')
+    assert 'r1' not in {r['eventId'] for r in H.build_slips(main + rare, P)[0]['TOP39']}
+
+
+def test_core_takes_only_legs_with_non_negative_expected_value(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    P = params()
+    pool = [dict(patrow(f'c{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], ps=0.85, pm=0.7, xg=True), ev=(0.03 if i % 2 else -0.03)) for i in range(40)]
+    cores = H.build_slips(pool, P)[1]
+    assert cores['TOP39'] and all(r['ev'] >= 0 for r in cores['TOP39'])
+    monkeypatch.setenv('HFPTS_CORE', 'order')
+    assert any(r['ev'] < 0 for r in H.build_slips(pool, P)[1]['TOP39'])
+
+
+def test_women_and_thin_fixtures_are_not_eligible(monkeypatch):
+    P = params()
+    ok = patrow('f1', ps=0.85, pm=0.7)
+    assert H.slip_eligible('TOP39', ok, P)
+    assert not H.slip_eligible('TOP39', dict(ok, women=True), P) and not H.slip_eligible('TOP39', dict(ok, thin=True), P)
+    monkeypatch.setenv('HFPTS_FIXTURE_FILTER', 'off')
+    assert H.slip_eligible('TOP39', dict(ok, women=True), P)
+    assert H.thin_fixture({'s': {'standings': {'home': {'played': 9}, 'away': {'played': 20}}}}) is True
+    assert H.thin_fixture({'s': {'standings': {'home': {'played': 12}, 'away': {'played': 20}}}}) is False
