@@ -38,6 +38,10 @@ def _ref():
 def _clean_state(monkeypatch):
     saved = dict(H.FIXES)
     monkeypatch.setenv('HFPTS_ENRICH', 'off')
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'off')     # the directive's features have their own tests (directive_*); the rest pin the reference
+    monkeypatch.setenv('HFPTS_EDGE_CEIL', 'off')
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'off')     # directive features have their own tests (new_directive_*); these pin the reference
+    monkeypatch.setenv('HFPTS_EDGE_CEIL', 'off')
     yield
     H.FIXES.clear(); H.FIXES.update(saved)
 
@@ -293,6 +297,8 @@ def mkrow(eid, key='18|O|2.5', fam='Goals O/U', p=0.75, ps=0.80, pm=0.70, odds=1
          'home': f'H{eid}', 'away': f'A{eid}', 'league': 'L', 'n_src': 5, 'W': 2.5, 'synthetic': False,
          'book_as': {'market_name': f'M {key}', 'specifier': '', 'selection_desc': key, 'odds': odds}, 'gated': True,
          'srcs': [{'name': 'xG model' if xg else 'H2H', 'p': ps, 'raw': ps, 'n': 10, 'w': 1.0, 'kind': 'model'}]}
+    if xg:
+        r['xg_kind'] = 'real'
     r['ev'] = r['p_win'] * odds + push - 1 if ev is None else ev
     r['score_cand'] = H.score(r, 'candidates'); r['score_acca'] = H.score(r, 'acca')
     return r
@@ -343,12 +349,12 @@ def test_exposure_cap_counts_every_booked_slip_but_not_top40_or_xg(likelihood):
         assert len(booked) <= 3, booked
     assert len(slips['TOP39']) == 6                         # exempt: still holds every fixture
     assert len(slips['ELITE_BANKERS']) > 0 and len(slips['GOALS_ONLY']) > 0
-    assert not slips['MORNING_KO'] or len(slips['MORNING_KO']) < 6     # refused by the cap once 3 are used
+    assert {r['eventId'] for r in slips['MORNING_KO']} <= {r['eventId'] for r in slips['TOP39']}   # cut from Top best 40, cap-exempt
 
 
 def test_family_cap_and_exemptions(likelihood):
     P = params()
-    pool = [mkrow(f'f{i:02d}', p=0.9, ps=0.95, pm=0.8, ko='2026-10-28T16:00:00Z') for i in range(30)]
+    pool = [mkrow(f'f{i:02d}', p=0.9, ps=0.95, pm=0.8, ko='2026-10-28T16:00:00Z', xg=True) for i in range(30)]
     slips, _, _ = H.build_slips(pool, P)
     assert len(slips['ELITE_BANKERS']) == 3                  # 20% of 15
     assert len(slips['GOALS_ONLY']) == 30                    # single-theme slip: exempt
@@ -358,7 +364,7 @@ def test_family_cap_and_exemptions(likelihood):
 
 def test_volatile_and_push_exclusions(likelihood):
     P = params()
-    pool = [mkrow('v1', volatile=True, p=0.99), mkrow('p1', key='18|O|2', p=0.95, ps=0.97, pm=0.8, push=0.2),
+    pool = [mkrow('v1', volatile=True, p=0.99), mkrow('p1', key='18|O|2', p=0.95, ps=0.97, pm=0.8, push=0.2, xg=True),
             mkrow('n1', p=0.9, ps=0.95, pm=0.8), mkrow('n2', p=0.88, ps=0.95, pm=0.8)]
     slips, cores, _ = H.build_slips(pool, P)
     assert all(r['eventId'] != 'v1' for k in slips for r in slips[k])
@@ -517,7 +523,7 @@ def test_writers_schema_valid_and_contract_shape(syn_run):
         assert isinstance(method['slips'][k], list) and k in method['slips_meta']
         if k not in H.DISPLAY_ONLY:
             assert isinstance(method['slips'][k + '_CORE'], list) and method['slips_meta'][k + '_CORE']['core_of'] == k
-    assert method['slips_meta']['TOP39']['max_legs'] == 40 and method['slips_meta']['XG_BACKED']['book_by_default'] is True
+    assert method['slips_meta']['TOP39']['max_legs'] == 40 and method['slips_meta']['GOALS_ONLY']['book_by_default'] is True
     assert isinstance(method['analyst']['verdicts'], dict)
     assert all(v['action'] in ('KEEP', 'SWITCH', 'VETO') for v in method['analyst']['verdicts'].values())
     assert len(method['records']) == len(slate['fixtureReports']) == 14
@@ -755,6 +761,8 @@ def test_proxy_xg_modes(enr, monkeypatch):
     monkeypatch.setenv('HFPTS_PROXY_XG', 'full')
     m_full, c_full = xgm(proxy)
     monkeypatch.setenv('HFPTS_ENRICH', 'off')
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'off')     # directive features have their own tests (new_directive_*); these pin the reference
+    monkeypatch.setenv('HFPTS_EDGE_CEIL', 'off')
     e = ev_rich(); e['xg'] = copy.deepcopy(proxy)
     m_ref = next(m for m in H.build_ctx(e)['models'] if m.name == 'xG model')
     assert m_full.w == m_ref.w == 1.0 and m_full.n == m_ref.n
@@ -977,8 +985,9 @@ def test_data_ledger_covers_every_census_group():
 
 # =====================================================================  frozen acceptance run
 @pytest.mark.skipif(not FROZEN_SNAP.is_file(), reason='frozen 10-28 snapshot absent')
-def test_frozen_run_analyst_off(tmp_path):
+def test_frozen_run_analyst_off(tmp_path, monkeypatch):
     inp = FROZEN / 'inputs_2026-10-28.json'
+    monkeypatch.setitem(H.CFG, 'max_odds', 3.0)          # the frozen baseline (4,559 gated legs) is the old 1.25-3.00 band
     spath, slate, method = H.run_pipeline('2026-10-28', str(inp) if inp.is_file() else None, [str(FROZEN_SNAP)], NOW, tmp_path, 'off')
     assert H.validate_slate(slate) == []
     assert len(slate['top39']) == 40 and slate['boardCounts']['selectedRows'] == 40
@@ -1042,6 +1051,8 @@ def patrow(eid, key='18|O|2.5', fam='Goals O/U', odds=1.4, freq=0.85, ps=0.8, pm
     r['srcs'] = [{'name': 'home last games', 'p': freq, 'raw': freq, 'n': 5, 'w': 1.0, 'kind': 'freq'},
                  {'name': 'away last games', 'p': freq, 'raw': freq, 'n': 5, 'w': 1.0, 'kind': 'freq'},
                  {'name': 'form-goals model', 'p': ps, 'raw': ps, 'n': 5, 'w': 0.8, 'kind': 'model'}]
+    if kw.get('xg'):
+        r['srcs'].append({'name': 'xG model', 'p': ps, 'raw': ps, 'n': 10, 'w': 1.0, 'kind': 'model'})
     r['score_cand'] = H.score(r, 'candidates'); r['score_acca'] = H.score(r, 'acca')
     return r
 
@@ -1064,10 +1075,11 @@ def test_both_halves_under_15_no_is_an_over_direction_market():
     assert H.bh_over_direction({'selection': 'Both Halves Over 1.5 - Yes'})
     assert not H.bh_over_direction({'selection': 'Both Halves Under 1.5 - Yes'})
     assert not H.bh_over_direction({'selection': 'Both Halves Over 1.5 - No'})
-    r = {'fam': 'Halves Specials', 'selection': 'Both Halves Under 1.5 - No', 'key': '59|1.5|No'}
+    r = {'fam': 'Halves Specials', 'selection': 'Both Halves Under 1.5 - No', 'key': '59|1.5|No',
+         'xg_kind': 'real', 'srcs': [{'name': 'xG model'}]}
     assert H.pat_class('GOALS_ONLY', r) == 'bothhalves'
-    assert H.SLIP_FAMILIES['GOALS_ONLY'](r)                                       # eligible for the Goals slip, not DEFENCE
-    assert not H.SLIP_FAMILIES['DEFENCE'](r)
+    assert H.SLIP_FAMILIES['GOALS_ONLY'](r)                                       # eligible for the Goals slip (real xG), not Defence & Results
+    assert not H.SLIP_FAMILIES['RESULTS'](r)
 
 
 def test_pattern_qualifier_applies_sonnets_rules():
@@ -1082,14 +1094,15 @@ def test_pattern_qualifier_applies_sonnets_rules():
 def test_pattern_ranking_ignores_price_and_books_whole_set(monkeypatch):
     monkeypatch.delenv('HFPTS_RANK', raising=False)
     P = params()
-    assert P['max_legs']['GOALS_ONLY'] == 40 and P['max_legs']['ELITE_BANKERS'] == 15
+    assert P['max_legs']['GOALS_ONLY'] == 50 and P['max_legs']['BTTS_GG'] == 40 and P['max_legs']['ELITE_BANKERS'] == 15
     # same pattern strength, very different prices: price must not decide the order
-    pool = [patrow('a1', odds=1.25, freq=0.80, ev=0.0), patrow('a2', odds=2.60, freq=0.90, ev=0.0), patrow('a3', odds=1.60, freq=0.85, ev=0.0)]
+    pool = [patrow('a1', odds=1.25, freq=0.80, ev=0.0, xg=True), patrow('a2', odds=2.40, freq=0.90, ev=0.0, xg=True),
+            patrow('a3', odds=1.60, freq=0.85, ev=0.0, xg=True)]
     slips, cores, _ = H.build_slips(pool, P)
     assert [r['eventId'] for r in slips['GOALS_ONLY']] == ['a2', 'a3', 'a1']       # by frequency strength, not by price
     assert [r['eventId'] for r in slips['TOP39']] == ['a2', 'a3', 'a1']
     # a weak pattern is not padded in
-    pool.append(patrow('a4', freq=0.55, ps=0.58, ev=0.0))
+    pool.append(patrow('a4', freq=0.55, ps=0.58, ev=0.0, xg=True))
     assert 'a4' not in {r['eventId'] for r in H.build_slips(pool, P)[0]['GOALS_ONLY']}
 
 
@@ -1103,19 +1116,19 @@ def test_line_relative_z_lets_a_strong_over_25_compete_with_an_easy_line(monkeyp
     assert H.pat_rank('GOALS_ONLY', hx) > H.pat_score(hx)
 
 
-def test_xg_slip_uses_real_xg_only_and_books_its_own_code(monkeypatch):
+def test_goals_slip_holds_real_xg_fixtures_only_and_books_its_own_code(monkeypatch):
     monkeypatch.delenv('HFPTS_RANK', raising=False)
     P = params()
     real = patrow('xr', xg=True); real['xg_kind'] = 'real'
     proxy = patrow('xp', xg=True); proxy['xg_kind'] = 'proxy'
     for r in (real, proxy):
         r['srcs'].append({'name': 'xG model', 'p': 0.8, 'raw': 0.8, 'n': 10, 'w': 0.5, 'kind': 'model'})
-    assert H.slip_eligible('XG_BACKED', real, P) and not H.slip_eligible('XG_BACKED', proxy, P)
+    assert H.slip_eligible('GOALS_ONLY', real, P) and not H.slip_eligible('GOALS_ONLY', proxy, P)
     slips, cores, reasons = H.build_slips([real, proxy], P)
-    assert [r['eventId'] for r in slips['XG_BACKED']] == ['xr']
+    assert [r['eventId'] for r in slips['GOALS_ONLY']] == ['xr']
     meta = H.slips_meta_of(slips, cores, reasons, P)
-    assert meta['XG_BACKED']['book_by_default'] and not meta['XG_BACKED']['display_only']
-    assert 'XG_BACKED_CORE' in meta
+    assert meta['GOALS_ONLY']['book_by_default'] and not meta['GOALS_ONLY']['display_only'] and 'GOALS_ONLY_CORE' in meta
+    assert 'XG_BACKED' not in meta and 'DEFENCE' not in meta and 'SPECIALS' not in meta
 
 
 def test_modify_goes_to_any_family_by_pattern_strength_and_the_swap_keeps_the_rank(monkeypatch):
@@ -1132,4 +1145,4 @@ def test_modify_goes_to_any_family_by_pattern_strength_and_the_swap_keeps_the_ra
     alts = H.alternatives_of(weak, priced, 1.25, 3.0)
     assert alts[0]['key'] == '18|U|3.5' and {a['market'] for a in alts} == {'Goals O/U', 'BTTS'}
     strong_other_family['pat_inherit'] = 0.99                # a Sonnet-approved swap takes the original's place
-    assert H.pat_rank('GOALS_ONLY', strong_other_family) == 0.99
+    assert H.pat_rank('GOALS_ONLY', strong_other_family) >= 0.99

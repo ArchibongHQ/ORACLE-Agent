@@ -30,17 +30,15 @@ Family -> slip mapping (slip builder v2; a family may feed several slips, the ex
   |---------------|-------------------------------------------------------------------------------|-----------|------------|
   | TOP39 (Top best 40) | every gated family                                                      | candidates| none (D11) |
   | ELITE_BANKERS | every gated family; tier A, hit >= 0.70, stats-odds gap >= 0.05, no push      | acca      | ~20%       |
-  | GOALS_ONLY    | Goals O/U, Team Goals, Excluded Goals                                          | candidates| exempt     |
-  | BTTS_GG       | BTTS, half BTTS (FH/SH Result & BTTS keys 75|, 95|)                            | candidates| exempt     |
-  | CORNERS_OVER  | Corners Total, Team Corners, Corner Handicap (Overs and Unders; label Corners)| candidates| exempt     |
-  | XG_BACKED     | any family with an xG-model source, EV >= 0, odds >= 1.5 (display only)        | EV        | n/a        |
-  | HALVES        | FH/SH Goals, FH/SH Team Goals, Halves Specials, Win Either Half,               | candidates| exempt     |
-  |               | FH/SH Result & BTTS (half 1X2 / half DC keys 60|, 63|, 83|, 85|)              |           |            |
-  | DEFENCE       | Clean Sheet / Win to Nil, Goals O/U Unders, Team Goals Unders                  | candidates| exempt     |
-  | RESULTS       | 1X2, Double Chance, DNB / No Bet, Asian Handicap, Result/Goals Combos          | candidates| exempt     |
-  | SPECIALS      | none: SFPT does not model cards/shots/fouls (always empty, with the reason)    | -         | -          |
-  | MORNING_KO    | every gated family, KO in slips.morning window (UTC)                           | acca      | ~20%       |
-  | EVENING_KO    | every gated family, KO from slips.evening.start_utc                            | acca      | ~20%       |
+  | GOALS_ONLY    | Goals O/U, Goal Bounds, Excluded Goals, Both Halves (real-xG fixtures only, max 50)| pattern  | exempt     |
+  | BTTS_GG       | BTTS (full time)                                                               | pattern   | exempt     |
+  | CORNERS_OVER  | Corners Total, Team Corners, Corner Handicap                                   | pattern   | exempt     |
+  | HALVES        | FH/SH Goals, FH/SH Team Goals, Halves Specials, Win Either Half                | pattern   | exempt     |
+  | RESULTS       | Defence & Results: DNB, Double Chance, AH, Result/Goals Combos, WEH, 1UP,      | pattern   | exempt     |
+  |               | First Goal, Excluded Goals                                                     |           |            |
+  | RANDOM_25     | 25 legs drawn (seeded by the slate) from the Top best 40                       | Top 40    | n/a        |
+  | MORNING_KO    | the Top best 40 legs kicking off in slips.morning window (UTC), Top 40 order   | Top 40    | n/a        |
+  | EVENING_KO    | the Top best 40 legs kicking off from slips.evening.start_utc                  | Top 40    | n/a        |
 
 Enrichment layer (docs/method/HFPTS_DATA_LEDGER.md, plan D12/D13; env HFPTS_ENRICH, default on; ``off``
 reproduces the pure skill exactly): E9 xG provenance (a real, non-mirrored understat/fotmob pair feeds the
@@ -54,7 +52,7 @@ carries the ``sfpt.uncapped`` counterfactual. E18 (outlier trim) and E20 (count 
 Data-group dispositions live in ``DATA_LEDGER``.
 Stdlib only (``jsonschema`` is used for the final slate validation when installed).
 """
-import argparse, collections, concurrent.futures as cf, copy, csv, datetime as dt, difflib, gzip, hashlib, json, math, os, re
+import argparse, collections, concurrent.futures as cf, copy, csv, datetime as dt, difflib, gzip, hashlib, json, math, os, random, re
 import shutil, subprocess, sys, tempfile, threading, time, traceback, unicodedata
 from pathlib import Path
 
@@ -97,7 +95,7 @@ CFG = {
     'pat_push_max': 0.35,   # whole-number goal lines refund ~20-30% by construction; Core codes still exclude every push leg
      'pat_short_odds': 1.30, 'pat_short_share': 0.40,
     # ---- HFPTS additions (not in the reference)
-    'min_odds': 1.25, 'max_odds': 3.0, 'buffer_min': 10.0,
+    'min_odds': 1.25, 'max_odds': 2.5, 'buffer_min': 25.0,
     'hard_remove_ev': -0.08, 'hard_remove_gap': -0.03,   # deterministic hard REMOVE (Sonnet cannot overturn)
 }
 
@@ -114,13 +112,12 @@ FIXES = {
 
 #: Defaults for contract/method_params.json -> slips.* (read, never written; the file wins).
 SLIP_DEFAULTS = {
-    'labels': {'ELITE_BANKERS': 'Elite / Bankers', 'TOP39': 'Top best 40', 'BTTS_GG': 'BTTS/GG',
-               'GOALS_ONLY': 'Goals', 'CORNERS_OVER': 'Corners', 'MORNING_KO': 'Morning kickoffs',
-               'EVENING_KO': 'Evening kickoffs', 'HALVES': 'Halves', 'DEFENCE': 'Defence',
-               'RESULTS': 'Results', 'SPECIALS': 'Specials', 'XG_BACKED': 'xG backed'},
-    'max_legs': {'ELITE_BANKERS': 15, 'TOP39': 40, 'BTTS_GG': 39, 'GOALS_ONLY': 39, 'CORNERS_OVER': 39,
-                 'MORNING_KO': 39, 'EVENING_KO': 39, 'HALVES': 15, 'DEFENCE': 15, 'RESULTS': 12,
-                 'SPECIALS': 15, 'XG_BACKED': 39},
+    'labels': {'ELITE_BANKERS': 'Bankers Core', 'TOP39': 'Top best 40', 'BTTS_GG': 'BTTS/GG',
+               'GOALS_ONLY': 'Goals', 'CORNERS_OVER': 'Corners', 'MORNING_KO': 'Morning KO',
+               'EVENING_KO': 'Evening KO', 'HALVES': 'Halves', 'RESULTS': 'Defence & Results',
+               'RANDOM_25': 'Random 25'},
+    'max_legs': {'ELITE_BANKERS': 15, 'TOP39': 40, 'BTTS_GG': 40, 'GOALS_ONLY': 50, 'CORNERS_OVER': 40,
+                 'MORNING_KO': 40, 'EVENING_KO': 40, 'HALVES': 40, 'RESULTS': 40, 'RANDOM_25': 25},
     'morning': {'start_utc': '10:00', 'end_utc': '14:00'},
     'evening': {'start_utc': '14:00'},
     'elite': {'p_vote_min': 0.70, 'g_min': 0.05},
@@ -128,26 +125,30 @@ SLIP_DEFAULTS = {
     'hfpts': {'core_p_floor': 0.05, 'core_max': 15, 'core_min': 2, 'family_cap_share': 0.20,
               'family_cap_max': 5, 'exposure_cap': 3, 'exposure_exempt': [], 'top_best': 40},
 }
-FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'XG_BACKED',
-              'HALVES', 'DEFENCE', 'RESULTS', 'SPECIALS', 'MORNING_KO', 'EVENING_KO']
-SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO',
-              'HALVES', 'DEFENCE', 'RESULTS', 'SPECIALS', 'XG_BACKED']
-DISPLAY_ONLY = () if (os.environ.get('HFPTS_RANK') or 'pattern').strip().lower() == 'pattern' else ('XG_BACKED',)   # xG backed books its own code
-CAP_EXEMPT = ('TOP39', 'XG_BACKED')                       # never counted by / refused by the exposure cap
-FAMILY_CAP_EXEMPT = ('TOP39', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'DEFENCE', 'RESULTS',
-                     'SPECIALS', 'XG_BACKED')
-ACCA_RANKED = ('ELITE_BANKERS', 'MORNING_KO', 'EVENING_KO')
+FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
+              'MORNING_KO', 'EVENING_KO', 'RANDOM_25']
+SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'HALVES', 'RESULTS',
+              'RANDOM_25', 'MORNING_KO', 'EVENING_KO']
+DERIVED_KINDS = ('MORNING_KO', 'EVENING_KO', 'RANDOM_25')   # cut from the Top best 40, in its order; never counted by the exposure cap
+DISPLAY_ONLY = ()
+CAP_EXEMPT = ('TOP39',) + DERIVED_KINDS                    # never counted by / refused by the exposure cap
+FAMILY_CAP_EXEMPT = ('TOP39', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS') + DERIVED_KINDS
+ACCA_RANKED = ('ELITE_BANKERS',)
+def real_xg(r):
+    return r.get('xg_kind') in ('real', 'other_src') and any(s['name'] == 'xG model' for s in r['srcs'])
+
+
 SLIP_FAMILIES = {
-    'GOALS_ONLY': lambda r: r['fam'] in ('Goals O/U', 'Team Goals', 'Excluded Goals')
-              or (r['fam'] == 'Halves Specials' and str(r.get('selection', '')).startswith('Both Halves')),
+    # directive 2026-11-02: goals markets only, on fixtures with a real xG feed (the proxy that mirrors goals is not xG)
+    'GOALS_ONLY': lambda r: real_xg(r) and (r['fam'] in ('Goals O/U', 'Team Goals', 'Excluded Goals', 'Goal Bounds')
+              or (r['fam'] == 'Halves Specials' and str(r.get('selection', '')).startswith('Both Halves'))),
     'BTTS_GG': lambda r: r['fam'] == 'BTTS',          # full-time BTTS only; half-time BTTS lives in HALVES
     'CORNERS_OVER': lambda r: r['fam'] in ('Corners Total', 'Team Corners', 'Corner Handicap'),
     'HALVES': lambda r: r['fam'] in ('FH/SH Goals', 'FH/SH Team Goals', 'Halves Specials', 'Win Either Half')
               or (r['fam'] == 'FH/SH Result & BTTS' and r['key'].split('|')[0] in ('60', '63', '75', '83', '85', '95')),
-    'DEFENCE': lambda r: r['fam'] == 'Clean Sheet / Win to Nil'
-               or (r['fam'] in ('Goals O/U', 'Team Goals') and '|U|' in r['key']),
-    'RESULTS': lambda r: r['fam'] in ('1X2', 'Double Chance', 'DNB / No Bet', 'Asian Handicap', 'Result/Goals Combos', 'Win Either Half'),
-    'SPECIALS': lambda r: False,
+    # Defence & Results (merged): double chance, draw no bet, handicaps, result-or-goals, win either half, 1UP, first goal, excluded goals
+    'RESULTS': lambda r: r['fam'] in ('1X2', 'Double Chance', 'DNB / No Bet', 'Asian Handicap', 'Result/Goals Combos',
+                                      'Win Either Half', '1UP', 'First Goal', 'Excluded Goals', 'Clean Sheet / Win to Nil'),
 }
 SPECIALS_REASON = ('SFPT does not model cards, shots or fouls (no per-match lists in the snapshot), '
                    'so the Specials slip stays empty')
@@ -392,8 +393,29 @@ class Model:
             self._half = [(i1 + i2, j1 + j2, i1, j1, p1 * p2) for i1, j1, p1 in first for i2, j2, p2 in second if p1 * p2 > 1e-7]
         return self._half
 
+    def seq_prob(self, kind):
+        """Goal-ORDER markets (1UP, First Goal) from the goal process: each goal is the home team's with probability
+        lh/(lh+la); the number of goals is Poisson(lh+la). 'lead_x' = team x is ever ahead; 'first_x' = x scores first."""
+        lam = self.lh + self.la
+        side = self.lh / lam if kind.endswith('home') else self.la / lam
+        if kind.startswith('first'):
+            return side * (1 - math.exp(-lam))
+        pm, ever, live = pois_pmf(lam, 14), [0.0], {0: 1.0}   # live: net lead -> prob, never yet ahead
+        got = 0.0
+        for n in range(1, 14):
+            nxt = {}
+            for pos, pr in live.items():
+                if pos + 1 >= 1: got += pr * side
+                else: nxt[pos + 1] = nxt.get(pos + 1, 0.0) + pr * side
+                nxt[pos - 1] = nxt.get(pos - 1, 0.0) + pr * (1 - side)
+            live = nxt
+            ever.append(got)
+        return sum(pm[n] * ever[n] for n in range(1, 14))
+
     def prob(self, pred, needs_half):
         """returns (P(win), P(push)) for a settle-predicate returning 'W','P','L'."""
+        if getattr(pred, 'seq', None):
+            return self.seq_prob(pred.seq), 0.0
         w = pu = 0.0
         if needs_half:
             for H, A, h1, a1, p in self.half():
@@ -716,6 +738,11 @@ def corner_hcp_sources(c, side, h):
 
 
 # =====================================================================  combination (reference verbatim)
+def edge_ceiling():
+    v = (os.environ.get('HFPTS_EDGE_CEIL') or '0.08').strip().lower()
+    return None if v in ('off', '') else float(v)
+
+
 def combine(p_mkt, sources):
     srcs = []
     for s in sources:
@@ -730,6 +757,9 @@ def combine(p_mkt, sources):
     ws = [s['w'] * rel(s['n']) for s in srcs]
     W = sum(ws)
     p_stats = sum(w * s['p'] for w, s in zip(ws, srcs)) / W
+    ceil = edge_ceiling()
+    if ceil is not None:                # owner directive 2026-11-02: a stats-over-market gap above 8 points is clipped, not trusted
+        p_stats = min(p_stats, p_mkt + ceil)
     A = CFG['A_market']
     p_comb = (A * p_mkt + W * p_stats) / (A + W)
     allp = [(A, p_mkt)] + [(w, s['p']) for w, s in zip(ws, srcs)]
@@ -810,6 +840,65 @@ def two_way(oc, first, second):
     if len(a) != 1 or len(b) != 1 or len(oc) != 2:
         return None
     return a[0], b[0]
+
+
+def seq_pred(kind):
+    """Settle-predicate for goal-ORDER markets. The Poisson models price it exactly (Model.seq_prob); recent rows only
+    know the final and half-time scores, so a row is W/L only when those scores settle it, else it is skipped ('P')."""
+    home = kind.endswith('home')
+
+    def f(H, A, h1, a1):
+        mine, theirs, m1, t1 = (H, A, h1, a1) if home else (A, H, a1, h1)
+        if kind.startswith('lead'):
+            return W_(m1 > t1 or mine > theirs)            # lower bound: a lead that was later lost is not seen
+        if H + A == 0: return 'L'
+        if h1 + a1 > 0:
+            if t1 == 0: return 'W'
+            return 'L' if m1 == 0 else 'P'
+        return 'W' if theirs == 0 else 'L' if mine == 0 else 'P'
+    f.seq = kind
+    return f
+
+
+#: The directive's market list (2026-11-02). A selection is bookable only if its key matches. Keys are
+#: ``<market id>|...`` exactly as build_selections / corner_selections write them. HFPTS_ALLOWLIST=off disables it.
+GB_TOTAL, GB_TEAM = ('3-5+', '2-5+'), ('1-3+',)
+ALLOWED_RULES = {
+    '10': lambda p: p[1] in ('12', '1X', 'X2'),                       # double chance (derived rows are never bookable)
+    '11': lambda p: True,                                             # draw no bet home / away
+    '60200': lambda p: p[1] in ('Home', 'Away'),                      # 1X2 - 1UP
+    '8': lambda p: p[1] == '1' and p[2] in ('Home', 'Away'),          # first goal
+    '854': lambda p: p[1] == '2.5' and p[2] == 'Yes',                 # home or over 2.5
+    '858': lambda p: p[1] == '2.5' and p[2] == 'Yes',                 # away or over 2.5
+    '68': lambda p: p[1] == 'O' and p[2] in ('0.5', '1.5'),           # 1H over 0.5 / 1.5
+    '90': lambda p: p[1] == 'O' and p[2] in ('0.5', '1.5'),           # 2H over 0.5 / 1.5
+    '18': lambda p: p[1] == 'O' and p[2] in ('1.5', '2', '2.5', '3'),
+    '450001': lambda p: p[1] in GB_TOTAL,
+    '450002': lambda p: p[1] in GB_TEAM,
+    '450003': lambda p: p[1] in GB_TEAM,
+    '50': lambda p: p[1] == 'Yes', '51': lambda p: p[1] == 'Yes',     # win either half
+    '29': lambda p: p[1] == 'Yes',                                    # BTTS yes
+    '166': lambda p: p[1] == 'O' and p[2] in ('6.5', '7.5', '8.5', '9.5'),
+    '900300': lambda p: p[1] == 'O' and p[2] in ('2.5', '3.5', '4.5', '5.5', '6.5', '7.5'),
+    '900301': lambda p: p[1] == 'O' and p[2] in ('2.5', '3.5', '4.5', '5.5', '6.5', '7.5'),
+    '59': lambda p: p[1] == '1.5' and p[2] == 'No',                   # both halves under 1.5 - No
+    '450004': lambda p: p[1] in ('0', '1'),                           # excluded goals 0 / 1 (full time)
+}
+
+
+def allowlist_on():
+    return (os.environ.get('HFPTS_ALLOWLIST') or 'on').strip().lower() != 'off'
+
+
+def is_allowed(key):
+    p = str(key).split('|')
+    if p[0] == '16':                                                  # AH: away +0.5, home +1.0, home -1.0
+        return (p[1], p[2]) in (('away', '0.5'), ('home', '1'), ('home', '-1'))
+    rule = ALLOWED_RULES.get(p[0])
+    try:
+        return bool(rule and rule(p))
+    except IndexError:
+        return False
 
 
 def build_selections(c):
@@ -1078,6 +1167,44 @@ def build_selections(c):
             elif '-' in d: lo, hi = map(int, d.split('-'))
             else: continue
             add('Multigoals', f'548|{desc}', f'Multigoals {desc}', o, (lambda lo, hi: lambda H_, A_, a, b: W_(lo <= H_ + A_ <= hi))(lo, hi), False, '548', src=(m, desc))
+
+    if allowlist_on():      # the directive's new markets; with the allow-list off the engine is the reference engine
+        # Goal Bounds: total (450001), home (450002), away (450003). Bands "a-b", "a-5+", "n" and "n+" of that team/total's goals.
+        for mid, who, nm in (('450001', 't', 'Total goals'), ('450002', 'h', f'{H} goals'), ('450003', 'a', f'{A} goals')):
+            for sp, m in mk.get(mid, {}).items():
+                for desc, o in outcomes(m):
+                    d = desc.strip()
+                    try:
+                        if d.endswith('+') and '-' not in d: lo, hi = int(d[:-1]), 99
+                        elif d.endswith('+'): lo, hi = int(d.split('-')[0]), 99
+                        elif '-' in d: lo, hi = (int(x) for x in d.split('-'))
+                        else: lo = hi = int(d)
+                    except ValueError:
+                        continue
+                    def f(H_, A_, a, b, who=who, lo=lo, hi=hi):
+                        t = H_ + A_ if who == 't' else H_ if who == 'h' else A_
+                        return W_(lo <= t <= hi)
+                    add('Goal Bounds', f'{mid}|{d}', f'{nm} {d}', o, f, False, mid, src=(m, desc))
+
+        # 1X2 - 1UP (60200): a team wins as soon as it is a goal ahead, whatever the final score. Draw is left out on
+        # purpose (its settlement is not certain); the two team outcomes overlap, so price_fixture's coverage path de-vigs them.
+        for sp, m in mk.get('60200', {}).items():
+            for desc, o in outcomes(m):
+                side = desc.strip().lower()
+                if side not in ('home', 'away'): continue
+                add('1UP', f'60200|{desc.strip()}', f'{H if side == "home" else A} 1UP (leads at any time)', o,
+                    seq_pred(f'lead_{side}'), True, '60200', src=(m, desc))
+        # First Goal = Next Goal with goalnr=1 (8): Home / Away / None. None is the third (non-team) outcome.
+        for sp, m in mk.get('8', {}).items():
+            if spec_val(sp, 'goalnr') != 1: continue
+            for desc, o in outcomes(m):
+                side = desc.strip().lower()
+                if side not in ('home', 'away', 'none'): continue
+                if side == 'none':
+                    add('First Goal', '8|1|None', 'No goal', o, lambda H_, A_, a, b: W_(H_ + A_ == 0), False, '8', src=(m, desc))
+                else:
+                    add('First Goal', f'8|1|{desc.strip()}', f'{H if side == "home" else A} scores first', o,
+                        seq_pred(f'first_{side}'), True, '8', src=(m, desc))
     return sels
 
 
@@ -1161,8 +1288,11 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
             tot = sum(inv)
             for s, i in zip(ss, inv):
                 s['p_mkt'] = min(0.995, i * cover / tot)
+    allow = allowlist_on()           # the directive's market list; applied after the de-vig, which needs every sibling outcome
     for s in sels:
         if s.get('p_mkt') is None or not (min_odds <= s['odds'] <= max_odds):
+            continue
+        if allow and not is_allowed(s['key']):
             continue
         rs = row_sources(c, s['pred'], s['needs_half'], '')
         base = rs + s['msrc'] + s['extra']
@@ -1180,7 +1310,7 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
             _uncapped(r, s['p_mkt'], base, unc)
         res.append(r)
     for s in corner_selections(c):
-        if not (min_odds <= s['odds'] <= max_odds):
+        if not (min_odds <= s['odds'] <= max_odds) or (allow and not is_allowed(s['key'])):
             continue
         a, b = s['two']
         pm = (1 / a[1]) / (1 / a[1] + 1 / b[1])
@@ -1209,7 +1339,7 @@ TRIVIAL = [
     (lambda r: r['fam'] == 'FH/SH Goals' and '|U|' in r['key'] and float(r['key'].split('|')[2]) >= 2.5),
     (lambda r: r['fam'] == 'Asian Handicap' and abs(float(r['key'].split('|')[2])) > 1.5),
     (lambda r: r['fam'] == 'Multigoals'),                      # overlapping wide ranges - kept for adjudication only
-    (lambda r: r['fam'] == 'Excluded Goals' and r['key'].startswith('450004')),
+    (lambda r: r['fam'] == 'Excluded Goals' and r['key'].startswith('450004') and not allowlist_on()),   # the directive lists FT Excluded Goals 0 / 1
 ]
 
 
@@ -2422,9 +2552,13 @@ def load_slip_params(path=None):
     # D11: TOP39 is "Top best 40" under this engine; the old engine's slips.max_legs.TOP39 (39) is left
     # alone for the fallback engine, the new value is slips.hfpts.top_best.
     P['max_legs']['TOP39'] = int(P['hfpts'].get('top_best', 40))
-    if rank_mode() == 'pattern':          # directive: top best 40 legs for each slip category, any market, no market cap
+    if rank_mode() == 'pattern':          # directive: top best 40 legs for each slip category (Goals 50, Random 25), no market cap
         for k in CATEGORY_KINDS:
             P['max_legs'][k] = P['max_legs']['TOP39']
+        P['max_legs']['GOALS_ONLY'] = 50      # the contract's 39 belongs to the legacy engine; the directive allows 50 here
+        P['max_legs']['RANDOM_25'] = 25
+    for k in ('ELITE_BANKERS', 'RESULTS', 'RANDOM_25', 'MORNING_KO', 'EVENING_KO'):   # directive names win over the legacy contract labels
+        P['labels'][k] = SLIP_DEFAULTS['labels'][k]
     if 'labels' not in sl or str(P['labels'].get('TOP39', '')).endswith('39'):
         P['labels']['TOP39'] = f"Top best {P['max_legs']['TOP39']}"
     return P
@@ -2457,15 +2591,6 @@ def slip_eligible(kind, r, P):
         el = P['elite']
         return (r['tier'] == 'A' and not r.get('push') and r['p_comb'] >= float(el.get('p_vote_min', 0.7))
                 and (r['p_stats'] - r['p_mkt']) >= float(el.get('g_min', 0.05)))
-    if kind == 'XG_BACKED':
-        x = P['xg_backed']
-        if rank_mode() == 'pattern':
-            # a real xG feed on both sides (understat / fotmob, or another genuine source); the proxy that mirrors goals
-            # and shots is not xG. Same 1.25-3.00 eligibility band as every slip; price never ranks.
-            return (r.get('xg_kind') in ('real', 'other_src') and any(s['name'] == 'xG model' for s in r['srcs'])
-                    and r['ev'] >= -0.04)
-        return (any(s['name'] == 'xG model' for s in r['srcs']) and r['ev'] >= float(x.get('ev_min', 0.0))
-                and float(x.get('odds_min', 1.5)) <= r['odds'] <= float(x.get('odds_max', 6.0)))
     if kind in ('MORNING_KO', 'EVENING_KO'):
         t = parse_ts(r['ko']); mins = t.hour * 60 + t.minute
         if kind == 'MORNING_KO':
@@ -2478,8 +2603,6 @@ def slip_eligible(kind, r, P):
 def rank_key(kind, r):
     if kind in ACCA_RANKED:
         return (-r['score_acca'], -r['p_comb'], str(r['eventId']), r['key'])
-    if kind == 'XG_BACKED':
-        return (-r['ev'], -r['p_comb'], str(r['eventId']), r['key'])
     return (-r['score_cand'], -r['p_comb'], str(r['eventId']), r['key'])
 
 
@@ -2506,7 +2629,7 @@ def core_of(legs, P):
 # =====================================================================  pattern-first ranking (2026-11-01)
 #: HFPTS_RANK=pattern (default) ranks the themed slips by pattern strength with line quotas; =likelihood is the old
 #: rank-by-win-probability (which filled every slip with the 1.25-1.30 price band and left Over 2.5 / Win Either Half out).
-CATEGORY_KINDS = ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'DEFENCE', 'RESULTS', 'MORNING_KO', 'EVENING_KO', 'XG_BACKED')
+CATEGORY_KINDS = ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS', 'MORNING_KO', 'EVENING_KO', 'RANDOM_25')
 PATTERN_KINDS = CATEGORY_KINDS + ('TOP39', 'ELITE_BANKERS')      # every booked slip: ranked by pattern strength, never by price
 
 
@@ -2565,12 +2688,21 @@ def annotate_pattern_z(pool):
         r['pat_z'] = (pat_score(r) - st[0]) / st[1] if st else 0.0
 
 
+GOALS_FIRST_BONUS = 1.0      # lifts a strong goals leg above every non-goals leg (pattern scores sit well under 1)
+
+
+def goals_first(r):
+    """Directive 2026-11-02: goals markets come first when the probability, or the mispricing (stats above the market),
+    is over 65%."""
+    if not (r['fam'] in ('Goals O/U', 'Team Goals', 'Goal Bounds', 'Excluded Goals', 'BTTS')
+            or (r['fam'] == 'Halves Specials' and bh_over_direction(r))):
+        return False
+    return r['p_comb'] >= 0.65 or (r['p_stats'] >= 0.65 and r['p_stats'] > r['p_mkt'])
+
+
 def pat_rank(kind, r):
     """Slip ordering key: pattern strength (absolute + line-relative); the xG slip adds the xG model's own read."""
-    base = pat_score(r) + CFG['pat_z_w'] * r.get('pat_z', 0.0)
-    if kind == 'XG_BACKED':
-        v = [x['raw'] for x in r['srcs'] if x['name'] == 'xG model']
-        base += 0.3 * (v[0] if v else 0.0)
+    base = pat_score(r) + CFG['pat_z_w'] * r.get('pat_z', 0.0) + (GOALS_FIRST_BONUS if goals_first(r) else 0.0)
     return max(base, r.get('pat_inherit', 0.0))
 
 
@@ -2613,8 +2745,6 @@ def pat_class(kind, r):
         return 'yes' if str(r['key']).endswith('Yes') else 'no'
     if kind == 'HALVES':
         return {'FH/SH Goals': 'h_goals', 'FH/SH Team Goals': 'h_team', 'Win Either Half': 'weh', 'Halves Specials': 'spec'}.get(fam, 'h_btts')
-    if kind == 'DEFENCE':
-        return 'cs' if fam == 'Clean Sheet / Win to Nil' else 'under'
     if kind == 'CORNERS_OVER':
         return {'Corners Total': 'ctotal', 'Team Corners': 'cteam'}.get(fam, 'chcp')
     return 'any'
@@ -2628,7 +2758,6 @@ PAT_TARGETS = {
     'RESULTS': {'weh': 4, 'dc': 3, 'ah': 3, 'other': 2},
     'BTTS_GG': {'yes': 26, 'no': 13},
     'HALVES': {'h_goals': 5, 'h_team': 4, 'weh': 2, 'spec': 2, 'h_btts': 2},
-    'DEFENCE': {'cs': 9, 'under': 6},
     'CORNERS_OVER': {'ctotal': 14, 'cteam': 22, 'chcp': 3},
 }
 
@@ -2705,16 +2834,14 @@ def slip_maths(legs):
 SLIP_DESC = {
     'TOP39': 'Top best {n}: the {n} best-scoring gated legs across every priced fixture, one per fixture; no family or exposure cap; never padded',
     'ELITE_BANKERS': 'Elite / Bankers: data tier A, hit >= {pv:.0%}, stats beat the price by >= {gm:.0%}, no push lines, ranked by acca score; never padded',
-    'GOALS_ONLY': 'Goals: full-time goal lines (match and team totals), best SFPT candidates score, one per fixture',
+    'GOALS_ONLY': 'Goals: goals markets only (goal lines, goal bounds, excluded goals, both halves), on fixtures with a real xG feed, up to {n}; one per fixture',
     'BTTS_GG': 'BTTS/GG: both-teams-to-score markets (full time and halves), one per fixture',
     'CORNERS_OVER': 'Corners: corner totals, team corners and corner handicaps (Overs and Unders), one per fixture',
-    'XG_BACKED': 'xG backed: legs on fixtures with a real xG feed on both sides, ranked by pattern strength (xG model read included); books its own Core and Full code',
     'HALVES': 'Halves: half-time / second-half goal lines and half specials, one per fixture',
-    'DEFENCE': 'Defence: clean sheets, win to nil and goal Unders, one per fixture',
-    'RESULTS': 'Results: 1X2, double chance, draw no bet, Asian handicap and result-or-goals combos',
-    'SPECIALS': 'Specials: ' + SPECIALS_REASON,
-    'MORNING_KO': 'Morning kickoffs: KO {ms}-{me} UTC, ranked by acca score',
-    'EVENING_KO': 'Evening kickoffs: KO from {es} UTC, ranked by acca score',
+    'RESULTS': 'Defence & Results: draw no bet, double chance, handicaps, result-or-goals, win either half, 1UP, first goal, excluded goals; one per fixture',
+    'RANDOM_25': 'Random 25: 25 legs drawn at random (seeded by the slate) from the Top best {tb}; one per fixture',
+    'MORNING_KO': 'Morning KO: the Top best {tb} legs kicking off {ms}-{me} UTC, in Top best order',
+    'EVENING_KO': 'Evening KO: the Top best {tb} legs kicking off from {es} UTC, in Top best order',
 }
 
 
@@ -2730,8 +2857,17 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
     slips, cores, reasons = {}, {}, {}
     for kind in FILL_ORDER:
         mx = int(P['max_legs'].get(kind, 39))
-        if kind == 'SPECIALS':
-            slips[kind], cores[kind], reasons[kind] = [], [], SPECIALS_REASON
+        if kind in DERIVED_KINDS:            # cut from the Top best 40, never re-ranked
+            top = slips.get('TOP39') or []
+            if kind == 'RANDOM_25':
+                seed = hashlib.sha256('|'.join(sorted(leg_id(r) for r in top)).encode()).hexdigest()
+                pick = {id(r) for r in random.Random(seed).sample(top, min(mx, len(top)))}
+                legs = [r for r in top if id(r) in pick]
+            else:
+                legs = [r for r in top if slip_eligible(kind, dict(r, volatile=False), P)][:mx]
+            slips[kind], cores[kind] = legs, core_in_order(legs, P)
+            if len(legs) < mx:
+                reasons[kind] = f'{len(legs)} of max {mx}: cut from the Top best {len(top)}, never padded'
             continue
         cand = [r for r in pool if leg_id(r) not in excluded and slip_eligible(kind, r, P)]
         cand.sort(key=lambda r: inherit.get((kind, leg_id(r))) or rank_key(kind, r))
@@ -2787,7 +2923,7 @@ def slips_meta_of(slips, cores, reasons, P):
     for kind in SLIP_KINDS:
         legs = slips.get(kind) or []
         mx = int(P['max_legs'].get(kind, 39))
-        desc = SLIP_DESC[kind].format(n=mx, pv=float(el.get('p_vote_min', .7)), gm=float(el.get('g_min', .05)),
+        desc = SLIP_DESC[kind].format(n=mx, tb=int(P['max_legs'].get('TOP39', 40)), pv=float(el.get('p_vote_min', .7)), gm=float(el.get('g_min', .05)),
                                       ms=P['morning'].get('start_utc'), me=P['morning'].get('end_utc'), es=P['evening'].get('start_utc'))
         disp = kind in DISPLAY_ONLY
         core = cores.get(kind) or []
@@ -3162,7 +3298,7 @@ def make_batches(pids_by_event, size=MAX_LEGS_PER_CALL):
     return batches
 
 
-def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min_odds=1.25, max_odds=3.0,
+def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min_odds=1.25, max_odds=2.5,
                  snapshot_age_h=None, budget_s=TOTAL_BUDGET_S, call_timeout_s=CALL_TIMEOUT_S, clock=time.monotonic):
     """Verify every UNIQUE leg (rows). Returns (final {leg_id: verdict}, analyst block, warnings, det {leg_id: verdict}).
     Deterministic verdicts first; then Sonnet per batch (on/replay); asymmetric merge."""
@@ -3975,9 +4111,9 @@ def main(argv=None):
         ap.add_argument('--out', default='sfpt_out')
         ap.add_argument('--n', type=int, default=40)
         ap.add_argument('--now')
-        ap.add_argument('--buffer-min', type=float, default=10)
+        ap.add_argument('--buffer-min', type=float, default=25)
         ap.add_argument('--min-odds', type=float, default=1.25)
-        ap.add_argument('--max-odds', type=float, default=3.0)
+        ap.add_argument('--max-odds', type=float, default=2.5)
         ap.add_argument('--tz-offset', type=float, default=0)
         ap.add_argument('--picks')
         ap.add_argument('--fixture')
