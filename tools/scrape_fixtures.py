@@ -1270,6 +1270,41 @@ def entity_mismatch(listing: Optional[str], stats_name: Optional[str]) -> bool:
 _AVAILABILITY_TABLE_PATH = ROOT / ".tmp" / "squad-availability" / "availability_features.csv"
 
 
+#: [2026-11-01 Kaggle-mapping audit] The Kaggle/Understat club tables describe SENIOR MEN'S first teams, but the
+#: lookups matched on a normalised club name only (normalise() even strips U-age suffixes), so a U19 / Juvenil /
+#: reserve / women's fixture of the same club silently received the senior side's availability index and xG
+#: (12 of 13 Kaggle availability matches and ~21 xG sides on 2026-11-01 were such false matches).
+_NON_SENIOR_LEAGUE_RE = re.compile(
+    r"\b(u-?\d{2}|juvenil|youth|reserves?|primavera|nachwuchsliga|diski|women'?s?|ladies|f[eé]minin[ae]?|"
+    r"academy|junior(es)?|under[- ]?\d{2})\b",
+    re.IGNORECASE,
+)
+_NON_SENIOR_TEAM_RE = re.compile(
+    r"(\bu-?\d{2}|[\s-](ii|b|2|w|wfc|women|ladies|reserves?|youth|juvenil))$", re.IGNORECASE
+)
+
+
+def is_senior_men_fixture(ev: dict) -> bool:
+    """False for a youth / reserve / B-team / women's fixture (league or team-name markers)."""
+    league = " ".join(str(ev.get(k) or "") for k in ("league", "category", "tournament"))
+    if _NON_SENIOR_LEAGUE_RE.search(league):
+        return False
+    return not any(_NON_SENIOR_TEAM_RE.search(str(ev.get(k) or "").strip()) for k in ("home", "away"))
+
+
+def _fold_accents(name: str) -> str:
+    """'Borussia Mönchengladbach' -> 'Borussia Monchengladbach'. normalise() DELETES accented letters
+    ('mnchengladbach'), which can never match a table key; fold them first on the lookup path only."""
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+
+
+#: Availability rows older than this are not "current" squad state (the table kept each club's LAST row, however
+#: old: QPR 2015, Hull 2017, Norwich 2020 were served as today's availability).
+AVAILABILITY_MAX_AGE_DAYS = int(os.environ.get("ORACLE_AVAIL_MAX_AGE_DAYS", "365"))
+
+
 def _load_availability_table() -> dict[str, dict]:
     """Load the squad-availability CSV, keyed by normalise()'d club name, keeping
     only each club's most recent row (by date). Missing/corrupt file or row →
@@ -1298,7 +1333,13 @@ def _load_availability_table() -> dict[str, dict]:
                 # the WHOLE day's sidecar file, not just this one row/fixture).
                 if not math.isfinite(idx) or not (0.0 <= idx <= 1.0):
                     continue
-                key = normalise(club)
+                try:
+                    age_days = (datetime.now(timezone.utc).date() - datetime.fromisoformat(date[:10]).date()).days
+                except ValueError:
+                    continue
+                if age_days > AVAILABILITY_MAX_AGE_DAYS:
+                    continue
+                key = normalise(_fold_accents(club))
                 existing = table.get(key)
                 if existing is not None and existing["date"] >= date:
                     continue
@@ -1316,7 +1357,7 @@ def _load_availability_table() -> dict[str, dict]:
 def _availability_for(table: dict[str, dict], team: str) -> Optional[dict]:
     """Look up a team's most recent {idx, keyPlayerPresent} by normalised name.
     None when uncovered (team outside top-5 Kaggle coverage, or table absent)."""
-    rec = table.get(normalise(team))
+    rec = table.get(normalise(_fold_accents(team)))
     if not rec:
         return None
     out: dict = {"idx": rec["idx"]}
@@ -3580,6 +3621,28 @@ def _parse_recent_form_goals(
     }
 
 
+def _first_goal_flag(m: dict, queried_is_home: bool) -> Optional[str]:
+    """[2026-11-02] First-goal flag for the queried team from a lastx match dict.
+    Raw `firstgoal` is the venue string "home"/"away" (or null); `result` is
+    venue-keyed too. 'scored' = queried team scored first, 'conceded' = the
+    opponent did, 'none' = a 0-0 (result numeric and both zero). Anything else
+    (field missing/null/unknown with goals in the match, or unreadable result)
+    returns None so the caller omits the key - never guessed."""
+    fg = m.get("firstgoal")
+    if fg in ("home", "away"):
+        return "scored" if (fg == "home") == queried_is_home else "conceded"
+    res = m.get("result")
+    if isinstance(res, dict):
+        h, a = res.get("home"), res.get("away")
+        if (
+            all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (h, a))
+            and h == 0
+            and a == 0
+        ):
+            return "none"
+    return None
+
+
 def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     """[2026-08-30 W2] Per-match last-N details from stats_team_lastxextended —
     the data behind the BTB Loop's doc-exact DRI (clean-sheet rate last-5
@@ -3638,6 +3701,9 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
         tdate = ((m.get("time") or {}).get("date")) or ""
         if tdate:
             entry["date"] = tdate
+        fg_flag = _first_goal_flag(m, venue == "home")
+        if fg_flag is not None:
+            entry["fg"] = fg_flag
         out.append(entry)
         if len(out) >= n:
             break
@@ -3682,15 +3748,18 @@ def _parse_recent_match_details_long(
         teams = m.get("teams") or {}
         home, away = teams.get("home") or {}, teams.get("away") or {}
         if home.get("_id") in team_ids or home.get("uid") in team_ids:
-            cf, conceded = float(ch), float(ca_)
+            cf, conceded, is_home = float(ch), float(ca_), True
         elif away.get("_id") in team_ids or away.get("uid") in team_ids:
-            cf, conceded = float(ca_), float(ch)
+            cf, conceded, is_home = float(ca_), float(ch), False
         else:
             continue
         row: dict = {"cf": cf, "ca": conceded}
         tdate = ((m.get("time") or {}).get("date")) or ""
         if tdate:
             row["date"] = tdate
+        fg_flag = _first_goal_flag(m, is_home)
+        if fg_flag is not None:
+            row["fg"] = fg_flag
         out.append(row)
     return out or None
 
@@ -5828,12 +5897,16 @@ def enrich_sportybet_events(
     injuries_table = _load_injuries_table()
 
     def _xg_block(ev: dict) -> dict:
+        if not is_senior_men_fixture(ev):          # youth / reserve / women's: never the senior club's xG
+            return {"home": None, "away": None}
         return {
-            "home": _xg_for(xg_table, ev.get("home", ""), venue="home"),
-            "away": _xg_for(xg_table, ev.get("away", ""), venue="away"),
+            "home": _xg_for(xg_table, _fold_accents(ev.get("home", "")), venue="home"),
+            "away": _xg_for(xg_table, _fold_accents(ev.get("away", "")), venue="away"),
         }
 
     def _availability_block(ev: dict) -> dict:
+        if not is_senior_men_fixture(ev):          # youth / reserve / women's: never the senior club's squad index
+            return {"home": None, "away": None}
         return {
             "home": _availability_for(availability_table, ev.get("home", "")),
             "away": _availability_for(availability_table, ev.get("away", "")),

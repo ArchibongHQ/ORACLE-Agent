@@ -1,0 +1,118 @@
+{
+  "_doc": "Legacy 12-kind `slips` section for the DEPRECATED python engine (tools/oracle_engine) and its verifier (tools/oracle_verify). The live contract/method_params.json `slips` is the 10-slip layout for the TS delivery layer / HFPTS engine. Only the legacy loaders overlay this.",
+  "slips": {
+    "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market. §23.14 (2026-10-19.1, PR E WS10): a fixture may be booked in at most max_slips_per_fixture slips; slips fill in fill_priority order and take their next-ranked fixture when the cap is reached (never padded). §23.14 (2026-10-19.3, close-out WP-1): owner decisions D1/D2/D3 — cap_exempt slips are never counted or refused by the cap, legs rank by p_sel x r_m inside every slip, fill_priority is ELITE, TOP39, the three market slips, the four themed slips, then the two kickoff slips, and a themed slip books/delivers only while its own `booked` flag is true (promoted automatically by the nightly report).",
+    "max_slips_per_fixture": 3,
+    "cap_exempt": [
+      "GOALS_ONLY",
+      "BTTS_GG",
+      "CORNERS_OVER",
+      "XG_BACKED"
+    ],
+    "fill_priority": [
+      "ELITE_BANKERS",
+      "TOP39",
+      "GOALS_ONLY",
+      "BTTS_GG",
+      "CORNERS_OVER",
+      "XG_BACKED",
+      "HALVES",
+      "DEFENCE",
+      "RESULTS",
+      "SPECIALS",
+      "MORNING_KO",
+      "EVENING_KO"
+    ],
+    "kinds": [
+      "ELITE_BANKERS",
+      "TOP39",
+      "BTTS_GG",
+      "GOALS_ONLY",
+      "CORNERS_OVER",
+      "MORNING_KO",
+      "EVENING_KO",
+      "HALVES",
+      "DEFENCE",
+      "RESULTS",
+      "SPECIALS",
+      "XG_BACKED"
+    ],
+    "labels": {
+      "ELITE_BANKERS": "Elite / Bankers",
+      "TOP39": "Top best 39",
+      "BTTS_GG": "BTTS/GG",
+      "GOALS_ONLY": "Goals",
+      "CORNERS_OVER": "Corners",
+      "MORNING_KO": "Morning kickoffs",
+      "EVENING_KO": "Evening kickoffs",
+      "HALVES": "Halves",
+      "DEFENCE": "Defence",
+      "RESULTS": "Results",
+      "SPECIALS": "Specials",
+      "XG_BACKED": "xG backed"
+    },
+    "max_legs": {
+      "ELITE_BANKERS": 15,
+      "TOP39": 39,
+      "BTTS_GG": 39,
+      "GOALS_ONLY": 39,
+      "CORNERS_OVER": 39,
+      "MORNING_KO": 39,
+      "EVENING_KO": 39,
+      "HALVES": 15,
+      "DEFENCE": 15,
+      "RESULTS": 12,
+      "SPECIALS": 15,
+      "XG_BACKED": 39
+    },
+    "book_all_by_default": true,
+    "booked": {
+      "_doc": "2026-10-19.3 (close-out WP-3.1, owner decision D3): a themed slip is computed and shown but NOT booked and NOT delivered until its own flag is true. The flag flips automatically in promotion_report.py when every member market clears the 150-row/log-loss/ROI bar with no promotion_hold; the work check can also set it false again. The seven core slips are always booked (true). [2026-10-21 owner ruling] XG_BACKED ('xG backed', every leg from a fixture whose REAL xG pair exists) is shown on the board but NOT booked: the card carries exactly four booking codes, and a display slip must never become a fifth. [2026-10-21 owner ruling #2 — EVERY category books] HALVES, DEFENCE, RESULTS and SPECIALS stop being display-only: the owner asked for every slip category that produced legs to be bookable ('I want all slip categories that were not booked today to be booked going forward'). Promotion is now the DEFAULT for these four; the D3 flag remains as an emergency brake (set false by hand and it stops booking), never as a waiting room. XG_BACKED stays sole member of slips.display_only — the one kind that is drawn but never issued.",
+      "ELITE_BANKERS": true,
+      "TOP39": true,
+      "GOALS_ONLY": true,
+      "BTTS_GG": true,
+      "CORNERS_OVER": true,
+      "MORNING_KO": true,
+      "EVENING_KO": true,
+      "HALVES": true,
+      "DEFENCE": true,
+      "RESULTS": true,
+      "SPECIALS": true,
+      "XG_BACKED": false
+    },
+    "display_only": {
+      "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",
+      "kinds": [
+        "XG_BACKED"
+      ]
+    },
+    "elite": {
+      "p_vote_min": 0.7,
+      "g_min": 0.05,
+      "min_applicable": 2,
+      "exclude_thin": true,
+      "exclude_cup": true,
+      "exclude_downgraded": true
+    },
+    "goals": {
+      "exclude_cup": true
+    },
+    "btts_gg": {
+      "exclude_cup": false
+    },
+    "xg_backed": {
+      "_doc": "[2026-10-22 owner audit] The xG slip is a bet list, not an accumulator: its legs are the engine's best bets from fixtures that carry an xG pair. `odds_min` keeps a 1.07 shot off the list (a price that short is a bank deposit, not a selection); `odds_max` keeps a lottery ticket off it; `ev_min` is the value floor at the slip's own probability. Ranked by EV (`directive_slips.xg_key`), one leg per fixture, maximum `max_legs.XG_BACKED`.",
+      "odds_min": 1.5,
+      "odds_max": 6.0,
+      "ev_min": 0.0
+    },
+    "morning": {
+      "start_utc": "10:00",
+      "end_utc": "14:00"
+    },
+    "evening": {
+      "start_utc": "14:00"
+    }
+  }
+}

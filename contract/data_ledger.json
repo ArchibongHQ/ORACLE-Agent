@@ -888,6 +888,18 @@
     "where": "tools/oracle_engine/source_families.py::row_date"
   },
   {
+    "key": "stats.recentMatchDetails.fg",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/hfpts_selection_engine.py::fg_sources"
+  },
+  {
+    "key": "stats.recentMatchDetails_long.fg",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/hfpts_selection_engine.py::fg_sources"
+  },
+  {
     "key": "stats.recentMatchDetails.ga",
     "source_query": "stats_team_lastxextended/{uid}",
     "consumer": "family:Recent5",

@@ -395,18 +395,16 @@
   "slips": {
     "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market. §23.14 (2026-10-19.1, PR E WS10): a fixture may be booked in at most max_slips_per_fixture slips; slips fill in fill_priority order and take their next-ranked fixture when the cap is reached (never padded). §23.14 (2026-10-19.3, close-out WP-1): owner decisions D1/D2/D3 — cap_exempt slips are never counted or refused by the cap, legs rank by p_sel x r_m inside every slip, fill_priority is ELITE, TOP39, the three market slips, the four themed slips, then the two kickoff slips, and a themed slip books/delivers only while its own `booked` flag is true (promoted automatically by the nightly report).",
     "max_slips_per_fixture": 3,
-    "cap_exempt": ["GOALS_ONLY", "BTTS_GG", "CORNERS_OVER", "XG_BACKED"],
+    "cap_exempt": ["GOALS_ONLY", "BTTS_GG", "CORNERS_OVER"],
     "fill_priority": [
       "ELITE_BANKERS",
       "TOP39",
       "GOALS_ONLY",
       "BTTS_GG",
       "CORNERS_OVER",
-      "XG_BACKED",
       "HALVES",
-      "DEFENCE",
       "RESULTS",
-      "SPECIALS",
+      "RANDOM_25",
       "MORNING_KO",
       "EVENING_KO"
     ],
@@ -419,10 +417,8 @@
       "MORNING_KO",
       "EVENING_KO",
       "HALVES",
-      "DEFENCE",
       "RESULTS",
-      "SPECIALS",
-      "XG_BACKED"
+      "RANDOM_25"
     ],
     "labels": {
       "ELITE_BANKERS": "Elite / Bankers",
@@ -433,10 +429,8 @@
       "MORNING_KO": "Morning kickoffs",
       "EVENING_KO": "Evening kickoffs",
       "HALVES": "Halves",
-      "DEFENCE": "Defence",
-      "RESULTS": "Results",
-      "SPECIALS": "Specials",
-      "XG_BACKED": "xG backed"
+      "RESULTS": "Defence & Results",
+      "RANDOM_25": "Random 25"
     },
     "max_legs": {
       "ELITE_BANKERS": 15,
@@ -446,11 +440,9 @@
       "CORNERS_OVER": 39,
       "MORNING_KO": 39,
       "EVENING_KO": 39,
-      "HALVES": 15,
-      "DEFENCE": 15,
-      "RESULTS": 12,
-      "SPECIALS": 15,
-      "XG_BACKED": 39
+      "HALVES": 40,
+      "RESULTS": 40,
+      "RANDOM_25": 25
     },
     "book_all_by_default": true,
     "booked": {
@@ -463,16 +455,12 @@
       "MORNING_KO": true,
       "EVENING_KO": true,
       "HALVES": true,
-      "DEFENCE": true,
       "RESULTS": true,
-      "SPECIALS": true,
-      "XG_BACKED": false
+      "RANDOM_25": true
     },
     "display_only": {
       "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",
-      "kinds": [
-        "XG_BACKED"
-      ]
+      "kinds": []
     },
     "elite": {
       "p_vote_min": 0.7,

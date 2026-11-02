@@ -23,7 +23,7 @@ from tools.settlement import directive, fit_method_state as fms, grading, panel 
 from tools.settlement.test_directive_settlement import cand, method, rec  # noqa: E402
 
 SEVEN = directive.SEVEN_SLIP_KINDS
-LABELS = ["Elite / Bankers", "Top best 39", "BTTS/GG", "Goals", "Corners", "Morning kickoffs", "Evening kickoffs"]
+LABELS = ["Elite / Bankers", "Top best 40", "BTTS/GG", "Goals", "Corners", "Morning kickoffs", "Evening kickoffs"]
 
 
 def ent(n, c):
@@ -165,7 +165,7 @@ def test_the_panel_slip_table_lists_the_seven_with_their_names():
         rows.append({"date": "2026-10-15", "result": "W", "fair": 0.7, "q": 0.7, "pnl": 0.5, "slipKinds": [k]})
     out = panel.slip_table(rows)
     assert [t["kind"] for t in out] == ["ELITE_BANKERS", "TOP39", "CORNERS_OVER", "EVENING_KO"]   # owner order
-    assert [t["label"] for t in out] == ["Elite / Bankers", "Top best 39", "Corners", "Evening kickoffs"]
+    assert [t["label"] for t in out] == ["Elite / Bankers", "Top best 40", "Corners", "Evening kickoffs"]
     # an old kind keeps its own order and name
     old = panel.slip_table([{"date": "d", "result": "W", "fair": 0.5, "slipKinds": ["ELITE"]}])
     assert old[0]["kind"] == "ELITE" and old[0]["label"] == "Elite Gate"
@@ -341,3 +341,14 @@ def test_the_written_state_is_what_the_corner_consumer_reads(tmp_path):
     assert set(cv) == {"phi", "n"} and cv["n"] >= 4 and 1.0 <= cv["phi"] <= 2.0
     # an unchanged refit is not rewritten (the file's sha does not drift)
     assert fms.write_state(fms.fit_state(obs([(14, 10), (6, 10), (13, 9), (5, 9)]), PARAMS, fitted_at="later"), path) is False
+
+
+def test_core_slips_are_known_kinds_with_a_core_label():
+    """[2026-10-29 HFPTS] `<KIND>_CORE` is the Core code of `<KIND>`: a real booked slip, not an unknown extra."""
+    from tools.settlement import directive as D
+    assert D._base_kind("TOP39_CORE") == "TOP39"
+    assert D._base_kind("TOP39") == "TOP39"
+    assert D._slip_label("TOP39_CORE") == "Top best 40 (Core)"
+    assert D._slip_label("ELITE_BANKERS_CORE") == "Elite / Bankers (Core)"
+    assert D._slip_label("TOP39") == "Top best 40"
+    assert D._slip_label("MYSTERY") == "MYSTERY"

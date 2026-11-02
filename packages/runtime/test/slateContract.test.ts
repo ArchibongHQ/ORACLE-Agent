@@ -125,18 +125,19 @@ describe("contract/slate.schema.json", () => {
     }
   });
 
-  it("enforces the 39 CEILING but never a quota (0 is a legal board)", () => {
+  it("enforces the 40 CEILING (Top best 40) but never a quota (0 is a legal board; an old 39-row board still validates)", () => {
     const mk = (n: number): Record<string, unknown> => {
       const s = validSlate();
       const row = (s.top39 as Record<string, unknown>[])[0];
       s.top39 = Array.from({ length: n }, (_, i) => ({ ...row, home: `H${i}`, away: `A${i}` }));
       s.selectedTop39 = s.top39;
-      s.boardCounts = { ceiling: 39, selectedRows: n };
+      s.boardCounts = { ceiling: 40, selectedRows: n };
       return s;
     };
     expect(validate(mk(0), "0 rows is a NO-BET day, not a violation")).toBe(true);
-    expect(validate(mk(39), "39 rows is the ceiling itself")).toBe(true);
-    expect(validate(mk(40)), "40 rows must never validate").toBe(false);
+    expect(validate(mk(39), "an older engine's 39-row board")).toBe(true);
+    expect(validate(mk(40), "40 rows is the ceiling itself")).toBe(true);
+    expect(validate(mk(41)), "41 rows must never validate").toBe(false);
   });
 
   it("requires a NO-BET board to state its cause", () => {
@@ -286,16 +287,18 @@ describe("golden TS slate snapshot ↔ schema", () => {
 });
 
 describe("ORACLE_ENGINE flag", () => {
-  it("defaults to python (P9 cutover) when unset, and a typo falls back to ts, never to python", () => {
+  it("defaults to hfpts (2026-10-28) when unset, python is the deprecated old engine, and a typo falls back to ts, never to hfpts", () => {
     // parseEngineMode is the RAW-string parser: an absent/garbage string is ts.
     // resolveEngineMode owns the unset-flag default, which P8 moved to shadow.
     expect(parseEngineMode(undefined)).toBe("ts");
     expect(parseEngineMode("")).toBe("ts");
     expect(parseEngineMode("on")).toBe("ts");
     expect(parseEngineMode("PYTHON ")).toBe("python");
-    expect(resolveEngineMode({}).mode).toBe("python");
-    expect(resolveEngineMode({}).source).toContain("default python");
-    expect(resolveEngineMode({ ORACLE_ENGINE: "  " }).mode).toBe("python");
+    expect(parseEngineMode("hfpts")).toBe("hfpts");
+    expect(resolveEngineMode({}).mode).toBe("hfpts");
+    expect(resolveEngineMode({}).source).toContain("default hfpts");
+    expect(resolveEngineMode({ ORACLE_ENGINE: "  " }).mode).toBe("hfpts");
+    expect(resolveEngineMode({ ORACLE_ENGINE: "python" }).mode).toBe("python");
     expect(resolveEngineMode({ ORACLE_ENGINE: "pythno" }).mode).toBe("ts");
     expect(resolveEngineMode({ ORACLE_ENGINE: "pythno" }).source).toContain("unrecognised");
   });
@@ -311,6 +314,8 @@ describe("ORACLE_ENGINE flag", () => {
   it("resolveEngineTimeoutMs: env wins; shadow 5 min, python 15 min; junk ignored", () => {
     expect(resolveEngineTimeoutMs({}, "shadow")).toBe(5 * 60_000);
     expect(resolveEngineTimeoutMs({}, "python")).toBe(15 * 60_000);
+    expect(resolveEngineTimeoutMs({}, "hfpts")).toBe(15 * 60_000);
+    expect(resolveEngineTimeoutMs({}, "hfpts", 100_000)).toBe(45 * 60_000);
     expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "90000" }, "python")).toBe(90_000);
     expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "abc" }, "shadow")).toBe(5 * 60_000);
     expect(resolveEngineTimeoutMs({ ORACLE_ENGINE_TIMEOUT_MS: "-5" }, "shadow")).toBe(5 * 60_000);

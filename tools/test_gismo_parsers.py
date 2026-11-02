@@ -1530,7 +1530,7 @@ class TestRecentMatchDetailsLong:
         assert _parse_recent_match_details_long(d, n=5) is None            # nothing after the newest 5
         short = _parse_recent_match_details(d)
         assert len(short) == 5 and short[0] == {
-            "venue": "home", "gf": 2.0, "ga": 1.0, "htGf": 0, "htGa": 0, "date": "15/10/26"}
+            "venue": "home", "gf": 2.0, "ga": 1.0, "htGf": 0, "htGa": 0, "date": "15/10/26", "fg": "scored"}
 
     def test_rows_without_corners_postponed_or_foreign_are_skipped(self):
         from scrape_fixtures import _parse_recent_match_details_long
@@ -1543,7 +1543,7 @@ class TestRecentMatchDetailsLong:
         m[7]["teams"]["home"]["_id"] = m[7]["teams"]["away"]["_id"] = 998
         rows = _parse_recent_match_details_long(d)
         assert len(rows) == 9        # 12 - no corners - postponed - foreign teams
-        assert rows[0] == {"cf": 9.0, "ca": 4.0, "date": "27/08/26"}
+        assert rows[0] == {"cf": 9.0, "ca": 4.0, "date": "27/08/26", "fg": "scored"}
         assert _parse_recent_match_details_long({}) is None
         assert _parse_recent_match_details_long({"team": {"_id": 1}, "matches": []}) is None
 

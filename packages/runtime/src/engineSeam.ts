@@ -12,16 +12,21 @@ import { gzipSync } from "node:zlib";
 
 /** [2026-10-03 P0 — engine-merge seam] Which engine decides the board.
  *
- *  THE THREE MODES (plan §4.2):
+ *  [2026-10-28 HFPTS] A FOURTH mode, `hfpts`, is now the DEFAULT: the single-file
+ *  HFPTS selection engine (`tools.hfpts_selection_engine`). `python` now names the
+ *  OLD engine (`tools.oracle_engine`), kept only as the one-shot D7 fallback when
+ *  hfpts fails and as an explicit, DEPRECATED rollback (`ORACLE_ENGINE=python`).
+ *
+ *  THE MODES (plan §4.2):
  *   - `ts`      — the legacy TS engine decides; Python is not spawned. The
  *                 hermetic mode (the golden replay pins it explicitly).
  *   - `shadow`  — TS decides (the default P8 → P9; 2026-10-04 until the cutover); the Python engine
  *                 runs and writes `shadow_diff_{date}.json`. Informational
  *                 only, never a veto, so a full day of divergence is visible
  *                 BEFORE anyone flips to `python`.
- *   - `python`  — DEFAULT since the P9 cutover (2026-10-04, owner rule: golden
+ *   - `python`  — the default from the P9 cutover (2026-10-04, owner rule: golden
  *                 acceptance green on 10-02 AND 10-03 and the validation harness
- *                 accepts Python boards). Python decides and writes the slate;
+ *                 accepts Python boards) until hfpts (2026-10-28). Python decides and writes the slate;
  *                 TS validates it against `contract/slate.schema.json` and falls
  *                 back to its own board on any violation (a stamped fallback).
  *                 Set ORACLE_ENGINE=shadow|ts to roll back without a rebuild.
@@ -39,7 +44,20 @@ import { gzipSync } from "node:zlib";
  *
  *  UNKNOWN VALUES FALL BACK TO `ts`. A typo in a service's environment must not
  *  silently promote an unreleased engine to decider on a live morning. */
-export type EngineMode = "ts" | "shadow" | "python";
+export type EngineMode = "ts" | "shadow" | "python" | "hfpts";
+
+/** The module `python -m <module> run ...` spawns for each engine. Both accept the
+ *  same CLI and write the same `slate_<date>.json` / `method_<date>.json`. */
+export const HFPTS_ENGINE_MODULE = "tools.hfpts_selection_engine";
+export const LEGACY_ENGINE_MODULE = "tools.oracle_engine";
+
+/** The Sonnet verifier (`tools.oracle_verify`) is OFF by default (D4): it runs only
+ *  when `ORACLE_VERIFIER` is on|true|1|yes. Plain English: the second, independent
+ *  re-check is opt-in; without it the board ships as the engine decided it. */
+export const VERIFIER_ENV = "ORACLE_VERIFIER";
+export function verifierEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return ["on", "true", "1", "yes"].includes((env[VERIFIER_ENV] ?? "").trim().toLowerCase());
+}
 
 export const ENGINE_MODE_ENV = "ORACLE_ENGINE";
 /** The 2026-10-01 flag. Retired in P8 (`applyPythonBoardAgreement` deleted);
@@ -49,7 +67,7 @@ export const LEGACY_ENGINE_MODE_ENV = "ORACLE_PYTHON_ENGINE";
 
 export function parseEngineMode(raw: string | undefined): EngineMode {
   const v = (raw ?? "").trim().toLowerCase();
-  if (v === "ts" || v === "shadow" || v === "python") return v;
+  if (v === "ts" || v === "shadow" || v === "python" || v === "hfpts") return v;
   return "ts";
 }
 
@@ -86,7 +104,7 @@ export function resolveEngineMode(env: NodeJS.ProcessEnv = process.env): {
     if (v === "shadow") return { mode: "shadow", source: `${LEGACY_ENGINE_MODE_ENV}=shadow` };
     return { mode: "ts", source: `${LEGACY_ENGINE_MODE_ENV}=off` };
   }
-  return { mode: "python", source: `${ENGINE_MODE_ENV} unset — default python (P9 cutover)` };
+  return { mode: "hfpts", source: `${ENGINE_MODE_ENV} unset — default hfpts (2026-10-28 cutover)` };
 }
 
 /** [2026-10-03 P0] The inputs file the Python engine is SPAWNED with:
@@ -385,7 +403,7 @@ export function resolveEngineTimeoutMs(
     const n = Number(raw);
     if (Number.isFinite(n) && n > 0) return Math.floor(n);
   }
-  if (mode !== "python") return ENGINE_SHADOW_TIMEOUT_MS;
+  if (mode !== "python" && mode !== "hfpts") return ENGINE_SHADOW_TIMEOUT_MS;
   const fixtures =
     typeof fixtureCount === "number" && Number.isFinite(fixtureCount)
       ? Math.floor(fixtureCount)

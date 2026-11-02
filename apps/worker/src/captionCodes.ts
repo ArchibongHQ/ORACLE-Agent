@@ -12,7 +12,7 @@
  *  be silently dropped on the way to Telegram.
  *
  *  [2026-10-21 owner ruling, Q1 stage 4] Two things were still silent: a kind the
- *  pipeline had no line for at all (MORNING_KO/DEFENCE/SPECIALS, "no qualifying
+ *  pipeline had no line for at all (MORNING_KO/RESULTS/RANDOM_25, "no qualifying
  *  legs") and a kind the method held back on purpose (HALVES/RESULTS,
  *  "book_by_default to false"). Neither appeared anywhere on the card. So the
  *  merge now also emits ONE plain-English line per slip kind from the artifact's
@@ -49,23 +49,22 @@ export interface BookedTicket {
  *  CAPTION_SLIP_NAMES), keyed by the ticket `kind`. A caption line is a slip line
  *  when its text before the " — " is one of these names plus its leg count, e.g.
  *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
-const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+const BASE_NAME_BY_KIND: Readonly<Record<string, string>> = {
   // [§23] the seven slips of METHOD_VERSION 2026-10-15.1 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE_BANKERS: "Elite / Bankers",
-  TOP39: "Top best 39",
+  TOP39: "Top best 40", // [2026-10-28 D11] the key stays TOP39
   BTTS_GG: "BTTS/GG",
   GOALS_ONLY: "Goals",
   CORNERS_OVER: "Corners",
   MORNING_KO: "Morning kickoffs",
   EVENING_KO: "Evening kickoffs",
-  // [§23.13, added 2026-10-21] the four themed slips. They print their own
+  // [§23.13, 2026-11-01] the themed slips. They print their own
   // "not booked" lines on the card, so the merge must recognise them too —
   // a category the caption cannot name is a category that can vanish.
   HALVES: "Halves",
-  DEFENCE: "Defence",
-  RESULTS: "Results",
-  SPECIALS: "Specials",
+  RESULTS: "Defence & Results",
+  RANDOM_25: "Random 25",
   // [§18] the twelve slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE: "Elite Gate",
@@ -88,11 +87,32 @@ const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   ACCA39: "ACCA 39",
   FULL: "Full board",
 };
+/** [2026-10-28 D6] The kinds that can also carry a `<KIND>_CORE` ticket: the seven + the
+ *  themed slips (mirrors slipPolicy.CORE_ELIGIBLE). A Core prints as "<name> (Core)"; the Full beside it may print
+ *  "<name> (Full)" (aliased below). */
+const CORE_BASES = [
+  "ELITE_BANKERS",
+  "TOP39",
+  "BTTS_GG",
+  "GOALS_ONLY",
+  "CORNERS_OVER",
+  "MORNING_KO",
+  "EVENING_KO",
+  "HALVES",
+  "RESULTS",
+  "RANDOM_25",
+] as const;
+const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+  ...BASE_NAME_BY_KIND,
+  ...Object.fromEntries(CORE_BASES.map((k) => [`${k}_CORE`, `${BASE_NAME_BY_KIND[k]} (Core)`])),
+};
 /** [§23] The caption-only short names of deliveryCaption.ts CAPTION_SHORT_NAMES that differ
  *  from the full slip names; a caption that overflowed prints these, and the line
  *  must still take its booked code. */
 const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
-  "Top 39": "Top best 39",
+  "Top 40": "Top best 40", // deliveryCaption.CAPTION_SHORT_NAMES.TOP39 (2026-10-29)
+  "Top 39": "Top best 40",
+  "Top best 39": "Top best 40", // the pre-2026-10-28 name still resolves
   Morning: "Morning kickoffs",
   Evening: "Evening kickoffs",
   // the remaining caption-only short names that differ from the full slip name
@@ -105,6 +125,9 @@ const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
   "DC Home or Away": "Double Chance Home or Away",
   "Shortest-priced, all agree": "Shortest-priced, all sources agree",
   "BHU 1.5 No": "Both Halves Under 1.5 No",
+  ...Object.fromEntries(
+    CORE_BASES.map((k) => [`${BASE_NAME_BY_KIND[k]} (Full)`, BASE_NAME_BY_KIND[k]])
+  ),
 };
 const SLIP_NAMES = new Set([...Object.values(SLIP_NAME_BY_KIND), ...Object.keys(SHORT_NAME_ALIAS)]);
 const _LINE_RE = /^(\S+)\s+([^—\n]+?)\s+—\s+(.*)$/;
@@ -126,7 +149,7 @@ const KINDS_SEVEN = [
   "MORNING_KO",
   "EVENING_KO",
 ] as const;
-const KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const;
+const KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25"] as const;
 const KINDS_ELEVEN = [
   "ELITE",
   "GOALS_RICH",
@@ -146,8 +169,7 @@ const KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const
 /** Every kind in delivery order: notes sort by this, so the same artifact always
  *  produces the same lines in the same order. */
 const KIND_ORDER: readonly string[] = [
-  ...KINDS_SEVEN,
-  ...KINDS_THEMED,
+  ...[...KINDS_SEVEN, ...KINDS_THEMED].flatMap((k) => [k, `${k}_CORE`]),
   ...KINDS_ELEVEN,
   ...KINDS_LEGACY,
 ];

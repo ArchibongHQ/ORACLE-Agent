@@ -59,6 +59,7 @@ import {
   SLIP_MAX_LEGS,
   SLIP_NAMES,
   slipCeiling,
+  slipKeysOf,
   slipKindsOf,
 } from "../src/slipPolicy.js";
 import {
@@ -78,7 +79,7 @@ const KO = "2026-10-15T18:00:00Z";
 
 /* ── fixture: a seven-slip method file ───────────────────────────────────────── */
 
-type Kind = "over25" | "under35" | "under25" | "btts" | "over15";
+type Kind = "over25" | "under35" | "under25" | "btts" | "over15" | "dnb";
 interface Spec {
   n: number;
   kind: Kind;
@@ -118,6 +119,17 @@ function candidate(s: Spec): Json {
         cap_type: "Over/Under|total=2.5",
         contract_market_type: "over25",
         book_as: book("Over/Under", "total=2.5", "Over 2.5", "Under 2.5"),
+      };
+    case "dnb":
+      return {
+        ...base,
+        type_key: "Draw No Bet Home",
+        cat: "Draw No Bet",
+        side: "Home",
+        market_id: "dnb_home",
+        cap_type: "Draw No Bet|",
+        contract_market_type: "dnb_home",
+        book_as: book("Draw No Bet", "", "Home", "Away"),
       };
     case "over15":
       return {
@@ -341,18 +353,17 @@ describe("§23.5/§23.13 the eleven kinds", () => {
       "MORNING_KO",
       "EVENING_KO",
       "HALVES",
-      "DEFENCE",
       "RESULTS",
-      "SPECIALS",
+      "RANDOM_25",
     ]);
     expect([...ALL_SLIP_KINDS].slice(0, 7)).toEqual([...SLIP_KINDS_SEVEN]);
-    expect([...ALL_SLIP_KINDS].slice(7, 11)).toEqual(["HALVES", "DEFENCE", "RESULTS", "SPECIALS"]);
+    expect([...ALL_SLIP_KINDS].slice(7, 10)).toEqual(["HALVES", "RESULTS", "RANDOM_25"]);
     expect(ALL_SLIP_KINDS).toHaveLength(
       SLIP_KINDS.length + SLIP_KINDS_ELEVEN.length + SLIP_KINDS_LEGACY.length
     );
     expect(SLIP_NAMES).toMatchObject({
       ELITE_BANKERS: "Elite / Bankers",
-      TOP39: "Top best 39",
+      TOP39: "Top best 40",
       BTTS_GG: "BTTS/GG",
       GOALS_ONLY: "Goals",
       CORNERS_OVER: "Corners",
@@ -365,17 +376,30 @@ describe("§23.5/§23.13 the eleven kinds", () => {
     expect(isSevenKind("ELITE")).toBe(false);
   });
 
-  it("ceilings: Elite 15, the others 39; the method's own slips_meta.max_legs is preferred (never above 39)", () => {
+  it("ceilings: Elite 15, TOP39 alone 40, the others 39; the method's own slips_meta.max_legs is preferred (never above the kind's ceiling)", () => {
     expect(SLIP_MAX_LEGS.ELITE_BANKERS).toBe(15);
-    for (const k of SLIP_KINDS_SEVEN.filter((x) => x !== "ELITE_BANKERS")) {
-      expect(SLIP_MAX_LEGS[k]).toBe(BOOKING_CODE_MAX_LEGS);
-    }
+    expect(SLIP_MAX_LEGS.TOP39).toBe(40);
+    expect(SLIP_MAX_LEGS).toMatchObject({
+      BTTS_GG: 40,
+      GOALS_ONLY: 50,
+      CORNERS_OVER: 40,
+      MORNING_KO: 40,
+      EVENING_KO: 40,
+      HALVES: 40,
+      RESULTS: 40,
+      RANDOM_25: 25,
+    });
+    expect(BOOKING_CODE_MAX_LEGS).toBe(50);
+    expect(slipCeiling("TOP39", { max_legs: 40 })).toBe(40);
+    expect(slipCeiling("TOP39", undefined)).toBe(40);
+    expect(slipCeiling("BTTS_GG", { max_legs: 45 })).toBe(40);
+    expect(slipCeiling("GOALS_ONLY", { max_legs: 500 })).toBe(50);
     expect(slipCeiling("ELITE_BANKERS", undefined)).toBe(15);
     expect(slipCeiling("ELITE_BANKERS", { max_legs: 12 })).toBe(12);
     // preferred over the fixed value (the eleven would take min(15, 20) = 15)
     expect(slipCeiling("ELITE_BANKERS", { max_legs: 20 })).toBe(20);
     expect(slipCeiling("TOP39", { max_legs: 25 })).toBe(25);
-    expect(slipCeiling("TOP39", { max_legs: 500 })).toBe(39);
+    expect(slipCeiling("TOP39", { max_legs: 500 })).toBe(40);
     // older kinds keep "never looser than the fixed one"
     expect(slipCeiling("BANKERS", { max_legs: 9 })).toBe(6);
   });
@@ -546,6 +570,26 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
     expect(top?.safetyDrops ?? []).toEqual([]);
     expect(top?.droppedLegs ?? []).toEqual([]);
     expect(out.tickets.find((t) => t.kind === "GOALS_ONLY")?.legCount).toBe(14);
+  });
+
+  it("a themed slip books 14 legs of one non-goal market type (no 12-per-type SLIP_CAP in Defence & Results)", async () => {
+    const specs: Spec[] = Array.from({ length: 14 }, (_, i) => ({
+      n: i + 1,
+      kind: "dnb" as const,
+      slips: ["TOP39"],
+      odds: 1.4,
+    }));
+    const m = sevenMethod(specs);
+    m.slips.RESULTS = [...m.slips.TOP39]; // the helper only seeds the seven keys; Defence & Results is a themed kind
+    const out = await bookDirectiveSlips({
+      method: m,
+      verify: null,
+      params: loadBookingSafetyParams(ROOT),
+      deps: harness(m).deps,
+    });
+    const res = out.tickets.find((t) => t.kind === "RESULTS");
+    expect(res?.legCount).toBe(14);
+    expect((res?.safetyDrops ?? []).filter((d) => d.reason === "SLIP_CAP")).toEqual([]);
   });
 
   it("a leg whose live fetch fails is KEPT (listed as unverified), not dropped as thin", async () => {
@@ -774,10 +818,9 @@ describe("§23 loadBookingSafetyParams on the real seven contract", () => {
       readFileSync(join(ROOT, "contract", "method_params.json"), "utf8")
     ) as Json;
     expect(c.seven).toBe(true);
-    // [2026-10-21] `slips.kinds` is the CONTRACT's list: the booking set plus the
-    // display-only XG_BACKED slip. SLIP_KINDS stays the booking-only set.
+    // [2026-11-01] `slips.kinds` is the CONTRACT's list; there is no display-only slip any more.
     expect(c.slips.kinds).toEqual([...CONTRACT_SLIP_KINDS]);
-    expect([...CONTRACT_SLIP_KINDS]).toEqual([...SLIP_KINDS, "XG_BACKED"]);
+    expect([...CONTRACT_SLIP_KINDS]).toEqual([...SLIP_KINDS]);
     expect(c.slips7).toBeUndefined();
     expect(c.booking.odds_min).toBeUndefined();
     expect(c.booking.reprice_min_ratio).toBeUndefined();
@@ -828,7 +871,7 @@ describe("§23 / B12 contractViolations on the board", () => {
     away: `A${n}`,
     marketType,
   });
-  it("accepts under35 and under45 board rows, still rejects under25 and under15", () => {
+  it("accepts every Under board row now (2026-10-28 D5: the Under rule is relaxed)", () => {
     expect(
       contractViolations({ selectedTop39: [row("under35", 1), row("under45", 2)], top39: [] })
     ).toEqual([]);
@@ -836,7 +879,117 @@ describe("§23 / B12 contractViolations on the board", () => {
       selectedTop39: [row("under25", 1), row("under15", 2)],
       top39: [],
     });
-    expect(v.filter((x) => x.includes("Under leg"))).toHaveLength(2);
+    expect(v.filter((x) => x.includes("Under leg"))).toHaveLength(0);
+    expect(v).toEqual([]);
+  });
+});
+
+/* ═══════════════════ 2026-10-28 D6: <KIND>_CORE codes ═══════════════════════════ */
+
+describe("D6 Core codes: <KIND>_CORE books next to <KIND> (Full), deduped by leg set", () => {
+  const entryFor = (m: Json, n: number): Json =>
+    (m.slips.TOP39 as Json[]).find((e) => e.eventId === `sr:match:${n}`) as Json;
+  const withCore = (m: Json, kind: string, ns: number[]): Json => {
+    m.slips[`${kind}_CORE`] = ns.map((n) => entryFor(m, n));
+    m.slips_meta[`${kind}_CORE`] = { legs: ns.length, core_of: kind, book_by_default: true };
+    return m;
+  };
+  const specs: Spec[] = [
+    { n: 1, kind: "over25", slips: ["TOP39"], odds: 1.8 },
+    { n: 2, kind: "btts", slips: ["TOP39"], odds: 1.9 },
+    { n: 3, kind: "over15", slips: ["TOP39"], odds: 1.5 },
+  ];
+
+  it("methodSlipsOf / slipKeysOf carry the Core key only when it is non-empty AND differs from the Full", () => {
+    const m = withCore(sevenMethod(specs), "TOP39", [1, 2]);
+    expect(Object.keys(methodSlipsOf(m))).toContain("TOP39_CORE");
+    expect(slipKeysOf(m)).toEqual(expect.arrayContaining(["TOP39", "TOP39_CORE"]));
+    const same = withCore(sevenMethod(specs), "TOP39", [3, 2, 1]); // same leg set, other order
+    expect(slipKeysOf(same)).not.toContain("TOP39_CORE");
+    const empty = withCore(sevenMethod(specs), "TOP39", []);
+    expect(slipKeysOf(empty)).not.toContain("TOP39_CORE");
+    // an old-engine file (no *_CORE) is untouched
+    expect(slipKeysOf(sevenMethod(specs))).toEqual([...SLIP_KINDS]);
+  });
+
+  it("buildMethodSlipCodes labels them 'Top best 40 (Full)' / 'Top best 40 (Core)'", () => {
+    const m = withCore(sevenMethod(specs), "TOP39", [1, 2]);
+    const { codes } = buildMethodSlipCodes({
+      slips: methodSlipsOf(m),
+      slipMeta: {},
+      legs: methodLegIndex(m),
+    });
+    expect(codes.find((c) => c.kind === "TOP39")?.label).toBe("Top best 40 (Full) (3)");
+    const core = codes.find((c) => c.kind === "TOP39_CORE");
+    expect(core?.label).toBe("Top best 40 (Core) (2)");
+    expect(core?.legs).toHaveLength(2);
+  });
+
+  it("bookDirectiveSlips books Core AND Full as two tickets with their own codes", async () => {
+    const m = withCore(sevenMethod(specs), "TOP39", [1, 2]);
+    const out = await bookDirectiveSlips({
+      method: m,
+      verify: null,
+      params: PARAMS,
+      deps: harness(m).deps,
+    });
+    expect(out.tickets.map((t) => t.kind)).toEqual(["TOP39", "TOP39_CORE"]);
+    const [full, core] = out.tickets;
+    expect(full?.legCount).toBe(3);
+    expect(core?.legCount).toBe(2);
+    expect(core?.label).toBe("Top best 40 (Core) (2)");
+    expect(full?.code).not.toBe(core?.code);
+  });
+
+  it("a Core identical to its Full is booked once", async () => {
+    const m = withCore(sevenMethod(specs), "TOP39", [1, 2, 3]);
+    const out = await bookDirectiveSlips({
+      method: m,
+      verify: null,
+      params: PARAMS,
+      deps: harness(m).deps,
+    });
+    expect(out.tickets.map((t) => t.kind)).toEqual(["TOP39"]);
+    expect(out.tickets[0]?.label).toBe("Top best 40 (3)");
+  });
+
+  it("a verifier-dropped fixture leaves the Core too (methodSlips stamping)", () => {
+    const m = withCore(sevenMethod(specs), "TOP39", [1, 2]);
+    const dropped = new Map([["sr:match:1", "verifier DROP"]]);
+    const codes = buildMethodSlipCodes({
+      slips: methodSlipsOf(m),
+      legs: methodLegIndex(m),
+      exclude: dropped,
+    }).codes;
+    expect(codes.find((c) => c.kind === "TOP39_CORE")?.legs.map((l) => l.eventId)).toEqual([
+      "sr:match:2",
+    ]);
+  });
+
+  it("TOP39 may carry 40 legs; BTTS_GG stops at 40; allowUnder keeps an Under 2.5 leg", () => {
+    const many: Spec[] = Array.from({ length: 41 }, (_, i) => ({
+      n: i + 1,
+      kind: "over25" as const,
+      slips: ["TOP39", "BTTS_GG"],
+      odds: 1.9,
+    }));
+    const m = sevenMethod(many);
+    const { codes } = buildMethodSlipCodes({
+      slips: methodSlipsOf(m),
+      slipMeta: {},
+      legs: methodLegIndex(m),
+    });
+    expect(codes.find((c) => c.kind === "TOP39")?.legs).toHaveLength(40);
+    expect(codes.find((c) => c.kind === "BTTS_GG")?.legs).toHaveLength(40);
+    const u = sevenMethod([{ n: 1, kind: "under25", slips: ["TOP39"], odds: 2 }]);
+    const run = (allowUnder: boolean) =>
+      buildMethodSlipCodes({
+        slips: methodSlipsOf(u),
+        legs: methodLegIndex(u),
+        ...(allowUnder ? { allowUnder } : {}),
+      }).codes.find((c) => c.kind === "TOP39")?.legs.length ?? 0;
+    expect(run(false)).toBe(0);
+    expect(run(true)).toBe(1);
   });
 });
 
@@ -892,5 +1045,28 @@ describe("§23 caption with the seven slips", () => {
 
   it("has a short name for every seven kind", () => {
     for (const k of SLIP_KINDS_SEVEN) expect(CAPTION_SHORT_NAMES[k]).toBeTruthy();
+  });
+});
+
+describe("[2026-10-29 D11] bookingMaxPicks: only Top best 40 may pass the contract's 39-pick cap", () => {
+  it("TOP39 gets 40, every other kind keeps the contract value, a larger contract value is never lowered", async () => {
+    const { bookingMaxPicks, TOP_BEST_MAX_LEGS } = await import("../src/slipPolicy.js");
+    expect(TOP_BEST_MAX_LEGS).toBe(40);
+    expect(bookingMaxPicks("TOP39", 39)).toBe(40);
+    expect(bookingMaxPicks("TOP39", 45)).toBe(45);
+    // [2026-11-01] every kind may pass the contract cap up to its own SLIP_MAX_LEGS ceiling
+    expect(bookingMaxPicks("ELITE_BANKERS", 39)).toBe(39);
+    expect(bookingMaxPicks("GOALS_ONLY", 39)).toBe(50);
+    expect(bookingMaxPicks("RANDOM_25", 39)).toBe(39);
+    for (const kind of [
+      "BTTS_GG",
+      "CORNERS_OVER",
+      "MORNING_KO",
+      "EVENING_KO",
+      "HALVES",
+      "RESULTS",
+    ]) {
+      expect(bookingMaxPicks(kind, 39)).toBe(40);
+    }
   });
 });

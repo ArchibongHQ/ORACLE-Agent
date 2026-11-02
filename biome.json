@@ -16,6 +16,11 @@
       "!**/dist",
       "!apps/booking/probe_*.mjs",
       "!docs/evidence/directive",
+      "!docs/evidence/fixture_intel/phase*.json",
+      "!contract/market_gates.json",
+      "!contract/method_params.json",
+      "!tools/oracle_engine/dead_type_dispositions.json",
+      "!tools/oracle_engine/fixtures/*.json",
       "!tools/ste_lint/wordlists/vendor",
       "!tools/ste_lint/wordlists/approved_words.txt",
       "!tools/ste_lint/wordlists/alternatives.json"

@@ -38,14 +38,25 @@ manifest being updated):
 - report:             2a3dc417f83ff650
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst: 73c778667c8590bc
+- analyst: 1b4524ab244bebb9
 - audit:               7a4a8933dbc1331c
 - market_map:          3e83cb344b250b6e
 - candidates:          86b6d87d85a2569f
-- run:                 9cb8f7e97ee15148
+- run:                 0cc8fd1fe9baed4f
 - intel_contract:      2cbf538b01d61597
 - intel_alignment:     9d76386a8473bec9
 - directive_select:    f7d957d7c81144c4
+- 2026-10-29 (HFPTS engine replaces this engine; this one stays as the automatic one-shot
+  fallback): `analyst` 1b4524ab244bebb9. The reviewer model is no longer pinned to Opus -
+  `MODEL = SDK_MODEL` read env `ORACLE_ANALYST_MODEL`, default `claude-sonnet-5-5` (the "Sonnet
+  verifier"), and `PROMPT_VERSION` is `analyst-v5` so cached Opus verdicts are not reused. New
+  pure helper `leg_coverage(verdicts, leg_ids)` counts UNIQUE legs reviewed against the unique
+  legs given, never above 100%: the 2026-10-28 warning "reviewed 198 of 138 legs" came from
+  `directive_select.py` ~:2928 (`analyst_out["reviewed"] = len(_verdicts)` - verdicts accumulated
+  over two passes) set against a single pass's `shortlisted`; `run.py` (0cc8fd1fe9baed4f) now composes the
+  "analyst partial/unavailable: reviewed N of M legs" warning over the unique shipped legs
+  (`directive_select._leg_ids` minus `analyst.unreviewed`); `reviewed`/`shortlisted` keep their meaning. Module docstring marks the file DEPRECATED. The CLI call now runs from an empty temp directory with skills/tools/MCP/session saving off (`_CLI_LEAN_ARGS`): ~7k input tokens (~$0.03) per call instead of ~65k (~$0.26). No probability, price, gate or
+  selection weight moved; the Under-leg ban in `directive_select.py` is unchanged.
 - 2026-10-24 (SOT / shots separation, review D1-D7): `market_map` 3e83cb344b250b6e
   and `run` 78c3a6505dbde7ee. `market_map` now maps SportyBet id 900393 (Shots on
   Target) to `sot_*` and id 900394 (total shots) to `shots_*`; both ladders are

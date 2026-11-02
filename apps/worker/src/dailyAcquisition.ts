@@ -50,7 +50,7 @@ import {
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
-import { alertAnalystOutage } from "./analystAlert.js";
+import { alertAnalystOutage, alertEngineFallback } from "./analystAlert.js";
 import { withBookingCodes } from "./captionCodes.js";
 import {
   minutesToKickoff,
@@ -1038,6 +1038,14 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
         botToken: hasCreds ? (env.TELEGRAM_BOT_TOKEN as string) : undefined,
         chatId: hasCreds ? (env.TELEGRAM_CHAT_ID as string) : undefined,
       });
+      // [2026-10-28 D7] HFPTS failed and the deprecated python engine decided the board:
+      // same once-per-day Telegram pattern.
+      await alertEngineFallback({
+        jsonPath: pipeline?.jsonPath,
+        date: today,
+        botToken: hasCreds ? (env.TELEGRAM_BOT_TOKEN as string) : undefined,
+        chatId: hasCreds ? (env.TELEGRAM_CHAT_ID as string) : undefined,
+      });
       // [2026-10-23] The board the owner is about to receive is on disk NOW, so
       // this — not the candidates step — is where the "board side outputs" are
       // stamped, for every delivery path (06:00 chain, scrape-complete hook,
@@ -1648,8 +1656,12 @@ export async function runWeeklyKaggleRefresh(): Promise<void> {
       ".tmp/kaggle/player-scores",
     ])
   );
+  // [2026-11-01] This step used to be `fetch_xg.py --kaggle-ppda-dir ...`, a flag fetch_xg.py has never
+  // accepted (argparse exit 2), so the "xg" step FAILED on every run while the downloaded xg-ppda file
+  // (understat_per_game.csv) was never processed. fetch_xg.py already runs every day inside gapfill_daily;
+  // the Kaggle file is read by fetch_ppda.py, which is what belongs here.
   results.push(
-    await runKaggleTool("xg", "fetch_xg.py", ["--kaggle-ppda-dir", ".tmp/kaggle/xg-ppda"])
+    await runKaggleTool("ppda", "fetch_ppda.py", ["--kaggle-dir", ".tmp/kaggle/xg-ppda"])
   );
   // build_xg_table MUST run AFTER both fetch_fbref (adds xG columns) and fetch_xg
   // (Understat per-match CSVs) — it merges both into the rolling team-xG prior,

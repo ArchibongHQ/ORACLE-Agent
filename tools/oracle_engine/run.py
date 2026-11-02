@@ -617,8 +617,13 @@ def _run(date, inputs_path, sidecar, now, out_dir, analyst_mode, call_fn, worker
                 analyst_mod.review_method_legs(res, _ev, _mode, call_fn=_cf, cache_dir=_cd))
         _an = method_res.get("analyst") or {}
         if _an.get("status") in ("unavailable", "partial") and analyst_mode == "on":
-            warnings.append(f"analyst {_an.get('status')}: reviewed {_an.get('reviewed', 0)} of "
-                            f"{_an.get('shortlisted', '?')} legs"
+            # [2026-10-29] both numbers over the SAME unique shipped legs: the 2026-10-28
+            # warning read "reviewed 198 of 138 legs" (verdicts accumulated over two review
+            # passes vs one pass's shortlist).
+            _ship = directive_select._leg_ids(method_res.get("slips"))
+            _rev, _tot = (analyst_mod.leg_coverage(_an.get("verdicts"), _ship) if _ship
+                          else (_an.get("reviewed", 0), _an.get("shortlisted", "?")))
+            warnings.append(f"analyst {_an.get('status')}: reviewed {_rev} of {_tot} legs"
                             + (f" ({_an['reason']})" if _an.get("reason") else ""))
         # [2026-10-23 gate] §7.6 step 10 rebuilds the slips after the review, so the
         # multi-pass loop in `run_method` can still stop before every shipped leg

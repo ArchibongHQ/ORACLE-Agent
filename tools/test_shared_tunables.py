@@ -23,8 +23,10 @@ def _const(pattern: str, src: str) -> str:
 
 
 def test_39_cap_agrees_across_engines():
+    # [2026-11-02] The HFPTS directive allows up to 50 legs (SportyBet's own limit), so the TS booking ceiling is now 50. The
+    # deprecated fallback engine still builds 39-leg slips; the invariant is that the TS ceiling never sits BELOW it.
     assert _const(r"MAX_PICKS\s*=\s*(\d+)", PY_RUN) == "39"
-    assert _const(r"BOOKING_CODE_MAX_LEGS\s*=\s*(\d+)", TS_SLIP) == "39"
+    assert int(_const(r"BOOKING_CODE_MAX_LEGS\s*=\s*(\d+)", TS_SLIP)) >= 39
 
 
 def test_one_pick_per_fixture_both_sides():

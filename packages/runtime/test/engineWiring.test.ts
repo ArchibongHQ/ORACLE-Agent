@@ -28,6 +28,7 @@ const KEYS = [
   "ORACLE_PYTHON_ENGINE",
   "ENABLE_SPORTYBET_BOOKING",
   "ORACLE_NOW_UTC",
+  "ORACLE_VERIFIER",
 ];
 
 beforeEach(() => {
@@ -35,6 +36,8 @@ beforeEach(() => {
   delete process.env.ORACLE_PYTHON_ENGINE;
   delete process.env.ORACLE_NOW_UTC;
   process.env.ENABLE_SPORTYBET_BOOKING = "false";
+  // [2026-10-28 D4] The Sonnet verifier is off by default; these cases exercise it.
+  process.env.ORACLE_VERIFIER = "on";
   root = mkdtempSync(join(tmpdir(), "engineWiring-"));
   mkdirSync(join(root, "out"), { recursive: true });
 });
@@ -78,7 +81,9 @@ async function run(
   spawnFn: SpawnFn,
   extra: Partial<Parameters<typeof runTop39Pipeline>[0]> = {}
 ) {
-  process.env.ORACLE_ENGINE = mode;
+  // "" = ORACLE_ENGINE unset (the hfpts default)
+  if (mode === "") delete process.env.ORACLE_ENGINE;
+  else process.env.ORACLE_ENGINE = mode;
   const dir = join(root, `run-${mode}-${Math.random().toString(36).slice(2, 8)}`);
   mkdirSync(dir, { recursive: true });
   const result = await runTop39Pipeline({
@@ -210,6 +215,20 @@ describe("runTop39Pipeline engine wiring", () => {
     expect(existsSync(join(r.dir, "oracle_engine", `shadow_diff_${GOLDEN_DATE}.json`))).toBe(false);
   }, 180_000);
 
+  it("ORACLE_ENGINE unset spawns the HFPTS engine; its failure runs the old engine once, then ships the NO-BET card", async () => {
+    const calls: string[][] = [];
+    const r = await run("", fakeSpawn(4, calls));
+    expect(calls.map((c) => c[1])).toEqual(["tools.hfpts_selection_engine", "tools.oracle_engine"]);
+    expect(r.board.noBet).toBe(true);
+    expect(r.result.engine).toMatchObject({ mode: "hfpts", used: "python" });
+  }, 180_000);
+
+  it("ORACLE_ENGINE=hfpts selects the same engine as unset", async () => {
+    const calls: string[][] = [];
+    await run("hfpts", fakeSpawn(4, calls));
+    expect(calls[0]?.[1]).toBe("tools.hfpts_selection_engine");
+  }, 180_000);
+
   it("a golden replay hands python the golden sidecar, clock, analyst replay and a hermetic out dir", async () => {
     const calls: string[][] = [];
     const { dir } = await run("python", fakeSpawn(4, calls));
@@ -269,7 +288,7 @@ describe("runTop39Pipeline engine wiring", () => {
       agreed: rows.length - 1,
     });
     // the caption counts money picks only (the Supported row has its own code)
-    expect(py.result.caption).toContain(`· ${rows.length - 1} picks (max 39)`);
+    expect(py.result.caption).toContain(`· ${rows.length - 1} picks (max 40)`);
   }, 180_000);
 
   it("[G] the harness V-1 checks a python board's C'/X' against its block votes (tamper FAILs)", async () => {

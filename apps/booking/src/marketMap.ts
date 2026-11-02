@@ -28,7 +28,13 @@ export interface MarketMapping {
    *  with a band outcome. `band` = team-goals band (lo-hi); the live outcome
    *  is "lo-hi" OR "lo-hi+" (the top band carries "+") — read from the live
    *  outcomes, never hard-coded. */
-  exact?: { market: string; outcome?: string; band?: { lo: number; hi: number } };
+  exact?: {
+    market: string;
+    outcome?: string;
+    band?: { lo: number; hi: number };
+    /** [2026-11-02] Required live specifier for a non-line key (Next Goal "goalnr=1"). */
+    specifier?: string;
+  };
   /** [2026-10-03] True when the mapping came from catalogFallback's name
    *  search, i.e. identity is NOT proven by an exact market/outcome name. Only
    *  such legs keep the ODDS_MISMATCH_TOLERANCE identity guard; every other
@@ -86,6 +92,9 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
   if (/^AH\s+/i.test(m)) return { cat: "Asian Handicap", side: m.replace(/^AH\s+/i, "") };
   if (/^Asian Handicap\s+/i.test(m))
     return { cat: "Asian Handicap", side: m.replace(/^Asian Handicap\s+/i, "") };
+  // [2026-11-02] "1X2 - 1UP Home" must split BEFORE the plain 1X2 rule below.
+  const up = /^1X2\s*-\s*1UP\s*-?\s*(Home|Away)$/i.exec(m);
+  if (up) return { cat: "1X2 - 1UP", side: up[1] ?? "" };
   if (/^1X2\s+/i.test(m) || /^Match Result\s+/i.test(m))
     return { cat: "1X2", side: m.replace(/^(1X2|Match Result)\s+/i, "") };
   if (/^Over\s+\d/i.test(m) || /^Under\s+\d/i.test(m))
@@ -129,6 +138,11 @@ export function splitUnifiedLabel(raw: string): { cat: string; side: string } | 
   // (Goal Bounds, "Away 1-3") — side + band ride together.
   if (/^Goal Bounds\s+/i.test(m))
     return { cat: "Goal Bounds", side: m.replace(/^Goal Bounds\s*-\s*/i, "") };
+  // [2026-11-02] "Excluded Goals 0", "1X2 - 1UP Home", "Next Goal Away"/"First Goal Home".
+  const eg = /^Excluded Goals\s*-?\s*(\d)$/i.exec(m);
+  if (eg) return { cat: "Excluded Goals", side: eg[1] ?? "" };
+  const ng = /^(?:Next|First) Goal\s*-?\s*(Home|Away)$/i.exec(m);
+  if (ng) return { cat: "Next Goal", side: ng[1] ?? "" };
   // "Both Halves Under 1.5 - No" → (Both Halves Under 1.5, "No").
   if (/^Both Halves\s+/i.test(m))
     return { cat: "Both Halves Under 1.5", side: /\bno\b/i.test(m) ? "No" : "Yes" };
@@ -528,6 +542,44 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
       };
     }
     return null;
+  }
+
+  // ── Excluded Goals / 1X2 - 1UP / Next Goal [2026-11-02 owner directive] ───
+  // Only the outcomes the engine emits are mapped; everything else is refused
+  // (null), never re-routed. MUST precede the plain 1X2 branch below, whose
+  // c.includes("1x2") test would otherwise swallow "1X2 - 1UP".
+  // Excluded Goals (450004, no specifier): outcomes "0" / "1" only ("2".."5+" unused).
+  if (c === "excluded goals") {
+    const eg = (side ?? "").trim();
+    if (eg !== "0" && eg !== "1") return null;
+    return {
+      sportyMarket: "Excluded Goals",
+      sportySelection: eg,
+      family: "exact_goals",
+      exact: { market: "Excluded Goals", outcome: eg },
+    };
+  }
+  // 1X2 - 1UP (60200, no specifier): Home / Away only (Draw settlement not certain).
+  if (/^1x2\s+1up$/.test(c)) {
+    const w = s === "home" ? "Home" : s === "away" ? "Away" : null;
+    if (!w) return null;
+    return {
+      sportyMarket: "1X2 - 1UP",
+      sportySelection: w,
+      family: "match_result",
+      exact: { market: "1X2 - 1UP", outcome: w },
+    };
+  }
+  // First Goal = Next Goal with specifier goalnr=1 (8): Home / Away only.
+  if (c === "next goal" || c === "first goal") {
+    const w = s === "home" ? "Home" : s === "away" ? "Away" : null;
+    if (!w) return null;
+    return {
+      sportyMarket: "Next Goal",
+      sportySelection: w,
+      family: "exotic",
+      exact: { market: "Next Goal", outcome: w, specifier: "goalnr=1" },
+    };
   }
 
   // ── Goal Bounds [2026-09-08 — owner allowed-markets] ─────────────────────
@@ -986,7 +1038,8 @@ export function resolvePageTarget(
   switch (sportyMarket) {
     case "1X2": {
       // Detail-page 1X2 block (decoys "1X2 - 1UP"/"1X2 - 2UP"/"1X2 - Never Down"
-      // share the prefix, so match the header exactly).
+      // share the prefix, so match the header exactly). The 1UP block is booked
+      // only via its own "1X2 - 1UP" case below (2026-11-02 owner directive).
       // [2026-10-09] API path now carries the spoken labels (Home/Draw/Away),
       // matching the DC fix; the page may still render the compact 1/X/2.
       const compact = { home: "1", draw: "X", away: "2" }[sel] ?? sportySelection;
@@ -1218,6 +1271,22 @@ export function resolvePageTarget(
         lineFilter: lineTxt ? (blockText) => blockText.includes(lineTxt) : undefined,
       };
     }
+
+    // [2026-11-02 owner directive] DOM labels for these three are NOT live-verified
+    // (the API/bookAs path is). Header EXACT match so "1X2" / "1X2 - 2UP" / "Next
+    // Goal 2"-style decoys never bind.
+    case "Excluded Goals":
+      return { headerMatches: exact("Excluded Goals"), labelMatches: exact(sportySelection) };
+
+    case "1X2 - 1UP":
+      return { headerMatches: exact("1X2 - 1UP"), labelMatches: exact(sportySelection) };
+
+    case "Next Goal":
+      // SportyBet may render goalnr=1 as "Next Goal" or "First Goal".
+      return {
+        headerMatches: (h) => h.trim() === "Next Goal" || h.trim() === "First Goal",
+        labelMatches: exact(sportySelection),
+      };
 
     case "Goal Bounds": {
       // [2026-09-17 TODO-1b — LIVE-VERIFIED, Brentford v Chelsea
