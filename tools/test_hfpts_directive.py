@@ -385,9 +385,12 @@ def test_coverage_gives_a_rare_market_one_slot(monkeypatch):
 def test_core_takes_only_legs_with_non_negative_expected_value(monkeypatch):
     monkeypatch.delenv('HFPTS_RANK', raising=False)
     P = params()
-    pool = [dict(patrow(f'c{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], ps=0.85, pm=0.7, xg=True), ev=(0.03 if i % 2 else -0.03)) for i in range(40)]
+    pool = [dict(patrow(f'c{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], ps=0.85, pm=0.7, xg=True), ev=(0.03 if i % 2 else -0.05)) for i in range(40)]
     cores = H.build_slips(pool, P)[1]
-    assert cores['TOP39'] and all(r['ev'] >= 0 for r in cores['TOP39'])
+    assert cores['TOP39'] and all(r['ev'] >= -0.035 for r in cores['TOP39'])      # owner 2026-11-02: the Core minimum is -3.5%
+    monkeypatch.setenv('HFPTS_CORE_EV_MIN', '0')
+    assert all(r['ev'] >= 0 for r in H.build_slips(pool, P)[1]['TOP39'])
+    monkeypatch.delenv('HFPTS_CORE_EV_MIN')
     monkeypatch.setenv('HFPTS_CORE', 'order')
     assert any(r['ev'] < 0 for r in H.build_slips(pool, P)[1]['TOP39'])
 
@@ -399,5 +402,17 @@ def test_women_and_thin_fixtures_are_not_eligible(monkeypatch):
     assert not H.slip_eligible('TOP39', dict(ok, women=True), P) and not H.slip_eligible('TOP39', dict(ok, thin=True), P)
     monkeypatch.setenv('HFPTS_FIXTURE_FILTER', 'off')
     assert H.slip_eligible('TOP39', dict(ok, women=True), P)
-    assert H.thin_fixture({'s': {'standings': {'home': {'played': 9}, 'away': {'played': 20}}}}) is True
-    assert H.thin_fixture({'s': {'standings': {'home': {'played': 12}, 'away': {'played': 20}}}}) is False
+    assert H.thin_fixture({'s': {'standings': {'home': {'played': 5}, 'away': {'played': 20}}}}) is True
+    assert H.thin_fixture({'s': {'standings': {'home': {'played': 6}, 'away': {'played': 20}}}}) is False
+
+
+def test_even_result_markets_take_a_coverage_slot_but_not_a_general_slot(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    monkeypatch.setenv('HFPTS_SCRIPT_CAP', 'off')
+    P = params()
+    even = dict(patrow('e1', key='60200|Home', fam='1UP', freq=0.6, ps=0.60, pm=0.52, xg=True), ev=-0.02)
+    assert H.pat_ok_cov(even) and not H.pat_ok_cov(dict(even, fam='Goals O/U'))
+    main = [patrow(f'm{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], fam='Goals O/U', freq=0.95, ps=0.93, pm=0.7, xg=True) for i in range(80)]
+    assert 'e1' in {r['eventId'] for r in H.build_slips(main + [even], P)[0]['TOP39']}
+    monkeypatch.setenv('HFPTS_COVERAGE', 'off')
+    assert 'e1' not in {r['eventId'] for r in H.build_slips(main + [even], P)[0]['TOP39']}

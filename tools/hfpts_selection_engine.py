@@ -1367,12 +1367,12 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
 
 
 def thin_fixture(c):
-    """Owner decision 2026-11-02: a side with fewer than 10 played games (table) is thin; with no table, fewer than 5 recent rows."""
+    """Owner decision 2026-11-02: a side with fewer than THIN_GAMES (6) played games (table) is thin; with no table, fewer than 5 recent rows."""
     s = c.get('s') or {}
     st = s.get('standings') or {}
     played = [fl((st.get(sd) or {}).get('played')) for sd in ('home', 'away')]
     if all(p is not None for p in played):
-        return min(played) < 10
+        return min(played) < THIN_GAMES
     rm = s.get('recentMatchDetails') or {}
     return any(len(rm.get(sd) or []) < 5 for sd in ('home', 'away'))
 
@@ -1639,6 +1639,7 @@ SHRINK_K = 4.0                       # E1-E4 small-sample K
 HFA = (1.08, 0.93)
 LAMBDA_FLOOR = 0.12
 STALE_DAYS = 120                     # E10 (the 5-10 recent-row block)
+THIN_GAMES = 6                       # owner 2026-11-02: fewer played games than this = thin fixture
 STALE_LONG_DAYS = 365                # E10 relaxed for the 25-match sample (owner 2026-11-02): one season of history stays
 H2H_YEARS = 6                        # E11
 XG_MODEL_SRCS = ('understat', 'fotmob')
@@ -2883,6 +2884,19 @@ def pat_ok(r):
             and pat_nfreq(r) >= CFG['pat_nfreq_min'] and r['ev'] >= CFG['pat_ev_min'] and r.get('push', 0) <= CFG['pat_push_max'])
 
 
+COVERAGE_ONLY_FAMS = ('1UP', 'DNB / No Bet', 'First Goal')
+
+
+def pat_ok_cov(r):
+    """Coverage-slot qualifier for the near-even result-order markets. 1UP, Draw No Bet and First Goal sit at 45-65% by nature
+    (11-02: 14 of 15 gated legs failed pat_ok's 60% hit floor, not for lack of sources), so they can never pass pat_ok. They may
+    still take the ONE coverage slot of their market when stats hit >= 55%, >= 60% of the sources agree, the stats sources are not
+    split, at least one team-form source has >= 3 games, EV is within the pattern floor and the push share is small."""
+    return (r['fam'] in COVERAGE_ONLY_FAMS and r.get('p_stats_raw', r['p_stats']) >= 0.55 and pat_sd(r) < CFG['pat_sd_max']
+            and pat_agree(r) >= 0.60 and any(x['kind'] == 'freq' and x['n'] >= 3 for x in _pat_base(r))
+            and r['ev'] >= CFG['pat_ev_min'] and r.get('push', 0) <= CFG['pat_push_max'])
+
+
 def pat_score(r):
     """Pattern strength: how often the pick has landed in the teams' games (50%), source agreement, the stats
     probability, minus the source split. Price is not in it."""
@@ -3015,7 +3029,7 @@ def coverage_slots(kind, mx):
     return 0 if v in ('off', '0', 'false', 'no') or kind not in COVERAGE_KINDS else int(0.3 * mx)
 
 
-def pattern_fill(kind, cand, mx, accept):
+def pattern_fill(kind, cand, mx, accept, extra=()):
     """Pick up to ``mx`` legs from ``cand`` (already pat_ok): class targets first (best pattern score within the
     class), then the best remaining; never more than 40% of the slip below odds 1.30. ``accept(r)`` applies the
     one-leg-per-fixture / exposure checks and records the leg. Returns the legs in slip order (class-relative rank)."""
@@ -3049,7 +3063,7 @@ def pattern_fill(kind, cand, mx, accept):
     slots = coverage_slots(kind, mx)
     if slots:       # rare markets first: a market with one qualified candidate is placed before one with thirty
         groups = collections.defaultdict(list)
-        for r in cand:
+        for r in sorted(list(cand) + list(extra), key=lambda r: (-pat_rank(kind, r), -r['p_comb'], str(r['eventId']), r['key'])):
             groups[r['key']].append(r)
         for _, g_ in sorted(groups.items(), key=lambda kv: (len(kv[1]), -pat_rank(kind, kv[1][0]), kv[0])):
             if len(picked) >= slots:
@@ -3109,7 +3123,7 @@ def core_hybrid(legs, P):
     value is not negative; the big slips stay pattern-ranked. HFPTS_CORE=order restores the slip-order Core."""
     if (os.environ.get('HFPTS_CORE') or 'hybrid').strip().lower() == 'order':
         return core_in_order(legs, P)
-    ev_min = float(os.environ.get('HFPTS_CORE_EV_MIN') or 0.0)       # 0.0 = the owner's rule; e.g. -0.02 admits legs within 2 points of fair
+    ev_min = float(os.environ.get('HFPTS_CORE_EV_MIN') or -0.035)       # owner 2026-11-02: -3.5% (0.0 left 7 of 10 Core codes empty on 11-02)
     return core_of([r for r in legs if r['ev'] >= ev_min], P)
 
 
@@ -3181,6 +3195,7 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
         if pattern:
             if 'pat_z' not in pool[0] if pool else False:
                 annotate_pattern_z(pool)
+            extra = [r for r in cand if not pat_ok(r) and pat_ok_cov(r)] if coverage_slots(kind, mx) else []
             cand = [r for r in cand if pat_ok(r)]
             ref = [0]
 
@@ -3197,7 +3212,7 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
                 if cap is not None:
                     famc[r['fam']] += 1
                 return True
-            legs = pattern_fill(kind, cand, mx, accept)
+            legs = pattern_fill(kind, cand, mx, accept, extra)
             refused = ref[0]
         else:
             for r in cand:

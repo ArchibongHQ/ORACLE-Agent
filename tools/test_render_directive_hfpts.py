@@ -245,3 +245,25 @@ def test_btts_slip_holds_full_time_btts_only():
     assert "not BTTS" in d and d.count("not BTTS") == 1
     assert rd.is_full_time_btts({"sfpt": {"fam": "BTTS"}}, "x") and not rd.is_full_time_btts({"sfpt": {"fam": "BTTS_H1"}}, "btts_yes")
     assert rd.is_full_time_btts({}, "btts_yes") and not rd.is_full_time_btts({}, "ou_o25")
+
+
+def _split(m, swap=False):
+    """Morning = the earlier two Top best 40 legs, Evening = the next two (swap=True reverses the order)."""
+    _ten(m)
+    top = m["slips"]["TOP39"]
+    for i, leg in enumerate(top[:4]):
+        leg["kickoff_utc"] = f"2026-10-09T{8 + 3 * i:02d}:00:00Z"
+    a, b = [dict(l) for l in top[:2]], [dict(l) for l in top[2:4]]
+    m["slips"]["MORNING_KO"], m["slips"]["EVENING_KO"] = (b, a) if swap else (a, b)
+
+
+def test_morning_evening_audit_is_median_split_not_fixed_window_on_hfpts():
+    # 08:00 and 11:00 are outside the old 10:00-14:00 window, yet an earlier-half Morning slip passes
+    model, _ = base._model(_split, booking=_ten_booking)
+    ok = _audit(model)["slip_rules"]
+    assert "kickoff" not in ok["detail"] and "Top best 40" not in ok["detail"]
+    notes = {r["key"]: r["note"] for r in model["slip_rows"]}
+    assert "earlier half" in notes["MORNING_KO"] and "later half" in notes["EVENING_KO"]
+    assert "10:00" not in notes["MORNING_KO"] and "14:00" not in notes["EVENING_KO"]
+    bad, _ = base._model(lambda m: _split(m, swap=True), booking=_ten_booking)
+    assert "kickoff order" in _audit(bad)["slip_rules"]["detail"]

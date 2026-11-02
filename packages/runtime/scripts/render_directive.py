@@ -414,11 +414,6 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> di
         v = (meta.get(k) or {}).get("max_legs") if isinstance(meta.get(k), dict) else None
         return int(v) if _is_num(v) else d
 
-    s7 = _slips_params(P or {})
-    morning = s7.get("morning", {}) if isinstance(s7, dict) else {}
-    evening = s7.get("evening", {}) if isinstance(s7, dict) else {}
-    m_lo, m_hi = morning.get("start_utc", "10:00"), morning.get("end_utc", "14:00")
-    e_lo = evening.get("start_utc", "14:00")
     tail = (base.get("ELITE_BANKERS") or "").split("legs at most. ", 1)
     tail = tail[1] if len(tail) == 2 else ""
     out = {
@@ -441,11 +436,11 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> di
         ),
         "RANDOM_25": f"These are {mx('RANDOM_25', 25)} selections drawn by chance from Top best 40. The date sets the draw, so the same date gives the same draw.",
         "MORNING_KO": (
-            f"These are the legs of Top best 40 that start from {m_lo} to {m_hi} Coordinated Universal Time (UTC). "
+            "These are the earlier half, by kickoff, of the legs of Top best 40. "
             f"The slip has {mx('MORNING_KO', 40)} legs at most."
         ),
         "EVENING_KO": (
-            f"These are the legs of Top best 40 that start from {e_lo} Coordinated Universal Time (UTC). "
+            "These are the later half, by kickoff, of the legs of Top best 40. "
             f"The slip has {mx('EVENING_KO', 40)} legs at most."
         ),
     }
@@ -1718,6 +1713,15 @@ def _seven_rule_items(m: dict, add) -> None:
     bad = []
     n = 0
     hf = bool(m.get("hfpts"))
+    top_keys = {(l.get("eventId"), l.get("type_key")) for l in slips.get("TOP39", [])}
+
+    def _ko_of(l):
+        return parse_iso(l.get("kickoff_utc") or (m["by_event"].get(l.get("eventId")) or {}).get("kickoff_utc"))
+
+    _mo = [t for t in map(_ko_of, slips.get("MORNING_KO", [])) if t is not None]
+    _ev = [t for t in map(_ko_of, slips.get("EVENING_KO", [])) if t is not None]
+    mo_last = max(_mo) if _mo else None
+    ev_first = min(_ev) if _ev else None
     for k in m["slip_order"]:
         for leg in slips[k]:
             n += 1
@@ -1757,6 +1761,18 @@ def _seven_rule_items(m: dict, add) -> None:
                 why = "not a goal market"
             elif k == "CORNERS_OVER" and not mid.startswith(corner_pre):
                 why = "not a corner market"
+            elif hf and k in ("MORNING_KO", "EVENING_KO"):
+                # [HFPTS 2026-11-02] the two slips split Top best 40 at the median kickoff: every Morning
+                # leg kicks off no later than every Evening leg, and both hold Top best 40 legs only
+                t = parse_iso(leg.get("kickoff_utc") or rec.get("kickoff_utc"))
+                if t is None:
+                    why = "kickoff window"
+                elif (k == "MORNING_KO" and ev_first is not None and t > ev_first) or (
+                    k == "EVENING_KO" and mo_last is not None and t < mo_last
+                ):
+                    why = "kickoff order"
+                elif (leg.get("eventId"), leg.get("type_key")) not in top_keys:
+                    why = "not in Top best 40"
             elif k in ("MORNING_KO", "EVENING_KO"):
                 t = _ko_minutes(leg.get("kickoff_utc") or rec.get("kickoff_utc"))
                 if t is None or (k == "MORNING_KO" and not lo <= t < hi) or (k == "EVENING_KO" and t < ev_lo):
