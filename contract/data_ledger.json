@@ -890,13 +890,13 @@
   {
     "key": "stats.recentMatchDetails.fg",
     "source_query": "stats_team_lastxextended/{uid}",
-    "consumer": "analyst",
+    "consumer": "family:Recent5",
     "where": "tools/hfpts_selection_engine.py::fg_sources"
   },
   {
     "key": "stats.recentMatchDetails_long.fg",
     "source_query": "stats_team_lastxextended/{uid}",
-    "consumer": "analyst",
+    "consumer": "family:Recent5",
     "where": "tools/hfpts_selection_engine.py::fg_sources"
   },
   {
