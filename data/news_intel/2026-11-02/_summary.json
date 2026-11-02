@@ -1,0 +1,16 @@
+{
+ "date": "2026-11-02",
+ "slateSize": 197,
+ "attempted": 6,
+ "written": 6,
+ "withNews": 1,
+ "sourcesUsed": {
+  "rss": 1,
+  "transfermarkt": 0,
+  "perplexity": 0,
+  "agentic": 2
+ },
+ "startedAt": "2026-11-02T06:50:10Z",
+ "finishedAt": "2026-11-02T06:50:10Z",
+ "note": "WebSearch returned mostly stale results; only 6 of target ~40 fixtures researched; 190 not covered"
+}

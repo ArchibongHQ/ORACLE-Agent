@@ -1,0 +1,22 @@
+{
+ "home": "Newcastle",
+ "away": "Everton",
+ "league": "Premier League",
+ "kickoff": "2026-11-02T20:00:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [
+  "Jack Grealish (Everton) left out of Carabao Cup squad for breach of club discipline; availability for league fixture unconfirmed"
+ ],
+ "motivationFlags": [
+  "Carabao Cup R4 meeting Oct 29 (Everton won) - recent rematch"
+ ],
+ "travelFlags": [],
+ "sources": [
+  "https://www.theguardian.com/football/2026/oct/30/jack-grealish-dropped-disclipline-everton-newcastle-carabao-cup-david-moyes",
+  "https://www.skysports.com/football/news/11095/13604412/premier-league-predictions-jones-knows-best-bets-liverpool-vs-arsenal-crystal-palace-vs-tottenham-and-much-more"
+ ],
+ "confidence": 0.4,
+ "model": "cloud-routine",
+ "observedAt": "2026-11-02T06:50:10Z"
+}

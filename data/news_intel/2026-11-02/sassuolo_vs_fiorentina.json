@@ -1,0 +1,19 @@
+{
+ "home": "Sassuolo",
+ "away": "Fiorentina",
+ "league": "Serie A",
+ "kickoff": "2026-11-02T17:30:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [
+  "Predicted-XI page lists Thorstvedt suspended (red card) and several absentees (Pieragnolo, Cande, Paz, Boloca, Kone, Idzes, Leysen); team attribution unverified, not an official source"
+ ],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [
+  "https://starting11.com/fixtures/sassuolo-vs-fiorentina-20261102"
+ ],
+ "confidence": 0.2,
+ "model": "cloud-routine",
+ "observedAt": "2026-11-02T06:50:10Z"
+}

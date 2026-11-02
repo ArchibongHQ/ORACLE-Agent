@@ -1,0 +1,15 @@
+{
+ "home": "Lorient",
+ "away": "Brest",
+ "league": "Ligue 1",
+ "kickoff": "2026-11-02T19:45:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [],
+ "confidence": 0.0,
+ "model": "cloud-routine",
+ "observedAt": "2026-11-02T06:50:10Z"
+}

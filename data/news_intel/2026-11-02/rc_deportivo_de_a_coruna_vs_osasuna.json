@@ -1,0 +1,15 @@
+{
+ "home": "RC Deportivo de A Coruna",
+ "away": "Osasuna",
+ "league": "LaLiga",
+ "kickoff": "2026-11-02T20:00:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [],
+ "confidence": 0.0,
+ "model": "cloud-routine",
+ "observedAt": "2026-11-02T06:50:10Z"
+}

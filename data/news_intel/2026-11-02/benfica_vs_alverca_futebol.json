@@ -1,0 +1,15 @@
+{
+ "home": "Benfica",
+ "away": "Alverca Futebol",
+ "league": "Liga Portugal",
+ "kickoff": "2026-11-02T20:15:00Z",
+ "injuries": [],
+ "suspensions": [],
+ "lineupHints": [],
+ "motivationFlags": [],
+ "travelFlags": [],
+ "sources": [],
+ "confidence": 0.0,
+ "model": "cloud-routine",
+ "observedAt": "2026-11-02T06:50:10Z"
+}
