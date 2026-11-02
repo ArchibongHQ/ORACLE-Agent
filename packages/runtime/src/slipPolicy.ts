@@ -409,16 +409,9 @@ export const SLIP_KINDS_SEVEN = [
   "MORNING_KO",
   "EVENING_KO",
 ] as const;
-/** [§23.13] The four themed slips added by WS9-G, in owner delivery order. */
-export const SLIP_KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const;
-/** [2026-10-21 owner ruling] Display-only slips: computed, drawn on the HTML
- *  board, and NEVER booked. XG_BACKED ("xG backed") holds one leg per fixture
- *  whose real xG pair exists (both sides, no proxy) — the owner asked for a
- *  board of "only fixtures with xG data present". Kept OUT of SLIP_KINDS on
- *  purpose: a slip that cannot book must never enter the code-issuing set, which
- *  since the same ruling books every one of the eleven kinds that produced legs
- *  (see packages/notify/src/deliveryLedger and the §3b booking invariants). */
-export const SLIP_KINDS_DISPLAY = ["XG_BACKED"] as const;
+/** [§23.13 / 2026-11-01] The themed slips, in owner delivery order. RESULTS = "Defence & Results"
+ *  (the old DEFENCE + RESULTS merged); RANDOM_25 is drawn from Top best 40. */
+export const SLIP_KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25"] as const;
 /** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
  *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of
  *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty.
@@ -446,11 +439,7 @@ export const SLIP_KINDS = [...SLIP_KINDS_SEVEN, ...SLIP_KINDS_THEMED] as const;
 /** Every kind the CONTRACT lists (`slips.kinds`): the booking set above plus the
  *  display-only slips. Use this to validate the contract; keep SLIP_KINDS for
  *  anything that issues a code or counts delivered slips. */
-export const CONTRACT_SLIP_KINDS = [
-  ...SLIP_KINDS_SEVEN,
-  ...SLIP_KINDS_THEMED,
-  ...SLIP_KINDS_DISPLAY,
-] as const;
+export const CONTRACT_SLIP_KINDS = [...SLIP_KINDS_SEVEN, ...SLIP_KINDS_THEMED] as const;
 export const ALL_SLIP_KINDS = [
   ...SLIP_KINDS_SEVEN,
   ...SLIP_KINDS_THEMED,
@@ -459,29 +448,19 @@ export const ALL_SLIP_KINDS = [
 ] as const;
 export type SevenSlipKind = (typeof SLIP_KINDS_SEVEN)[number];
 export type ThemedSlipKind = (typeof SLIP_KINDS_THEMED)[number];
-export type DisplaySlipKind = (typeof SLIP_KINDS_DISPLAY)[number];
 export type ElevenSlipKind = (typeof SLIP_KINDS_ELEVEN)[number];
 export type LegacySlipKind = (typeof SLIP_KINDS_LEGACY)[number];
-export type BookingCodeKind =
-  | SevenSlipKind
-  | ThemedSlipKind
-  | DisplaySlipKind
-  | ElevenSlipKind
-  | LegacySlipKind;
+export type BookingCodeKind = SevenSlipKind | ThemedSlipKind | ElevenSlipKind | LegacySlipKind;
 
 /** [2026-10-28 HFPTS D6] The new engine writes, next to each `slips[KIND]` (Full), a
  *  `slips[KIND + "_CORE"]` list: a PREFIX of the ranked Full legs. Plain English: the
  *  Core code is the Full code's strongest first N legs, booked as its own ticket.
- *  Core keys exist only for the seven + themed (booked) slips and the display slip. */
+ *  Core keys exist only for the seven + themed (booked) slips. */
 export const CORE_SUFFIX = "_CORE";
-export type CoreSlipKind = `${SevenSlipKind | ThemedSlipKind | DisplaySlipKind}_CORE`;
+export type CoreSlipKind = `${SevenSlipKind | ThemedSlipKind}_CORE`;
 /** Any key of a method file's `slips` / `slips_meta`: a base kind or its Core. */
 export type SlipKey = BookingCodeKind | CoreSlipKind;
-const CORE_ELIGIBLE: readonly string[] = [
-  ...SLIP_KINDS_SEVEN,
-  ...SLIP_KINDS_THEMED,
-  ...SLIP_KINDS_DISPLAY,
-];
+const CORE_ELIGIBLE: readonly string[] = [...SLIP_KINDS_SEVEN, ...SLIP_KINDS_THEMED];
 export const coreKeyOf = (kind: BookingCodeKind): CoreSlipKind =>
   `${kind}${CORE_SUFFIX}` as CoreSlipKind;
 export const isCoreKind = (key: string): key is CoreSlipKind =>
@@ -494,9 +473,6 @@ export const isSevenKind = (kind: string): kind is SevenSlipKind =>
   (SLIP_KINDS_SEVEN as readonly string[]).includes(kind);
 export const isThemedKind = (kind: string): kind is ThemedSlipKind =>
   (SLIP_KINDS_THEMED as readonly string[]).includes(kind);
-/** [2026-10-21 owner ruling] A display slip is drawn and never booked. */
-export const isDisplayKind = (kind: string): kind is DisplaySlipKind =>
-  (SLIP_KINDS_DISPLAY as readonly string[]).includes(kind);
 export const isElevenKind = (kind: string): kind is ElevenSlipKind =>
   (SLIP_KINDS_ELEVEN as readonly string[]).includes(kind);
 
@@ -527,10 +503,8 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   MORNING_KO: "Morning kickoffs",
   EVENING_KO: "Evening kickoffs",
   HALVES: "Halves",
-  DEFENCE: "Defence",
-  RESULTS: "Results",
-  SPECIALS: "Specials",
-  XG_BACKED: "xG backed",
+  RESULTS: "Defence & Results",
+  RANDOM_25: "Random 25",
   ELITE: "Elite Gate",
   GOALS_RICH: "Goals rich",
   OVER15: "Over 1.5",
@@ -551,15 +525,18 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   FULL: "Full board",
 };
 
-/** The 39-leg ceiling (caps.max_picks) — a MAXIMUM, never a quota. */
-export const BOOKING_CODE_MAX_LEGS = 39;
-/** [2026-10-28 D11] "Top best 40": TOP39 ALONE may carry 40 legs; every other kind keeps 39. */
+/** [2026-11-01] The 50-leg ceiling (SportyBet accepts up to 50) — a MAXIMUM, never a quota. */
+export const BOOKING_CODE_MAX_LEGS = 50;
+/** [2026-10-28 D11] "Top best 40": TOP39 ALONE may carry 40 legs; the others keep their own ceilings (see SLIP_MAX_LEGS). */
 export const TOP_BEST_MAX_LEGS = 40;
 
-/** [2026-10-29 D11] The booking pick limit for ONE slip: the contract's `caps.max_picks` (39) for every kind,
- *  except 'Top best 40' (TOP39), which may carry TOP_BEST_MAX_LEGS. Without it the booking cap trims its 40th leg. */
+/** [2026-11-01] The booking pick limit for ONE slip: the larger of the contract's `caps.max_picks` and the
+ *  kind's own SLIP_MAX_LEGS ceiling (Goals 50, Top best 40 = 40 ...). Without it the booking cap trims the extra legs. */
 export const bookingMaxPicks = (kind: string, contractMax: number): number =>
-  kind === "TOP39" ? Math.max(contractMax, TOP_BEST_MAX_LEGS) : contractMax;
+  Math.max(
+    contractMax,
+    Object.hasOwn(SLIP_MAX_LEGS, kind) ? (SLIP_MAX_LEGS[kind as BookingCodeKind] ?? 0) : 0
+  );
 
 /** [§17.3 / METHOD_VERSION 2026-10-12.1] The two slips the report still shows but
  *  the runtime does NOT book by default: ACCA39 and FULL need every leg to win, so
@@ -584,16 +561,14 @@ export const MAX_SAME_CAP_TYPE_PER_SLIP = 12;
 export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   ELITE_BANKERS: 15, // §23.5: slips7.max_legs
   TOP39: TOP_BEST_MAX_LEGS,
-  BTTS_GG: BOOKING_CODE_MAX_LEGS,
+  BTTS_GG: 40,
   GOALS_ONLY: BOOKING_CODE_MAX_LEGS,
-  CORNERS_OVER: BOOKING_CODE_MAX_LEGS,
-  MORNING_KO: BOOKING_CODE_MAX_LEGS,
-  EVENING_KO: BOOKING_CODE_MAX_LEGS,
-  HALVES: 15, // §23.13 (WS9-G)
-  DEFENCE: 15,
-  RESULTS: 12,
-  SPECIALS: 15,
-  XG_BACKED: BOOKING_CODE_MAX_LEGS, // [2026-10-21] display-only; same 39 ceiling
+  CORNERS_OVER: 40,
+  MORNING_KO: 40,
+  EVENING_KO: 40,
+  HALVES: 40,
+  RESULTS: 40,
+  RANDOM_25: 25,
   ELITE: BOOKING_CODE_MAX_LEGS, // §18: slips.max_legs = 39 for every one of the eleven
   GOALS_RICH: BOOKING_CODE_MAX_LEGS,
   OVER15: BOOKING_CODE_MAX_LEGS,
@@ -1037,7 +1012,10 @@ export function slipCeiling(
   if (isSevenKind(kind)) {
     return m === null
       ? fixed
-      : Math.min(m, kind === "TOP39" ? TOP_BEST_MAX_LEGS : BOOKING_CODE_MAX_LEGS);
+      : Math.min(
+          m,
+          kind === "ELITE_BANKERS" ? BOOKING_CODE_MAX_LEGS : (fixed ?? BOOKING_CODE_MAX_LEGS)
+        );
   }
   if (fixed === null) return m;
   return m === null ? fixed : Math.min(fixed, m);

@@ -73,7 +73,7 @@ export async function alertAnalystOutage(opts: {
     if (!opts.jsonPath) return "none";
     const board = JSON.parse(readFileSync(opts.jsonPath, "utf8")) as { engineMeta?: unknown };
     const outage = analystOutage(board.engineMeta);
-    if (!outage) return "none";
+    if (!outage) return await noteVerifierComplete(board.engineMeta, opts);
     process.stderr.write(`[analyst-alert] ${opts.date}: ${outage.note}\n`);
     if (!opts.botToken || !opts.chatId) return "no-credentials";
     if (alreadyAlerted("analystOutageAlert", opts.date, outage.status)) return "deduped";
@@ -91,6 +91,27 @@ export async function alertAnalystOutage(opts: {
     process.stderr.write(`[analyst-alert] failed (ignored): ${String(err)}\n`);
     return "none";
   }
+}
+
+/**
+ * [2026-11-02] A resumed verifier run (the Claude session limit had cut the first one short) that now
+ * covers every leg: tell the owner once per date, so a "partial" alert is not left standing.
+ */
+async function noteVerifierComplete(
+  engineMeta: unknown,
+  opts: { date: string; botToken?: string; chatId?: string; send?: typeof sendTelegramText }
+): Promise<AnalystAlertResult> {
+  const meta = (engineMeta ?? {}) as { analystStatus?: unknown; analystResumed?: unknown };
+  if (meta.analystStatus !== "on" || meta.analystResumed !== true) return "none";
+  if (!opts.botToken || !opts.chatId) return "no-credentials";
+  if (alreadyAlerted("analystCompleteNote", opts.date, "complete")) return "deduped";
+  await (opts.send ?? sendTelegramText)(
+    opts.botToken,
+    opts.chatId,
+    `ORACLE — Sonnet verifier complete for ${opts.date}: the retry reviewed the legs the first run missed.`
+  );
+  writeHeartbeat("analystCompleteNote", { date: opts.date, status: "complete" });
+  return "sent";
 }
 
 // ── [2026-10-28 D7] hfpts → deprecated python engine fallback ─────────────────

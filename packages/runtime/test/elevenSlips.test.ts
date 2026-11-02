@@ -482,8 +482,8 @@ describe("§18 kinds, names, ceilings", () => {
     expect(SLIP_NAMES.BHU15_NO).toBe("Both Halves Under 1.5 No");
     expect(CAPTION_SLIP_NAMES).toEqual(SLIP_NAMES);
     for (const k of SLIP_KINDS_ELEVEN) expect(SLIP_MAX_LEGS[k]).toBe(BOOKING_CODE_MAX_LEGS);
-    expect(BOOKING_CODE_MAX_LEGS).toBe(39);
-    expect(ALL_SLIP_KINDS).toHaveLength(29); // seven + four themed + thirteen + legacy five
+    expect(BOOKING_CODE_MAX_LEGS).toBe(50);
+    expect(ALL_SLIP_KINDS).toHaveLength(28); // seven + three themed + thirteen + legacy five
   });
 
   it("a method file is read as eleven-slip by its keys, else as the legacy five", () => {
@@ -507,7 +507,7 @@ describe("§18 kinds, names, ceilings", () => {
     // the legacy long shots are unchanged
     expect(shouldBookSlip("ACCA39", { book_by_default: true }, false)).toBe(false);
     expect(shouldBookSlip("FULL", undefined, true)).toBe(true);
-    expect(slipCeiling("ELITE", undefined)).toBe(39);
+    expect(slipCeiling("ELITE", undefined)).toBe(50);
     expect(slipCeiling("DC12", { max_legs: 20 })).toBe(20);
   });
 });

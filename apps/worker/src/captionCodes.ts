@@ -12,7 +12,7 @@
  *  be silently dropped on the way to Telegram.
  *
  *  [2026-10-21 owner ruling, Q1 stage 4] Two things were still silent: a kind the
- *  pipeline had no line for at all (MORNING_KO/DEFENCE/SPECIALS, "no qualifying
+ *  pipeline had no line for at all (MORNING_KO/RESULTS/RANDOM_25, "no qualifying
  *  legs") and a kind the method held back on purpose (HALVES/RESULTS,
  *  "book_by_default to false"). Neither appeared anywhere on the card. So the
  *  merge now also emits ONE plain-English line per slip kind from the artifact's
@@ -59,13 +59,12 @@ const BASE_NAME_BY_KIND: Readonly<Record<string, string>> = {
   CORNERS_OVER: "Corners",
   MORNING_KO: "Morning kickoffs",
   EVENING_KO: "Evening kickoffs",
-  // [§23.13, added 2026-10-21] the four themed slips. They print their own
+  // [§23.13, 2026-11-01] the themed slips. They print their own
   // "not booked" lines on the card, so the merge must recognise them too —
   // a category the caption cannot name is a category that can vanish.
   HALVES: "Halves",
-  DEFENCE: "Defence",
-  RESULTS: "Results",
-  SPECIALS: "Specials",
+  RESULTS: "Defence & Results",
+  RANDOM_25: "Random 25",
   // [§18] the twelve slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE: "Elite Gate",
@@ -89,8 +88,7 @@ const BASE_NAME_BY_KIND: Readonly<Record<string, string>> = {
   FULL: "Full board",
 };
 /** [2026-10-28 D6] The kinds that can also carry a `<KIND>_CORE` ticket: the seven + the
- *  four themed slips (mirrors slipPolicy.CORE_ELIGIBLE minus the display slip, which is
- *  never booked). A Core prints as "<name> (Core)"; the Full beside it may print
+ *  themed slips (mirrors slipPolicy.CORE_ELIGIBLE). A Core prints as "<name> (Core)"; the Full beside it may print
  *  "<name> (Full)" (aliased below). */
 const CORE_BASES = [
   "ELITE_BANKERS",
@@ -101,9 +99,8 @@ const CORE_BASES = [
   "MORNING_KO",
   "EVENING_KO",
   "HALVES",
-  "DEFENCE",
   "RESULTS",
-  "SPECIALS",
+  "RANDOM_25",
 ] as const;
 const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   ...BASE_NAME_BY_KIND,
@@ -152,7 +149,7 @@ const KINDS_SEVEN = [
   "MORNING_KO",
   "EVENING_KO",
 ] as const;
-const KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const;
+const KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25"] as const;
 const KINDS_ELEVEN = [
   "ELITE",
   "GOALS_RICH",

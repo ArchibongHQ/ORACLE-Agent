@@ -126,7 +126,41 @@ SLIP_LABELS_SEVEN = {
     "RESULTS": "Results",
     "SPECIALS": "Specials",
     "XG_BACKED": "xG backed",
+    "RANDOM_25": "Random 25",
 }
+#: [HFPTS 2026-11-02] The ten slips of the HFPTS engine, in the order the report draws them. Used
+#: when the method file carries RANDOM_25 (the marker of the ten-slip engine); every slip also has a
+#: `<KIND>_CORE` code. DEFENCE / SPECIALS / XG_BACKED are gone from that engine and stay in the
+#: tuples above only so that older method files draw as they did.
+SLIP_ORDER_HFPTS = (
+    "ELITE_BANKERS",
+    "TOP39",
+    "BTTS_GG",
+    "GOALS_ONLY",
+    "CORNERS_OVER",
+    "HALVES",
+    "RESULTS",
+    "RANDOM_25",
+    "MORNING_KO",
+    "EVENING_KO",
+)
+SLIP_LABELS_HFPTS = {
+    "ELITE_BANKERS": "Bankers Core",
+    "TOP39": "Top best 40",
+    "BTTS_GG": "BTTS/GG",
+    "GOALS_ONLY": "Goals",
+    "CORNERS_OVER": "Corners",
+    "HALVES": "Halves",
+    "RESULTS": "Defence & Results",
+    "RANDOM_25": "Random 25",
+    "MORNING_KO": "Morning KO",
+    "EVENING_KO": "Evening KO",
+}
+#: Source-agreement bar of the HFPTS engine (`pat_agree_min`) and its minimum stats-over-price gap
+#: (`min_gap`): stats must beat the de-vigged price by 2 points; the Bankers slip asks for 5.
+HFPTS_AGREE_MIN = 0.80
+HFPTS_MIN_GAP = 0.02
+HFPTS_ELITE_GAP = 0.05
 #: [§23.13, WS9-F] The promotion bar, used only when the contract lacks a key (it pins all three).
 DEFAULT_MARKETS_PROMOTION = {"min_n": 150, "require_logloss_beats_market": True, "min_roi": 0.0}
 #: The market ids a seven-slip file may show (mirror of `contract/method_params.json`
@@ -150,8 +184,16 @@ def is_seven_method(method) -> bool:
     if method.get("seven") is True or (method.get("method") or {}).get("seven") is True:
         return True
     return any(
-        isinstance(src, dict) and any(k in src for k in SLIP_ORDER_SEVEN)
+        isinstance(src, dict) and any(k in src for k in SLIP_ORDER_SEVEN + SLIP_ORDER_HFPTS)
         for src in (method.get("slips"), method.get("slips_meta"))
+    )
+
+
+def is_ten_slip(method) -> bool:
+    """True for a method file of the ten-slip HFPTS engine: its `slips` / `slips_meta` carry RANDOM_25
+    (the slip no older engine wrote). Older HFPTS-stamped files keep the legacy seven-plus layout."""
+    return isinstance(method, dict) and any(
+        isinstance(src, dict) and "RANDOM_25" in src for src in (method.get("slips"), method.get("slips_meta"))
     )
 
 
@@ -163,6 +205,11 @@ def _seven_kinds(method, P: dict | None) -> tuple:
     `slips.kinds`; otherwise the fallback tuple."""
     src = method.get("slips") if isinstance(method, dict) else None
     keys = tuple(str(k) for k in src) if isinstance(src, dict) else ()
+    if is_ten_slip(method):
+        # [HFPTS 2026-11-02] the ten-slip engine: the report's own order, then any other plain kind
+        known = tuple(k for k in SLIP_ORDER_HFPTS if k in keys)
+        extra = tuple(k for k in keys if k not in SLIP_ORDER_HFPTS and not k.endswith(CORE_SUFFIX))
+        return known + extra
     core = tuple(k for k in keys if k in SLIP_ORDER_SEVEN)
     if len(core) >= len(SLIP_KEYS_SEVEN):
         return core
@@ -320,7 +367,12 @@ def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None, revi
     elif read_here:
         opus_note = f"{who} read {len(read_here)} of the {len(keys_)} legs here and lowered none."
     else:
-        opus_note = f"{who} did not run on these legs."
+        # a partial run (session limit) reviewed other legs: say so instead of "did not run"
+        opus_note = (
+            f"{who} reviewed other legs on this board but did not reach these {len(keys_)}."
+            if verdicts
+            else f"{who} did not run on these legs."
+        )
     s7 = _slips_params(P)
     elite = s7.get("elite", {}) if isinstance(s7, dict) else {}
     mx = s7.get("max_legs", {}) if isinstance(s7, dict) else {}
@@ -350,6 +402,54 @@ def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None, revi
             f"The slip has {mx.get('XG_BACKED', 39)} legs at most. It is for information only, and no code is made for it."
         ),
     }
+
+
+def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> dict:
+    """[HFPTS 2026-11-02] One plain line for each of the ten slips of the HFPTS engine. The limit of
+    each slip is read from `slips_meta.<KIND>.max_legs`, so the line cannot drift from the engine.
+    The Bankers line keeps the verifier sentence of the base note."""
+    meta = meta if isinstance(meta, dict) else {}
+
+    def mx(k, d):
+        v = (meta.get(k) or {}).get("max_legs") if isinstance(meta.get(k), dict) else None
+        return int(v) if _is_num(v) else d
+
+    s7 = _slips_params(P or {})
+    morning = s7.get("morning", {}) if isinstance(s7, dict) else {}
+    evening = s7.get("evening", {}) if isinstance(s7, dict) else {}
+    m_lo, m_hi = morning.get("start_utc", "10:00"), morning.get("end_utc", "14:00")
+    e_lo = evening.get("start_utc", "14:00")
+    tail = (base.get("ELITE_BANKERS") or "").split("legs at most. ", 1)
+    tail = tail[1] if len(tail) == 2 else ""
+    out = {
+        "ELITE_BANKERS": (
+            f"These are tier A selections that hit 70% of the time or more, with no push line. "
+            f"The probability from the data beats the price by {HFPTS_ELITE_GAP * 100:.0f} points or more and {HFPTS_AGREE_MIN * 100:.0f}% of the sources agree. "
+            f"The slip has {mx('ELITE_BANKERS', 15)} legs at most. " + tail
+        ).strip(),
+        "TOP39": f"These are the best selections of all, 1 for each match. The slip has {mx('TOP39', 40)} legs at most.",
+        "BTTS_GG": f"These are Both Teams To Score Yes selections for the full match only. The slip has {mx('BTTS_GG', 40)} legs at most.",
+        "GOALS_ONLY": (
+            "These are goal markets only, in matches that have a real expected goals (xG) feed. "
+            f"The slip has {mx('GOALS_ONLY', 50)} legs at most."
+        ),
+        "CORNERS_OVER": f"These are corner markets. The slip has {mx('CORNERS_OVER', 40)} legs at most.",
+        "HALVES": f"These are the markets of the 2 halves. The slip has {mx('HALVES', 40)} legs at most.",
+        "RESULTS": (
+            "These are the markets on defence and on the result of the match, such as Draw No Bet, Double Chance and handicaps. "
+            f"The slip has {mx('RESULTS', 40)} legs at most."
+        ),
+        "RANDOM_25": f"These are {mx('RANDOM_25', 25)} selections drawn by chance from Top best 40. The date sets the draw, so the same date gives the same draw.",
+        "MORNING_KO": (
+            f"These are the legs of Top best 40 that start from {m_lo} to {m_hi} Coordinated Universal Time (UTC). "
+            f"The slip has {mx('MORNING_KO', 40)} legs at most."
+        ),
+        "EVENING_KO": (
+            f"These are the legs of Top best 40 that start from {e_lo} Coordinated Universal Time (UTC). "
+            f"The slip has {mx('EVENING_KO', 40)} legs at most."
+        ),
+    }
+    return out
 
 
 def slip_notes(P: dict) -> dict:
@@ -762,7 +862,7 @@ def find_stakes(date: str, src: str, explicit=None):
 def slip_key_seven(text) -> str | None:
     """[§23] Map a slip key or a label of the seven slips (`Elite / Bankers (12)`) to its key."""
     exact = str(text or "").strip()
-    if exact in SLIP_ORDER_SEVEN:
+    if exact in SLIP_ORDER_SEVEN or exact in SLIP_ORDER_HFPTS:
         return exact
     # [HFPTS 2026-10-29] `<KIND>_CORE` is the Core code of a slip: resolve the kind first, or the
     # fuzzy needles below would fold it into the Full slip and swallow its code.
@@ -774,6 +874,10 @@ def slip_key_seven(text) -> str | None:
     if not t:
         return None
     for needle, key in (
+        # [HFPTS 2026-11-02] the merged slip and the seeded draw resolve before the single words
+        ("defenceresults", "RESULTS"),
+        ("defenseresults", "RESULTS"),
+        ("random", "RANDOM_25"),
         ("elite", "ELITE_BANKERS"),
         ("bankers", "ELITE_BANKERS"),
         ("btts", "BTTS_GG"),
@@ -935,6 +1039,44 @@ def sfpt_chip(*rows) -> str:
         if isinstance(f, dict) and _is_num(f.get("p_stats")) and _is_num(f.get("p_mkt")):
             return f'<span class="mut cell sfpt">stats {pct(f["p_stats"], 0)} vs odds {pct(f["p_mkt"], 0)}</span>'
     return ""
+
+
+def sfpt_gap(*rows):
+    """The stats-over-price gap `p_stats - p_mkt` of the first row that carries both, else None."""
+    for r in rows:
+        f = (r or {}).get("sfpt") if isinstance(r, dict) else None
+        if isinstance(f, dict) and _is_num(f.get("p_stats")) and _is_num(f.get("p_mkt")):
+            return f["p_stats"] - f["p_mkt"]
+    return None
+
+
+def sfpt_agree(*rows):
+    """Source agreement of a leg, as the engine's `pat_agree` computes it: the share of the base sources
+    (no `enrich` source; a team-form source or a source with weight over 0.2) whose own raw probability is
+    0.60 or more. None when the row carries no `sfpt.srcs`."""
+    for r in rows:
+        f = (r or {}).get("sfpt") if isinstance(r, dict) else None
+        srcs = f.get("srcs") if isinstance(f, dict) else None
+        if not isinstance(srcs, list):
+            continue
+        base = [
+            x for x in srcs
+            if isinstance(x, dict) and not x.get("enrich")
+            and (x.get("kind") == "freq" or (_is_num(x.get("w")) and x["w"] > 0.2))
+        ]
+        if base:
+            return sum(1 for x in base if _is_num(x.get("raw")) and x["raw"] >= 0.6) / len(base)
+        return 0.0
+    return None
+
+
+def is_full_time_btts(leg, mid: str) -> bool:
+    """A BTTS/GG leg is a full-time BTTS selection: the engine's `sfpt.fam` is BTTS (half-time BTTS lives
+    in the Halves slip); without `sfpt`, the market id `btts_yes`."""
+    f = leg.get("sfpt") if isinstance(leg, dict) else None
+    if isinstance(f, dict) and f.get("fam"):
+        return str(f["fam"]).upper() == "BTTS"
+    return mid == "btts_yes"
 
 
 # ───────────────────────────── the data model ─────────────────────────────
@@ -1235,6 +1377,10 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         P, method.get("analyst"), elite_keys_here(method),
         VERIFIER_NAME if verifier_mode({"analyst": method.get("analyst"), "hfpts": hfpts}) else "Opus review",
     ) if seven else slip_notes_eleven(P) if eleven else slip_notes(P)
+    if seven and is_ten_slip(method):
+        # [HFPTS 2026-11-02] ten slips: the engine's labels and one plain note per slip
+        labels.update({k: SLIP_LABELS_HFPTS[k] for k in kinds if k in SLIP_LABELS_HFPTS})
+        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P))
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
     top40 = seven and "TOP39" in labels and (
         hfpts or len(slips.get("TOP39") or []) > 39
@@ -1334,6 +1480,9 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             cmeta = (method.get("slips_meta") or {}).get(k + CORE_SUFFIX)
             cmeta = cmeta if isinstance(cmeta, dict) else {}
             cids = set(cc.get("event_ids") or [])
+            if not cids:
+                # the booking names no legs: the Core slip the engine wrote names them
+                cids = {str(l.get("eventId")) for l in (slips_raw.get(k + CORE_SUFFIX) or []) if isinstance(l, dict) and l.get("eventId")}
             n_core = cc.get("legs")
             if not isinstance(n_core, int):
                 n_core = len(cids) or len(slips_raw.get(k + CORE_SUFFIX) or []) or cmeta.get("n_legs")
@@ -1355,6 +1504,12 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 "p_market": cvalue["p_market"],
             }
         long_shot = bool(meta.get("optional_long_shot", k in LONG_SHOT_SLIPS))
+        # [HFPTS 2026-11-02] the engine's own figures for the slip: legs, P(all win), combined odds and
+        # the average odds of a leg (the combined odds to the power 1 / legs)
+        n_meta, pj, to = meta.get("n_legs", meta.get("legs")), meta.get("p_joint"), meta.get("total_odds")
+        meta_stats = None
+        if hfpts and isinstance(n_meta, int) and n_meta > 0 and _is_num(pj) and _is_num(to) and to > 0:
+            meta_stats = {"n_legs": n_meta, "p_joint": pj, "total_odds": to, "mean_odds": to ** (1.0 / n_meta)}
         slip_rows.append(
             {
                 "key": k,
@@ -1368,6 +1523,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 "total_odds": total if basis_legs else None,
                 "booked_total": c.get("total"),
                 "core": core,
+                "meta_stats": meta_stats,
                 "long_shot": long_shot,
                 "book_by_default": bool(meta.get("book_by_default", not long_shot)),
                 **value,
@@ -1445,8 +1601,8 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 else [0]
             ),
         ),
-        # [2026-10-21 owner] Fixture keys with xG for both sides — the xG slip's
-        # membership set (see render_xg_slip).
+        # [2026-10-21 owner] Fixture keys with xG for both sides (the xG panel is gone, 2026-11-02;
+        # the key stays for the older audit rule on an XG_BACKED slip).
         "xg_backed": xg_backed_fixtures(slate),
     }
 
@@ -1561,6 +1717,7 @@ def _seven_rule_items(m: dict, add) -> None:
     ev_lo = _hm_minutes((s7.get("evening") or {}).get("start_utc", "14:00"), 840)
     bad = []
     n = 0
+    hf = bool(m.get("hfpts"))
     for k in m["slip_order"]:
         for leg in slips[k]:
             n += 1
@@ -1573,7 +1730,18 @@ def _seven_rule_items(m: dict, add) -> None:
                 pv = leg.get("p_vote") if _is_num(leg.get("p_vote")) else c.get("p_vote")
                 g = leg.get("g") if _is_num(leg.get("g")) else c.get("edge_vote")
                 lab = rec.get("labels") or {}
-                if (
+                if hf:
+                    # [HFPTS 2026-11-02] source agreement replaces "no group against"; the 5-point
+                    # stats-over-price gap replaces the edge bar
+                    agree, gap = sfpt_agree(leg, c), sfpt_gap(leg, c)
+                    if (
+                        (agree is not None and agree < HFPTS_AGREE_MIN - _ZERO_TOL)
+                        or (gap is not None and gap < HFPTS_ELITE_GAP - _ZERO_TOL)
+                        or not _is_num(pv) or pv < p_min - _ZERO_TOL
+                        or (opus_verdict(m, leg.get("eventId"), leg.get("type_key"), leg) or {}).get("action") == "DOWNGRADE"
+                    ):
+                        why = "Elite bars"
+                elif (
                     not isinstance(gg, list) or not isinstance(ap, list) or len(ap) < 2 or len(gg) != len(ap) or op
                     or not _is_num(pv) or pv < p_min - _ZERO_TOL
                     or not _is_num(g) or g < g_min - _ZERO_TOL
@@ -1581,8 +1749,10 @@ def _seven_rule_items(m: dict, add) -> None:
                     or (opus_verdict(m, leg.get("eventId"), leg.get("type_key"), leg) or {}).get("action") == "DOWNGRADE"
                 ):
                     why = "Elite bars"
-            elif k == "BTTS_GG" and mid != "btts_yes":
+            elif k == "BTTS_GG" and (not is_full_time_btts(leg, mid) if hf else mid != "btts_yes"):
                 why = "not BTTS"
+            elif hf and k in ("GOALS_ONLY", "CORNERS_OVER", "HALVES", "RESULTS", "RANDOM_25", "TOP39"):
+                pass  # the engine writes its own market ids (`sfpt_*`); the allowed-id lists do not apply
             elif k == "GOALS_ONLY" and mid not in goal_ids:
                 why = "not a goal market"
             elif k == "CORNERS_OVER" and not mid.startswith(corner_pre):
@@ -1835,7 +2005,25 @@ def self_audit(m: dict) -> list:
     grp_alt = _pget(P, "evidence_groups.strong_alt_min_groups", 2)
     grp_sup = _pget(P, "gates.supported_min_green", sup_min)
     bad = []
-    for r in picks:
+    if m.get("hfpts"):
+        # [HFPTS 2026-11-02] "no group against" is replaced by source agreement: the share of the
+        # sources whose own probability is 60% or more (the engine's `pat_agree`) is 80% or more.
+        # A pick with no source list is not judged (the engine did not write one).
+        for r in picks:
+            ag = sfpt_agree(r["pick"])
+            if ag is not None and ag < HFPTS_AGREE_MIN - _ZERO_TOL:
+                bad.append(f"{name(r)} ({ag * 100:.0f}% of the sources agree)")
+        add(
+            "flags",
+            f"At least {HFPTS_AGREE_MIN * 100:.0f}% of the sources agree with each selection.",
+            "A source agrees when its own probability for the selection is 60% or more. A group of sources that is against does not fail a selection by itself.",
+            bad,
+            f"{len(picks)} picks",
+        )
+        picks_for_flags = []
+    else:
+        picks_for_flags = picks
+    for r in picks_for_flags:
         p = r["pick"]
         g, o, a, by_group = flag_counts(p)
         if by_group:
@@ -1854,7 +2042,9 @@ def self_audit(m: dict) -> list:
                       and g >= grp_sup)
         if not (strong_ok or support_ok):
             bad.append(f"{name(r)} ({g} green, {o} opposing, {a} applicable)")
-    if any(flag_counts(r["pick"])[3] for r in picks):
+    if m.get("hfpts"):
+        pass
+    elif any(flag_counts(r["pick"])[3] for r in picks):
         add(
             "flags",
             f"Each selection has {grp_min} green groups or more and none against, or {grp_sup} green groups at the supported tier.",
@@ -1877,18 +2067,36 @@ def self_audit(m: dict) -> list:
 
     # 6. value gates
     bad = []
-    for r in picks:
-        p = r["pick"]
-        e, pp = p.get("edge"), _gate_p(p)
-        if not (_is_num(e) and _is_num(pp)) or e < edge_min - _ZERO_TOL or abs(e) > veto + _ZERO_TOL or pp < p_min - _ZERO_TOL:
-            bad.append(f"{name(r)} (edge {pts(e)}, p {pct(pp)})")
-    add(
-        "value_gates",
-        f"Each edge is from {edge_min * 100:.0f} to {veto * 100:.0f} points and each probability is {p_min * 100:.0f}% or more.",
-        "A small edge is noise. A very large edge means the data and the market disagree too much.",
-        bad,
-        f"{len(picks)} picks",
-    )
+    if m.get("hfpts"):
+        # [HFPTS 2026-11-02] the 2-point gap rule: the stats probability beats the de-vigged price by
+        # 2 points or more (`min_gap`). A larger gap is clipped by the engine, not refused.
+        for r in picks:
+            p = r["pick"]
+            gap, pp = sfpt_gap(p), _gate_p(p)
+            if gap is None:
+                continue  # no stats probability written: nothing to judge
+            if gap < HFPTS_MIN_GAP - _ZERO_TOL or (_is_num(pp) and pp < p_min - _ZERO_TOL):
+                bad.append(f"{name(r)} (gap {pts(gap)}, p {pct(pp)})")
+        add(
+            "value_gates",
+            f"Each probability from the data beats the price by {HFPTS_MIN_GAP * 100:.0f} points or more and each probability is {p_min * 100:.0f}% or more.",
+            "The gap is the probability from the data minus the probability in the price. A gap under 2 points is noise.",
+            bad,
+            f"{len(picks)} picks",
+        )
+    else:
+        for r in picks:
+            p = r["pick"]
+            e, pp = p.get("edge"), _gate_p(p)
+            if not (_is_num(e) and _is_num(pp)) or e < edge_min - _ZERO_TOL or abs(e) > veto + _ZERO_TOL or pp < p_min - _ZERO_TOL:
+                bad.append(f"{name(r)} (edge {pts(e)}, p {pct(pp)})")
+        add(
+            "value_gates",
+            f"Each edge is from {edge_min * 100:.0f} to {veto * 100:.0f} points and each probability is {p_min * 100:.0f}% or more.",
+            "A small edge is noise. A very large edge means the data and the market disagree too much.",
+            bad,
+            f"{len(picks)} picks",
+        )
 
     # 6b. EV gate (METHOD section 16.6): present only when the engine wrote it, and not a test
     # for picks when the engine turned it off (section 19.3: it is shown, not applied)
@@ -2634,58 +2842,6 @@ def xg_backed_fixtures(slate: dict) -> set:
     return keys
 
 
-def render_xg_slip(m: dict) -> str:
-    """[2026-10-21 owner] The xG slip: the engine's best bets from fixtures that
-    carry xG for both sides. Display only. It carries no booking code and no
-    stake, so the 4-code set is unchanged.
-
-    [2026-10-22 owner audit] Two defects fixed here. The table read the BOARD
-    picks (`p["market"]`, `p["p_model"]`), fields a method pick does not have, so
-    every row printed an empty market and "—" for the model chance. And it listed
-    the board's picks on xG fixtures rather than the slip the engine built, so the
-    page and the slip disagreed about what the slip holds. It now renders the
-    engine's `XG_BACKED` legs (already ranked by EV, no Unders, inside the odds
-    band) with the fields the leg actually carries.
-    """
-    legs = list(((m.get("slips") or {}).get("XG_BACKED")) or [])
-    if not legs:
-        return (
-            '<section class="panel" id="xg-slip"><h2>xG slip</h2>'
-            "<p>This slip has no selection today. No match with xG data for both teams holds a "
-            "selection. The card gives an empty slip no code.</p></section>"
-        )
-    rows, total = [], 1.0
-    for leg in legs:
-        ev = m["by_event"].get(leg.get("eventId")) or {}
-        odds = leg.get("odds")
-        if _is_num(odds):
-            total *= float(odds)
-        book = (leg.get("book_as") or {}).get("selection_desc") or ""
-        market = market_label(leg.get("type_key"), True)
-        rows.append(
-            f'<tr><td data-label="Match">{esc(ev.get("home"))} v {esc(ev.get("away"))}</td>'
-            f'<td data-label="Selection">{esc(market)}{" · " + esc(book) if book else ""}</td>'
-            f'<td class="n" data-label="Odds">{_total(odds)}</td>'
-            f'<td class="n" data-label="Our chance">{_chance(leg.get("p_sel") or leg.get("p"))}</td></tr>'
-        )
-    lo = _pget(m["P"], "slips.xg_backed.odds_min", 1.5)
-    hi = _pget(m["P"], "slips.xg_backed.odds_max", 6.0)
-    return (
-        '<section class="panel" id="xg-slip"><h2>xG slip</h2>'
-        '<p data-ste="prose">The engine selects these from matches where both teams '
-        "carry expected goals (xG) data. The engine ranks each leg by expected value, not by price. "
-        f"A leg can enter only if it is not an Under and its price is from {lo:.2f} to {hi:.2f}. "
-        "This slip is a view only. It changes no code and carries no stake, and it is not 1 of "
-        "the 4 codes above.</p>"
-        f'<div class="tblwrap"><table class="stack" id="xg-slip-table"><thead><tr>'
-        '<th>Match</th><th>Selection</th><th class="n">Odds</th>'
-        f'<th class="n">Our chance</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
-        f'<p class="mut cell" data-ste="data">{len(rows)} pick{"s" if len(rows) != 1 else ""} · '
-        f'total odds {_total(total)}</p>'
-        "</section>"
-    )
-
-
 def _empty_slip_text(m: dict, key: str) -> str:
     """Why a slip has no leg — named from the data, never a flat "no legs".
 
@@ -2956,6 +3112,13 @@ def render_codes_eleven(m: dict) -> str:
         # the language gate's paragraph limit, which failed the 2026-10-21 board.
         basis = _basis_note(s)
         basis_cell = f'<div class="mut" data-ste="prose">{_prose(basis)}</div>' if basis else ""
+        ms = s.get("meta_stats") if m.get("hfpts") else None
+        if ms:
+            basis_cell += (
+                '<div class="mut cell" data-slipmeta="' + esc(s["key"]) + '">'
+                f'{esc(plural(ms["n_legs"], "leg"))} · P(all win) {_chance(ms["p_joint"])} · '
+                f'mean odds {ms["mean_odds"]:.2f} a leg · combined odds {_total(ms["total_odds"])}</div>'
+            )
         full_tag = ""
         if m.get("hfpts"):
             # [HFPTS 2026-10-29] Core code row first (no `data-slip`: the page check counts one
@@ -3014,7 +3177,6 @@ def render_codes_eleven(m: dict) -> str:
         + "</tbody></table></div>"
         + render_slip_legs(m)
         + "</section>"
-        + render_xg_slip(m)
     )
 
 
@@ -3203,7 +3365,6 @@ def render_codes(m: dict) -> str:
         + "</tbody></table></div>"
         + render_slip_value(m)
         + "</section>"
-        + render_xg_slip(m)
     )
 
 

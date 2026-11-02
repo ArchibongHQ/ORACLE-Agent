@@ -342,12 +342,11 @@ describe("§23.5/§23.13 the eleven kinds", () => {
       "MORNING_KO",
       "EVENING_KO",
       "HALVES",
-      "DEFENCE",
       "RESULTS",
-      "SPECIALS",
+      "RANDOM_25",
     ]);
     expect([...ALL_SLIP_KINDS].slice(0, 7)).toEqual([...SLIP_KINDS_SEVEN]);
-    expect([...ALL_SLIP_KINDS].slice(7, 11)).toEqual(["HALVES", "DEFENCE", "RESULTS", "SPECIALS"]);
+    expect([...ALL_SLIP_KINDS].slice(7, 10)).toEqual(["HALVES", "RESULTS", "RANDOM_25"]);
     expect(ALL_SLIP_KINDS).toHaveLength(
       SLIP_KINDS.length + SLIP_KINDS_ELEVEN.length + SLIP_KINDS_LEGACY.length
     );
@@ -369,13 +368,21 @@ describe("§23.5/§23.13 the eleven kinds", () => {
   it("ceilings: Elite 15, TOP39 alone 40, the others 39; the method's own slips_meta.max_legs is preferred (never above the kind's ceiling)", () => {
     expect(SLIP_MAX_LEGS.ELITE_BANKERS).toBe(15);
     expect(SLIP_MAX_LEGS.TOP39).toBe(40);
-    for (const k of SLIP_KINDS_SEVEN.filter((x) => x !== "ELITE_BANKERS" && x !== "TOP39")) {
-      expect(SLIP_MAX_LEGS[k]).toBe(BOOKING_CODE_MAX_LEGS);
-    }
+    expect(SLIP_MAX_LEGS).toMatchObject({
+      BTTS_GG: 40,
+      GOALS_ONLY: 50,
+      CORNERS_OVER: 40,
+      MORNING_KO: 40,
+      EVENING_KO: 40,
+      HALVES: 40,
+      RESULTS: 40,
+      RANDOM_25: 25,
+    });
+    expect(BOOKING_CODE_MAX_LEGS).toBe(50);
     expect(slipCeiling("TOP39", { max_legs: 40 })).toBe(40);
     expect(slipCeiling("TOP39", undefined)).toBe(40);
-    expect(slipCeiling("BTTS_GG", { max_legs: 40 })).toBe(39);
-    expect(slipCeiling("GOALS_ONLY", { max_legs: 500 })).toBe(39);
+    expect(slipCeiling("BTTS_GG", { max_legs: 45 })).toBe(40);
+    expect(slipCeiling("GOALS_ONLY", { max_legs: 500 })).toBe(50);
     expect(slipCeiling("ELITE_BANKERS", undefined)).toBe(15);
     expect(slipCeiling("ELITE_BANKERS", { max_legs: 12 })).toBe(12);
     // preferred over the fixed value (the eleven would take min(15, 20) = 15)
@@ -780,10 +787,9 @@ describe("§23 loadBookingSafetyParams on the real seven contract", () => {
       readFileSync(join(ROOT, "contract", "method_params.json"), "utf8")
     ) as Json;
     expect(c.seven).toBe(true);
-    // [2026-10-21] `slips.kinds` is the CONTRACT's list: the booking set plus the
-    // display-only XG_BACKED slip. SLIP_KINDS stays the booking-only set.
+    // [2026-11-01] `slips.kinds` is the CONTRACT's list; there is no display-only slip any more.
     expect(c.slips.kinds).toEqual([...CONTRACT_SLIP_KINDS]);
-    expect([...CONTRACT_SLIP_KINDS]).toEqual([...SLIP_KINDS, "XG_BACKED"]);
+    expect([...CONTRACT_SLIP_KINDS]).toEqual([...SLIP_KINDS]);
     expect(c.slips7).toBeUndefined();
     expect(c.booking.odds_min).toBeUndefined();
     expect(c.booking.reprice_min_ratio).toBeUndefined();
@@ -929,7 +935,7 @@ describe("D6 Core codes: <KIND>_CORE books next to <KIND> (Full), deduped by leg
     ]);
   });
 
-  it("TOP39 may carry 40 legs; BTTS_GG stops at 39; allowUnder keeps an Under 2.5 leg", () => {
+  it("TOP39 may carry 40 legs; BTTS_GG stops at 40; allowUnder keeps an Under 2.5 leg", () => {
     const many: Spec[] = Array.from({ length: 41 }, (_, i) => ({
       n: i + 1,
       kind: "over25" as const,
@@ -943,7 +949,7 @@ describe("D6 Core codes: <KIND>_CORE books next to <KIND> (Full), deduped by leg
       legs: methodLegIndex(m),
     });
     expect(codes.find((c) => c.kind === "TOP39")?.legs).toHaveLength(40);
-    expect(codes.find((c) => c.kind === "BTTS_GG")?.legs).toHaveLength(39);
+    expect(codes.find((c) => c.kind === "BTTS_GG")?.legs).toHaveLength(40);
     const u = sevenMethod([{ n: 1, kind: "under25", slips: ["TOP39"], odds: 2 }]);
     const run = (allowUnder: boolean) =>
       buildMethodSlipCodes({
@@ -1017,16 +1023,19 @@ describe("[2026-10-29 D11] bookingMaxPicks: only Top best 40 may pass the contra
     expect(TOP_BEST_MAX_LEGS).toBe(40);
     expect(bookingMaxPicks("TOP39", 39)).toBe(40);
     expect(bookingMaxPicks("TOP39", 45)).toBe(45);
+    // [2026-11-01] every kind may pass the contract cap up to its own SLIP_MAX_LEGS ceiling
+    expect(bookingMaxPicks("ELITE_BANKERS", 39)).toBe(39);
+    expect(bookingMaxPicks("GOALS_ONLY", 39)).toBe(50);
+    expect(bookingMaxPicks("RANDOM_25", 39)).toBe(39);
     for (const kind of [
-      "ELITE_BANKERS",
-      "GOALS_ONLY",
       "BTTS_GG",
       "CORNERS_OVER",
       "MORNING_KO",
       "EVENING_KO",
       "HALVES",
+      "RESULTS",
     ]) {
-      expect(bookingMaxPicks(kind, 39)).toBe(39);
+      expect(bookingMaxPicks(kind, 39)).toBe(40);
     }
   });
 });

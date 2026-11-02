@@ -111,7 +111,6 @@ import {
   buildSlipTicketPicks,
   goalRichOverFloorOf,
   isCoreKind,
-  isDisplayKind,
   isLongShotKind,
   isPushCapableMarketType,
   isSevenKind,
@@ -817,10 +816,6 @@ export interface DirectiveBookedCode {
    *  `ORACLE_BOOK_LONG_SHOTS` env is off): the caption prints them as "optional
    *  long shot - not booked" with their market-fair chance, never with a code. */
   optionalLongShot?: boolean;
-  /** [2026-10-21 owner ruling] True when the slip is DISPLAY-ONLY (XG_BACKED):
-   *  it is drawn on the board and can never issue a code, so it is neither
-   *  booked nor delivered. The caption must not count it as a booking code. */
-  displayOnly?: boolean;
   /** [2026-10-19.3 §23.14 D3] True when the slip is not booked AND not
    *  delivered on purpose because its contract `booked` flag is still false
    *  (the themed slips before promotion). The caption omits the line entirely;
@@ -1192,15 +1187,10 @@ export async function bookDirectiveSlips(input: {
         loadUrl: null,
         totalOdds: 0,
         legCount: 0,
-        error: isDisplayKind(baseKindOf(kind))
-          ? "display only - drawn on the board, never booked"
-          : isLongShotKind(kind)
-            ? "optional long shot - not booked"
-            : "the method sets book_by_default to false",
+        error: isLongShotKind(kind)
+          ? "optional long shot - not booked"
+          : "the method sets book_by_default to false",
         ...(isLongShotKind(kind) ? { optionalLongShot: true } : {}),
-        // [2026-10-21 owner ruling] A display slip is shown and never delivered:
-        // it can never issue a code, so it never enters the ledger.
-        ...(isDisplayKind(baseKindOf(kind)) ? { displayOnly: true } : {}),
         // D3: a themed slip whose contract `booked` flag is still false is
         // shown in the HTML but never delivered.
         notDelivered: !isLongShotKind(kind) && slipMeta[kind]?.book_by_default === false,

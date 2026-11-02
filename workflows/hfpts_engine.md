@@ -33,6 +33,12 @@ The old engine is DEPRECATED but stays as an automatic one-shot fallback (see Ed
 | `HFPTS_ENRICH` | `on` (default) / `off` | `off` = the pure skill (parity with `tools/hfpts_reference`); also switches the calibration layer off. |
 | `HFPTS_PROXY_XG` | `reduce` (default) / `drop` / `full` | How proxy/mirrored xG counts as a source. |
 | `HFPTS_CALIB` | `on` (default) / `off` | Calibration layer v1 (2026-11-01): ranking and the Core cut-off use `p_cal = p_mkt + 0.25*(p_comb - p_mkt)`, the stats-vs-price gap bonus is dropped, BTTS legs take a 0.08 penalty and legs with total source weight W > 4 a 0.04 penalty. Gates and the reported `p_comb` are unchanged. Reason: on 921 graded legs (10-28..10-30) the stats edge had no positive predictive value and `p_comb` ran 12 points above the realised hit rate. Three days is a small sample: re-fit `calib_lambda` in `CFG` once 30+ days are graded. |
+| `HFPTS_RANK` | `pattern` (default) / `likelihood` | `pattern` = every slip ranked by pattern strength (team-form frequency, source agreement, line-relative z), price never ranks. `likelihood` = the old rank-by-win-probability builder (rollback). |
+| `HFPTS_QUOTAS` | `off` (default) / `on` | `on` reserves places per market class and caps legs priced under 1.30 at 40% of a slip. Off by owner decision 2026-11-02. |
+| `HFPTS_ZW` | number, default `0.08` | Weight of the line-relative z-score in the pattern ordering. |
+| `HFPTS_ALLOWLIST` | `on` (default) / `off` | The 2026-11-02 directive's market list: only those markets are bookable, and Goal Bounds, 1X2-1UP and First Goal are priced. `off` = the reference engine (used by the parity tests). |
+| `HFPTS_EDGE_CEIL` | number, default `0.08` / `off` | A stats-over-market gap above 8 points is clipped to 8 (not rejected) before the blend. |
+| `HFPTS_LINE_CAP` | share, default `0.40` / `off` | No single market line fills more than 40% of a slip (BTTS/GG exempt). A diversity rule, not a quota. |
 
 **Settlement note:** legs whose `contract_market_type` is `sfpt_*` have no exact contract type; `tools/settlement/book_as_grade.py` settles them from the booked market text (`book_as`). A market it does not know, or a missing half-time / corner count, is reported unsettleable, never guessed.
 
@@ -59,3 +65,12 @@ A board and slips as above, `analystStatus` in `engineMeta`, and the usual HTML 
 - **Settlement:** `*_CORE` slip keys look like an extra slip kind to the settlement code; see `docs/method/HFPTS_ENGINE.md` (the `*_CORE` row of the extensions table).
 - **Rollback:** set `ORACLE_ENGINE=python` and `ORACLE_VERIFIER=on`, then restart the `OracleWorker` Windows service (Servy-managed, admin shell). That returns to the old engine with its Sonnet review on. Check the worker log after the next 06:00 WAT chain.
 - **Data is never a blocker:** a missing key means use the Playwright / Google AI Mode fallback tier (CLAUDE.md rule 6), not a stop.
+
+
+## Directive 2026-11-02 (market list and slips)
+
+- **Markets:** only the owner's list is bookable (DNB, 1UP, Home/Away or Over 2.5, FH/SH Over 0.5/1.5, Over 1.5/2/2.5/3, Goal Bounds 3-5+ / 2-5+ / Home 1-3+ / Away 1-3+, Win Either Half, BTTS Yes, corner Overs, Both Halves Under 1.5 No, AH Away +0.5 / Home +1.0 / -1.0, Double Chance 12 / 1X / X2, Excluded Goals 0 / 1, First Goal). The list is `ALLOWED_RULES` in `tools/hfpts_selection_engine.py`, keyed by SportyBet market id.
+- **Band and cut-off:** odds 1.25 to 2.50; fixtures within 25 minutes of kickoff are skipped.
+- **Slips (10):** Bankers Core (15), Top best 40, BTTS/GG, Goals (up to 50, real-xG fixtures only), Corners, Halves, Defence & Results, Random 25 (seeded draw from Top best 40), Morning KO and Evening KO (both cut from Top best 40). Each has a `*_CORE` code. The old DEFENCE, SPECIALS and XG_BACKED slips are gone.
+- **Goals first:** a goals leg with p_comb >= 65% (or stats >= 65% and above the market) sorts ahead of every non-goals leg.
+- **Known caveat:** 1UP and First Goal are priced from the Poisson goal process; recent rows only know full-time and half-time scores, so their frequency sources are lower bounds or proxies. Booking labels for Excluded Goals, 1UP and Next Goal on the SportyBet page (DOM path) are not live-verified.

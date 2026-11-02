@@ -119,3 +119,129 @@ def test_old_engine_board_still_hides_a_not_allowed_market():
     assert not model["hfpts"]
     assert any(h["kind"] == "pick" and h["market_id"] == "sfpt_31_no" for h in model["hidden_not_allowed"])
     assert len(model["picks"]) == sum(1 for r in m["records"] if r["status"] == "PICK") - 1
+
+
+# ── the ten-slip HFPTS engine (2026-11-02) ───────────────────────────────────
+
+TEN = ("ELITE_BANKERS", "TOP39", "BTTS_GG", "GOALS_ONLY", "CORNERS_OVER", "HALVES", "RESULTS",
+       "RANDOM_25", "MORNING_KO", "EVENING_KO")
+TEN_LABELS = ["Bankers Core", "Top best 40", "BTTS/GG", "Goals", "Corners", "Halves", "Defence & Results",
+              "Random 25", "Morning KO", "Evening KO"]
+
+
+def _ten(m):
+    """Rewrite the seven fixture as the ten-slip engine writes it: no DEFENCE / SPECIALS / XG_BACKED, a
+    RANDOM_25 slip, a `<KIND>_CORE` slip and meta for every kind, `sfpt.srcs` on the Top best 40 legs."""
+    top = m["slips"]["TOP39"]
+    for k in ("DEFENCE", "SPECIALS", "XG_BACKED"):
+        m["slips"].pop(k, None)
+        m["slips_meta"].pop(k, None)
+    m["slips"]["RANDOM_25"] = list(top[:5])
+    for i, leg in enumerate(top):
+        # leg 0 has a poor source agreement and a thin gap; the others agree and clear the gap
+        raws = (0.9, 0.4, 0.4, 0.4) if i == 0 else (0.9, 0.9, 0.9, 0.7)
+        leg["sfpt"] = {"fam": "BTTS", "p_stats": 0.62 if i else 0.56, "p_mkt": 0.55,
+                       "srcs": [{"name": f"s{j}", "raw": r, "w": 1.0, "n": 5, "kind": "freq"} for j, r in enumerate(raws)]}
+    for i, r in enumerate(r for r in m["records"] if r["status"] == "PICK"):
+        r["pick"]["sfpt"] = dict(top[0]["sfpt"] if i == 0 else top[1]["sfpt"])
+    for k in TEN:
+        legs = m["slips"].get(k) or []
+        m["slips_meta"][k] = {"max_legs": 40, "n_legs": len(legs), "p_joint": 0.01, "total_odds": 64.0}
+        m["slips"][k + "_CORE"] = list(legs[:2])
+        m["slips_meta"][k + "_CORE"] = {"n_legs": min(2, len(legs)), "p_joint": 0.2, "total_odds": 3.0}
+    m["slips_meta"]["RANDOM_25"]["max_legs"] = 25
+
+
+def _ten_booking(m):
+    b = base._booking(m)
+    for k in TEN:
+        legs = m["slips"].get(k) or []
+        if not legs:
+            continue
+        b["codes"][k] = {"code": f"FULL_{k}", "legCount": len(legs), "totalOdds": 9.0}
+        b["codes"][k + "_CORE"] = {"code": f"CORE_{k}", "legCount": min(2, len(legs)), "totalOdds": 3.0}
+    return b
+
+
+@pytest.fixture(scope="module")
+def ten():
+    model, m = base._model(_ten, booking=_ten_booking)
+    html = rd.render_page(model)
+    return {"model": model, "m": m, "html": html, "text": base._text(html)}
+
+
+def test_ten_slips_in_order_with_labels_and_a_note_each(ten):
+    model = ten["model"]
+    drawn = [k for k in TEN if ten["m"]["slips"].get(k)]
+    assert tuple(k for k in model["slip_order"] if k in drawn) == tuple(drawn)
+    assert list(model["slip_order"]) == [k for k in TEN if k in model["slip_order"]]
+    assert set(model["slip_order"]) == set(TEN)
+    assert [model["slip_labels"][k] for k in TEN] == TEN_LABELS
+    assert all(r["note"] for r in model["slip_rows"])
+    assert not {"DEFENCE", "SPECIALS", "XG_BACKED"} & set(model["slip_order"])
+    assert "full match only" in next(r["note"] for r in model["slip_rows"] if r["key"] == "BTTS_GG")
+
+
+def test_the_xg_panel_is_gone(ten):
+    assert "xg-slip" not in ten["html"] and "xG slip" not in ten["text"]
+
+
+def test_every_slip_core_code_is_drawn(ten):
+    t = ten["text"]
+    for k in TEN:
+        if ten["m"]["slips"].get(k):
+            assert f"CORE_{k}" in t and t.index(f"CORE_{k}") < t.index(f"FULL_{k}"), k
+    assert ten["html"].count("<tr data-slip=") == len(ten["model"]["slip_order"])
+
+
+def test_core_legs_are_read_from_the_core_slip_when_the_booking_names_none(ten):
+    row = next(r for r in ten["model"]["slip_rows"] if r["key"] == "BTTS_GG")
+    assert row["core"] and row["core"]["event_ids"] == {str(l["eventId"]) for l in ten["m"]["slips"]["BTTS_GG_CORE"]}
+
+
+def test_slip_meta_figures_are_shown(ten):
+    row = next(r for r in ten["model"]["slip_rows"] if r["key"] == "RANDOM_25")
+    ms = row["meta_stats"]
+    assert ms["n_legs"] == 5 and ms["total_odds"] == 64.0 and abs(ms["mean_odds"] - 64.0 ** (1 / 5)) < 1e-9
+    assert "mean odds" in ten["text"] and "P(all win) 1.00%" in ten["text"]
+
+
+def test_slip_key_maps_the_new_labels():
+    assert rd.slip_key("Defence & Results", True) == "RESULTS"
+    assert rd.slip_key("Random 25", True) == "RANDOM_25"
+    assert rd.slip_key("RANDOM_25_CORE", True) == "RANDOM_25_CORE"
+    assert rd.slip_key("Morning KO Core", True) == "MORNING_KO_CORE"
+    assert rd.slip_key("Defence", True) == "DEFENCE"  # the legacy slip still resolves
+
+
+def test_older_hfpts_layout_keeps_its_twelve_kinds():
+    model, _ = base._model(_hfpts, booking=_booking)
+    assert not rd.is_ten_slip(model["method"]) and "DEFENCE" in model["slip_order"]
+
+
+def _audit(model):
+    return {i["id"]: i for i in rd.self_audit(model)}
+
+
+def test_source_agreement_replaces_no_group_against(ten):
+    a = _audit(ten["model"])["flags"]
+    assert "sources agree" in a["title"] and "against" not in a["title"]
+    assert a["violations"] == 1 and "25% of the sources agree" in a["detail"]
+
+
+def test_two_point_gap_rule_in_value_gates(ten):
+    a = _audit(ten["model"])["value_gates"]
+    assert "2 points or more" in a["title"]
+    # the first leg's gap is 1 point (0.56 - 0.55): the only failure among the legs that carry sfpt
+    assert a["violations"] >= 1 and "gap +1.0" in a["detail"]
+
+
+def test_btts_slip_holds_full_time_btts_only():
+    def half(m):
+        _ten(m)
+        m["slips"]["BTTS_GG"][0]["sfpt"]["fam"] = "BTTS_H1"
+    model, _ = base._model(half, booking=_ten_booking)
+    d = _audit(model)["slip_rules"]["detail"]
+    assert "not BTTS" in d and d.count("not BTTS") == 1
+    assert rd.is_full_time_btts({"sfpt": {"fam": "BTTS"}}, "x") and not rd.is_full_time_btts({"sfpt": {"fam": "BTTS_H1"}}, "btts_yes")
+    assert rd.is_full_time_btts({}, "btts_yes") and not rd.is_full_time_btts({}, "ou_o25")

@@ -85,6 +85,10 @@ SLIP_LABELS: dict[str, str] = {
     "CORNERS_OVER": "Corners",
     "MORNING_KO": "Morning kickoffs",
     "EVENING_KO": "Evening kickoffs",
+    # [HFPTS 2026-11-02] ten-slip engine: labels added, none changed (Core codes read "<label> (Core)")
+    "HALVES": "Halves",
+    "RESULTS": "Defence & Results",
+    "RANDOM_25": "Random 25",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).

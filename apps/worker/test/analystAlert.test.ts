@@ -226,3 +226,38 @@ describe("alertEngineFallback — hfpts failed, the old engine decided (D7)", ()
     );
   });
 });
+
+describe("verifier complete note", () => {
+  const board = join(tmpdir(), `analyst-complete-${process.pid}`, "board.json");
+  const write = (engineMeta: unknown): void => {
+    mkdirSync(dirname(board), { recursive: true });
+    writeFileSync(board, JSON.stringify({ engineMeta }), "utf8");
+  };
+  const creds = { botToken: "t", chatId: "c" };
+
+  beforeEach(() => {
+    mkdirSync(dirname(HEARTBEAT_FILE), { recursive: true });
+    writeFileSync(HEARTBEAT_FILE, "{}", "utf8");
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(dirname(board), { recursive: true, force: true });
+  });
+
+  it("sends one note when a resumed run covered every leg, nothing otherwise", async () => {
+    const send = vi.fn(async () => undefined);
+    write({ analystStatus: "on", analystResumed: false, warnings: [] });
+    expect(await alertAnalystOutage({ jsonPath: board, date: "2026-11-02", ...creds, send })).toBe(
+      "none"
+    );
+    write({ analystStatus: "on", analystResumed: true, warnings: [] });
+    expect(await alertAnalystOutage({ jsonPath: board, date: "2026-11-02", ...creds, send })).toBe(
+      "sent"
+    );
+    expect((send.mock.calls[0] as unknown as string[])[2]).toContain("verifier complete");
+    expect(await alertAnalystOutage({ jsonPath: board, date: "2026-11-02", ...creds, send })).toBe(
+      "deduped"
+    );
+  });
+});

@@ -78,7 +78,8 @@ def test_goals_first_and_the_ten_slips(monkeypatch):
     corner = patrow('g2', key='166|O|8.5', fam='Corners Total', ps=0.80, pm=0.70)
     assert H.goals_first(goal) and not H.goals_first(corner)
     assert H.pat_rank('TOP39', goal) > H.pat_rank('TOP39', corner) + 0.5
-    pool = [patrow(f'd{i:02d}', ps=0.9 - i * 0.002, pm=0.7, ko=f'2026-10-28T{8 + i % 12:02d}:00:00Z', xg=True) for i in range(60)]
+    lines = ('18|O|1.5', '18|O|2.5', '18|O|2', '18|O|3')              # one line may fill only 40% of a slip, so the pool spans several
+    pool = [patrow(f'd{i:02d}', key=lines[i % 4], ps=0.9 - i * 0.002, pm=0.7, ko=f'2026-10-28T{8 + i % 12:02d}:00:00Z', xg=True) for i in range(60)]
     slips, _cores, _reasons = H.build_slips(pool, P)
     top = {r['eventId'] for r in slips['TOP39']}
     assert len(slips['TOP39']) == 40 and len(slips['RANDOM_25']) == 25
@@ -91,3 +92,47 @@ def test_goals_first_and_the_ten_slips(monkeypatch):
     order = [r['eventId'] for r in slips['TOP39']]
     rnd = [r['eventId'] for r in slips['RANDOM_25']]
     assert rnd == [e for e in order if e in set(rnd)]                                         # keeps Top best order
+
+
+def test_one_market_line_never_fills_more_than_40_percent_of_a_slip(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    monkeypatch.delenv('HFPTS_LINE_CAP', raising=False)
+    P = params()
+    same = [patrow(f's{i:02d}', key='59|1.5|No', fam='Halves Specials', sel='Both Halves Under 1.5 - No', freq=0.95, ps=0.9, pm=0.7, xg=True) for i in range(50)]
+    lines = (('68|O|0.5', 'FH/SH Goals'), ('90|O|1.5', 'FH/SH Goals'), ('50|Yes', 'Win Either Half'))
+    other = [patrow(f'o{i:02d}', key=lines[i % 3][0], fam=lines[i % 3][1], freq=0.70, ps=0.75, pm=0.7, xg=True) for i in range(60)]
+    slips = H.build_slips(same + other, P)[0]
+    n_same = sum(1 for r in slips['HALVES'] if r['key'] == '59|1.5|No')
+    assert len(slips['HALVES']) == 40 and n_same == 16                  # 40% of 40; the rest are the next-best lines
+    assert sum(1 for r in slips['TOP39'] if r['key'] == '59|1.5|No') == 16
+    monkeypatch.setenv('HFPTS_LINE_CAP', 'off')
+    assert sum(1 for r in H.build_slips(same + other, P)[0]['HALVES'] if r['key'] == '59|1.5|No') == 40
+
+
+def test_btts_slip_is_exempt_from_the_line_cap(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    pool = [patrow(f'b{i:02d}', key='29|Yes', fam='BTTS', freq=0.8, ps=0.8, pm=0.7) for i in range(45)]
+    assert len(H.build_slips(pool, params())[0]['BTTS_GG']) == 40
+
+
+def test_verifier_resumes_only_the_unreviewed_legs_in_larger_batches(tmp_path):
+    from tools.test_hfpts_selection_engine import _picks_of, _verifier_fixture
+    ctx_by, rows_by, legs = _verifier_fixture()
+    first = legs[0]['eventId']
+
+    def limited(prompt, timeout):                      # the Claude session limit: one fixture's batch gets no reply
+        pk = _picks_of(prompt)
+        if any(pid.startswith(first + '|') for pid in pk):
+            return None
+        return __import__('json').dumps({'verdicts': [{'pickId': pid, 'verdict': 'KEEP'} for pid in pk]})
+    _f, block, warns, _d = H.run_verifier(legs, ctx_by, rows_by, 'on', tmp_path, call_fn=limited)
+    assert block['status'] in ('partial', 'on') and block['unreviewed'] and not block['resumed']
+    asked = []
+
+    def after_reset(prompt, timeout):
+        pk = _picks_of(prompt); asked.append(list(pk))
+        return __import__('json').dumps({'verdicts': [{'pickId': pid, 'verdict': 'KEEP'} for pid in pk]})
+    _f, block2, warns2, _d = H.run_verifier(legs, ctx_by, rows_by, 'on', tmp_path, call_fn=after_reset)
+    assert block2['status'] == 'on' and block2['unreviewed'] == [] and block2['resumed'] and block2['cache_hits'] >= 1
+    assert {p for c in asked for p in c} <= set(block['unreviewed'])        # only the legs never reviewed were sent again
+    assert any('verifier complete' in w for w in warns2)

@@ -2762,6 +2762,13 @@ PAT_TARGETS = {
 }
 
 
+def line_cap_of(mx):
+    """Owner decision 2026-11-02: no single market line (e.g. 'Both Halves Under 1.5 - No') fills more than 40% of a slip.
+    A diversity rule, not a quota: nothing is reserved, the strongest legs of other lines simply get their turn. HFPTS_LINE_CAP=off disables."""
+    v = (os.environ.get('HFPTS_LINE_CAP') or '0.40').strip().lower()
+    return None if v in ('off', '') else max(1, int(float(v) * mx))
+
+
 def pattern_fill(kind, cand, mx, accept):
     """Pick up to ``mx`` legs from ``cand`` (already pat_ok): class targets first (best pattern score within the
     class), then the best remaining; never more than 40% of the slip below odds 1.30. ``accept(r)`` applies the
@@ -2773,12 +2780,17 @@ def pattern_fill(kind, cand, mx, accept):
     short_cap = int(CFG['pat_short_share'] * mx) if quotas else mx
     cand = sorted(cand, key=lambda r: (-pat_rank(kind, r), -r['p_comb'], str(r['eventId']), r['key']))
     picked, order, state = [], {}, {'shorts': 0}
+    line_cap = None if kind == 'BTTS_GG' else line_cap_of(mx)      # BTTS/GG is one market by definition
+    per_line = collections.Counter()
 
     def take(r, rank_in_class, cls):
         if r['odds'] < CFG['pat_short_odds'] and state['shorts'] >= short_cap:
             return False
+        if line_cap is not None and per_line[r['key']] >= line_cap:
+            return False
         if not accept(r):
             return False
+        per_line[r['key']] += 1
         picked.append(r)
         order[id(r)] = (rank_in_class / max(1, want.get(cls, mx)), -pat_rank(kind, r))
         state['shorts'] += r['odds'] < CFG['pat_short_odds']
@@ -2954,6 +2966,7 @@ LEGACY_ACTION = {'KEEP': 'KEEP', 'MODIFY': 'SWITCH', 'REMOVE': 'VETO'}     # nev
 REASONS = ('STAT_CONTRADICTION', 'DRAW_HEAVY_PROFILE', 'MOTIVATION', 'NEWS_CONTEXT', 'DATA_SANITY', 'THIN_SAMPLE', 'GAME_STATE')
 NOTE_MAX = 200
 MAX_LEGS_PER_CALL = 8
+RESUME_LEGS_PER_CALL = 16      # a resumed run (some batches already cached) re-batches only the missing legs at this size
 # [2026-10-29] first real-model run on the frozen 10-28 slate: 4 parallel / 90 s per call / 480 s budget reviewed only
 # 181 of 236 legs (CLI cold start ~17 s + 8-leg packets). 6 / 150 s / 780 s fits the TS engine timeout (>= 900 s).
 MAX_PARALLEL = 6
@@ -3298,6 +3311,17 @@ def make_batches(pids_by_event, size=MAX_LEGS_PER_CALL):
     return batches
 
 
+def _batch_key(pk, model, prompt):
+    # prompt text in the key: an edit never replays stale verdicts
+    return hashlib.sha256(json.dumps({'v': PROMPT_VERSION, 'm': model, 'p': pk, 'prompt': prompt}, sort_keys=True,
+                                     ensure_ascii=False).encode('utf-8')).hexdigest()
+
+
+def _batch_cached(batch, packets, model, cdir):
+    pk = {pid: packets[pid] for pid in batch}
+    return (Path(cdir) / f'{_batch_key(pk, model, build_prompt(pk))}.json').is_file()
+
+
 def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min_odds=1.25, max_odds=2.5,
                  snapshot_age_h=None, budget_s=TOTAL_BUDGET_S, call_timeout_s=CALL_TIMEOUT_S, clock=time.monotonic):
     """Verify every UNIQUE leg (rows). Returns (final {leg_id: verdict}, analyst block, warnings, det {leg_id: verdict}).
@@ -3314,24 +3338,30 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
         if mode in ('on', 'replay'):
             alts = alternatives_of(r, rows_by_eid.get(r['eventId'], []), min_odds, max_odds, d)
             packets[lid] = build_packet(r, ctx_by_eid[r['eventId']], alts, d, snapshot_age_h)
-    llm, failures, cache_hits, batches_n, failed_b = {}, [], 0, 0, 0
+    llm, failures, cache_hits, batches_n, failed_b, resumed = {}, [], 0, 0, 0, False
     model = verifier_model()
     if mode in ('on', 'replay') and packets:
         by_ev = collections.OrderedDict()
         for lid, r in uniq.items():
             by_ev.setdefault(r['eventId'], []).append(lid)
         batches = make_batches(list(by_ev.items()))
-        batches_n = len(batches)
         cdir = Path(out_dir) / 'analyst_cache'
         call = call_fn or default_call_fn
         t0 = clock()
+        # Resume after a session limit: batches whose verdicts are already cached are replayed as they are; the legs that
+        # were never reviewed are re-batched together at a larger size, so only they cost model calls.
+        done_b = [b for b in batches if _batch_cached(b, packets, model, cdir)]
+        if done_b and len(done_b) < len(batches):
+            done_ids = {pid for b in done_b for pid in b}
+            todo = [(eid, [x for x in pids if x not in done_ids]) for eid, pids in by_ev.items()]
+            batches = done_b + make_batches([(e, p) for e, p in todo if p], RESUME_LEGS_PER_CALL)
+            resumed = True
+        batches_n = len(batches)
 
         def one(batch):
             pk = {pid: packets[pid] for pid in batch}
             prompt = build_prompt(pk)
-            sha = hashlib.sha256(json.dumps({'v': PROMPT_VERSION, 'm': model, 'p': pk, 'prompt': prompt}, sort_keys=True,
-                                            ensure_ascii=False).encode('utf-8')).hexdigest()   # prompt text in the key: an edit never replays stale verdicts
-            cp = cdir / f'{sha}.json'
+            cp = cdir / f'{_batch_key(pk, model, prompt)}.json'
             if cp.is_file():
                 try:
                     with open(cp, encoding='utf-8') as f:
@@ -3407,7 +3437,9 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
     else:
         status = 'partial'
         warnings.append(f'analyst partial: reviewed {reviewed} of {n} legs ({reason or "some batches failed"})')
-    block = {'status': status, 'reviewer': VERIFIER_NAME, 'model': model if mode in ('on', 'replay') else None,
+    if status == 'on' and resumed and reviewed == n:
+        warnings.append(f'analyst note: verifier complete after a resumed run, all {n} legs reviewed')
+    block = {'status': status, 'resumed': resumed, 'reviewer': VERIFIER_NAME, 'model': model if mode in ('on', 'replay') else None,
              'prompt_version': PROMPT_VERSION, 'reviewed': reviewed, 'shortlisted': n,
              'unreviewed': [lid for lid in det if lid not in llm] if mode in ('on', 'replay') else [],
              'reason': reason, 'passes': 1, 'batches': batches_n, 'failed_batches': failed_b, 'cache_hits': cache_hits,
@@ -3863,7 +3895,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     em_method = {k: v for k, v in method.items() if k not in ('records', 'gmu', 'referee_store_sha256', 'shadow', 'audit')}
     sidecar_sha = inputs.get('sidecarSha256') or (_sha256_file(sidecars[0]) if sidecars else None)
     engine_meta = {'engine': 'python', 'engineId': ENGINE_ID, 'engineVersion': ENGINE_VERSION, 'schemaVersion': schema_version,
-                   'analystStatus': analyst['status'], 'analystUnreviewed': len(analyst['unreviewed']), 'inputsHash': inputs_hash,
+                   'analystStatus': analyst['status'], 'analystResumed': bool(analyst.get('resumed')), 'analystUnreviewed': len(analyst['unreviewed']), 'inputsHash': inputs_hash,
                    'sidecar': os.path.basename(str(sidecars[0])) if sidecars else None, 'sidecarSha256': sidecar_sha,
                    'webGateBlocked': bool(inputs.get('webGateBlocked')), 'ledgerN': inputs.get('ledgerN', 0),
                    'calibrationFactor': inputs.get('calibrationFactor'),
