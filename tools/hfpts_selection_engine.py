@@ -3409,7 +3409,7 @@ def build_prompt(packets):
         "so several packets of one fixture are normal. NEVER REMOVE or MODIFY a leg because another leg of the same fixture is in "
         "this batch, and never pick between a fixture's legs: judge each leg ONLY on its own evidence. A REMOVE drops that leg from "
         "EVERY slip, so use it only when this leg's own numbers are contradicted, fragile, thin or stale.\n"
-        "7. BE STRICT, NOT AGREEABLE. On 2026-11-02 you returned KEEP on 107 of 111 legs and REMOVE on none, including 32 of 40 legs "
+        "7. BE STRICT, NOT AGREEABLE. An earlier review returned KEEP on nearly every leg and REMOVE on none, including most legs "
         "with negative expected value. REMOVE a leg whose expected value is below -3% when its stats edge sits at the 8-point cap and "
         "fewer than 3 independent team-form sources back it, or whose sample is under 10 games; MODIFY to a sibling in `alternatives` "
         "that has clearly higher expected value and the same direction. A whole batch of KEEPs needs a stated reason in each note.\n"
@@ -4039,6 +4039,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     prov = []
     for kind in FILL_ORDER:
         prov += slips0[kind]
+    t_ver0 = clock()
     final_v, analyst, vwarn, det = run_verifier(
         prov, ctx_by_eid, rows_by_eid, analyst_mode if analyst_mode in ('on', 'off', 'replay') else 'off', out,
         call_fn=call_fn, min_odds=CFG['min_odds'], max_odds=CFG['max_odds'], snapshot_age_h=age_h)
@@ -4080,10 +4081,11 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         if analyst_mode != 'on' or refill_pass == REFILL_PASSES:
             break
         refills = list(collections.OrderedDict((leg_id(r), r) for k in FILL_ORDER for r in slips[k] if leg_id(r) not in final_v).values())
-        if not refills:
+        left_s = TOTAL_BUDGET_S + REFILL_BUDGET_S - (clock() - t_ver0)       # the whole verification stays inside the TS spawn timeout
+        if not refills or left_s < 30:
             break
         fv2, an2, vw2, det2 = run_verifier(refills, ctx_by_eid, rows_by_eid, 'on', out, call_fn=call_fn, min_odds=CFG['min_odds'],
-                                           max_odds=CFG['max_odds'], snapshot_age_h=age_h, budget_s=REFILL_BUDGET_S)
+                                           max_odds=CFG['max_odds'], snapshot_age_h=age_h, budget_s=min(REFILL_BUDGET_S, left_s))
         warnings += vw2
         if not fv2:
             break
