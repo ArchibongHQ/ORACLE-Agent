@@ -3281,6 +3281,8 @@ LAST_STATUS_FILE = '_last_status.json'   # analyst_cache marker: the previous ru
 # [2026-10-29] first real-model run on the frozen 10-28 slate: 4 parallel / 90 s per call / 480 s budget reviewed only
 # 181 of 236 legs (CLI cold start ~17 s + 8-leg packets). 6 / 150 s / 780 s fits the TS engine timeout (>= 900 s).
 MAX_PARALLEL = 6
+REFILL_PASSES = 2          # extra review passes over the legs a Sonnet REMOVE/MODIFY made the slips refill with
+REFILL_BUDGET_S = 150.0    # each refill pass is small (a few legs); keeps the whole run inside the TS spawn timeout
 CALL_TIMEOUT_S = 150.0
 TOTAL_BUDGET_S = 600.0       # pricing ~60 s + this + kill overhead must stay well inside the TS spawn timeout floor (900 s)
 MAX_ALTERNATIVES = 5          # 8 in pattern mode (see alternatives_of)
@@ -4042,35 +4044,58 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         call_fn=call_fn, min_odds=CFG['min_odds'], max_odds=CFG['max_odds'], snapshot_age_h=age_h)
     warnings += vwarn
     excluded, inherit, targets = set(), {}, set()
-    for lid, v in final_v.items():
-        if v['verdict'] == 'KEEP':
-            continue
-        excluded.add(lid)
-        if v['verdict'] == 'MODIFY':
-            orig = pool_by_lid.get(lid)
-            sib_lid = f"{orig['eventId']}|{v['to']}" if orig is not None and v.get('to') else None
-            sib = pool_by_lid.get(sib_lid) if sib_lid else None
-            if sib is None:
-                v['note'] = (v.get('note', '') + '; target not gated, leg dropped')[:NOTE_MAX]
-                continue
-            targets.add(sib_lid)
-            if pattern_modify(orig):          # the swap takes the original's place in every slip it is eligible for
-                sib['pat_inherit'] = max(sib.get('pat_inherit', 0.0), pat_rank('TOP39', orig))
-            for kind in FILL_ORDER:
-                if any(leg_id(x) == lid for x in slips0[kind]):
-                    inherit[(kind, sib_lid)] = rank_key(kind, orig)
     det_all = {}
-    for r in pool:                                   # unreviewed legs carry their deterministic verdict
-        lid = leg_id(r)
-        if lid in final_v or lid in det_all:
-            continue
-        d = det_verdict(r, rows_by_eid.get(r['eventId'], [r]), CFG['min_odds'], CFG['max_odds'])
-        if lid in targets and not d['hard']:   # a MODIFY target ships as the swap; never excluded by its own rule verdict
-            d = dict(d, verdict='KEEP', action='KEEP', to=None, hard=False, note=('MODIFY target; ' + d['note'])[:NOTE_MAX])
-        det_all[lid] = d
-        if d['verdict'] != 'KEEP':
+    for refill_pass in range(REFILL_PASSES + 1):
+        # pass 0 applies the first review; each later pass has Sonnet review the legs the rebuilt slips refilled with
+        # (legs it never saw), so no shipped leg rests on the deterministic verdict alone (owner 2026-11-02).
+        for lid, v in final_v.items():
+            if v['verdict'] == 'KEEP':
+                continue
             excluded.add(lid)
-    slips, cores, reasons = build_slips(pool, P, frozenset(excluded), inherit)
+            if v['verdict'] == 'MODIFY':
+                orig = pool_by_lid.get(lid)
+                sib_lid = f"{orig['eventId']}|{v['to']}" if orig is not None and v.get('to') else None
+                sib = pool_by_lid.get(sib_lid) if sib_lid else None
+                if sib is None:
+                    if 'target not gated' not in v.get('note', ''):
+                        v['note'] = (v.get('note', '') + '; target not gated, leg dropped')[:NOTE_MAX]
+                    continue
+                targets.add(sib_lid)
+                if pattern_modify(orig):          # the swap takes the original's place in every slip it is eligible for
+                    sib['pat_inherit'] = max(sib.get('pat_inherit', 0.0), pat_rank('TOP39', orig))
+                for kind in FILL_ORDER:
+                    if any(leg_id(x) == lid for x in slips0[kind]):
+                        inherit[(kind, sib_lid)] = rank_key(kind, orig)
+        for r in pool:                                   # unreviewed legs carry their deterministic verdict
+            lid = leg_id(r)
+            if lid in final_v or lid in det_all:
+                continue
+            d = det_verdict(r, rows_by_eid.get(r['eventId'], [r]), CFG['min_odds'], CFG['max_odds'])
+            if lid in targets and not d['hard']:   # a MODIFY target ships as the swap; never excluded by its own rule verdict
+                d = dict(d, verdict='KEEP', action='KEEP', to=None, hard=False, note=('MODIFY target; ' + d['note'])[:NOTE_MAX])
+            det_all[lid] = d
+            if d['verdict'] != 'KEEP':
+                excluded.add(lid)
+        slips, cores, reasons = build_slips(pool, P, frozenset(excluded), inherit)
+        if analyst_mode != 'on' or refill_pass == REFILL_PASSES:
+            break
+        refills = list(collections.OrderedDict((leg_id(r), r) for k in FILL_ORDER for r in slips[k] if leg_id(r) not in final_v).values())
+        if not refills:
+            break
+        fv2, an2, vw2, det2 = run_verifier(refills, ctx_by_eid, rows_by_eid, 'on', out, call_fn=call_fn, min_odds=CFG['min_odds'],
+                                           max_odds=CFG['max_odds'], snapshot_age_h=age_h, budget_s=REFILL_BUDGET_S)
+        warnings += vw2
+        if not fv2:
+            break
+        final_v.update(fv2); det.update(det2)
+        for k_ in ('reviewed', 'shortlisted', 'batches', 'failed_batches', 'cache_hits'):
+            analyst[k_] = (analyst.get(k_) or 0) + (an2.get(k_) or 0)
+        analyst['unreviewed'] = list(analyst.get('unreviewed') or []) + list(an2.get('unreviewed') or [])
+        analyst['passes'] = refill_pass + 2
+        if an2.get('status') != 'on' and analyst.get('status') == 'on':
+            analyst['status'] = 'partial'
+        analyst['deterministic_counts'] = dict(collections.Counter(d['verdict'] for d in det.values()))
+        analyst['final_counts'] = dict(collections.Counter(v['verdict'] for v in final_v.values()))
     # ---- fix 6: re-check the clock before writing (run time elapsed since --now)
     if FIXES['drop_started_at_write']:
         cut_w = now + dt.timedelta(seconds=clock() - t_start) + buf

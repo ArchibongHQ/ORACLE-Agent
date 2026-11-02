@@ -79,7 +79,7 @@ const KO = "2026-10-15T18:00:00Z";
 
 /* ── fixture: a seven-slip method file ───────────────────────────────────────── */
 
-type Kind = "over25" | "under35" | "under25" | "btts" | "over15";
+type Kind = "over25" | "under35" | "under25" | "btts" | "over15" | "dnb";
 interface Spec {
   n: number;
   kind: Kind;
@@ -119,6 +119,17 @@ function candidate(s: Spec): Json {
         cap_type: "Over/Under|total=2.5",
         contract_market_type: "over25",
         book_as: book("Over/Under", "total=2.5", "Over 2.5", "Under 2.5"),
+      };
+    case "dnb":
+      return {
+        ...base,
+        type_key: "Draw No Bet Home",
+        cat: "Draw No Bet",
+        side: "Home",
+        market_id: "dnb_home",
+        cap_type: "Draw No Bet|",
+        contract_market_type: "dnb_home",
+        book_as: book("Draw No Bet", "", "Home", "Away"),
       };
     case "over15":
       return {
@@ -559,6 +570,26 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
     expect(top?.safetyDrops ?? []).toEqual([]);
     expect(top?.droppedLegs ?? []).toEqual([]);
     expect(out.tickets.find((t) => t.kind === "GOALS_ONLY")?.legCount).toBe(14);
+  });
+
+  it("a themed slip books 14 legs of one non-goal market type (no 12-per-type SLIP_CAP in Defence & Results)", async () => {
+    const specs: Spec[] = Array.from({ length: 14 }, (_, i) => ({
+      n: i + 1,
+      kind: "dnb" as const,
+      slips: ["TOP39"],
+      odds: 1.4,
+    }));
+    const m = sevenMethod(specs);
+    m.slips.RESULTS = [...m.slips.TOP39]; // the helper only seeds the seven keys; Defence & Results is a themed kind
+    const out = await bookDirectiveSlips({
+      method: m,
+      verify: null,
+      params: loadBookingSafetyParams(ROOT),
+      deps: harness(m).deps,
+    });
+    const res = out.tickets.find((t) => t.kind === "RESULTS");
+    expect(res?.legCount).toBe(14);
+    expect((res?.safetyDrops ?? []).filter((d) => d.reason === "SLIP_CAP")).toEqual([]);
   });
 
   it("a leg whose live fetch fails is KEPT (listed as unverified), not dropped as thin", async () => {

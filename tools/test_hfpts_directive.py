@@ -416,3 +416,21 @@ def test_even_result_markets_take_a_coverage_slot_but_not_a_general_slot(monkeyp
     assert 'e1' in {r['eventId'] for r in H.build_slips(main + [even], P)[0]['TOP39']}
     monkeypatch.setenv('HFPTS_COVERAGE', 'off')
     assert 'e1' not in {r['eventId'] for r in H.build_slips(main + [even], P)[0]['TOP39']}
+
+
+def test_legs_refilled_after_a_remove_are_reviewed_too(tmp_path):
+    """Owner 2026-11-02: a Sonnet REMOVE refills its slips with legs Sonnet never saw; they get their own review pass."""
+    from tools.test_hfpts_selection_engine import NOW, _picks_of, synthetic_snapshot, write_snap
+    p = write_snap(tmp_path / 's.json.gz', synthetic_snapshot(10))
+    seen = []
+
+    def fake(prompt, timeout):
+        pk = _picks_of(prompt)
+        seen.append(set(pk))
+        return json.dumps({'verdicts': [{'pickId': pid, 'verdict': 'REMOVE' if i == 0 else 'KEEP',
+                                         'evidence': ['model.sd'] if i == 0 else [], 'reason': 'THIN_SAMPLE'} for i, pid in enumerate(pk)]})
+    _s, _slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'on', call_fn=fake)
+    a = method['analyst']
+    assert a['passes'] >= 2 and a['unreviewed_refills'] == 0
+    shipped = {f"{l['eventId']}|{l['type_key']}" for v in method['slips'].values() for l in v}
+    assert shipped <= set(a['verdicts']) and all(a['verdicts'][lid]['source'] == 'llm' for lid in shipped)

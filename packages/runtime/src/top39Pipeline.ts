@@ -114,6 +114,7 @@ import {
   isLongShotKind,
   isPushCapableMarketType,
   isSevenKind,
+  isThemedKind,
   legBookingRules,
   type MethodFileLike,
   methodLegIndex,
@@ -1141,7 +1142,7 @@ export async function bookDirectiveSlips(input: {
       // [§18.1/§18.3/§19.5] the slip's own odds floor, gate and cap exemption.
       // [§23] a seven-slip leg needs no constants: only the cap exemption (no odds rules).
       const rules =
-        params.slipRules || isSevenKind(baseKindOf(kind))
+        params.slipRules || isSevenKind(baseKindOf(kind)) || isThemedKind(baseKindOf(kind))
           ? legBookingRules(baseKindOf(kind), l, params.slipRules)
           : null;
       return [
