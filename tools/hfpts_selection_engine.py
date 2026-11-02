@@ -3109,7 +3109,8 @@ def core_hybrid(legs, P):
     value is not negative; the big slips stay pattern-ranked. HFPTS_CORE=order restores the slip-order Core."""
     if (os.environ.get('HFPTS_CORE') or 'hybrid').strip().lower() == 'order':
         return core_in_order(legs, P)
-    return core_of([r for r in legs if r['ev'] >= 0], P)
+    ev_min = float(os.environ.get('HFPTS_CORE_EV_MIN') or 0.0)       # 0.0 = the owner's rule; e.g. -0.02 admits legs within 2 points of fair
+    return core_of([r for r in legs if r['ev'] >= ev_min], P)
 
 
 def slip_maths(legs):
