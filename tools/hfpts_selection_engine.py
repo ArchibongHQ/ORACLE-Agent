@@ -789,9 +789,12 @@ def combine(p_mkt, sources):
     allp = [(A, p_mkt)] + [(w, s['p']) for w, s in zip(ws, srcs)]
     mu = sum(w * p for w, p in allp) / sum(w for w, _ in allp)
     sd = math.sqrt(sum(w * (p - mu) ** 2 for w, p in allp) / sum(w for w, _ in allp))
+    # spread among the stats sources only (market left out): the pattern gate reads this (owner 2026-11-02)
+    mu_s = p_stats_raw
+    sd_stats = math.sqrt(sum(w * (s['p'] - mu_s) ** 2 for w, s in zip(ws, srcs)) / W)
     # p_stats_raw = before the edge ceiling: the pattern qualifier / ranking read it (the clipped p_stats would lock
     # every leg with p_mkt < 0.52 out of pat_ok's 0.60 hit floor); p_comb and the gap gate keep the clipped value.
-    return {'p_comb': p_comb, 'p_stats': p_stats, 'p_stats_raw': p_stats_raw, 'p_mkt': p_mkt, 'sd': sd, 'n_src': len(srcs), 'W': W, 'srcs': srcs}
+    return {'p_comb': p_comb, 'p_stats': p_stats, 'p_stats_raw': p_stats_raw, 'p_mkt': p_mkt, 'sd': sd, 'sd_stats': sd_stats, 'n_src': len(srcs), 'W': W, 'srcs': srcs}
 
 
 # =====================================================================  market catalogue
@@ -1624,7 +1627,8 @@ LAMBDA_RANGE = (0.15, 4.6)           # lambda after an E8 adjustment
 SHRINK_K = 4.0                       # E1-E4 small-sample K
 HFA = (1.08, 0.93)
 LAMBDA_FLOOR = 0.12
-STALE_DAYS = 120                     # E10
+STALE_DAYS = 120                     # E10 (the 5-10 recent-row block)
+STALE_LONG_DAYS = 365                # E10 relaxed for the 25-match sample (owner 2026-11-02): one season of history stays
 H2H_YEARS = 6                        # E11
 XG_MODEL_SRCS = ('understat', 'fotmob')
 RESULTS_FAMS = ('1X2', 'Double Chance', 'DNB / No Bet', 'Asian Handicap')
@@ -1692,9 +1696,10 @@ def clean_inputs(ev):
         if not isinstance(block, dict):
             continue
         nb = dict(block)
+        cut = cut_r if key == 'recentMatchDetails' else now - dt.timedelta(days=STALE_LONG_DAYS)
         for sd in ('home', 'away'):
             rows = block.get(sd) or []
-            keep = [m for m in rows if not isinstance(m, dict) or (_parse_row_date(m.get('date')) or now) >= cut_r]
+            keep = [m for m in rows if not isinstance(m, dict) or (_parse_row_date(m.get('date')) or now) >= cut]
             if len(keep) != len(rows):
                 hyg[cnt] += len(rows) - len(keep)
                 if key == 'recentMatchDetails' and len(keep) < 4:
@@ -2845,17 +2850,25 @@ def pat_nfreq(r):
     return len([x for x in _pat_base(r) if x['kind'] == 'freq' and x['n'] >= 4])
 
 
+def pat_sd(r):
+    """Source split for the pattern gate: spread of the stats sources alone (HFPTS_SD=all restores the old
+    market-inclusive spread, which blocked every leg whose stats sat far from a long price)."""
+    if (os.environ.get('HFPTS_SD') or 'stats').strip().lower() == 'all':
+        return r['sd']
+    return r.get('sd_stats', r['sd'])
+
+
 def pat_ok(r):
-    """Sonnet's own keep rules, applied by the engine itself: stats hit >= 60%, sources not split (sd < 0.09),
+    """Sonnet's own keep rules, applied by the engine itself: stats hit >= 60%, stats sources not split (sd < 0.09),
     >= 80% of the sources agree, >= 2 team-form sources, EV not below -6%, push share <= 15%."""
-    return (r.get('p_stats_raw', r['p_stats']) >= CFG['pat_hit_min'] and r['sd'] < CFG['pat_sd_max'] and pat_agree(r) >= CFG['pat_agree_min']
+    return (r.get('p_stats_raw', r['p_stats']) >= CFG['pat_hit_min'] and pat_sd(r) < CFG['pat_sd_max'] and pat_agree(r) >= CFG['pat_agree_min']
             and pat_nfreq(r) >= CFG['pat_nfreq_min'] and r['ev'] >= CFG['pat_ev_min'] and r.get('push', 0) <= CFG['pat_push_max'])
 
 
 def pat_score(r):
     """Pattern strength: how often the pick has landed in the teams' games (50%), source agreement, the stats
     probability, minus the source split. Price is not in it."""
-    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r.get('p_stats_raw', r['p_stats']) - 0.5 * r['sd']
+    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r.get('p_stats_raw', r['p_stats']) - 0.5 * pat_sd(r)
 
 
 def annotate_pattern_z(pool):
