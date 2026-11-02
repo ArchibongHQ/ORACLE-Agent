@@ -55,7 +55,9 @@ SEVEN_SLIP_KINDS: tuple[str, ...] = (
 )
 #: Every directive slip this module knows, in the order they are reported (the eleven first, then the
 #: reference five; the seven are keyed apart from both, so a file only ever holds one of the three sets).
-METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS + SEVEN_SLIP_KINDS
+#: [2026-11-02] the three further HFPTS slips (Halves, Defence & Results, Random 25); DEFENCE / SPECIALS / XG_BACKED are retired.
+HFPTS_EXTRA_SLIP_KINDS: tuple[str, ...] = ("HALVES", "RESULTS", "RANDOM_25")
+METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS + SEVEN_SLIP_KINDS + HFPTS_EXTRA_SLIP_KINDS
 
 #: Short names for the one-line caption.
 SLIP_LABELS: dict[str, str] = {

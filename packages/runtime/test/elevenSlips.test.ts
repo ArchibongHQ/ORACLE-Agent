@@ -592,6 +592,9 @@ describe("§18.1 / §18.3 / §19.5 per-leg booking rules", () => {
     expect(isTypeCapExempt("MORNING", { marketType: "dc_12" })).toBe(true);
     expect(isTypeCapExempt("OVER15", { marketType: "match_result" })).toBe(true);
     expect(isTypeCapExempt("AH", { marketType: "ah_home_minus05" })).toBe(true); // slips.ah.uncapped
+    // [2026-11-02] the themed slips (Halves, Defence & Results, Random 25) carry up to 40 legs of one family
+    for (const k of ["HALVES", "RESULTS", "RANDOM_25"] as const)
+      expect(isTypeCapExempt(k, { marketType: "match_result" })).toBe(true);
     expect(isTypeCapExempt("EVENING", { marketType: "ah_home_minus05" })).toBe(false);
     expect(isTypeCapExempt("GOALS_FAV", { marketType: "match_result" })).toBe(true);
     expect(isTypeCapExempt("CORNERS", { marketType: null, marketId: "cor_t_o65" })).toBe(true); // fills to 39

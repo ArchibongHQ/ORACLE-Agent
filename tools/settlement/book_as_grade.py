@@ -127,13 +127,56 @@ def _grade(b: dict, r: grading.MatchResult) -> str:
         lo, hi = int(m.group(1)), int(m.group(2))
         cnt = h + a if mn == "Goal Bounds" else (h if "Home" in mn else a)
         top = 5 if mn == "Goal Bounds" else 3
-        return grading.grade_bound(cnt, lo, 10**6 if hi >= top else hi)
-    if mn.startswith("Excluded Goals"):
+        # 'a-b+' is open-ended (goals >= a); a bare 'a-b' keeps the original top-band rule.
+        return grading.grade_bound(cnt, lo, 10**6 if (m.group(3) or hi >= top) else hi)
+    if mn == "Excluded Goals - 1st Half":       # first-half goals (the market the engine emitted before 2026-11-02); unchanged rule
         need_ht()
         plus = sel.endswith("+")
         x = int(sel.rstrip("+"))
         t = h1 + a1
         return "loss" if (t >= x if plus else t == x) else "win"
+    if mn == "Excluded Goals":                  # total goals; '0'/'1' = not that number, '5+' = fewer than 5
+        m = re.fullmatch(r"\s*(\d+)(\+?)\s*", sel)
+        if not m:
+            raise _NoRule("unreadable excluded-goals selection")
+        x, plus = int(m.group(1)), bool(m.group(2))
+        return "win" if (h + a < x if plus else h + a != x) else "loss"
+    if mn == "1X2 - 1UP":                       # wins if the team EVER led by a goal
+        if low not in ("home", "away"):
+            raise _NoRule("unreadable 1UP selection")
+        x, y = (h, a) if low == "home" else (a, h)
+        if x > y:
+            return "win"                        # winning at full time means it led at some point
+        if x == 0:
+            return "loss"                       # a side with no goals can never have led
+        if have_ht:
+            x1, y1 = (h1, a1) if low == "home" else (a1, h1)
+            if x1 > y1:
+                return "win"
+        led = getattr(r, "ever_led", None)      # optional (home_led, away_led) from a goal timeline
+        if led is not None:
+            return _yn(bool(led[0] if low == "home" else led[1]), True)
+        raise _NoRule("1UP: team did not win and no goal timeline - it may have led before level/trailing")
+    if mn == "Next Goal":
+        if _spec(sp, "goalnr") != 1:
+            raise _NoRule("only goalnr=1 (first goal) is graded")
+        if low not in ("home", "away", "none", "no goal", "no goals"):
+            raise _NoRule("unreadable next-goal selection")
+        if h + a == 0:
+            return "win" if low.startswith("no") else "loss"
+        if low.startswith("no"):
+            return "loss"
+        side = getattr(r, "first_goal_side", None)      # optional 'home'/'away' from a goal timeline
+        if side not in ("home", "away"):
+            if a == 0:
+                side = "home"
+            elif h == 0:
+                side = "away"
+            elif have_ht and h1 + a1 > 0 and (h1 == 0 or a1 == 0):
+                side = "home" if a1 == 0 else "away"       # only one side had scored by half time, so it scored first
+            else:
+                raise _NoRule("first goal side unknown: both sides scored and no goal timeline")
+        return "win" if side == low else "loss"
     if mn in ("Home Team Clean Sheet", "Away Team Clean Sheet"):
         return _yn((a if mn.startswith("Home") else h) == 0, low == "yes")
     if mn in ("Home Team Win To Nil", "Away Team Win To Nil"):

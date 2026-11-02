@@ -209,6 +209,21 @@ def _resolve(params: dict[str, Any], path: str) -> Any:
     return node
 
 
+def overlay_legacy_slips(params: dict[str, Any], path: str | Path) -> dict[str, Any]:
+    """The DEPRECATED python engine keeps its original 12-kind ``slips`` section in
+    contract/method_params_legacy.json (the main contract's ``slips`` is the 10-slip
+    layout for the TS layer / HFPTS engine). Overlay it when present; otherwise fall
+    back to the main contract's ``slips``."""
+    legacy = Path(path).with_name("method_params_legacy.json")
+    try:
+        slips = json.loads(legacy.read_text(encoding="utf-8")).get("slips")
+    except (OSError, json.JSONDecodeError):
+        return params
+    if isinstance(slips, dict):
+        params["slips"] = slips
+    return params
+
+
 def load_method_params(path: str | Path) -> dict[str, Any]:
     """Load + validate the method contract. Raises MethodParamsError."""
     p = Path(path)
@@ -220,6 +235,7 @@ def load_method_params(path: str | Path) -> dict[str, Any]:
         raise MethodParamsError(f"contract invalid JSON at {p}: {err}") from err
     if not isinstance(params, dict):
         raise MethodParamsError(f"contract at {p} is not a JSON object")
+    overlay_legacy_slips(params, p)
     problems: list[str] = []
     for dotted, want in REQUIRED_PATHS.items():
         try:

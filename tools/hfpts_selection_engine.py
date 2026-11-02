@@ -49,6 +49,9 @@ excludes the fixture (DATA_ENTITY_MISMATCH), E1-E5 extra Poisson models and E6 s
 motivation lambda factors (product clamped 0.90-1.10, lambda 0.15-4.6), E19 league mu, E16 data quality,
 E17 contract non-senior labels. E13/E14 old screens are shadow-only (``sfpt.shadow_screens``); every row
 carries the ``sfpt.uncapped`` counterfactual. E18 (outlier trim) and E20 (count markets) are not built.
+E-signals (owner directive 2026-11-02; env HFPTS_SIGNALS, default on, inert when HFPTS_ENRICH=off): L5 (trend) / L10
+form windows, H2H last 5 at w 0.8 + meetings 6-8 at w 0.3 (replacing the 0.6 pool in the blend only), a shots-volume
+model, an opponent-quality model and the 25-row corner history; all 'E:' sources under the same cap.
 Data-group dispositions live in ``DATA_LEDGER``.
 Stdlib only (``jsonschema`` is used for the final slate validation when installed).
 """
@@ -208,20 +211,30 @@ DATA_LEDGER = {
     'xg.deep_allowed': _L('context', 'build_context'),
     'xg.xgaSrc': _L('context', 'build_context'),
     # ---- stats.* (SFPT core)
-    'stats.recentMatchDetails': _L('consumed', 'build_ctx rows -> row_sources (every goal predicate, FT + halves)'),
-    'stats.recentMatchDetails_long': _L('consumed', 'build_ctx long -> corner sources, corner_mu'),
+    'stats.recentMatchDetails': _L('consumed', 'build_ctx rows -> row_sources (every goal predicate, FT + halves); E-signals '
+                                   '(a) L5/L10 form windows (emitted only when a side has more rows than the window: the feed '
+                                   'carries 5 rows, so a no-op today)'),
+    'stats.recentMatchDetails_long': _L('consumed', 'build_ctx long -> corner sources, corner_mu; E-signals (a) L5/L10 corner '
+                                        'windows and (e) L25 corner freq (rows 15-25, both sides >= 20 rows after E10); '
+                                        'rows carry corners only (cf/ca), no goals'),
     'stats.overunder': _L('consumed', 'ou_extra, half_extra'),
-    'stats.scoringConceding': _L('consumed', 'btts_extra, team_score_extra, half_extra, half_team_extra, venue-split model'),
+    'stats.scoringConceding': _L('consumed', 'btts_extra, team_score_extra, half_extra, half_team_extra, venue-split model; '
+                                 'E-signals (d) season scored/conceded averages'),
     'stats.recentGoals': _L('consumed', 'build_ctx form-goals model'),
-    'stats.h2h': _L('consumed', '_h2h_rows (freq source w 0.6, normalised-name orientation)'),
-    'stats.league': _L('consumed', 'build_ctx s1, ou_extra, btts_extra, half_extra, corners_total_sources'),
+    'stats.h2h': _L('consumed', '_h2h_rows (freq source w 0.6, normalised-name orientation); E-signals (b) last 5 meetings '
+                    'w 0.8 + meetings 6-8 w 0.3 replace the 0.6 pool in the blend (the pool still counts for the gates)'),
+    'stats.league': _L('consumed', 'build_ctx s1, ou_extra, btts_extra, half_extra, corners_total_sources; E4 conversion; '
+                       'E-signals (c) goals_ft_avg/sot_avg/shots_avg -> goals per weighted shot'),
     'stats.recentCorners': _L('consumed', 'corner_mu (L5 corner avgs)'),
     'stats.recentCornersAgainst': _L('consumed', 'corner_mu (L5 corner avgs)'),
     'stats.specialsRecent': _L('consumed', 'corner_mu (specials corner avgs)'),
     'stats.form': _L('consumed', 'build_ctx H2H names; build_context form (E3 Table family later)'),
     # ---- stats.* (enrichment components)
-    'stats.standings': _L('consumed', 'E1-E3 Season/SeasonVenue/Table; build_context standings (w/d/l)'),
-    'stats.possessionValue': _L('consumed', 'E4 shots proxy, E6 season corners'),
+    'stats.standings': _L('consumed', 'E1-E3 Season/SeasonVenue/Table; build_context standings (w/d/l); E-signals (d) '
+                          'points per game vs the slate league mean (opponent-quality model)'),
+    'stats.possessionValue': _L('consumed', 'E4 shots proxy, E6 season corners, E-signals (c) shots-volume model'),
+    'stats.possessionValue.shots_off_target_avg': _L('consumed', 'E-signals (c) shots-volume model (x 0.35)'),
+    'stats.possessionValue.shots_blocked_avg': _L('consumed', 'E-signals (c) shots-volume model (x 0.35)'),
     'stats.seasonHalves': _L('consumed', 'E7 first-half share'),
     'stats.congestion': _L('consumed', 'E8 rest lambda (rotation -> context)'),
     'stats.entityMismatch': _L('consumed', 'E12 entity-mismatch fixture gate'),
@@ -239,6 +252,8 @@ DATA_LEDGER = {
     'stats.topGoals': _L('context', 'build_context top_scorer'),
     'stats.venue': _L('context', 'build_context venue'),
     'stats.goals': _L('unused', '', 'n is often 1 and it repeats the matches already in standings/scoringConceding (double count)'),
+    'stats.recentMatchDetails.fg': _L('consumed', 'E-signals fg_sources (First Goal / 1UP first-goal freq; absent = unknown, no-op)'),
+    'stats.recentMatchDetails_long.fg': _L('consumed', 'E-signals fg_sources (preferred over the recent rows at >= 10 flags)'),
     'stats.recentMatchDetails.date': _L('consumed', 'clean_inputs (E10 stale-row filter)'),
     # ---- inputs_<date>.json
     'inputs.contractVersion': _L('consumed', 'run_pipeline -> slate schemaVersion'),
@@ -434,6 +449,11 @@ def enrich_on():
     return (os.environ.get('HFPTS_ENRICH') or 'on').strip().lower() not in ('off', '0', 'false', 'no')
 
 
+def signals_on():
+    """E-signals (owner directive 2026-11-02): env HFPTS_SIGNALS, default on; never on when HFPTS_ENRICH=off."""
+    return enrich_on() and (os.environ.get('HFPTS_SIGNALS') or 'on').strip().lower() not in ('off', '0', 'false', 'no')
+
+
 # =====================================================================  per-fixture context
 def _h2h_rows(e, s, hn, an):
     h2 = []
@@ -538,6 +558,10 @@ def build_ctx(e):
     c['tier'] = 'A' if have >= 4 else 'B' if have >= 2 else 'C'
     if enrich:
         c['volatile'] = c['volatile'] or e17_volatile(e, c['women'])       # E17 contract non-senior patterns
+        c['long_all'] = {sd: [(m['cf'], m['ca']) for m in (long_.get(sd) or []) if m.get('cf') is not None and m.get('ca') is not None][:LONG_SIG_MAX]
+                         for sd in ('home', 'away')}                       # E-signals (e): up to 25 long rows
+        c['fg_long'] = {sd: [m.get('fg') for m in (long_.get(sd) or []) if isinstance(m, dict)][:LONG_SIG_MAX]
+                        for sd in ('home', 'away')}                        # E-signals: optional first-goal flags
         c['enrich_models'] = enrichment_models(c)                          # E1-E5
     srcs = [str(x.get('src') or '') for x in (xh, xa)]
     c['xg_real'] = bool(xi['use']) if xi is not None else (bool(xh and xa) and not any('proxy' in x for x in srcs))
@@ -756,7 +780,7 @@ def combine(p_mkt, sources):
         return None
     ws = [s['w'] * rel(s['n']) for s in srcs]
     W = sum(ws)
-    p_stats = sum(w * s['p'] for w, s in zip(ws, srcs)) / W
+    p_stats = p_stats_raw = sum(w * s['p'] for w, s in zip(ws, srcs)) / W
     ceil = edge_ceiling()
     if ceil is not None:                # owner directive 2026-11-02: a stats-over-market gap above 8 points is clipped, not trusted
         p_stats = min(p_stats, p_mkt + ceil)
@@ -765,7 +789,9 @@ def combine(p_mkt, sources):
     allp = [(A, p_mkt)] + [(w, s['p']) for w, s in zip(ws, srcs)]
     mu = sum(w * p for w, p in allp) / sum(w for w, _ in allp)
     sd = math.sqrt(sum(w * (p - mu) ** 2 for w, p in allp) / sum(w for w, _ in allp))
-    return {'p_comb': p_comb, 'p_stats': p_stats, 'p_mkt': p_mkt, 'sd': sd, 'n_src': len(srcs), 'W': W, 'srcs': srcs}
+    # p_stats_raw = before the edge ceiling: the pattern qualifier / ranking read it (the clipped p_stats would lock
+    # every leg with p_mkt < 0.52 out of pat_ok's 0.60 hit floor); p_comb and the gap gate keep the clipped value.
+    return {'p_comb': p_comb, 'p_stats': p_stats, 'p_stats_raw': p_stats_raw, 'p_mkt': p_mkt, 'sd': sd, 'n_src': len(srcs), 'W': W, 'srcs': srcs}
 
 
 # =====================================================================  market catalogue
@@ -850,7 +876,11 @@ def seq_pred(kind):
     def f(H, A, h1, a1):
         mine, theirs, m1, t1 = (H, A, h1, a1) if home else (A, H, a1, h1)
         if kind.startswith('lead'):
-            return W_(m1 > t1 or mine > theirs)            # lower bound: a lead that was later lost is not seen
+            # led at half time or won -> W; never scored -> L; otherwise (scored but did not win) the score lines
+            # cannot tell whether the team ever led, so the row is skipped ('P') instead of scored L
+            if (m1 is not None and t1 is not None and m1 > t1) or mine > theirs:
+                return 'W'
+            return 'L' if mine == 0 else 'P'
         if H + A == 0: return 'L'
         if h1 + a1 > 0:
             if t1 == 0: return 'W'
@@ -1279,7 +1309,7 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
                 s['p_mkt'] = i / tot
         else:
             mp = [s['p_model_uncond'] for s in ss]
-            if len(ss) == 2 and all(x is not None for x in mp) and abs(sum(mp) - 1) < 0.05:
+            if grp != '60200' and len(ss) == 2 and all(x is not None for x in mp) and abs(sum(mp) - 1) < 0.05:   # 1UP outcomes overlap: never snap
                 cover = 1.0
             elif all(x is not None for x in mp):
                 cover = max(0.5, sum(mp))          # coverage of overlapping markets (DC=2, excluded K-1 ...)
@@ -1297,7 +1327,8 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
         rs = row_sources(c, s['pred'], s['needs_half'], '')
         base = rs + s['msrc'] + s['extra']
         extra, unc = _enrich_extra(c, s) if enrich else ([], [])   # enrichment sources (capped)
-        r = combine(s['p_mkt'], base + extra)
+        blend = _h2h_split(base, unc)                              # E-signals (b): split H2H replaces the 0.6 pool in the blend
+        r = combine(s['p_mkt'], blend + extra)
         if not r: continue
         push = s['push_model'] if s['push'] else 0.0
         r.update(fam=s['fam'], key=s['key'], selection=s['label'], odds=s['odds'], push=push, synthetic=s['synthetic'])
@@ -1307,7 +1338,7 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
         _core_counts(r, s['p_mkt'], base)
         if enrich:
             _apply_gates(c, r)
-            _uncapped(r, s['p_mkt'], base, unc)
+            _uncapped(r, s['p_mkt'], blend, unc)
         res.append(r)
     for s in corner_selections(c):
         if not (min_odds <= s['odds'] <= max_odds) or (allow and not is_allowed(s['key'])):
@@ -1611,6 +1642,7 @@ def prepare_enrichment(events, now, inputs=None):
     ENRICH_STATE['lake'] = lake if isinstance(lake, dict) else {}
     per = collections.defaultdict(list)
     allx = []
+    ppg, allp = collections.defaultdict(list), []
     for e in events:
         st = g(e, 'stats', 'standings') or {}
         for sd in ('home', 'away'):
@@ -1619,9 +1651,14 @@ def prepare_enrichment(events, now, inputs=None):
             if pl and pl >= 4 and gf is not None and ga is not None:
                 x = (gf + ga) / (2 * pl)
                 per[e.get('leagueId')].append(x); allx.append(x)
+            pts = fl(b.get('points'))
+            if pl and pl >= 5 and pts is not None:
+                ppg[e.get('leagueId')].append(pts / pl); allp.append(pts / pl)
     gmu = sum(allx) / len(allx) if allx else None
     ENRICH_STATE['gmu'] = gmu
     ENRICH_STATE['slate_mu'] = {k: (sum(v) + gmu * SHRINK_K) / (len(v) + SHRINK_K) for k, v in per.items() if k and v and gmu}
+    gp = sum(allp) / len(allp) if allp else None        # E-signals (d): slate league mean points per game, shrunk like slate_mu
+    ENRICH_STATE['slate_ppg'] = {k: (sum(v) + gp * SHRINK_K) / (len(v) + SHRINK_K) for k, v in ppg.items() if k and v and gp}
     nb = (inputs or {}).get('newsByTeam')
     ENRICH_STATE['news'] = nb if isinstance(nb, dict) else {}
 
@@ -1913,6 +1950,36 @@ def enrichment_models(ctx):
              fl(xh.get('venueN')), fl(xa.get('venueN'))]
         if None not in v and min(v[4], v[5]) >= 3:
             mk('E:venue-xG model', (v[0] + v[3]) / 2, (v[2] + v[1]) / 2, 0.8, int(min(v[4], v[5])))
+    if not signals_on():
+        return out
+    # E-signals (c) shots-volume model: SoT + 0.35 x (off target + blocked) per game, scaled to goals by the league's
+    # goals per such shot (league goals_ft_avg / (sot_avg + 0.35 x (shots_avg - sot_avg))); E4's gating and shrinkage.
+    sk = ('shots_on_target_avg', 'shots_off_target_avg', 'shots_blocked_avg')
+    sh, sa = [fl(ph.get(k)) for k in sk], [fl(pa.get(k)) for k in sk]
+    lgs = [fl(ctx['lg'].get(k)) for k in ('goals_ft_avg', 'sot_avg', 'shots_avg')]
+    if mu and not xi.get('use') and None not in sh + sa + lgs + sv[2:] and min(sv[4], sv[5]) >= 5 and max(sh[0], sa[0]) <= 8:
+        eff_lg = lgs[1] + SHOT_OFF_W * max(0.0, lgs[2] - lgs[1])
+        if eff_lg > 0 and lgs[0] > 0:
+            kc = lgs[0] / eff_lg
+            effh, effa = sh[0] + SHOT_OFF_W * (sh[1] + sh[2]), sa[0] + SHOT_OFF_W * (sa[1] + sa[2])
+            gch, gca, nph, npa = sv[2:]
+            lh = max(LAMBDA_FLOOR, (effh * kc * (gca / mu) * HFA[0] * nph + HFA[0] * mu * K) / (nph + K))
+            la = max(LAMBDA_FLOOR, (effa * kc * (gch / mu) * HFA[1] * npa + HFA[1] * mu * K) / (npa + K))
+            mk('E:shots-volume model', lh, la, SIG_W['shots'], int(min(nph, npa)))
+    # E-signals (d) opponent quality: each side's season scored / conceded averages scaled by the OTHER side's
+    # points per game relative to the slate league mean (ENRICH_STATE slate_ppg), each factor clamped 0.92-1.08.
+    mp = (ENRICH_STATE.get('slate_ppg') or {}).get(ctx['e'].get('leagueId'))
+    pp = [fl(h.get('points')), fl(h.get('played')), fl(a.get('points')), fl(a.get('played'))]
+    th, ta = g(ctx['sc'], 'home', 'total') or {}, g(ctx['sc'], 'away', 'total') or {}
+    av = [fl(th.get('scored_avg')), fl(th.get('conceded_avg')), fl(ta.get('scored_avg')), fl(ta.get('conceded_avg')),
+          fl(th.get('matches')), fl(ta.get('matches'))]
+    if mp and None not in pp + av and min(pp[1], pp[3]) >= 5 and min(av[4], av[5]) >= 5:
+        rh, ra = pp[0] / pp[1] / mp, pp[2] / pp[3] / mp
+        cl = lambda x: min(OPPQ_CLAMP[1], max(OPPQ_CLAMP[0], x))   # noqa: E731
+        weak = lambda r: OPPQ_CLAMP[1] if r <= 0 else cl(1 / r)    # noqa: E731  a weaker opponent concedes more
+        sch, cnh, sca, cna = av[:4]
+        mk('E:opponent-quality model', max(LAMBDA_FLOOR, (sch * weak(ra) + cna * cl(rh)) / 2),
+           max(LAMBDA_FLOOR, (sca * weak(rh) + cnh * cl(ra)) / 2), SIG_W['oppq'], int(min(av[4], av[5])))
     return out
 
 
@@ -1937,14 +2004,134 @@ def corner_season(ctx):
     return ('E:season corners', clamp(ch), clamp(ca), int(n), w)
 
 
+# ---- E-signals (owner directive 2026-11-02; HFPTS_SIGNALS, see signals_on). All are 'E:' enrichment sources: capped
+# with E1-E6 at ENRICH_W_CAP, never counted by the gates. Score state / xT / OBV are not in any feed and are not built.
+SIG_W = {'L5': 0.6, 'L10': 0.8, 'L25': 1.0, 'h2h_recent': 0.8, 'h2h_older': 0.3, 'shots': 0.5, 'oppq': 0.5}
+SHOT_OFF_W = 0.35                    # (c) an off-target or blocked shot counts as 0.35 of a shot on target
+OPPQ_CLAMP = (0.92, 1.08)            # (d)
+LONG_SIG_MIN, LONG_SIG_MAX = 20, 25  # (e)
+
+
+def _freq_of(rows, pred, needs_half):
+    """row_sources' count over fixture-oriented rows: (wins, n), pushes out of the denominator."""
+    k = n = 0
+    for H, A, h1, a1 in rows:
+        if needs_half and (h1 is None or a1 is None):
+            continue
+        r = pred(H, A, h1, a1)
+        if r == 'P':
+            continue
+        n += 1
+        k += r == 'W'
+    return k, n
+
+
+def signal_goal_sources(ctx, sel):
+    """(a) L5 (flagged trend) / L10 form windows per team, each only when the team's row pool is longer than the
+    window (the baseline pool already is every row; recentMatchDetails carries 5 rows, so today these are no-ops).
+    (b) H2H split: the last 5 meetings at w 0.8, meetings 6-8 at w 0.3; price_fixture then gives the baseline 0.6
+    H2H pool weight 0 in the blend (its gate counts are untouched)."""
+    out, e = [], ctx['e']
+    for nm, rows in ((e['home'], ctx['rows_home']), (e['away'], ctx['rows_away'])):
+        for win in (5, 10):
+            if len(rows) > win:
+                k, n = _freq_of(rows[:win], sel['pred'], sel['needs_half'])
+                if n:
+                    out.append(dict({'name': f'E:{nm} L{win} form', 'p': k / n, 'n': n, 'k': k, 'w': SIG_W[f'L{win}'],
+                                     'kind': 'freq', 'block': 'Recent5'}, **({'trend': True} if win == 5 else {})))
+    h2 = ctx.get('h2h') or []
+    for nm, rows, w in (('E:H2H last 5', h2[:5], SIG_W['h2h_recent']), ('E:H2H older 6-8', h2[5:8], SIG_W['h2h_older'])):
+        k, n = _freq_of(rows, sel['pred'], sel['needs_half'])
+        if n:
+            out.append({'name': nm, 'p': k / n, 'n': n, 'k': k, 'w': w, 'kind': 'freq', 'block': 'H2H'})
+    if getattr(sel['pred'], 'seq', None):
+        out += fg_sources(ctx, sel['pred'])
+    return out
+
+
+FG_VALUES = ('scored', 'conceded', 'none')
+FG_LONG_MIN = 10
+
+
+def fg_sources(ctx, pred):
+    """First-goal frequency per team for First Goal (8) and 1UP (60200) from the optional per-row ``fg`` flag
+    ('scored' | 'conceded' | 'none', team-oriented; a missing key is unknown, never 'none'). The other team's rows
+    are mirrored as row_sources does (its 'conceded' = the selection side's pattern). First Goal: W iff the side's
+    pattern scored first. 1UP: scoring first means having led (W); 'none' (0-0) is L; otherwise the score-line rule
+    of seq_pred. Uses the long rows' flags when a team has >= 10 of them (no score lines there: an unknown 1UP row is
+    skipped), else the recent rows. No-op when no row carries ``fg``."""
+    kind, out, e = pred.seq, [], ctx['e']
+    sel_side = 'home' if kind.endswith('home') else 'away'
+    for sd in ('home', 'away'):
+        mine = 'scored' if sd == sel_side else 'conceded'
+        lg = [f for f in (ctx.get('fg_long') or {}).get(sd) or [] if f in FG_VALUES]
+        if len(lg) >= FG_LONG_MIN:
+            rows, tag = [(f, None) for f in lg], 'long'
+        else:
+            src = ctx['rows_home'] if sd == 'home' else ctx['rows_away']
+            rows, tag = [(m.get('fg'), t) for m, t in zip(ctx['r'][sd], src) if m.get('fg') in FG_VALUES], 'recent'
+        k = n = 0
+        for f, t in rows:
+            if f == mine:
+                r = 'W'
+            elif f == 'none' or kind.startswith('first'):
+                r = 'L'
+            else:
+                r = pred(*t) if t is not None else 'P'
+            if r == 'P':
+                continue
+            n += 1
+            k += r == 'W'
+        if n:
+            out.append({'name': f'E:{e[sd]} first-goal {tag} rows', 'p': k / n, 'n': n, 'k': k, 'w': 1.0, 'kind': 'freq', 'block': 'Recent5'})
+    return out
+
+
+def _corner_freqs(ctx, sel, long_, tag, w):
+    """The baseline corner frequency sources of one corner selection, recomputed over other long rows."""
+    c2 = dict(ctx, long=long_, s={}, lg={})
+    p = sel['key'].split('|')
+    if p[0] == '166':
+        src = corners_total_sources(c2, fl(p[2]), p[1] == 'O')
+    elif p[0] in ('900300', '900301'):
+        src = corners_team_sources(c2, 'home' if p[0] == '900300' else 'away', fl(p[2]), p[1] == 'O')
+    elif p[0] == '165':
+        src = corner_hcp_sources(c2, p[1], fl(p[2]))
+    else:
+        return []
+    return [dict(x, name=f'E:{tag} {x["name"]}', w=w, block='Recent10') for x in src if x['kind'] == 'freq']
+
+
+def signal_corner_sources(ctx, sel):
+    """(a) L5 (trend) / L10 corner windows, per side only when its baseline long pool is longer than the window;
+    (e) the long history up to 25 rows (n up to 25) when both sides have >= 20 long rows (after E10 hygiene)."""
+    L, out = ctx['long'], []
+    for win in (5, 10):
+        lw = {sd: (L[sd][:win] if len(L[sd]) > win else []) for sd in ('home', 'away')}
+        out += [dict(x, **({'trend': True} if win == 5 else {})) for x in _corner_freqs(ctx, sel, lw, f'L{win}', SIG_W[f'L{win}'])]
+    la = ctx.get('long_all') or {}
+    if min(len(la.get('home') or []), len(la.get('away') or [])) >= LONG_SIG_MIN:
+        out += _corner_freqs(ctx, sel, {sd: la[sd][:LONG_SIG_MAX] for sd in ('home', 'away')}, 'L25', SIG_W['L25'])
+    return out
+
+
+def _h2h_split(base, extra):
+    """E-signals (b): when the split H2H sources exist, the baseline 0.6 H2H pool keeps its place (and its gate count)
+    but carries weight 0 in the blend."""
+    if not any(str(s.get('name', '')).startswith('E:H2H') for s in extra):
+        return base
+    return [dict(s, w=0.0) if s.get('name') == 'H2H' else s for s in base]
+
+
 def enrichment_sources(ctx, sel):
     """Extra sources for one selection: E1-E5 model probabilities for goal predicates (E3 results only),
     E6 season corners for corner selections."""
     out = []
     if 'src' in sel and 'two' in sel:                       # corner selection
         cs = corner_season(ctx)
+        sig = signal_corner_sources(ctx, sel) if signals_on() else []
         if not cs:
-            return out
+            return sig
         nm, mh, ma, n, w = cs
         p = sel['key'].split('|')
         L = fl(p[2])
@@ -1957,7 +2144,7 @@ def enrichment_sources(ctx, sel):
             q = 1 - norm_cdf(-(mu + L) / max(2.0, 1.2 * math.sqrt(max(mh + ma, 1))))
         if len(p) > 1 and p[1] == 'U':
             q = 1 - q
-        return [{'name': nm, 'p': q, 'n': n, 'w': w, 'kind': 'model', 'block': 'SeasonTable'}]
+        return [{'name': nm, 'p': q, 'n': n, 'w': w, 'kind': 'model', 'block': 'SeasonTable'}] + sig
     for m in ctx.get('enrich_models') or []:
         if getattr(m, 'results_only', False) and sel['fam'] not in RESULTS_FAMS:
             continue
@@ -1965,8 +2152,11 @@ def enrichment_sources(ctx, sel):
         if 1 - pu <= 1e-9:
             continue
         blk = {'E:season-table model': 'Season', 'E:season-venue model': 'SeasonVenue', 'E:table-form model': 'Table',
-               'E:shots-proxy model': 'ShotsProxy', 'E:venue-xG model': 'xG(real)'}.get(m.name, 'Context')
+               'E:shots-proxy model': 'ShotsProxy', 'E:venue-xG model': 'xG(real)', 'E:shots-volume model': 'ShotsProxy',
+               'E:opponent-quality model': 'Season'}.get(m.name, 'Context')
         out.append({'name': m.name, 'p': w / (1 - pu), 'n': m.n, 'w': m.w, 'kind': 'model', 'block': blk})
+    if signals_on():
+        out += signal_goal_sources(ctx, sel)
     return out
 
 
@@ -2490,7 +2680,7 @@ def sfpt_obj(r):
             'shadow_screens': list(r.get('shadow_screens') or []),
             'uncapped': r.get('uncapped') or {'p_comb': r['p_comb'], 'p_stats': r['p_stats'], 'W': r['W'],
                                               'passes_gate': bool(r.get('gated'))},
-            'srcs': [{k: s[k] for k in ('name', 'p', 'raw', 'n', 'w', 'kind', 'k', 'enrich') if k in s} for s in r['srcs']]}
+            'srcs': [{k: s[k] for k in ('name', 'p', 'raw', 'n', 'w', 'kind', 'k', 'enrich', 'trend') if k in s} for s in r['srcs']]}
 
 
 def leg_of(r, analyst=None):
@@ -2658,14 +2848,14 @@ def pat_nfreq(r):
 def pat_ok(r):
     """Sonnet's own keep rules, applied by the engine itself: stats hit >= 60%, sources not split (sd < 0.09),
     >= 80% of the sources agree, >= 2 team-form sources, EV not below -6%, push share <= 15%."""
-    return (r['p_stats'] >= CFG['pat_hit_min'] and r['sd'] < CFG['pat_sd_max'] and pat_agree(r) >= CFG['pat_agree_min']
+    return (r.get('p_stats_raw', r['p_stats']) >= CFG['pat_hit_min'] and r['sd'] < CFG['pat_sd_max'] and pat_agree(r) >= CFG['pat_agree_min']
             and pat_nfreq(r) >= CFG['pat_nfreq_min'] and r['ev'] >= CFG['pat_ev_min'] and r.get('push', 0) <= CFG['pat_push_max'])
 
 
 def pat_score(r):
     """Pattern strength: how often the pick has landed in the teams' games (50%), source agreement, the stats
     probability, minus the source split. Price is not in it."""
-    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r['p_stats'] - 0.5 * r['sd']
+    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r.get('p_stats_raw', r['p_stats']) - 0.5 * r['sd']
 
 
 def annotate_pattern_z(pool):
@@ -2697,7 +2887,8 @@ def goals_first(r):
     if not (r['fam'] in ('Goals O/U', 'Team Goals', 'Goal Bounds', 'Excluded Goals', 'BTTS')
             or (r['fam'] == 'Halves Specials' and bh_over_direction(r))):
         return False
-    return r['p_comb'] >= 0.65 or (r['p_stats'] >= 0.65 and r['p_stats'] > r['p_mkt'])
+    ps = r.get('p_stats_raw', r['p_stats'])        # before the edge ceiling (see combine)
+    return r['p_comb'] >= 0.65 or (ps >= 0.65 and ps > r['p_mkt'])
 
 
 def pat_rank(kind, r):
@@ -2871,6 +3062,10 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
         mx = int(P['max_legs'].get(kind, 39))
         if kind in DERIVED_KINDS:            # cut from the Top best 40, never re-ranked
             top = slips.get('TOP39') or []
+            if kind == 'RANDOM_25' and len(top) <= mx:      # a "random" draw of every Top leg would just repeat the Top slip
+                slips[kind], cores[kind] = [], []
+                reasons[kind] = f'Top best has only {len(top)} legs'
+                continue
             if kind == 'RANDOM_25':
                 seed = hashlib.sha256('|'.join(sorted(leg_id(r) for r in top)).encode()).hexdigest()
                 pick = {id(r) for r in random.Random(seed).sample(top, min(mx, len(top)))}
@@ -2900,7 +3095,11 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
                 if counted and exposure[eid] >= exp_cap:
                     ref[0] += 1
                     return False
+                if cap is not None and famc[r['fam']] >= cap:     # family cap (ELITE_BANKERS: not exempt)
+                    return False
                 used.add(eid)
+                if cap is not None:
+                    famc[r['fam']] += 1
                 return True
             legs = pattern_fill(kind, cand, mx, accept)
             refused = ref[0]
@@ -2967,6 +3166,7 @@ REASONS = ('STAT_CONTRADICTION', 'DRAW_HEAVY_PROFILE', 'MOTIVATION', 'NEWS_CONTE
 NOTE_MAX = 200
 MAX_LEGS_PER_CALL = 8
 RESUME_LEGS_PER_CALL = 16      # a resumed run (some batches already cached) re-batches only the missing legs at this size
+LAST_STATUS_FILE = '_last_status.json'   # analyst_cache marker: the previous run's status (decides whether a run is a resume)
 # [2026-10-29] first real-model run on the frozen 10-28 slate: 4 parallel / 90 s per call / 480 s budget reviewed only
 # 181 of 236 legs (CLI cold start ~17 s + 8-leg packets). 6 / 150 s / 780 s fits the TS engine timeout (>= 900 s).
 MAX_PARALLEL = 6
@@ -3351,7 +3551,15 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
         # Resume after a session limit: batches whose verdicts are already cached are replayed as they are; the legs that
         # were never reviewed are re-batched together at a larger size, so only they cost model calls.
         done_b = [b for b in batches if _batch_cached(b, packets, model, cdir)]
-        if done_b and len(done_b) < len(batches):
+        # resumed only when the previous run's own marker says it was short (partial / unavailable / legs left
+        # unreviewed); a cache shared with an unrelated earlier slate is not a resume
+        try:
+            with open(cdir / LAST_STATUS_FILE, encoding='utf-8') as f:
+                prev = json.load(f)
+        except Exception:
+            prev = {}
+        short = prev.get('status') in ('partial', 'unavailable') or (prev.get('unreviewed') or 0) > 0
+        if done_b and len(done_b) < len(batches) and short:
             done_ids = {pid for b in done_b for pid in b}
             todo = [(eid, [x for x in pids if x not in done_ids]) for eid, pids in by_ev.items()]
             batches = done_b + make_batches([(e, p) for e, p in todo if p], RESUME_LEGS_PER_CALL)
@@ -3377,7 +3585,7 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
                 if left <= 1:
                     return None, False, 'verifier time budget exhausted'
                 try:
-                    text = call(prompt, min(call_timeout_s, left))
+                    text = call(prompt, min(call_timeout_s * max(1.0, len(batch) / MAX_LEGS_PER_CALL), left))   # scales with batch size
                 except Exception as err:
                     text = None
                     _note_failure(f'call_fn raised {type(err).__name__}: {err}')
@@ -3439,6 +3647,14 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
         warnings.append(f'analyst partial: reviewed {reviewed} of {n} legs ({reason or "some batches failed"})')
     if status == 'on' and resumed and reviewed == n:
         warnings.append(f'analyst note: verifier complete after a resumed run, all {n} legs reviewed')
+    if mode == 'on' and packets:                    # the marker the next run reads to decide whether it is a resume
+        try:
+            cdir = Path(out_dir) / 'analyst_cache'
+            cdir.mkdir(parents=True, exist_ok=True)
+            with open(cdir / LAST_STATUS_FILE, 'w', encoding='utf-8') as f:
+                json.dump({'status': status, 'reviewed': reviewed, 'unreviewed': n - reviewed}, f)
+        except OSError:
+            pass
     block = {'status': status, 'resumed': resumed, 'reviewer': VERIFIER_NAME, 'model': model if mode in ('on', 'replay') else None,
              'prompt_version': PROMPT_VERSION, 'reviewed': reviewed, 'shortlisted': n,
              'unreviewed': [lid for lid in det if lid not in llm] if mode in ('on', 'replay') else [],

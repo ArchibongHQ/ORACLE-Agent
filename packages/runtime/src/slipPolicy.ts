@@ -642,6 +642,9 @@ export function isTypeCapExempt(
 ): boolean {
   // §23 (2026-10-15.1): no per-market-type cap in the seven slips.
   if (isSevenKind(kind)) return true;
+  // [2026-11-02] the themed slips (Halves, Defence & Results, Random 25) hold up to 40 legs of one family by design;
+  // the engine enforces its own 40% same-line cap, so the 12-per-cap_type rule would only trim the booked code away from the method slip.
+  if (isThemedKind(kind)) return true;
   if (kind === "BHU15_NO") return false;
   return (
     isGoalMarketType(leg.marketType) ||

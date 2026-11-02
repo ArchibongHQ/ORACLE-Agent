@@ -236,3 +236,68 @@ Suggested dispositions (seed): consumed = recentMatchDetails, recentMatchDetails
 - `method_state` effects (Benter, shrink weights `w_cap_default 0.15`, recalibration identity) not applied here: file absent.
 - Group "unknown unknowns": stats sub-keys the census marks with low counts (`missing_top_scorer` n=1, `goalscorer` coverage flags) were recorded as context, not studied.
 
+
+
+## 2026-11-02 live probe (5 fixtures)
+
+Method: plain `urllib` GET on the no-auth host `https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/{query}` (UA header only, 1.05 s between calls), archive `sportybet_2026-11-01_20261101T070538Z_d9a60d676f30.json.gz`. Raw responses in `.tmp/probe/raw_*.json`. **Every call returned HTTP 200 and none demanded a token**; a non-existent query is HTTP 200 with `event:"exception"` (not a 404), so "absent" below means `event=exception`. All 5 matches were already played (kickoff 2026-11-01), so post-match docs exist for them.
+
+Fixtures used (sportradar match id / season id / home uid, away uid):
+
+| Slot | Match | League | mid | season | uids |
+|---|---|---|---|---|---|
+| top | Liverpool - Arsenal (0-1) | Premier League | 72221364 | 140756 | 44 / 42 |
+| lower | CF Lorca Deportiva - UD Poblense | Segunda Federacion | 72507540 | 143470 | 5068 / 308746 |
+| women | Angel City - Boston Legacy | NWSL | 67912398 | 138744 | 874721 / 1319036 |
+| African | Gor Mahia - Kenya Commercial Bank | Kenya Premier League | 76161788 | 145844 | 134306 / 138478 |
+| youth | Elche U19 - UCAM Murcia U19 | U19 Division de Honor Juvenil | 72885864 | 144162 | 390324 / 623948 |
+
+### A. Shots on target
+
+| Item | Status | Endpoint | Rows / coverage (top / lower / women / African / youth) | Acquired-unused? |
+|---|---|---|---|---|
+| Season-average SoT (`shots_on_goal`, `shots_off_goal`, `shots_blocked`) | available | `stats_season_uniqueteamstats/{season}` | 20 / 90 / 16 / 18 / 100 teams, all with `shots_on_goal` `{average,total,matches}` | consumed (`possessionValue.*_shots_on_target_avg`, engine ~line 1916-1934) |
+| Per-match SoT, shots off/blocked, attempts, saves, fouls, cards, attack/dangerous-attack % | available | `match_details/{matchId}` (`values["125"]` = Shots on target, `126` off, `171` blocked, `goalattempts`) | 23-24 value keys per match for top / women / African / youth; lower fixture itself empty (`[]`, no scout coverage) but a prior lower match id returned 23 keys | **acquired-UNUSED**: `scrape_fixtures.py` `_parse_match_details_counts` already stores `sot` + `shots` into `stats.specialsRecent`, but `hfpts_selection_engine.py` only reads `specialsRecent.*.corners`; no `sot` consumer |
+| Per-shot events (shotontarget / shotofftarget / shotblocked / goalkeeper_saved with minute + team) | available | `stats_match_timeline/{matchId}` | 146-185 events per match (top: 7 SoT, 10 off, 11 blocked, 6 saves) | not acquired |
+
+### B. 20+ previous matches (last-N)
+
+| Item | Status | Endpoint | Rows returned (home team / away team) | Acquired-unused? |
+|---|---|---|---|---|
+| Last-30 match list | available | `stats_team_lastxextended/{uid}/30` (default `/{uid}` with no suffix also returns 30; `_id` keying works only for the top fixture and returns 0 rows elsewhere, so use uid) | top 30/30, lower 30/30, women 30/30, African 30/30, youth 30/30 | rows are acquired; engine reads only 5 (`recentMatchDetails`) + `_long` (corners). Per-row fields: result, periods (`p1` HT present 30/30 for top/lower/women, 0/30 for African/youth), `corners` (27-30 of 30), `firstgoal` (24-29 of 30), `lastgoal`, `comment` (scorer + minute string; populated for top and women 28/30, African 1/30, lower 0, youth 0) |
+| Last-30 with per-match SoT | available (one extra call per prior match) | `match_details/{priorMatchId}` from the lastx ids | probe confirmed 23 value keys for a prior African, lower and youth match | not acquired for more than ~5 matches (cap `ORACLE_SPECIALS_FETCH_BUDGET` default 300 uncached calls per run) |
+
+### C. First goal / goal minute / who scores first
+
+| Item | Status | Endpoint | Rows | Acquired-unused? |
+|---|---|---|---|---|
+| Team scored-first flag per past match | available | `firstgoal` ("home"/"away") on every `stats_team_lastxextended` row | 24-29 of 30 rows per team populated | **acquired-UNUSED** (in the raw doc; `_parse_recent_match_details` drops it) |
+| Goal minute + scorer (past matches) | partial | `comment` string on lastx rows (e.g. `0:1 (16.) K.Havertz`) | top 28/30, women 28/30, African 1/30, lower and youth 0/30 | acquired-unused (dropped) |
+| Exact goal minute, any covered match | available | `stats_match_timeline/{matchId}` events `type=goal`, `time` = minute, `team` = home/away, plus cards/subs/penalty_rewarded | goals matched final score: top 1, women 5, African 3, youth 3; lower fixture 0 events (no coverage) | not acquired |
+| 15-min goal-minute bands (scored/conceded per team, home/away split) | available for top + women only | `stats_season_teamscoringconceding/{season}/{uid}/10` -> `scoring.goalsbyminutes`, `conceding.goalsbyminutes` (the `/30` suffix is `exception`; use `/10`) | present top, women; **absent lower, African, youth** (league lacks HT scores) | acquired as `stats.scoringConceding.minutes`; **no consumer in `hfpts_selection_engine.py`** |
+| `stats_match_goalminutes`, `stats_team_goalminutes`, `stats_season_goalminutes` | absent (`exception`, all 5 fixtures) | n/a | n/a | n/a |
+| `stats_season_firstgoal`, `stats_season_teamscoringfirst` | absent (`exception`) | n/a | n/a | n/a |
+
+### D. Score-state (winning vs trailing) splits
+
+| Item | Status | Endpoint | Notes |
+|---|---|---|---|
+| Pre-computed score-state splits | absent | no gismo query found | derive instead |
+| Derivable from timeline | available | `stats_match_timeline/{matchId}`: goal minutes + team give the running score; SoT/corner/card events carry minute + team, so shots/corners/cards while leading, level or trailing are computable per past match | one timeline call per past match (146-185 events each, ~1 s per call); coverage as in C (the Segunda Federacion match itself had none) |
+| `stats_match_situation/{matchId}` (per-minute attack / dangerous / safe counters per side, ~95-100 rows) | available for top / women / African / youth, absent for the lower fixture | per-minute pressure series; combine with goal minutes for pressure-while-trailing | not acquired |
+
+### E. xT, OBV, PPDA
+
+| Item | Status | Endpoint | Notes |
+|---|---|---|---|
+| xT (expected threat) | absent in gismo | `stats_team_xt` `exception` | no token path either (the token host serves the same query namespace) |
+| OBV | absent in gismo | none found | proprietary StatsBomb metric, not on Sportradar |
+| PPDA | absent in gismo | `stats_match_ppda` `exception`; `match_details` has no PPDA key | PPDA already comes from Understat (`xg.ppda`, `xg.oppda`, top-5 leagues only; see SKILL.md 2026-10-16 note) |
+| Google AI Mode fallback (feasibility, one query, nothing built) | reachable | Playwright headless=False, `https://www.google.com/search?udm=50&q=...` loaded the AI Mode page (3.9 KB body) | first screen is the cookie/consent wall ("Reject all" must be clicked); answer text not extracted (out of scope) |
+
+### F. Verdict / what to wire
+
+1. **Wire first (data already in the sidecar, zero new requests)**: `specialsRecent.*.sot` and `shots` (per-match, last ~5 matches) into an SoT-based goals/over-under source; `firstgoal` from the 30 lastx rows already fetched (team scored-first / conceded-first rate).
+2. **Wire second (cheap, bounded)**: consume `stats.scoringConceding.minutes` (already acquired, 15-minute bands) where present, with explicit "not recorded" for leagues without HT data (lower, African, youth in this probe).
+3. **Optional, 1 call per past match**: `stats_match_timeline/{id}` for the last 10 matches to build score-state splits and exact goal-minute / first-goal-minute histories; coverage gaps (lower-league fixture returned zero events) mean it must degrade silently.
+4. **Do not pursue**: xT, OBV (not in gismo), PPDA from gismo (use Understat), `stats_*_goalminutes` and `stats_season_firstgoal` (exception).

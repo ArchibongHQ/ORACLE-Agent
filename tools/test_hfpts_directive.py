@@ -1,5 +1,7 @@
 """Tests for the 2026-11-02 directive features of tools/hfpts_selection_engine.py (allow-list, new markets, edge ceiling,
 goals-first ranking, derived slips). No network, no Claude. Run: python -m pytest tools/test_hfpts_directive.py -q"""
+import collections
+import json
 import math
 import sys
 from pathlib import Path
@@ -136,3 +138,219 @@ def test_verifier_resumes_only_the_unreviewed_legs_in_larger_batches(tmp_path):
     assert block2['status'] == 'on' and block2['unreviewed'] == [] and block2['resumed'] and block2['cache_hits'] >= 1
     assert {p for c in asked for p in c} <= set(block['unreviewed'])        # only the legs never reviewed were sent again
     assert any('verifier complete' in w for w in warns2)
+
+
+# =====================================================================  E-signals (owner directive 2026-11-02)
+from tools.test_hfpts_selection_engine import enr, ev_rich  # noqa: E402,F401  (fixture: HFPTS_ENRICH on + clock)
+
+SIG_NAMES = ('E:H2H', ' form', 'E:L5', 'E:L10', 'E:L25', 'E:shots-volume', 'E:opponent-quality')
+
+
+def ev_sig(long_n=25, recent_n=12, h2h_n=8, proxy=True):
+    """ev_rich plus everything the E-signals read: 12 recent rows, 8 H2H meetings, 25 long rows, shot volumes,
+    league shots, proxy xG (the shots-volume model needs the real pair to be absent)."""
+    e = ev_rich()
+    st = e['stats']
+    def rows():
+        return [{'venue': 'home', 'gf': 3.0 if i < 5 else 0.0, 'ga': 1.0 if i < 5 else 0.0, 'htGf': 1, 'htGa': 0,
+                 'date': f'{20 - i}/10/26'} for i in range(recent_n)]
+    st['recentMatchDetails'] = {'home': rows(), 'away': rows()}
+    st['h2h'] = {'matches': [{'home_team': 'Alpha FC', 'away_team': 'Beta FC', 'home_goals': 3 if i < 5 else 0,
+                              'away_goals': 1 if i < 5 else 0} for i in range(h2h_n)]}
+    st['recentMatchDetails_long'] = {sd: [{'cf': 6 if i < 5 else 3, 'ca': 5, 'date': 'x'} for i in range(long_n)] for sd in ('home', 'away')}
+    for sd, (off, blk) in (('home', (4.0, 3.0)), ('away', (3.0, 2.5))):
+        st['possessionValue'][sd].update(shots_off_target_avg=off, shots_blocked_avg=blk)
+    st['league'].update(sot_avg=8.5, shots_avg=24.0)
+    if proxy:
+        for sd in ('home', 'away'):
+            e['xg'][sd]['src'] = 'gismo-proxy'
+    return e
+
+
+def _sel(c, key):
+    return next(s for s in H.build_selections(c) if s['key'] == key)
+
+
+def _corner_sel(c, key):
+    return next(s for s in H.corner_selections(c) if s['key'] == key)
+
+
+def _sig(srcs):
+    return [s['name'] for s in srcs if s.get('enrich') and any(t in s['name'] for t in SIG_NAMES)]
+
+
+def test_signals_form_windows_l5_trend_and_l10(enr):
+    c = H.build_ctx(ev_sig())
+    src = {s['name']: s for s in H.enrichment_sources(c, _sel(c, '18|O|2.5'))}
+    l5, l10 = src['E:Alpha FC L5 form'], src['E:Alpha FC L10 form']
+    assert l5['trend'] and l5['n'] == 5 and l5['p'] == 1.0 and 'trend' not in l10 and l10['n'] == 10 and l10['p'] == 0.5
+    assert l5['w'] == H.SIG_W['L5'] and l10['w'] == H.SIG_W['L10']
+    five = H.build_ctx(ev_sig(recent_n=5))             # the feed's real shape: 5 rows = the baseline pool, no window
+    assert not [n for n in (s['name'] for s in H.enrichment_sources(five, _sel(five, '18|O|2.5'))) if n.endswith(' form')]
+    cs = {s['name']: s for s in H.enrichment_sources(c, _corner_sel(c, '166|O|9.5'))}
+    assert cs['E:L5 home games corners>9.5']['trend'] and cs['E:L5 home games corners>9.5']['p'] == 1.0
+    assert cs['E:L10 home games corners>9.5']['n'] == 10 and cs['E:L10 home games corners>9.5']['p'] == 0.5
+
+
+def test_signals_h2h_split_replaces_the_pool_in_the_blend_only(enr, monkeypatch):
+    e = ev_sig()
+    c = H.build_ctx(e)
+    src = {s['name']: s for s in H.enrichment_sources(c, _sel(c, '18|O|2.5'))}
+    assert (src['E:H2H last 5']['n'], src['E:H2H last 5']['w'], src['E:H2H last 5']['p']) == (5, 0.8, 1.0)
+    assert (src['E:H2H older 6-8']['n'], src['E:H2H older 6-8']['w'], src['E:H2H older 6-8']['p']) == (3, 0.3, 0.0)
+    on = next(r for r in H.price_fixture(c, 1.0, 99.0) if r['key'] == '18|O|2.5')
+    assert next(s for s in on['srcs'] if s['name'] == 'H2H')['w'] == 0.0
+    monkeypatch.setenv('HFPTS_SIGNALS', 'off')
+    off = next(r for r in H.price_fixture(H.build_ctx(e), 1.0, 99.0) if r['key'] == '18|O|2.5')
+    assert next(s for s in off['srcs'] if s['name'] == 'H2H')['w'] == 0.6
+    assert (on['core_n_src'], on['core_W']) == (off['core_n_src'], off['core_W'])      # the gates still count the 0.6 pool
+
+
+def test_signals_shots_volume_model(enr):
+    c = H.build_ctx(ev_sig())
+    m = next(m for m in c['enrich_models'] if m.name == 'E:shots-volume model')
+    assert m.w == H.SIG_W['shots'] and m.n == 8 and m.lh > m.la
+    assert any(s['name'] == 'E:shots-volume model' and s['block'] == 'ShotsProxy' for s in H.enrichment_sources(c, _sel(c, '18|O|2.5')))
+    real = H.build_ctx(ev_sig(proxy=False))            # a real understat pair: skipped, as E4
+    assert not any(m.name in ('E:shots-volume model', 'E:shots-proxy model') for m in real['enrich_models'])
+    e = ev_sig()
+    del e['stats']['league']['shots_avg']              # no league shot volume: no-op
+    assert not any(m.name == 'E:shots-volume model' for m in H.build_ctx(e)['enrich_models'])
+
+
+def test_signals_opponent_quality_is_clamped(enr, monkeypatch):
+    monkeypatch.setitem(H.ENRICH_STATE, 'slate_ppg', {'sr:tournament:1': 1.0})
+    e = ev_sig()
+    e['stats']['standings']['away'].update(points=72, played=24)       # away 3.0 ppg, home 2.08 ppg (league 1.0): both factors clamp
+    c = H.build_ctx(e)
+    m = next(m for m in c['enrich_models'] if m.name == 'E:opponent-quality model')
+    mh, ma = c['lambda_adjust']
+    assert math.isclose(m.lh, (2.1 * 0.92 + 1.3 * 1.08) / 2 * mh) and math.isclose(m.la, (2.1 * 0.92 + 1.3 * 1.08) / 2 * ma)
+    assert m.w == H.SIG_W['oppq'] and m.n == 10
+    monkeypatch.setitem(H.ENRICH_STATE, 'slate_ppg', {})                 # no league mean: no-op
+    assert not any(m.name == 'E:opponent-quality model' for m in H.build_ctx(e)['enrich_models'])
+
+
+def test_signals_long_history_25_rows(enr):
+    c = H.build_ctx(ev_sig())
+    src = {s['name']: s for s in H.enrichment_sources(c, _corner_sel(c, '166|O|9.5'))}
+    assert src['E:L25 home games corners>9.5']['n'] == 25 and src['E:L25 home games corners>9.5']['w'] == H.SIG_W['L25']
+    assert len(c['long']['home']) == H.CFG['long_max']                  # the baseline pool keeps its 14-row cap
+    short = H.build_ctx(ev_sig(long_n=19))
+    assert not [s for s in H.enrichment_sources(short, _corner_sel(short, '166|O|9.5')) if s['name'].startswith('E:L25')]
+
+
+def test_signals_switches_and_cap(enr, monkeypatch):
+    monkeypatch.setitem(H.ENRICH_STATE, 'slate_ppg', {'sr:tournament:1': 1.4})
+    e = ev_sig()
+    on = H.price_fixture(H.build_ctx(e), 1.0, 99.0)
+    names = {n for r in on for n in _sig(r['srcs'])}
+    for t in ('E:H2H last 5', 'E:Alpha FC L5 form', 'E:L25 home games corners>9.5', 'E:shots-volume model', 'E:opponent-quality model'):
+        assert t in names, t
+    for r in on:
+        assert sum(s['w'] * H.rel(s['n']) for s in r['srcs'] if s.get('enrich')) <= H.ENRICH_W_CAP + 1e-9
+        assert r['core_n_src'] == len([s for s in r['srcs'] if not s.get('enrich')])
+    assert any(s.get('trend') for s in H.sfpt_obj(next(r for r in on if r['key'] == '18|O|2.5'))['srcs'])
+    monkeypatch.setenv('HFPTS_SIGNALS', 'off')
+    off = H.price_fixture(H.build_ctx(e), 1.0, 99.0)
+    assert not any(_sig(r['srcs']) for r in off)
+    assert [(r['key'], r['core_n_src'], r['core_W']) for r in off] == [(r['key'], r['core_n_src'], r['core_W']) for r in on]
+    monkeypatch.setenv('HFPTS_SIGNALS', 'on')
+    monkeypatch.setenv('HFPTS_ENRICH', 'off')
+    pure = H.price_fixture(H.build_ctx(e), 1.0, 99.0)
+    assert not any(s.get('enrich') for r in pure for s in r['srcs'])
+    assert all(s['w'] == 0.6 for r in pure for s in r['srcs'] if s['name'] == 'H2H')
+
+
+def _fg_markets(e):
+    e['odds']['allMarkets'] += [_mk('8', 'Next Goal', (('Home', '2.0'), ('None', '11.0'), ('Away', '1.86')), 'goalnr=1'),
+                                _mk('60200', '1X2 - 1UP', (('Home', '1.80'), ('Draw', '3.4'), ('Away', '1.7')))]
+    return e
+
+
+def test_signals_first_goal_flags_feed_first_goal_and_1up(enr, monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    e = _fg_markets(ev_sig(recent_n=5))
+    c0 = H.build_ctx(e)
+    assert not [s for s in H.enrichment_sources(c0, _sel(c0, '8|1|Home')) if 'first-goal' in s['name']]   # no fg: no-op
+    rows = e['stats']['recentMatchDetails']
+    for m, f in zip(rows['home'], ('scored', 'scored', 'scored', 'conceded', None)):
+        if f: m['fg'] = f
+    for m, f in zip(rows['away'], ('conceded', 'none', 'scored', None, None)):
+        if f: m['fg'] = f
+    c = H.build_ctx(e)
+    fg = {s['name']: s for s in H.enrichment_sources(c, _sel(c, '8|1|Home')) if 'first-goal' in s['name']}
+    assert (fg['E:Alpha FC first-goal recent rows']['k'], fg['E:Alpha FC first-goal recent rows']['n']) == (3, 4)
+    assert (fg['E:Beta FC first-goal recent rows']['k'], fg['E:Beta FC first-goal recent rows']['n']) == (1, 3)   # mirrored
+    up = {s['name']: s for s in H.enrichment_sources(c, _sel(c, '60200|Home')) if 'first-goal' in s['name']}
+    assert up['E:Alpha FC first-goal recent rows']['p'] == 1.0          # scored first = led; 'conceded' but won 3-1 = led
+    for m in e['stats']['recentMatchDetails_long']['home'][:12]:
+        m['fg'] = 'scored'
+    cl = H.build_ctx(e)
+    fl_ = {s['name']: s for s in H.enrichment_sources(cl, _sel(cl, '8|1|Home')) if 'first-goal' in s['name']}
+    assert fl_['E:Alpha FC first-goal long rows']['n'] == 12 and 'E:Alpha FC first-goal recent rows' not in fl_
+    monkeypatch.setenv('HFPTS_SIGNALS', 'off')
+    assert not [s for s in H.enrichment_sources(H.build_ctx(e), _sel(c, '8|1|Home')) if 'first-goal' in s['name']]
+
+
+# =====================================================================  review fixes (2026-11-02)
+def test_pattern_qualifier_reads_the_unclipped_stats_probability(monkeypatch):
+    monkeypatch.setenv('HFPTS_EDGE_CEIL', '0.08')
+    srcs = [{'name': f's{i}', 'p': 0.75, 'n': 10, 'w': 1.0, 'kind': 'freq'} for i in range(5)]
+    r = H.combine(0.45, srcs)
+    r.update(sd=0.05, ev=0.0, push=0.0, odds=2.1, fam='Goals O/U', key='18|O|2.5', selection='Over 2.5')
+    assert r['p_stats'] == 0.45 + 0.08 and r['p_stats_raw'] > 0.65
+    assert H.pat_ok(r) and H.goals_first(r)
+    clipped = {k: v for k, v in r.items() if k != 'p_stats_raw'}
+    assert not H.pat_ok(clipped) and H.pat_score(clipped) < H.pat_score(r)
+
+
+def test_elite_bankers_pattern_fill_applies_the_family_cap(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    P = params()
+    pool = [patrow(f'f{i:02d}', key=('18|O|1.5', '18|O|2.5', '18|O|2')[i % 3], ps=0.85, pm=0.70) for i in range(30)]
+    pool += [patrow(f'b{i:02d}', key='29|Yes', fam='BTTS', ps=0.85, pm=0.70) for i in range(30)]
+    eb = H.build_slips(pool, P)[0]['ELITE_BANKERS']
+    cap = H.family_cap(P['max_legs']['ELITE_BANKERS'], P)
+    assert eb and max(collections.Counter(r['fam'] for r in eb).values()) <= cap
+
+
+def test_1up_lead_rows_skip_a_lost_lead_instead_of_scoring_it_lost():
+    f = H.seq_pred('lead_home')
+    assert f(1, 1, 0, 0) == 'P'          # scored, did not win, level at HT: may have led, unknown
+    assert f(1, 1, 1, 0) == 'W' and f(2, 1, 0, 1) == 'W' and f(0, 1, 0, 0) == 'L'
+
+
+def test_1up_group_is_never_snapped_to_full_coverage(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    monkeypatch.setattr(H, 'model_sources', lambda c, pred, nh: ([{'name': 'm', 'p': 0.52, 'n': 20, 'w': 1.0, 'kind': 'model'}], 0.0))
+    from tools.test_hfpts_selection_engine import make_event
+    e = make_event('sr:match:61', 'Alpha FC', 'Beta FC', '2026-10-28T20:00:00Z')
+    e['odds']['allMarkets'].append(_mk('60200', '1X2 - 1UP', (('Home', '1.90'), ('Away', '1.90'))))
+    rows = {r['key']: r for r in H.price_fixture(H.build_ctx(e), 1.0, 99.0)}
+    assert math.isclose(rows['60200|Home']['p_mkt'], 0.5 * 1.04)       # cover = sum of the model probabilities, not 1.0
+
+
+def test_random_25_is_empty_when_the_top_slip_is_not_larger(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    pool = [patrow(f'r{i:02d}', key=('18|O|1.5', '18|O|2.5', '18|O|2')[i % 3], ps=0.85, pm=0.70) for i in range(20)]
+    slips, _c, reasons = H.build_slips(pool, params())
+    assert len(slips['TOP39']) <= 25 and slips['RANDOM_25'] == [] and reasons['RANDOM_25'] == f"Top best has only {len(slips['TOP39'])} legs"
+
+
+def test_verifier_resume_needs_a_short_previous_run_and_timeout_scales(tmp_path):
+    from tools.test_hfpts_selection_engine import _picks_of, _verifier_fixture
+    ctx_by, rows_by, legs = _verifier_fixture()
+    seen = []
+
+    def keep(prompt, timeout):
+        pk = _picks_of(prompt); seen.append((len(pk), timeout))
+        return json.dumps({'verdicts': [{'pickId': pid, 'verdict': 'KEEP'} for pid in pk]})
+    _f, block, _w, _d = H.run_verifier(legs, ctx_by, rows_by, 'on', tmp_path, call_fn=keep)
+    assert block['status'] == 'on' and not block['resumed']
+    assert json.loads((tmp_path / 'analyst_cache' / H.LAST_STATUS_FILE).read_text(encoding='utf-8'))['unreviewed'] == 0
+    assert all(math.isclose(t, H.CALL_TIMEOUT_S * max(1.0, n / H.MAX_LEGS_PER_CALL)) for n, t in seen)
+    cached = sorted(p for p in (tmp_path / 'analyst_cache').glob('*.json') if p.name != H.LAST_STATUS_FILE)
+    cached[0].unlink()                                       # a cache miss after a COMPLETE run is not a resume
+    _f, block2, _w, _d = H.run_verifier(legs, ctx_by, rows_by, 'on', tmp_path, call_fn=keep)
+    assert block2['status'] == 'on' and not block2['resumed']

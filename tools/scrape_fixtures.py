@@ -3621,6 +3621,28 @@ def _parse_recent_form_goals(
     }
 
 
+def _first_goal_flag(m: dict, queried_is_home: bool) -> Optional[str]:
+    """[2026-11-02] First-goal flag for the queried team from a lastx match dict.
+    Raw `firstgoal` is the venue string "home"/"away" (or null); `result` is
+    venue-keyed too. 'scored' = queried team scored first, 'conceded' = the
+    opponent did, 'none' = a 0-0 (result numeric and both zero). Anything else
+    (field missing/null/unknown with goals in the match, or unreadable result)
+    returns None so the caller omits the key - never guessed."""
+    fg = m.get("firstgoal")
+    if fg in ("home", "away"):
+        return "scored" if (fg == "home") == queried_is_home else "conceded"
+    res = m.get("result")
+    if isinstance(res, dict):
+        h, a = res.get("home"), res.get("away")
+        if (
+            all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (h, a))
+            and h == 0
+            and a == 0
+        ):
+            return "none"
+    return None
+
+
 def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     """[2026-08-30 W2] Per-match last-N details from stats_team_lastxextended —
     the data behind the BTB Loop's doc-exact DRI (clean-sheet rate last-5
@@ -3679,6 +3701,9 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
         tdate = ((m.get("time") or {}).get("date")) or ""
         if tdate:
             entry["date"] = tdate
+        fg_flag = _first_goal_flag(m, venue == "home")
+        if fg_flag is not None:
+            entry["fg"] = fg_flag
         out.append(entry)
         if len(out) >= n:
             break
@@ -3723,15 +3748,18 @@ def _parse_recent_match_details_long(
         teams = m.get("teams") or {}
         home, away = teams.get("home") or {}, teams.get("away") or {}
         if home.get("_id") in team_ids or home.get("uid") in team_ids:
-            cf, conceded = float(ch), float(ca_)
+            cf, conceded, is_home = float(ch), float(ca_), True
         elif away.get("_id") in team_ids or away.get("uid") in team_ids:
-            cf, conceded = float(ca_), float(ch)
+            cf, conceded, is_home = float(ca_), float(ch), False
         else:
             continue
         row: dict = {"cf": cf, "ca": conceded}
         tdate = ((m.get("time") or {}).get("date")) or ""
         if tdate:
             row["date"] = tdate
+        fg_flag = _first_goal_flag(m, is_home)
+        if fg_flag is not None:
+            row["fg"] = fg_flag
         out.append(row)
     return out or None
 
