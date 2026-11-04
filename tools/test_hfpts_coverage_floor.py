@@ -79,18 +79,13 @@ def test_nb_ii_is_a_senior_league_but_lech_ii_is_a_reserve_team(directive):
     assert H.build_ctx(y)['volatile'] is True
 
 
-def test_youth_side_named_without_its_tag_is_not_a_different_team():
-    """FC Porto v SSC Napoli U20 (11-04): Sportradar's U20 entity (uid 1177127) is named 'SSC Napoli'. Same club, youth level:
-    not a different team (the fixture is still non-senior and never booked). A senior side with youth stats still fails."""
+def test_entity_gate_unchanged_for_a_youth_side_named_without_its_tag():
+    """FC Porto v SSC Napoli U20 (11-04): Sportradar's U20 entity (uid 1177127, senior Napoli 2714) is named 'SSC Napoli'.
+    The snapshot carries no uid to prove it, so the gate keeps excluding it (a women's side with senior stats looks the same and
+    could be booked with HFPTS_FIXTURE_FILTER=off). Pinned so a future uid-based fix is a deliberate change."""
     e = {'home': 'FC Porto', 'away': 'SSC Napoli U20',
          'stats': {'entityMismatch': True, 'entityMismatchSides': ['away'], 'teamProfiles': {'away': {'name': 'SSC Napoli'}}}}
-    assert H.entity_gate(e) is None
-    e2 = {'home': 'FC Porto', 'away': 'SSC Napoli',
-          'stats': {'entityMismatch': True, 'entityMismatchSides': ['away'], 'teamProfiles': {'away': {'name': 'SSC Napoli U20'}}}}
-    assert H.entity_gate(e2)
-    e3 = {'home': 'FC Porto', 'away': 'Lazio U20',
-          'stats': {'entityMismatch': True, 'entityMismatchSides': ['away'], 'teamProfiles': {'away': {'name': 'SSC Napoli'}}}}
-    assert H.entity_gate(e3)
+    assert H.entity_gate(e)
 
 
 # =====================================================================  goal rows 6-10

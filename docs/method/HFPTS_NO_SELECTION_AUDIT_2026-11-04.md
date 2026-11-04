@@ -112,9 +112,12 @@ the engine sets them in `run_pipeline` before pricing.
 - **"The data for the match can be about a different team" (3)**: `DATA_ENTITY_MISMATCH` from `entity_gate`: FC Porto v SSC
   Napoli U20 (UEFA Youth League), UD Leiria U23 v Estoril Praia, FC Penafiel U23 v FC Famalicao (U23 Liga Next Gen). The live
   probe shows Sportradar gives each youth side its OWN uid (Napoli U20 1177127 vs senior Napoli 2714; Leiria U23 1274228;
-  Penafiel U23 1373640) but names it without the level tag. So the stats are the right (youth) team: a false positive. Fixed
-  (`entity_gate`, youth-tag-only case); the fixtures are still non-senior and never booked, so the report now says "youth /
-  reserve match" with numbers.
+  Penafiel U23 1373640) but names it without the level tag. So the stats are very likely the right (youth) team: a false
+  positive. NOT changed: the snapshot carries no team uid, so the engine cannot tell this case from a women's / youth side
+  that really got the senior club's stats (pinned by `test_e12_real_entity_mismatch` and the frozen 10-28 spot check), and
+  a women's fixture can be booked when HFPTS_FIXTURE_FILTER=off. Follow-up (owner question Q6): have the scraper write the
+  team uid into `teamProfiles` and let the gate pass a side whose uid is not the senior club's. No pick is lost today either
+  way (the 3 are youth / U23 and never booked).
 - **"The match starts soon or is in play" (1)**: Bengaluru B v Bangalore Dream United, kick-off inside 25 minutes of the run.
 
 ## 6. Fixes (commits on `bugfix/hfpts-no-selection-110`)
@@ -125,7 +128,7 @@ the engine sets them in `run_pipeline` before pricing.
 3. Scraper `stats.recentMatchDetails_goals_long` (matches 6-25 of the same lastx doc as goal rows; additive, ledgered) and engine
    `form_rows` (HFPTS_FORM_ROWS=10 default) appending matches 6-10 to the team-form rows, 120-day hygiene. No effect on a
    sidecar without the block.
-4. `entity_gate`: a non-senior listed side whose Sportradar profile only lacks the level tag is the same entity.
+4. (`entity_gate` unchanged; see section 5.)
 5. Coverage floor (HFPTS_COVERAGE_FLOOR=report default): every analysed no-pick fixture carries its furthest-reaching market
    with odds, chance, stats, fair chance and fair odds, edge, sources, W vs its own floor, EV, the stage and one plain reason;
    exact detail sentences replace "gated legs exist but none survived..." and "no market could be priced from the snapshot".
@@ -137,9 +140,12 @@ the engine sets them in `run_pipeline` before pricing.
 
 | Run | PICK | NO_BET | Top best 40 |
 |---|---|---|---|
-| before (offline reproduction) | 20 | 107 | 19 |
-| fixes 1, 2, 4, 5 on the snapshot as scraped | 34 | 93 | 34 |
-| plus goal rows 6-10 (snapshot augmented with the live gismo rows via the new parser) | 40 | 87 | 40 (full) |
+| production (verifier on) | 17 | 110 (+12 not analysed) | 17 |
+| before (offline reproduction, verifier off) | 20 | 107 (+12) | 19 |
+| fixes 1, 2, 5 on the snapshot as scraped | 34 | 93 (+12) | 34 |
+| plus goal rows 6-10 (snapshot augmented with the live gismo rows via the new parser) | 40 | 87 (+12) | 40 (full) |
+
+Every one of the 93 carries a numbered best market (or, for the 3 out-of-band fixtures, the odds range in words).
 
 The augmented run is a measurement: the rows were fetched ~1 h after the scrape (index-based skip of 5; a match finished in
 between would shift one row). Fixtures newly reaching a slip are listed in Appendix D (against the production board, so 4 of the
@@ -163,6 +169,28 @@ Snapshot as scraped / with goal rows 6-10:
 | youth / reserve on | 0 / 4 (5) |
 | thin filter off | 0 / 0 |
 | W + gap + pattern off together | 51 (302) / 44 (245) |
+
+With goal rows 6-10 the Top best 40 is already full (3 qualified fixtures are left out by the slip caps), so any relaxation
+mostly reorders the Top best rather than adds to it; the themed slips (Results 16, Halves 17, Corners 12) have room.
+`HFPTS_COVERAGE_FLOOR=slip` on the scraped snapshot lists a 25-fixture lower-confidence tier (pattern test or W failures);
+every one has a NEGATIVE model expected value (-1.5% to -5.9%), so it is a review list, not a value bet.
+
+### Owner questions (recommendation in bold)
+
+- **Q1 Goal rows 6-10 (HFPTS_FORM_ROWS)** - shipped default 10; effect needs the new scraper block. Measured: Top best 34 -> 40,
+  Defence & Results 5 -> 16, reliability failures 16 -> 5 fixtures. Options: (a) **keep 10**; (b) 5 (old); (c) 15-20 (more
+  history, older form). Risk: older rows weigh in (120-day hygiene bounds it); settle 2-3 days before judging.
+- **Q2 Reliability floor W 1.8 / 1.5 / 1.4** - shadow: 24 fixtures (41 legs) as scraped, 12 (17) with goal rows. Options:
+  (a) **keep the floor** (goal rows already lift W honestly); (b) lower to 1.5 for every market; (c) waive it into the
+  lower-confidence tier only. Risk: thin data legs.
+- **Q3 Pattern test (60% hit, spread < 0.09, 80% agreement)** - the largest remaining stage (23 / 32 fixtures); shadow: 24 (57)
+  / 35 (95). Options: (a) **keep**, review the lower-confidence tier for a week; (b) agreement 80% -> 70%; (c) spread 0.09 -> 0.12;
+  (d) off. Risk: Top best is already full with goal rows; relaxing mostly reorders it.
+- **Q4 Women's matches** - shadow 0 / 2 fixtures. Options: (a) **keep off**; (b) allow in themed slips only.
+- **Q5 Lower-confidence tier (HFPTS_COVERAGE_FLOOR=slip)** - 25 fixtures today, all negative model EV. Options: (a) **report
+  only (default)**; (b) show the tier on the HTML page; (c) book it as a separate code (needs booking-app work).
+- **Q6 Youth sides named without the U20/U23 tag** - 3 fixtures today, none bookable. Options: (a) **scraper writes team uid,
+  gate checks it** (small change, next pass); (b) leave as is.
 
 ## Appendix A - every production no-selection fixture by bucket
 

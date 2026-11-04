@@ -1841,16 +1841,8 @@ def entity_gate(ev):
         return None
     prof = st.get('teamProfiles') or {}
     sides = [s for s in (st.get('entityMismatchSides') or ('home', 'away')) if s in ('home', 'away')]
-    def youth_tag_only(listed, profile):
-        # [2026-11-04 audit] Sportradar names its U20 / U23 / reserve sides without the level tag ('SSC Napoli' for
-        # 'SSC Napoli U20', uid 1177127, senior Napoli is 2714): a listed non-senior side whose profile only lacks the tag is the
-        # same entity. Non-senior fixtures are never booked (NON_SENIOR), so this changes the report reason, not a slip.
-        lv = entity_level(listed)
-        return bool(lv) and not entity_level(profile) and not real_entity_mismatch(
-            ' '.join(entity_tokens(listed)), ' '.join(entity_tokens(profile)))
     bad = [f"{s}: listed {ev.get(s)!r} vs stats {(prof.get(s) or {}).get('name')!r}" for s in sides
-           if real_entity_mismatch(ev.get(s), (prof.get(s) or {}).get('name'))
-           and not youth_tag_only(ev.get(s), (prof.get(s) or {}).get('name'))]
+           if real_entity_mismatch(ev.get(s), (prof.get(s) or {}).get('name'))]
     return '; '.join(bad) or None
 
 
