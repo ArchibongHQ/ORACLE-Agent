@@ -79,13 +79,69 @@ def test_nb_ii_is_a_senior_league_but_lech_ii_is_a_reserve_team(directive):
     assert H.build_ctx(y)['volatile'] is True
 
 
-def test_entity_gate_unchanged_for_a_youth_side_named_without_its_tag():
-    """FC Porto v SSC Napoli U20 (11-04): Sportradar's U20 entity (uid 1177127, senior Napoli 2714) is named 'SSC Napoli'.
-    The snapshot carries no uid to prove it, so the gate keeps excluding it (a women's side with senior stats looks the same and
-    could be booked with HFPTS_FIXTURE_FILTER=off). Pinned so a future uid-based fix is a deliberate change."""
-    e = {'home': 'FC Porto', 'away': 'SSC Napoli U20',
-         'stats': {'entityMismatch': True, 'entityMismatchSides': ['away'], 'teamProfiles': {'away': {'name': 'SSC Napoli'}}}}
-    assert H.entity_gate(e)
+def _ent(listed, prof):
+    return {'home': 'FC Porto', 'away': listed,
+            'stats': {'entityMismatch': True, 'entityMismatchSides': ['away'], 'teamProfiles': {'away': prof}}}
+
+
+def test_entity_gate_needs_the_sportradar_id_to_clear_a_youth_warning():
+    """FC Porto v SSC Napoli U20 (11-04): Sportradar's U20 entity (uid 1177127) is named 'SSC Napoli' with suffix 'U20';
+    senior Napoli is uid 2714 with no suffix. No uid in the profile = no proof = still excluded."""
+    assert H.entity_gate(_ent('SSC Napoli U20', {'name': 'SSC Napoli'}))
+    assert H.entity_gate(_ent('SSC Napoli U20', {'name': 'SSC Napoli', 'uid': 1177127, 'suffix': 'U20', 'sex': 'm'})) is None
+
+
+def test_entity_gate_never_admits_a_real_mismatch():
+    # a U20 listing with the SENIOR club's doc (uid 2714, no suffix): still a different team
+    assert H.entity_gate(_ent('SSC Napoli U20', {'name': 'Napoli', 'uid': 2714, 'sex': 'm'}))
+    # (a senior listing whose stats doc is the U20 side has equal names, so the name gate never flagged it; out of scope)
+    # a women's listing with the men's club doc, and another club's youth side
+    assert H.entity_gate(_ent('Everton FC Women', {'name': 'Everton', 'uid': 48, 'sex': 'm'}))
+    assert H.entity_gate(_ent('Lazio U20', {'name': 'SSC Napoli', 'uid': 1177127, 'suffix': 'U20'}))
+    # the women's doc proves a women's listing
+    assert H.entity_gate(_ent('Everton FC Women', {'name': 'Everton', 'uid': 300, 'sex': 'f'})) is None
+
+
+def test_scraper_team_profile_carries_uid_suffix_sex():
+    import scrape_fixtures as S
+    p = S._parse_team_profile({'team': {'_id': 1177127, 'name': 'SSC Napoli', 'suffix': 'U20', 'sex': 'm'}})
+    assert p['uid'] == 1177127 and p['suffix'] == 'U20' and p['sex'] == 'm'
+    p2 = S._parse_team_profile({'team': {'_id': 2714, 'name': 'Napoli', 'suffix': None, 'sex': 'm'}})
+    assert p2['uid'] == 2714 and 'suffix' not in p2
+
+
+def test_min_w_floor_is_1_5_market_floors_kept_and_reference_keeps_1_8(directive, monkeypatch):
+    r = mkrow('e1', key='10|12', fam='Double Chance')
+    assert H.w_floor(r) == 1.5
+    assert H.w_floor(dict(r, fam='Win Either Half')) == 1.4
+    monkeypatch.setenv('HFPTS_MIN_W', '1.8')
+    assert H.w_floor(r) == 1.8 and H.w_floor(dict(r, fam='Win Either Half')) == 1.4
+    monkeypatch.setenv('HFPTS_ENRICH', 'off')
+    assert H.w_floor(r) == 1.8
+    monkeypatch.delenv('HFPTS_MIN_W')
+    assert H.w_floor(r) == 1.8          # the pure skill keeps the reference floor whatever the directive floor is
+
+
+def test_why_rejected_names_the_markets_own_floor(directive):
+    r = mkrow('e1', key='50|Yes', fam='Win Either Half')
+    r.update(W=1.2, core_W=1.2)
+    assert 'RELIABILITY(W<1.4)' in H.why_rejected(r)
+
+
+def test_pattern_agreement_bar_is_70(directive, monkeypatch):
+    r = patrow('e1')
+    r['srcs'] = [{'name': f's{i}', 'p': 0.7 if i < 7 else 0.5, 'raw': 0.7 if i < 7 else 0.5, 'n': 5, 'w': 1.0, 'kind': 'freq'} for i in range(10)]
+    assert H.pat_agree(r) == pytest.approx(0.7) and H.pat_agree_min() == 0.70
+    monkeypatch.setenv('HFPTS_PAT_AGREE', '0.8')
+    assert H.pat_agree_min() == 0.8
+
+
+def test_renderer_reads_the_engines_agreement_bar():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'packages' / 'runtime' / 'scripts'))
+    import render_directive as rd
+    assert rd.HFPTS_AGREE_MIN == 0.70
+    assert rd.hfpts_agree_min({'method': {'cfg': {'pat_agree_min': 0.75}}}) == 0.75
+    assert rd.hfpts_agree_min({'_agree_min': 0.8}) == 0.8 and rd.hfpts_agree_min({}) == 0.70
 
 
 # =====================================================================  goal rows 6-10
@@ -134,7 +190,7 @@ def test_floor_stage_names_the_exact_numbers(directive):
     r = patrow('e1', key='10|12', fam='Double Chance', odds=1.30, freq=0.8, ps=0.76, pm=0.73)
     r.update(core_n_src=5, core_W=1.17, n_src=5, W=1.17, thin=False, women=False)
     st = H.floor_stages(r, H.load_slip_params())
-    assert st[0][0] == 'RELIABILITY' and '1.17' in st[0][1] and '1.8' in st[0][1]
+    assert st[0][0] == 'RELIABILITY' and '1.17' in st[0][1] and '1.5 needed' in st[0][1]
     rec = H.floor_record(r, st)
     for k in ('odds', 'p', 'p_stats', 'p_mkt', 'fair', 'edge', 'ev', 'n_src', 'W', 'W_floor', 'reason_plain', 'stage'):
         assert rec[k] is not None, k

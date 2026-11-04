@@ -1225,6 +1225,24 @@
     "where": "tools/oracle_engine/source_families.py::context_signals"
   },
   {
+    "key": "stats.teamProfiles.uid",
+    "source_query": "stats_team_info/{uid} (team._id)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/hfpts_selection_engine.py::id_proven_entity"
+  },
+  {
+    "key": "stats.teamProfiles.suffix",
+    "source_query": "stats_team_info/{uid} (team.suffix, e.g. U20)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/hfpts_selection_engine.py::id_proven_entity"
+  },
+  {
+    "key": "stats.teamProfiles.sex",
+    "source_query": "stats_team_info/{uid} (team.sex)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/hfpts_selection_engine.py::id_proven_entity"
+  },
+  {
     "key": "stats.teamProfiles.awayjersey",
     "source_query": "stats_team_info/{uid}",
     "consumer": "report",

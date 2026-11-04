@@ -158,7 +158,9 @@ SLIP_LABELS_HFPTS = {
 }
 #: Source-agreement bar of the HFPTS engine (`pat_agree_min`) and its minimum stats-over-price gap
 #: (`min_gap`): stats must beat the de-vigged price by 2 points; the Bankers slip asks for 5.
-HFPTS_AGREE_MIN = 0.80
+#: Owner decision 2026-11-04: 80% -> 70%. The method file's own `method.cfg.pat_agree_min` wins (hfpts_agree_min), so an
+#: HFPTS_PAT_AGREE override in the engine never turns this page's self-audit red.
+HFPTS_AGREE_MIN = 0.70
 HFPTS_MIN_GAP = 0.02
 HFPTS_ELITE_GAP = 0.05
 #: [§23.13, WS9-F] The promotion bar, used only when the contract lacks a key (it pins all three).
@@ -405,7 +407,17 @@ def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None, revi
     }
 
 
-def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> dict:
+def hfpts_agree_min(src: dict | None = None) -> float:
+    """The engine's source-agreement bar: a model's `_agree_min` (set from the method file), a method file's
+    `method.cfg.pat_agree_min`, else HFPTS_AGREE_MIN."""
+    src = src if isinstance(src, dict) else {}
+    v = src.get("_agree_min")
+    if not _is_num(v):
+        v = (((src.get("method") or {}) if isinstance(src.get("method"), dict) else {}).get("cfg") or {}).get("pat_agree_min")
+    return float(v) if _is_num(v) and 0 < v <= 1 else HFPTS_AGREE_MIN
+
+
+def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree_min: float | None = None) -> dict:
     """[HFPTS 2026-11-02] One plain line for each of the ten slips of the HFPTS engine. The limit of
     each slip is read from `slips_meta.<KIND>.max_legs`, so the line cannot drift from the engine.
     The Bankers line keeps the verifier sentence of the base note."""
@@ -420,7 +432,7 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> di
     out = {
         "ELITE_BANKERS": (
             f"These are tier A selections that hit 70% of the time or more, with no push line. "
-            f"The probability from the data beats the price by {HFPTS_ELITE_GAP * 100:.0f} points or more and {HFPTS_AGREE_MIN * 100:.0f}% of the sources agree. "
+            f"The probability from the data beats the price by {HFPTS_ELITE_GAP * 100:.0f} points or more and {(agree_min or HFPTS_AGREE_MIN) * 100:.0f}% of the sources agree. "
             f"The slip has {mx('ELITE_BANKERS', 15)} legs at most. " + tail
         ).strip(),
         "TOP39": f"These are the best selections of all, 1 for each match. The slip has {mx('TOP39', 40)} legs at most.",
@@ -1376,7 +1388,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     if seven and is_ten_slip(method):
         # [HFPTS 2026-11-02] ten slips: the engine's labels and one plain note per slip
         labels.update({k: SLIP_LABELS_HFPTS[k] for k in kinds if k in SLIP_LABELS_HFPTS})
-        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P))
+        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method)))
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
     top40 = seven and "TOP39" in labels and (
         hfpts or len(slips.get("TOP39") or []) > 39
@@ -1557,6 +1569,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "eleven": eleven,
         "seven": seven,
         "hfpts": hfpts,
+        "_agree_min": hfpts_agree_min(method),
         "hidden_not_allowed": hidden,
         "allowed_type_keys": (
             {
@@ -1740,7 +1753,7 @@ def _seven_rule_items(m: dict, add) -> None:
                     # stats-over-price gap replaces the edge bar
                     agree, gap = sfpt_agree(leg, c), sfpt_gap(leg, c)
                     if (
-                        (agree is not None and agree < HFPTS_AGREE_MIN - _ZERO_TOL)
+                        (agree is not None and agree < hfpts_agree_min(m) - _ZERO_TOL)
                         or (gap is not None and gap < HFPTS_ELITE_GAP - _ZERO_TOL)
                         or not _is_num(pv) or pv < p_min - _ZERO_TOL
                         or (opus_verdict(m, leg.get("eventId"), leg.get("type_key"), leg) or {}).get("action") == "DOWNGRADE"
@@ -2024,17 +2037,17 @@ def self_audit(m: dict) -> list:
     bad = []
     if m.get("hfpts"):
         # [HFPTS 2026-11-02] "no group against" is replaced by source agreement: the share of the
-        # sources whose own probability is 60% or more (the engine's `pat_agree`) is 80% or more.
+        # sources whose own probability is 60% or more (the engine's `pat_agree`) is at least the engine's pat_agree_min (70% since 2026-11-04).
         # A pick with no source list is not judged (the engine did not write one).
         for r in picks:
             ag = sfpt_agree(r["pick"])
             sf_ = r["pick"].get("sfpt") if isinstance(r["pick"], dict) else None
-            bar = 0.60 if isinstance(sf_, dict) and sf_.get("fam") in ("1UP", "DNB / No Bet", "First Goal") else HFPTS_AGREE_MIN   # coverage-slot markets: engine pat_ok_cov bar
+            bar = 0.60 if isinstance(sf_, dict) and sf_.get("fam") in ("1UP", "DNB / No Bet", "First Goal") else hfpts_agree_min(m)   # coverage-slot markets: engine pat_ok_cov bar
             if ag is not None and ag < bar - _ZERO_TOL:
                 bad.append(f"{name(r)} ({ag * 100:.0f}% of the sources agree)")
         add(
             "flags",
-            f"At least {HFPTS_AGREE_MIN * 100:.0f}% of the sources agree with each selection.",
+            f"At least {hfpts_agree_min(m) * 100:.0f}% of the sources agree with each selection.",
             "A source agrees when its own probability for the selection is 60% or more. A group of sources that is against does not fail a selection by itself.",
             bad,
             f"{len(picks)} picks",
@@ -2095,13 +2108,19 @@ def self_audit(m: dict) -> list:
             if gap is None:
                 continue  # no stats probability written: nothing to judge
             fam_ = (p.get("sfpt") or {}).get("fam") if isinstance(p.get("sfpt"), dict) else None
+            sf_ = p.get("sfpt") if isinstance(p.get("sfpt"), dict) else {}
+            if _is_num(sf_.get("p_stats")):
+                # 2026-11-04: the probability floor reads the probability FROM THE DATA, as the engine's own pattern rule does
+                # (stats hit >= 60%); the blended `p` sits under 50% by design for a long price (Over 2.5 @ 2.10: market 45%,
+                # pinned by test_pattern_qualifier_reads_the_unclipped_stats_probability) and for a refund line (DNB: win 49%)
+                pp = sf_["p_stats"]
             # review 2026-11-04: total corners are exempt from the 2-point gap (stats must still not sit below the price)
             need = 0.0 if fam_ == "Corners Total" and os.environ.get("HFPTS_CORNER_GAP", "waive").lower() != "on" else HFPTS_MIN_GAP
             if gap < need - _ZERO_TOL or (_is_num(pp) and pp < p_min - _ZERO_TOL):
                 bad.append(f"{name(r)} (gap {pts(gap)}, p {pct(pp)})")
         add(
             "value_gates",
-            f"Each probability from the data beats the price by {HFPTS_MIN_GAP * 100:.0f} points or more and each probability is {p_min * 100:.0f}% or more.",
+            f"Each probability from the data beats the price by {HFPTS_MIN_GAP * 100:.0f} points or more and each probability from the data is {p_min * 100:.0f}% or more.",
             "The gap is the probability from the data minus the probability in the price. A gap under 2 points is noise.",
             bad,
             f"{len(picks)} picks",

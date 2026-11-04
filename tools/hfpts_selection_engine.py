@@ -76,7 +76,8 @@ CFG = {
     'rel_k': 8.0,           # reliability r = n/(n+rel_k)
     'shrink_k': 2.0,        # pseudo-obs pulling small-sample frequencies toward market
     'min_src': 4,           # minimum independent sources
-    'min_W': 1.8,           # minimum summed reliability weight of stats sources
+    'min_W': 1.5,           # minimum summed reliability weight of stats sources. Owner 2026-11-04: 1.8 -> 1.5 (HFPTS_MIN_W; see w_floor)
+    'min_W_ref': 1.8,       # the reference skill's floor: the pure skill (HFPTS_ENRICH=off, parity tests) keeps it
     'min_gap': 0.02,        # stats must beat market-implied by >= this
     'sd_pen_cand': 0.5, 'gap_bonus_cand': 0.15,
     'sd_pen_acca': 0.6, 'gap_bonus_acca': 0.10,
@@ -93,7 +94,8 @@ CFG = {
     'min_W_fam': {'Win Either Half': 1.4, 'Halves Specials': 1.4, 'Team Goals': 1.5, 'FH/SH Team Goals': 1.5}, 'min_W_whole': 1.5,
     # pattern-first ranking for the themed slips (HFPTS_RANK=pattern, default): qualify on Sonnet's own rules, rank by
     # pattern strength, fill by line quotas, cap the short-price share.
-    'pat_hit_min': 0.60, 'pat_sd_max': 0.09, 'pat_agree_min': 0.80, 'pat_nfreq_min': 2, 'pat_ev_min': -0.06,
+    'pat_hit_min': 0.60, 'pat_sd_max': 0.09, 'pat_agree_min': 0.70,   # agree 0.80 -> 0.70: owner 2026-11-04 (HFPTS_PAT_AGREE)
+    'pat_nfreq_min': 2, 'pat_ev_min': -0.06,
     'pat_z_w': float(os.environ.get('HFPTS_ZW') or 0.08),   # weight of the line-relative z in the slip ordering
     'pat_push_max': 0.35,   # whole-number goal lines refund ~20-30% by construction; Core codes still exclude every push leg
      'pat_short_odds': 1.30, 'pat_short_share': 0.40,
@@ -1440,19 +1442,31 @@ TRIVIAL = [
 def w_floor(r):
     """Minimum summed source weight for a selection. Half / team-half specials and whole-number goal lines (Over 3,
     Under 3: the push-aware sources carry less weight) have structurally fewer weighty sources, so their floor is
-    lower than the skill's 1.8; the 4-source floor is unchanged."""
+    lower than the skill's 1.8; the 4-source floor is unchanged.
+    Owner 2026-11-04 (no-selection audit Q2): the general floor is 1.5 (CFG min_W, env HFPTS_MIN_W); a market whose own floor
+    is lower (Win Either Half / Halves Specials 1.4) keeps it - the floor is min(market floor, general floor)."""
     if not enrich_on():              # the pure skill (HFPTS_ENRICH=off) keeps its 1.8 floor for every market
-        return CFG['min_W']
+        return CFG['min_W_ref']
+    base = min_w()
     f = CFG['min_W_fam'].get(r['fam'])
     if f is not None:
-        return f
+        return min(f, base)
     if r['fam'] in ('Goals O/U', 'Team Goals'):
         try:
             if is_whole(float(str(r['key']).split('|')[2])):
-                return CFG['min_W_whole']
+                return min(CFG['min_W_whole'], base)
         except (IndexError, ValueError):
             pass
-    return CFG['min_W']
+    return base
+
+
+def min_w():
+    """HFPTS_MIN_W overrides CFG min_W (the general reliability floor, 1.5 since 2026-11-04)."""
+    try:
+        v = float(os.environ.get('HFPTS_MIN_W') or CFG['min_W'])
+        return v if 0 < v < 10 else CFG['min_W']
+    except ValueError:
+        return CFG['min_W']
 
 
 def gap_ok(r):
@@ -1834,6 +1848,22 @@ def real_entity_mismatch(listed, profile):
     return not (ja and jb and (ja in jb or jb in ja))
 
 
+def id_proven_entity(listed, profile):
+    """[2026-11-04 audit Q6] True only when the Sportradar team doc (teamProfiles.<side>: uid + level fields) proves the
+    stats belong to the side named: Sportradar names a youth side without its tag ('SSC Napoli', uid 1177127) but gives it
+    suffix 'U20' (senior Napoli 2714: no suffix). The doc's name plus its suffix (plus 'Women' when sex is 'f') must match the
+    listed side's level and club. A profile without a uid, or whose suffix / sex disagree with the listing, proves nothing: a real
+    mismatch is never admitted."""
+    if not isinstance(profile, dict) or not isinstance(profile.get('uid'), int) or not profile.get('name'):
+        return False
+    full = f"{profile['name']} {profile['suffix']}" if profile.get('suffix') else str(profile['name'])
+    if profile.get('sex') == 'f' and 'women' not in entity_level(full):
+        full += ' Women'
+    if not entity_level(full) or entity_level(full) != entity_level(listed):
+        return False          # only a level tag the listing carries can be proven; same-level name clashes stay flagged
+    return not real_entity_mismatch(listed, full)
+
+
 def entity_gate(ev):
     """E12: reason string when a flagged side's stats belong to another entity (real mismatch), else None."""
     st = ev.get('stats') or {}
@@ -1842,7 +1872,7 @@ def entity_gate(ev):
     prof = st.get('teamProfiles') or {}
     sides = [s for s in (st.get('entityMismatchSides') or ('home', 'away')) if s in ('home', 'away')]
     bad = [f"{s}: listed {ev.get(s)!r} vs stats {(prof.get(s) or {}).get('name')!r}" for s in sides
-           if real_entity_mismatch(ev.get(s), (prof.get(s) or {}).get('name'))]
+           if real_entity_mismatch(ev.get(s), (prof.get(s) or {}).get('name')) and not id_proven_entity(ev.get(s), prof.get(s))]
     return '; '.join(bad) or None
 
 
@@ -2936,10 +2966,20 @@ def pat_sd(r):
     return r.get('sd_stats', r['sd'])
 
 
+def pat_agree_min():
+    """HFPTS_PAT_AGREE overrides CFG pat_agree_min (0.70 since the 2026-11-04 owner decision; was 0.80)."""
+    try:
+        v = float(os.environ.get('HFPTS_PAT_AGREE') or CFG['pat_agree_min'])
+        return v if 0 < v <= 1 else CFG['pat_agree_min']
+    except ValueError:
+        return CFG['pat_agree_min']
+
+
 def pat_ok(r):
     """Sonnet's own keep rules, applied by the engine itself: stats hit >= 60%, stats sources not split (sd < 0.09),
-    >= 80% of the sources agree, >= 2 team-form sources, EV not below -6%, push share <= 15%."""
-    return (r.get('p_stats_raw', r['p_stats']) >= CFG['pat_hit_min'] and pat_sd(r) < CFG['pat_sd_max'] and pat_agree(r) >= CFG['pat_agree_min']
+    >= 70% of the sources agree (pat_agree_min; 80% until the 2026-11-04 owner decision), >= 2 team-form sources, EV not below -6%,
+    push share <= 15%."""
+    return (r.get('p_stats_raw', r['p_stats']) >= CFG['pat_hit_min'] and pat_sd(r) < CFG['pat_sd_max'] and pat_agree(r) >= pat_agree_min()
             and pat_nfreq(r) >= CFG['pat_nfreq_min'] and r['ev'] >= CFG['pat_ev_min'] and r.get('push', 0) <= CFG['pat_push_max'])
 
 
@@ -3971,7 +4011,7 @@ def why_rejected(r):
     if r.get('synthetic'): out.append('SYNTHETIC_PRICE')
     if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']): out.append('ODDS_BAND')
     if r.get('core_n_src', r['n_src']) < CFG['min_src']: out.append(f"SOURCES(<{CFG['min_src']})")
-    if r.get('core_W', r['W']) < CFG['min_W']: out.append(f"RELIABILITY(W<{CFG['min_W']})")
+    if r.get('core_W', r['W']) < w_floor(r): out.append(f"RELIABILITY(W<{w_floor(r):g})")   # 2026-11-04: the market's own floor
     if not gap_ok(r): out.append('STATS_NOT_ABOVE_PRICE')
     if r.get('push', 0) > 0 and r['ev'] < -0.02: out.append('PUSH_EV')
     if any(t(r) for t in TRIVIAL): out.append('TRIVIAL_LINE')
@@ -4006,7 +4046,7 @@ def _pat_fails(r):
     ps = r.get('p_stats_raw', r['p_stats'])
     if ps < CFG['pat_hit_min']: f.append(f"stats hit {ps:.0%} (needs {CFG['pat_hit_min']:.0%})")
     if pat_sd(r) >= CFG['pat_sd_max']: f.append(f"the stats sources disagree (spread {pat_sd(r):.2f}, needs under {CFG['pat_sd_max']:.2f})")
-    if pat_agree(r) < CFG['pat_agree_min']: f.append(f"only {pat_agree(r):.0%} of the sources reach 60% (needs {CFG['pat_agree_min']:.0%})")
+    if pat_agree(r) < pat_agree_min(): f.append(f"only {pat_agree(r):.0%} of the sources reach 60% (needs {pat_agree_min():.0%})")
     if pat_nfreq(r) < CFG['pat_nfreq_min']: f.append(f"{pat_nfreq(r)} team-form source(s) with 4+ games (needs {CFG['pat_nfreq_min']})")
     if r['ev'] < CFG['pat_ev_min']: f.append(f"expected value {r['ev']:+.1%} (floor {CFG['pat_ev_min']:+.0%})")
     if r.get('push', 0) > CFG['pat_push_max']: f.append(f"refund share {r['push']:.0%} (max {CFG['pat_push_max']:.0%})")
@@ -4596,7 +4636,8 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         'METHOD_VERSION': METHOD_VERSION, 'NOW': now_iso, 'engine': ENGINE_ID, 'engineId': ENGINE_ID, 'engineVersion': ENGINE_VERSION,
         'profile': 'hfpts', 'seven': True, 'calibration': calib,
         'method': {'seven': True, 'engine': ENGINE_ID, 'selection': 'sfpt', 'min_odds': CFG['min_odds'], 'max_odds': CFG['max_odds'],
-                   'buffer_min': CFG['buffer_min'], 'fixes': dict(FIXES), 'enrich': enrich_on(), 'cfg': {k: v for k, v in CFG.items() if k != 'quota'}},
+                   'buffer_min': CFG['buffer_min'], 'fixes': dict(FIXES), 'enrich': enrich_on(),
+                   'cfg': {**{k: v for k, v in CFG.items() if k != 'quota'}, 'min_W': min_w(), 'pat_agree_min': pat_agree_min()}},   # effective values (env overrides)
         'census': census, 'slips': m_slips, 'slips_meta': slips_meta, 'coverage_floor': coverage_floor,
         'slip_policy': {'fill_order': FILL_ORDER, 'cap_exempt': list(CAP_EXEMPT), 'display_only': list(DISPLAY_ONLY),
                         'family_cap_exempt': list(FAMILY_CAP_EXEMPT), **P['hfpts']},

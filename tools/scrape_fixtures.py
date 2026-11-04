@@ -4316,6 +4316,15 @@ def _parse_team_profile(ti_data: dict, ref_uts: Optional[float] = None) -> Optio
             out["name"] = tm.get("name")
         if tm.get("founded"):
             out["founded"] = tm.get("founded")
+        # [2026-11-04 no-selection audit Q6] Sportradar's team id and its level fields. The doc names a youth side
+        # without its tag ('SSC Napoli', _id 1177127) but carries suffix 'U20' (senior Napoli: _id 2714, suffix
+        # null); the engine's entity gate reads them to clear a false "different team" warning, never to admit one.
+        if isinstance(tm.get("_id"), int) and not isinstance(tm.get("_id"), bool):
+            out["uid"] = tm["_id"]
+        if isinstance(tm.get("suffix"), str) and tm["suffix"].strip():
+            out["suffix"] = tm["suffix"].strip()
+        if tm.get("sex") in ("m", "f"):
+            out["sex"] = tm["sex"]
     for key in ("homejersey", "awayjersey", "awayjersey2", "gkjersey"):
         j = ti_data.get(key)
         if isinstance(j, dict) and j.get("base"):
