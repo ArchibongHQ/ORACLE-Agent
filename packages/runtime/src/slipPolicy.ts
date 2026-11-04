@@ -169,6 +169,8 @@ export interface SlipLeg {
   /** [§23] Skip the binder's price guard: directive legs book at whatever live
    *  price SportyBet shows (no price gates live). */
   skipPriceGuard?: boolean;
+  /** [sharp plan step 2] Engine fair odds, set on Core-slip legs only (see reprice.ts `priceGuard`). */
+  fairOdds?: number | null;
 }
 
 /** `dc12_screen` of a method candidate (§18.5). */
@@ -772,6 +774,8 @@ export interface MethodSlipEntry {
   type_key?: string;
   tier?: string;
   odds?: number;
+  /** [sharp plan step 2] The engine's fair odds for the leg; forwarded to Core legs for the price guard. */
+  fair_odds?: number | null;
 }
 export type MethodSlips = Partial<Record<SlipKey, MethodSlipEntry[]>>;
 
@@ -1122,7 +1126,12 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
         if (leg.capType && !isTypeCapExempt(kind, leg)) {
           perType.set(leg.capType, (perType.get(leg.capType) ?? 0) + 1);
         }
-        legs.push(leg);
+        // [sharp plan step 2, owner override: Core slips only] a Core leg is a copy that carries the engine's fair odds
+        legs.push(
+          isCore && typeof e.fair_odds === "number" && e.fair_odds > 1
+            ? { ...leg, fairOdds: e.fair_odds }
+            : leg
+        );
       }
     }
     if (legs.length === 0) {
