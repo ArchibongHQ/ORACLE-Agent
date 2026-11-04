@@ -58,6 +58,10 @@ Stdlib only (``jsonschema`` is used for the final slate validation when installe
 import argparse, collections, concurrent.futures as cf, copy, csv, datetime as dt, difflib, gzip, hashlib, json, math, os, random, re
 import shutil, subprocess, sys, tempfile, threading, time, traceback, unicodedata
 from pathlib import Path
+try:                                    # pattern signals v2 (HFPTS_PS_*, all default off): docs/method/HFPTS_PATTERN_SIGNALS_V2.md
+    from tools import hfpts_pattern_signals as PS
+except ImportError:                     # run as a script from tools/
+    import hfpts_pattern_signals as PS
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_DIR = ROOT / 'contract'
@@ -1446,6 +1450,8 @@ def cal_p(r):
     only a quarter of it is believed; p_comb itself was 12 points above the realised hit rate."""
     if not calib_on():
         return r['p_comb']
+    if PS.cal_on():                     # HFPTS_PS_CAL (default off): fitted logistic map instead of the fixed 0.25 shrink
+        return PS.cal_p(r)
     return r['p_mkt'] + CFG['calib_lambda'] * (r['p_comb'] - r['p_mkt'])
 
 
@@ -2708,7 +2714,8 @@ def sfpt_obj(r):
             'shadow_screens': list(r.get('shadow_screens') or []),
             'uncapped': r.get('uncapped') or {'p_comb': r['p_comb'], 'p_stats': r['p_stats'], 'W': r['W'],
                                               'passes_gate': bool(r.get('gated'))},
-            'srcs': [{k: s[k] for k in ('name', 'p', 'raw', 'n', 'w', 'kind', 'k', 'enrich', 'trend') if k in s} for s in r['srcs']]}
+            'srcs': [{k: s[k] for k in ('name', 'p', 'raw', 'n', 'w', 'kind', 'k', 'enrich', 'trend') if k in s} for s in r['srcs']],
+            **({'ps': PS.packet(r)} if PS.any_on() else {})}        # pattern signals v2 evidence, only when a HFPTS_PS_* flag is on
 
 
 def leg_of(r, analyst=None):
@@ -2911,6 +2918,8 @@ def _rv(x):
 
 
 def pat_F(r):
+    if PS.rank_on():                    # HFPTS_PS_EB / HFPTS_PS_STABLE (default off): shrunk full-history frequency
+        return PS.rank_F(r)
     s = [x for x in _pat_base(r) if x['kind'] == 'freq']
     return sum(_rv(x) * min(x['n'], 10) for x in s) / sum(min(x['n'], 10) for x in s) if s else r['p_stats']
 
@@ -2959,7 +2968,8 @@ def pat_ok_cov(r):
 def pat_score(r):
     """Pattern strength: how often the pick has landed in the teams' games (50%), source agreement, the stats
     probability, minus the source split. Price is not in it."""
-    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r.get('p_stats_raw', r['p_stats']) - 0.5 * pat_sd(r)
+    s = 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r.get('p_stats_raw', r['p_stats']) - 0.5 * pat_sd(r)
+    return s + PS.score_adj(r) if PS.trend_on() else s      # HFPTS_PS_TREND (default off)
 
 
 def annotate_pattern_z(pool):
