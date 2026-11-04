@@ -82,6 +82,7 @@ A board and slips as above, `analystStatus` in `engineMeta`, and the usual HTML 
 - **Renderer hard requirements:** `analyst.verdicts` must be an object, not a list; all slip keys must exist as lists; `method.calibration` must exist; a null in any printed field fails the page check `noPlaceholders`.
 - **Settlement:** `*_CORE` slip keys look like an extra slip kind to the settlement code; see `docs/method/HFPTS_ENGINE.md` (the `*_CORE` row of the extensions table).
 - **Rollback:** set `ORACLE_ENGINE=python` and `ORACLE_VERIFIER=on`, then restart the `OracleWorker` Windows service (Servy-managed, admin shell). That returns to the old engine with its Sonnet review on. Check the worker log after the next 06:00 WAT chain.
+- **CI timeouts on the shared box (2026-11-04):** the self-hosted runner is this same machine, so a Python per-test 180 s timeout while local runs are going is box load, not a code bug (it did not recur on #230). Re-run once on a quiet box before debugging. `python-tools` takes ~30 min here; wait for it before merging (#229 was merged early and its failures were only seen afterwards).
 - **Data is never a blocker:** a missing key means use the Playwright / Google AI Mode fallback tier (CLAUDE.md rule 6), not a stop.
 
 
