@@ -483,7 +483,7 @@ describe("§18 kinds, names, ceilings", () => {
     expect(CAPTION_SLIP_NAMES).toEqual(SLIP_NAMES);
     for (const k of SLIP_KINDS_ELEVEN) expect(SLIP_MAX_LEGS[k]).toBe(BOOKING_CODE_MAX_LEGS);
     expect(BOOKING_CODE_MAX_LEGS).toBe(50);
-    expect(ALL_SLIP_KINDS).toHaveLength(28); // seven + three themed + thirteen + legacy five
+    expect(ALL_SLIP_KINDS).toHaveLength(29); // seven + four themed (LOWCONF 2026-11-04) + thirteen + legacy five
   });
 
   it("a method file is read as eleven-slip by its keys, else as the legacy five", () => {
@@ -593,7 +593,7 @@ describe("§18.1 / §18.3 / §19.5 per-leg booking rules", () => {
     expect(isTypeCapExempt("OVER15", { marketType: "match_result" })).toBe(true);
     expect(isTypeCapExempt("AH", { marketType: "ah_home_minus05" })).toBe(true); // slips.ah.uncapped
     // [2026-11-02] the themed slips (Halves, Defence & Results, Random 25) carry up to 40 legs of one family
-    for (const k of ["HALVES", "RESULTS", "RANDOM_25"] as const)
+    for (const k of ["HALVES", "RESULTS", "RANDOM_25", "LOWCONF"] as const)
       expect(isTypeCapExempt(k, { marketType: "match_result" })).toBe(true);
     expect(isTypeCapExempt("EVENING", { marketType: "ah_home_minus05" })).toBe(false);
     expect(isTypeCapExempt("GOALS_FAV", { marketType: "match_result" })).toBe(true);

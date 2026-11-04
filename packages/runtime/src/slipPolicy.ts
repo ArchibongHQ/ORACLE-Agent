@@ -169,6 +169,8 @@ export interface SlipLeg {
   /** [§23] Skip the binder's price guard: directive legs book at whatever live
    *  price SportyBet shows (no price gates live). */
   skipPriceGuard?: boolean;
+  /** [sharp plan step 2] Engine fair odds, set on Core-slip legs only (see reprice.ts `priceGuard`). */
+  fairOdds?: number | null;
 }
 
 /** `dc12_screen` of a method candidate (§18.5). */
@@ -410,8 +412,10 @@ export const SLIP_KINDS_SEVEN = [
   "EVENING_KO",
 ] as const;
 /** [§23.13 / 2026-11-01] The themed slips, in owner delivery order. RESULTS = "Defence & Results"
- *  (the old DEFENCE + RESULTS merged); RANDOM_25 is drawn from Top best 40. */
-export const SLIP_KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25"] as const;
+ *  (the old DEFENCE + RESULTS merged); RANDOM_25 is drawn from Top best 40.
+ *  [2026-11-04 owner decision Q5] LOWCONF = "Lower confidence": the HFPTS coverage-floor tier, booked as its own code.
+ *  Every leg failed one or more selection rules; one leg per analysed fixture that no other slip took; no Core. */
+export const SLIP_KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25", "LOWCONF"] as const;
 /** [§18.2] The delivered booking codes of METHOD_VERSION 2026-10-12.2 (the eleven
  *  of §18 plus CORNERS), in delivery order. Keys are the exact strings of
  *  `method_<date>.json` `slips`. An older slate without CORNERS reads as empty.
@@ -505,6 +509,7 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   HALVES: "Halves",
   RESULTS: "Defence & Results",
   RANDOM_25: "Random 25",
+  LOWCONF: "Lower confidence",
   ELITE: "Elite Gate",
   GOALS_RICH: "Goals rich",
   OVER15: "Over 1.5",
@@ -569,6 +574,7 @@ export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
   HALVES: 40,
   RESULTS: 40,
   RANDOM_25: 25,
+  LOWCONF: 40,
   ELITE: BOOKING_CODE_MAX_LEGS, // §18: slips.max_legs = 39 for every one of the eleven
   GOALS_RICH: BOOKING_CODE_MAX_LEGS,
   OVER15: BOOKING_CODE_MAX_LEGS,
@@ -772,6 +778,8 @@ export interface MethodSlipEntry {
   type_key?: string;
   tier?: string;
   odds?: number;
+  /** [sharp plan step 2] The engine's fair odds for the leg; forwarded to Core legs for the price guard. */
+  fair_odds?: number | null;
 }
 export type MethodSlips = Partial<Record<SlipKey, MethodSlipEntry[]>>;
 
@@ -1122,7 +1130,12 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
         if (leg.capType && !isTypeCapExempt(kind, leg)) {
           perType.set(leg.capType, (perType.get(leg.capType) ?? 0) + 1);
         }
-        legs.push(leg);
+        // [sharp plan step 2, owner override: Core slips only] a Core leg is a copy that carries the engine's fair odds
+        legs.push(
+          isCore && typeof e.fair_odds === "number" && e.fair_odds > 1
+            ? { ...leg, fairOdds: e.fair_odds }
+            : leg
+        );
       }
     }
     if (legs.length === 0) {

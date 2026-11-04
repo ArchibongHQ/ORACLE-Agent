@@ -65,6 +65,8 @@ const BASE_NAME_BY_KIND: Readonly<Record<string, string>> = {
   HALVES: "Halves",
   RESULTS: "Defence & Results",
   RANDOM_25: "Random 25",
+  // [2026-11-04 owner decision Q5] the coverage-floor tier, booked as its own code (lower confidence)
+  LOWCONF: "Lower confidence",
   // [§18] the twelve slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE: "Elite Gate",
@@ -101,6 +103,7 @@ const CORE_BASES = [
   "HALVES",
   "RESULTS",
   "RANDOM_25",
+  "LOWCONF",
 ] as const;
 const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   ...BASE_NAME_BY_KIND,
@@ -125,6 +128,7 @@ const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
   "DC Home or Away": "Double Chance Home or Away",
   "Shortest-priced, all agree": "Shortest-priced, all sources agree",
   "BHU 1.5 No": "Both Halves Under 1.5 No",
+  "Lower conf.": "Lower confidence", // deliveryCaption.CAPTION_SHORT_NAMES.LOWCONF
   ...Object.fromEntries(
     CORE_BASES.map((k) => [`${BASE_NAME_BY_KIND[k]} (Full)`, BASE_NAME_BY_KIND[k]])
   ),
@@ -149,7 +153,7 @@ const KINDS_SEVEN = [
   "MORNING_KO",
   "EVENING_KO",
 ] as const;
-const KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25"] as const;
+const KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25", "LOWCONF"] as const;
 const KINDS_ELEVEN = [
   "ELITE",
   "GOALS_RICH",

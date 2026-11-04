@@ -34,6 +34,7 @@ import {
 } from "@oracle/notify";
 import { markPrompted, SLIP_LABELS, shouldReprompt } from "@oracle/runtime";
 import cron from "node-cron";
+import { dayProvenEmpty } from "./acquisitionStatus.js";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
 import { loadCatalogOverlay } from "./catalogOverlay.js";
 import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
@@ -66,7 +67,6 @@ import {
 import { TriggerGate } from "./triggerGate.js";
 import { isDailyBatchFreshForToday, runUnifiedBatchOnce } from "./unifiedBatch.js";
 import { config, env, MARKET_CATALOG_OVERLAY_PATH, PYTHON_BIN, ROOT } from "./workerContext.js";
-import { dayProvenEmpty } from "./acquisitionStatus.js";
 import {
   HEARTBEAT_FILE,
   isLakeFreshForToday,

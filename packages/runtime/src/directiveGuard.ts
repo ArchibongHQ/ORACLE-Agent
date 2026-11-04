@@ -28,6 +28,7 @@ export const SEVEN_SLIP_KINDS: readonly string[] = [
   "HALVES",
   "RESULTS",
   "RANDOM_25",
+  "LOWCONF", // [2026-11-04 owner decision Q5] the Lower confidence code
 ];
 
 /** [§23.1 + owner activation 2026-10-21] The activated static market ids. */
@@ -191,7 +192,7 @@ export function checkDirectiveContract(params: unknown): string[] {
     kinds.length !== SEVEN_SLIP_KINDS.length ||
     !SEVEN_SLIP_KINDS.every((k) => kinds.includes(k))
   ) {
-    out.push(`slips.kinds is not the ten §23.13 kinds (${SEVEN_SLIP_KINDS.join(", ")})`);
+    out.push(`slips.kinds is not the eleven §23.13 kinds (${SEVEN_SLIP_KINDS.join(", ")})`);
   }
   // 3. The allowed market universe, exactly.
   const ids = p.allowed_markets?.ids;

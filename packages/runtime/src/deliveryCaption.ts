@@ -114,6 +114,7 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   HALVES: "⏱",
   RESULTS: "🏁",
   RANDOM_25: "🎲",
+  LOWCONF: "⚠", // [2026-11-04 Q5] lower confidence: every leg failed one or more rules
   ELITE: "🏆",
   GOALS_RICH: "🔥",
   OVER15: "⚽",
@@ -164,6 +165,7 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   HALVES: "Halves",
   RESULTS: "Def & Results",
   RANDOM_25: "Random 25",
+  LOWCONF: "Lower conf.",
   ELITE: "Elite Gate",
   GOALS_RICH: "Goals rich",
   OVER15: "Over 1.5",

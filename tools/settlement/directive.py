@@ -56,7 +56,8 @@ SEVEN_SLIP_KINDS: tuple[str, ...] = (
 #: Every directive slip this module knows, in the order they are reported (the eleven first, then the
 #: reference five; the seven are keyed apart from both, so a file only ever holds one of the three sets).
 #: [2026-11-02] the three further HFPTS slips (Halves, Defence & Results, Random 25); DEFENCE / SPECIALS / XG_BACKED are retired.
-HFPTS_EXTRA_SLIP_KINDS: tuple[str, ...] = ("HALVES", "RESULTS", "RANDOM_25")
+#: [2026-11-04 owner decision Q5] + LOWCONF, the Lower confidence code (the coverage-floor tier), settled like the others.
+HFPTS_EXTRA_SLIP_KINDS: tuple[str, ...] = ("HALVES", "RESULTS", "RANDOM_25", "LOWCONF")
 METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS + SEVEN_SLIP_KINDS + HFPTS_EXTRA_SLIP_KINDS
 
 #: Short names for the one-line caption.
@@ -91,6 +92,7 @@ SLIP_LABELS: dict[str, str] = {
     "HALVES": "Halves",
     "RESULTS": "Defence & Results",
     "RANDOM_25": "Random 25",
+    "LOWCONF": "Lower confidence",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).
