@@ -1406,6 +1406,15 @@ def w_floor(r):
     return CFG['min_W']
 
 
+def gap_ok(r):
+    """Stats must beat the market-implied probability by min_gap. Owner 2026-11-04: total corners are waived (the model finds
+    their lines fairly priced, so the gap rule alone kept 55 of 60 Overs out); every other market keeps it.
+    HFPTS_CORNER_GAP=on restores the rule for corner totals."""
+    if allowlist_on() and r['fam'] == 'Corners Total' and (os.environ.get('HFPTS_CORNER_GAP') or 'waive').strip().lower() != 'on':
+        return r['p_stats'] >= r['p_mkt']
+    return r['p_stats'] >= r['p_mkt'] + CFG['min_gap']
+
+
 def passes(r, min_odds, max_odds, relaxed=False):
     # HFPTS: source-count gates read the BASELINE (non-enrichment) sources only, so enrichment can
     # never rescue a thin-data pick (core_n_src == n_src when no enrichment source exists), and an
@@ -1417,7 +1426,7 @@ def passes(r, min_odds, max_odds, relaxed=False):
     if relaxed:                                               # used for MODIFY suggestions within the same family
         return n_src >= CFG['min_src'] and W >= w_floor(r) and r['p_stats'] >= r['p_mkt'] and not any(t(r) for t in TRIVIAL)
     if n_src < CFG['min_src'] or W < w_floor(r): return False
-    if r['p_stats'] < r['p_mkt'] + CFG['min_gap']: return False
+    if not gap_ok(r): return False
     if r.get('push', 0) > 0 and r['ev'] < (CFG['pat_ev_min'] if allowlist_on() and rank_mode() == 'pattern' else -0.02): return False   # DNB / AH / whole lines carry a refund: pattern mode lets them in down to the pattern EV floor
     if any(t(r) for t in TRIVIAL): return False
     return True
@@ -3817,7 +3826,7 @@ def why_rejected(r):
     if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']): out.append('ODDS_BAND')
     if r.get('core_n_src', r['n_src']) < CFG['min_src']: out.append(f"SOURCES(<{CFG['min_src']})")
     if r.get('core_W', r['W']) < CFG['min_W']: out.append(f"RELIABILITY(W<{CFG['min_W']})")
-    if r['p_stats'] < r['p_mkt'] + CFG['min_gap']: out.append('STATS_NOT_ABOVE_PRICE')
+    if not gap_ok(r): out.append('STATS_NOT_ABOVE_PRICE')
     if r.get('push', 0) > 0 and r['ev'] < -0.02: out.append('PUSH_EV')
     if any(t(r) for t in TRIVIAL): out.append('TRIVIAL_LINE')
     return out or ['NOT_SELECTED']

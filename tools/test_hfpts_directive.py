@@ -434,3 +434,13 @@ def test_legs_refilled_after_a_remove_are_reviewed_too(tmp_path):
     assert a['passes'] >= 2 and a['unreviewed_refills'] == 0
     shipped = {f"{l['eventId']}|{l['type_key']}" for v in method['slips'].values() for l in v}
     assert shipped <= set(a['verdicts']) and all(a['verdicts'][lid]['source'] == 'llm' for lid in shipped)
+
+
+def test_corner_totals_are_exempt_from_the_two_point_gap_rule(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    base = dict(n_src=5, core_n_src=5, W=2.0, core_W=2.0, p_stats=0.71, p_mkt=0.70, odds=1.4, push=0.0, ev=0.0, synthetic=False)
+    corner, goals = dict(base, fam='Corners Total', key='166|O|9.5'), dict(base, fam='Goals O/U', key='18|O|1.5')
+    assert H.passes(corner, 1.25, 2.5) and not H.passes(goals, 1.25, 2.5)        # owner 2026-11-04: only corner totals skip the 2-pt gap
+    assert not H.passes(dict(corner, p_stats=0.69), 1.25, 2.5)                    # but stats may not sit BELOW the price
+    monkeypatch.setenv('HFPTS_CORNER_GAP', 'on')
+    assert not H.passes(corner, 1.25, 2.5)
