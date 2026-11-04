@@ -452,45 +452,52 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       (typeof t.label === "string" ? nameOf(t.label) : undefined);
     if (name) byName.set(name, t);
   }
-  const merged = caption
-    .split("\n")
-    .map((line) => {
-      const m = _LINE_RE.exec(line);
-      if (!m) return line;
-      const printed = nameOf((m[2] ?? "").trim());
-      if (!SLIP_NAMES.has(printed)) return line;
-      const name = SHORT_NAME_ALIAS[printed] ?? printed;
-      const t = byName.get(name);
-      if (!t) return line;
-      // [§17.3] An optional long shot that was not booked on purpose keeps the
-      // pipeline's line ("optional long shot - not booked, market 1 in N"): it is
-      // not a failed booking, so it must not be rewritten to "not booked (reason)".
-      if (t.optionalLongShot && !t.code) return line;
-      // The booked ticket's own label carries the booked leg count.
-      const label = (typeof t.label === "string" && t.label.trim()) || (m[2] ?? "").trim();
-      if (!t.code) {
-        // Stays "not booked", but carries the booking step's own reason when it
-        // has one — a banned leg and "no code returned" are different problems.
-        // [2026-10-21] ...except the one reason that is engine vocabulary: the
-        // owner gets the plain sentence, never the config flag's name.
-        const raw = t.error ?? `0 of ${(t.booked ?? 0) + (t.unmatched ?? 0)} legs matched`;
-        const why = /book_?by_?default/i.test(raw)
-          ? "the method doesn't book this one by default"
-          : raw;
-        return `${m[1]} ${label} — not booked (${why})`;
-      }
-      const odds =
-        typeof t.totalOdds === "number" && t.totalOdds > 1 ? ` · @${t.totalOdds.toFixed(2)}` : "";
-      const hit =
-        name.startsWith("ACCA") && typeof t.hitProbModel === "number"
-          ? ` · model hit ≈ ${Math.round(t.hitProbModel * 100)}%`
-          : "";
-      const nUnverified = Array.isArray(t.liveUnverified) ? t.liveUnverified.length : 0;
-      const unverified =
-        nUnverified > 0 ? ` · ⚠ ${nUnverified} leg(s) LIVE_UNVERIFIED (stale price)` : "";
-      return `${m[1]} ${label} — ${t.code}${odds}${hit}${unverified}`;
-    })
-    .join("\n");
+  // [review 2026-11-04] The ticket's own label ("... (Full)", leg count) is longer than the name the pipeline printed. With 10 slips the
+  // merged caption can pass Telegram's cap AFTER it was fitted, and the hard cut then drops the Verifier line. So: ticket labels first,
+  // and if that overflows, merge again with the printed names.
+  const mergeLines = (ticketLabels: boolean): string =>
+    caption
+      .split("\n")
+      .map((line) => {
+        const m = _LINE_RE.exec(line);
+        if (!m) return line;
+        const printed = nameOf((m[2] ?? "").trim());
+        if (!SLIP_NAMES.has(printed)) return line;
+        const name = SHORT_NAME_ALIAS[printed] ?? printed;
+        const t = byName.get(name);
+        if (!t) return line;
+        // [§17.3] An optional long shot that was not booked on purpose keeps the
+        // pipeline's line ("optional long shot - not booked, market 1 in N"): it is
+        // not a failed booking, so it must not be rewritten to "not booked (reason)".
+        if (t.optionalLongShot && !t.code) return line;
+        // The booked ticket's own label carries the booked leg count.
+        const label =
+          (ticketLabels && typeof t.label === "string" && t.label.trim()) || (m[2] ?? "").trim();
+        if (!t.code) {
+          // Stays "not booked", but carries the booking step's own reason when it
+          // has one — a banned leg and "no code returned" are different problems.
+          // [2026-10-21] ...except the one reason that is engine vocabulary: the
+          // owner gets the plain sentence, never the config flag's name.
+          const raw = t.error ?? `0 of ${(t.booked ?? 0) + (t.unmatched ?? 0)} legs matched`;
+          const why = /book_?by_?default/i.test(raw)
+            ? "the method doesn't book this one by default"
+            : raw;
+          return `${m[1]} ${label} — not booked (${why})`;
+        }
+        const odds =
+          typeof t.totalOdds === "number" && t.totalOdds > 1 ? ` · @${t.totalOdds.toFixed(2)}` : "";
+        const hit =
+          name.startsWith("ACCA") && typeof t.hitProbModel === "number"
+            ? ` · model hit ≈ ${Math.round(t.hitProbModel * 100)}%`
+            : "";
+        const nUnverified = Array.isArray(t.liveUnverified) ? t.liveUnverified.length : 0;
+        const unverified =
+          nUnverified > 0 ? ` · ⚠ ${nUnverified} leg(s) LIVE_UNVERIFIED (stale price)` : "";
+        return `${m[1]} ${label} — ${t.code}${odds}${hit}${unverified}`;
+      })
+      .join("\n");
+  let merged = mergeLines(true);
+  if (merged.length > CAPTION_MAX_CHARS) merged = mergeLines(false);
   // [2026-10-21 Q1 stage 4 — visibility] Anything the merge above could not speak
   // for is not allowed to stay silent: every remaining kind of the day gets one
   // plain-English line, and the booked codes survive the 1024-character cap.

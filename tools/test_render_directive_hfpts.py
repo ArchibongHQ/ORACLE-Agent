@@ -267,3 +267,36 @@ def test_morning_evening_audit_is_median_split_not_fixed_window_on_hfpts():
     assert "10:00" not in notes["MORNING_KO"] and "14:00" not in notes["EVENING_KO"]
     bad, _ = base._model(lambda m: _split(m, swap=True), booking=_ten_booking)
     assert "kickoff order" in _audit(bad)["slip_rules"]["detail"]
+
+
+def test_rule_only_verdicts_are_not_sonnet_reviews_and_a_partial_review_warns():
+    keys = ["e1|k1", "e2|k2"]
+    an = {"verdicts": {"e1|k1": {"verdict": "KEEP", "action": "KEEP", "source": "deterministic"},
+                       "e2|k2": {"verdict": "KEEP", "action": "KEEP", "source": "llm"}}}
+    note = None
+    m = {"hfpts": True, "verify": None, "seven": True, "analyst": {"status": "partial", "reviewed": 8, "shortlisted": 10,
+                                                                   "unreviewed": ["x", "y"], "unreviewed_refills": 2}}
+    html = rd.render_verifier(m)
+    assert "Not every leg was reviewed by Sonnet" in html and "2 of them refilled" in html and "reviewed 8 of 10" in html
+    on = dict(m, analyst={"status": "on", "reviewed": 10, "shortlisted": 10})
+    assert "Not every leg" not in rd.render_verifier(on)
+    assert "The Verifier did not run" not in rd.render_verifier(dict(m, analyst={"status": "replay", "reviewed": 3, "shortlisted": 3}))
+
+
+def test_self_audit_exempts_corner_totals_from_the_gap_and_coverage_legs_from_the_80_percent_bar():
+    def corner(m):
+        _ten(m)
+        next(r for r in m["records"] if r["status"] == "PICK")["pick"]["sfpt"]["fam"] = "Corners Total"      # gap +1.0 fails the 2-point rule for any other family
+    model, _ = base._model(corner, booking=_ten_booking)
+    assert "gap +1.0" not in _audit(model)["value_gates"]["detail"]
+
+    def cov(m):
+        _ten(m)
+        sf = [r for r in m["records"] if r["status"] == "PICK"][1]["pick"]["sfpt"]
+        sf["fam"] = "1UP"
+        sf["srcs"] = [{"name": "home last games", "p": 0.7, "raw": 0.7, "n": 5, "w": 1.0, "kind": "freq"},
+                      {"name": "away last games", "p": 0.7, "raw": 0.7, "n": 5, "w": 1.0, "kind": "freq"},
+                      {"name": "form-goals model", "p": 0.4, "raw": 0.4, "n": 5, "w": 0.8, "kind": "model"}]      # 67% agree
+    model2, _ = base._model(cov, booking=_ten_booking)
+    assert "PSV" not in _audit(model2)["flags"]["detail"] or _audit(model2)["flags"]["violations"] == 1      # only leg 0 (25% agree) fails; the 67% 1UP leg passes
+    assert _audit(model2)["flags"]["violations"] == 1

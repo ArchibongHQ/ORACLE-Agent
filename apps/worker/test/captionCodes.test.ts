@@ -52,6 +52,38 @@ afterEach(() => {
 });
 
 describe("withBookingCodes", () => {
+  it("falls back to the printed slip names when the ticket labels would push the caption past 1024 characters", () => {
+    const pad = "x".repeat(120);
+    const caption = [
+      "ORACLE · Fri 2 Oct 2026",
+      "⚽ Goals (6) — not booked (not booked yet)",
+      "Verifier: Sonnet review on",
+      pad,
+      pad,
+      pad,
+      pad,
+      pad,
+      pad,
+      pad,
+      "z".repeat(60),
+    ].join("\n");
+    writeBooking({
+      tickets: [
+        {
+          kind: "GOALS",
+          label: `Goals (6) (Full) ${"L".repeat(200)}`,
+          code: "DEF456",
+          totalOdds: 4.1,
+          liveUnverified: [],
+        },
+      ],
+    });
+    const out = withBookingCodes(caption, "2026-10-02", root);
+    expect(out).toContain("Verifier: Sonnet review on");
+    expect(out).not.toContain("L".repeat(50));
+    expect(out).toContain("DEF456");
+  });
+
   it("flags a slip that carries LIVE_UNVERIFIED legs (booked at the stale price)", () => {
     writeBooking({
       tickets: [

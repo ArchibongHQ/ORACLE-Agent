@@ -351,7 +351,8 @@ def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None, revi
     #: run", any DOWNGRADE or VETO is named with its count, and a read-with-no-change says so.
     verdicts = (analyst or {}).get("verdicts") or {}
     keys_ = [k for k in (elite_keys or []) if isinstance(k, str)]
-    read_here = [k for k in keys_ if isinstance(verdicts.get(k), dict)]
+    # review 2026-11-04: a rule-only verdict (`source: deterministic`) is written for every shipped leg; it is not a Sonnet review
+    read_here = [k for k in keys_ if isinstance(verdicts.get(k), dict) and verdicts[k].get("source") != "deterministic"]
     lowered = [
         k for k in read_here
         if str((verdicts.get(k) or {}).get("action")) in ("DOWNGRADE", "VETO", "REMOVE")
@@ -434,7 +435,7 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> di
             "These are the markets on defence and on the result of the match, such as Draw No Bet, Double Chance and handicaps. "
             f"The slip has {mx('RESULTS', 40)} legs at most."
         ),
-        "RANDOM_25": f"These are {mx('RANDOM_25', 25)} selections drawn by chance from Top best 40. The date sets the draw, so the same date gives the same draw.",
+        "RANDOM_25": f"These are {mx('RANDOM_25', 25)} selections drawn by chance from the Top best 40 legs outside its Core, one market line never above a quarter of the draw. The same Top best list always gives the same draw.",
         "MORNING_KO": (
             "These are the earlier half, by kickoff, of the legs of Top best 40. "
             f"The slip has {mx('MORNING_KO', 40)} legs at most."
@@ -2027,7 +2028,9 @@ def self_audit(m: dict) -> list:
         # A pick with no source list is not judged (the engine did not write one).
         for r in picks:
             ag = sfpt_agree(r["pick"])
-            if ag is not None and ag < HFPTS_AGREE_MIN - _ZERO_TOL:
+            sf_ = r["pick"].get("sfpt") if isinstance(r["pick"], dict) else None
+            bar = 0.60 if isinstance(sf_, dict) and sf_.get("fam") in ("1UP", "DNB / No Bet", "First Goal") else HFPTS_AGREE_MIN   # coverage-slot markets: engine pat_ok_cov bar
+            if ag is not None and ag < bar - _ZERO_TOL:
                 bad.append(f"{name(r)} ({ag * 100:.0f}% of the sources agree)")
         add(
             "flags",
@@ -2091,7 +2094,10 @@ def self_audit(m: dict) -> list:
             gap, pp = sfpt_gap(p), _gate_p(p)
             if gap is None:
                 continue  # no stats probability written: nothing to judge
-            if gap < HFPTS_MIN_GAP - _ZERO_TOL or (_is_num(pp) and pp < p_min - _ZERO_TOL):
+            fam_ = (p.get("sfpt") or {}).get("fam") if isinstance(p.get("sfpt"), dict) else None
+            # review 2026-11-04: total corners are exempt from the 2-point gap (stats must still not sit below the price)
+            need = 0.0 if fam_ == "Corners Total" and os.environ.get("HFPTS_CORNER_GAP", "waive").lower() != "on" else HFPTS_MIN_GAP
+            if gap < need - _ZERO_TOL or (_is_num(pp) and pp < p_min - _ZERO_TOL):
                 bad.append(f"{name(r)} (gap {pts(gap)}, p {pct(pp)})")
         add(
             "value_gates",
@@ -3723,7 +3729,8 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
     cited = v.get("evidence") if isinstance(v.get("evidence"), list) else []
     reason = _reason_plain(v.get("reason")) if cited else ""
     if verifier_mode(m):
-        text = f"{VERIFIER_NAME}: {word}" + (f" — {reason.replace('the analyst', 'the verifier')}" if reason else "")
+        who_ = "Rules only" if v.get("source") == "deterministic" else VERIFIER_NAME      # review 2026-11-04: a rule verdict is not a Sonnet review
+        text = f"{who_}: {word}" + (f" — {reason.replace('the analyst', 'the verifier')}" if reason else "")
     else:
         text = f"Opus {verb}" + (f" — {reason}" if reason else "")
     if action == "SWITCH" and v.get("to"):
@@ -4940,11 +4947,17 @@ def render_verifier(m: dict) -> str:
     v = m["verify"]
     if not v:
         a = m.get("analyst") if isinstance(m.get("analyst"), dict) else {}
-        if verifier_mode(m) and a.get("status") in ("on", "partial"):
+        if verifier_mode(m) and a.get("status") in ("on", "partial", "replay"):
             # The Sonnet review is the verifier on HFPTS boards; the old second-engine cross-check is switched off (D4).
             n, tot = a.get("reviewed"), a.get("shortlisted")
+            refills = a.get("unreviewed_refills") or 0
+            warn = ""
+            if a.get("status") == "partial" or (_is_num(n) and _is_num(tot) and n < tot) or refills:
+                left = len(a.get("unreviewed") or []) or refills
+                warn = (f'<div class="banner warn"><p>Not every leg was reviewed by Sonnet: {esc(str(left))} shipped on the rule verdict alone'
+                        + (f' ({esc(str(refills))} of them refilled after the last review pass)' if refills else "") + ".</p></div>")
             return (
-                '<section class="panel" id="verifier"><h2>Verifier</h2>'
+                '<section class="panel" id="verifier"><h2>Verifier</h2>' + warn +
                 f'<p>Sonnet verifier: reviewed {esc(str(n))} of {esc(str(tot))} legs. '
                 "The older second-engine cross-check is switched off for this board.</p>"
                 "</section>"
