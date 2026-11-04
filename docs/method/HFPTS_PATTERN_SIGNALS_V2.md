@@ -84,4 +84,138 @@ flag on, each leg carries an `sfpt.ps` block (windows, f_eb, stability, trend, p
 
 ## 4. Results
 
-(filled in from `tools/hfpts_pattern_backtest.py`, see below)
+**Loud warning: 12 slates, 626 fixtures on the shipped boards, 1,597 fixtures overall. Legs inside a fixture move together and
+days differ a lot; every interval below is a bootstrap 90% interval and most of them straddle zero. Read directions, not verdicts.**
+
+### 4a. Method
+
+`python -m tools.hfpts_pattern_backtest --from 2026-10-23 --to 2026-11-03 --out .tmp/ps_bt` (run 1: all `HFPTS_PS_*` configs;
+run 2 `--configs "base,EB+STABLE,RANK_SHRUNK(step3b)"`, base reproduced to the last digit). Each archived morning snapshot
+(`ORACLE Agent/.tmp/fixtures/archive/sportybet_<date>.json.gz`) is re-priced by the CURRENT engine (production defaults,
+analyst off, clock = scrape time, so only pre-match data), every gated leg is graded from `results_<date>.json` (FT / HT
+score, corners) with its own settle rule (pushes, goal-order markets and missing scores ungraded, never guessed), and the
+slips are rebuilt per configuration. Analyst-off verifier replay: deterministic non-KEEP verdicts excluded, MODIFY swaps not
+re-inserted (approximation). Calibration maps are fitted leave-one-day-out. 15,044 gated legs, **8,414 graded (1,597
+fixtures)**, 2,592 of them pattern-qualified (1,006 fixtures). Results coverage is thin on 10-24 (218 of 1,989 graded),
+10-31 (1,622 / 3,066) and 11-01 (887 / 2,507).
+
+### 4b. Shipped legs (every slip + Core, each physical leg once)
+
+excess = realised hit rate minus the market's de-vigged probability on the same legs (the only number that shows the slips
+pick legs that beat their price). delta CI = day-bootstrap interval of (config excess - base excess).
+
+| config | legs | graded | fixtures | hit % | market % | reported p % | excess pts | 90% CI | delta vs base 90% CI | Brier skill | ROI % |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| base (today) | 1292 | 918 | 626 | 69.0 | 68.0 | 68.8 | +1.0 | [-1.6, +3.8] | - | +0.0002 | -5.4 |
+| EB (m 8) | 1305 | 919 | 623 | 68.1 | 68.1 | 69.0 | -0.0 | [-2.8, +2.9] | [-1.8, -0.1] | -0.0008 | -6.8 |
+| EB m 4 | 1307 | 917 | 624 | 68.3 | 68.1 | 68.9 | +0.2 | [-2.6, +2.9] | [-1.4, -0.2] | -0.0005 | -6.5 |
+| EB m 16 | 1308 | 927 | 624 | 68.7 | 68.3 | 69.1 | +0.4 | [-2.3, +3.1] | [-1.4, +0.2] | -0.0004 | -6.2 |
+| STABLE | 1301 | 927 | 622 | 69.0 | 68.3 | 69.2 | +0.7 | [-2.0, +3.5] | [-1.2, +0.7] | -0.0002 | -5.8 |
+| TREND +0.10 | 1293 | 918 | 626 | 68.4 | 68.0 | 68.8 | +0.4 | [-2.4, +3.3] | [-0.8, -0.3] | -0.0003 | -6.1 |
+| TREND -0.10 | 1302 | 924 | 628 | 68.7 | 67.9 | 68.8 | +0.8 | [-2.0, +3.7] | [-0.5, +0.1] | +0.0001 | -5.6 |
+| CAL (LODO map) | 1292 | 918 | 626 | 69.0 | 68.0 | 68.0 | +1.0 | [-1.6, +3.8] | [0, 0] | -0.0015 | -5.4 |
+| EB+STABLE | 1301 | 927 | 622 | 69.0 | 68.3 | 69.2 | +0.7 | [-2.0, +3.5] | [-1.2, +0.7] | -0.0002 | -5.8 |
+| EB+STABLE+CAL | 1301 | 927 | 622 | 69.0 | 68.3 | 68.3 | +0.7 | [-2.0, +3.5] | [-1.2, +0.7] | -0.0015 | -5.8 |
+| RANK_SHRUNK (sharp step 3b, comparator) | 1228 | 881 | 604 | 70.0 | 68.6 | 69.5 | +1.4 | [-1.3, +4.2] | [-0.4, +1.3] | +0.0004 | -4.8 |
+
+Per slip (graded / hit % / excess) the flags move single slips by up to +-6 points in both directions (e.g. STABLE: RESULTS
++1.7 -> +5.0, MORNING_KO -0.4 -> -5.8; EB: HALVES +5.6 -> +2.0) - the pattern of noise, not of a signal. Full table:
+`.tmp/ps_bt_run1/report.md` and `.tmp/ps_bt2/report.md` in this worktree.
+
+### 4c. Every graded gated leg (n = 8,414; 1,597 fixtures)
+
+| probability | Brier | skill vs market |
+|---|---|---|
+| market `p_mkt` | 0.22852 | 0 |
+| engine `p_comb` | 0.22974 | -0.0053 |
+| `cal_v1` = p_mkt + 0.25 (p_comb - p_mkt) (in force) | 0.22863 | -0.0005 |
+| HFPTS_PS_CAL global map, leave-one-day-out | 0.22874-0.22880 | -0.0010 / -0.0012 |
+| per-family map, leave-one-day-out | 0.22881 | -0.0013 (beats the market on 5 of 12 days) |
+| per-family market-bias intercept only | 0.22875 | -0.0010 |
+
+On pattern-qualified legs (2,592): market 0.21305, p_comb -0.0015, cal_v1 **+0.0006**, global map -0.0008, family map -0.0036.
+
+Calibration by decile, p_comb -> realised: 43->37, 48->40, 52->51, 56->52, 60->56, 63->61, 67->67, 70->68, 73->73, 76->74
+(n ~841 each); the market: 40->35, 45->42, 49->50, 53->52, 57->56, 60->61, 64->67, 67->69, 71->73, 74->74. The engine is
+over-confident by ~3 points across the board (mean 61.0% vs 57.9% realised); the market is within ~2 points everywhere
+except its lowest decile.
+
+**Fitted map on all 8,414 legs: b = -0.08 (ridge toward the market), a = +0.007; per family b runs -0.12 .. +0.17 (FH/SH
+Goals +0.17, the rest within +-0.12).** b is the weight the data put on the engine's deviation from the price: zero means the
+deviation carries no information. This is the central finding: the stats-built probability, whatever window it reads, adds
+nothing measurable to the SportyBet de-vigged price - matching arXiv 2608.11505 (structural model weight 0.000 against the
+close).
+
+### 4d. Do the signals carry information beyond the price?
+
+Correlation of each signal with (hit - p_mkt), all graded gated legs / pattern-qualified legs: raw frequency (today's `pat_F`)
++0.016 / -0.020; EB full-history +0.031 / -0.034; stability +0.028 / -0.013; trend -0.008 / +0.024; today's pattern score
++0.025 / -0.016. |r| < 0.035 everywhere at n = 8,414 / 2,592: no usable information. By family the EB / stability signal is
+weakly positive on Double Chance (+0.13, n 664), Win Either Half (+0.09, n 602), Halves Specials (+0.07, n 497), DNB (+0.18,
+n 74) and negative on Corners Total (-0.08, n 433) - single-family, single-fortnight correlations of this size are expected
+by chance among 13 families; not acted on.
+
+Same signals on the 292 graded LIVE legs of 11-01..11-03 (`wt-sharp0` rows joined to the shipped legs' own `sfpt.srcs`; Brier
+reproduces the baseline exactly: p_comb 0.2139, market 0.2119): corr with (hit - p_mkt) raw -0.052, EB -0.021, stability
+-0.022, trend -0.086. Nothing positive.
+
+### 4e. Shadow run, frozen 10-28 slate (analyst off), legs per slip (same legs as base)
+
+| slip | max | base | EB | STABLE | TREND+ | CAL | EB+STABLE |
+|---|---|---|---|---|---|---|---|
+| ELITE_BANKERS | 15 | 5 | 5 (5) | 5 (5) | 5 (5) | 5 (5) | 5 (5) |
+| TOP39 | 40 | 40 | 40 (32) | 40 (33) | 40 (39) | 40 (40) | 40 (33) |
+| BTTS_GG | 40 | 8 | 8 (8) | 8 (8) | 8 (8) | 8 (8) | 8 (8) |
+| GOALS_ONLY | 50 | 8 | 8 (8) | 8 (8) | 8 (8) | 8 (8) | 8 (8) |
+| CORNERS_OVER | 40 | 21 | 21 (20) | 21 (20) | 21 (20) | 21 (21) | 21 (20) |
+| HALVES | 40 | 30 | 30 (27) | 30 (28) | 30 (30) | 30 (30) | 30 (28) |
+| RESULTS | 40 | 18 | 18 (14) | 18 (13) | 18 (16) | 18 (18) | 18 (13) |
+| RANDOM_25 | 25 | 25 | 25 (15) | 25 (19) | 25 (20) | 25 (25) | 25 (19) |
+| MORNING_KO | 40 | 20 | 20 (15) | 19 (15) | 20 (20) | 20 (20) | 19 (15) |
+| EVENING_KO | 40 | 20 | 20 (16) | 20 (15) | 20 (19) | 20 (20) | 20 (15) |
+| Cores (TOP39 / RESULTS / RANDOM_25) | 15 | 9 / 6 / 7 | 8 / 7 / 8 | 8 / 7 / 7 | 9 / 6 / 7 | 9 / 6 / 7 | 8 / 7 / 7 |
+
+Every slip fills exactly as before (qualification is untouched), except MORNING_KO 20 -> 19 under STABLE (the 25% line cap
+trims one leg). EB / STABLE change 7-10 of the 40 Top best legs and up to 10 of the 25 Random legs. CAL with the fitted map
+(a 0.007, b -0.081) changes nothing on this slate. Other Core codes: unchanged counts.
+
+## 5. Verdict per signal (honest read)
+
+| flag | helps? | recommendation |
+|---|---|---|
+| HFPTS_PS_EB | No. Shipped-leg excess +1.0 -> -0.0 (delta CI [-1.8, -0.1], the only interval that clears zero, in the WRONG direction); no information in the signal (r +0.03 / -0.03). | keep OFF |
+| HFPTS_PS_STABLE | No. +1.0 -> +0.7 (delta CI [-1.2, +0.7]); r <= 0.03. | keep OFF |
+| HFPTS_PS_TREND | No, either sign. +0.10: delta [-0.8, -0.3] (worse); -0.10 (fade the streak): delta [-0.5, +0.1]. Live 292 legs lean "fade" (r -0.09), the 8,414 legs do not. | keep OFF |
+| HFPTS_PS_CAL | No over what is in force. The fitted map collapses onto the market (b ~ 0); cal_v1 (the existing 0.25 shrink) is already within 0.0005 Brier of the market and slightly ahead of it on pattern-qualified legs. | keep OFF; cal_v1 stays |
+| comparator: HFPTS_RANK_SHRUNK (sharp step 3b) | +1.0 -> +1.4 (delta CI [-0.4, +1.3]) with 64 fewer legs: noise-sized. | owner's call; not evidence of an edge |
+
+Plain English: using the whole acquired season does not make the pattern ranking pick legs that beat their price any more
+than the last 5 games do, because NEITHER beats the price: on 8,414 graded legs the engine's view of a leg, built from every
+stats window the feed carries, adds no information to the bookmaker's de-vigged probability. The slips hit ~1 point above
+that probability (not significant), which at SportyBet's margin is a -5% flat-stake ROI. The 3-point over-confidence is real
+and is already handled where it matters (cal_v1 for ranking / Core / P(all win)); the printed `p_comb` and EV still carry it.
+
+## 6. What could still move the needle (not done here, each needs its own backtest)
+
+1. **Acquired-but-dropped goal history:** `scrape_fixtures._parse_recent_match_details_long` keeps only corners for matches
+   6-30, though the same lastx doc carries the score and half-time score. Adding `gf/ga/htGf/htGa/venue` to those rows
+   (additive keys) would give 30-game per-match goal frequencies; the EB windows here would read them with no further
+   change to the ranking code. It cannot be backtested until ~2 weeks of snapshots carry it.
+2. **Printed probability / EV:** report `cal_v1` (or the market) next to `p_comb`; the EV shown on a leg is inflated by the
+   3-point over-confidence. This changes no selection but would change the EV numbers the owner reads (and any EV floor
+   reading them - owner decision, deliberately not touched here).
+3. **Closing-line value, not hits,** is the faster test of any future signal (the baseline has 370 CLV legs; hits need
+   thousands).
+4. Rejected for now: Dixon-Coles rho (pricing change; market already prices it), isotonic calibration (too few independent
+   legs), PPDA / xT (not in the feed beyond Understat leagues).
+
+## 7. Reproduce
+
+```
+python -m tools.hfpts_pattern_backtest --from 2026-10-23 --to 2026-11-03 --out .tmp/ps_bt          # ~25 min, writes pool_<date>.json caches
+python -m tools.hfpts_pattern_backtest --from 2026-10-23 --to 2026-11-03 --out .tmp/ps_bt --reuse  # re-score configs only
+python -m pytest tools/test_hfpts_directive.py tools/test_hfpts_selection_engine.py tools/test_hfpts_pattern_signals.py -q
+```
+Flags-off identity: the frozen 10-28 run (analyst off, production defaults) gives the same sha256 of `slips`, `slips_meta`,
+`records` and the slate's `top39` before and after the hooks (checked 2026-11-04); `test_frozen_flags_off_byte_identical`
+pins unset == `off` == the engine with the module stubbed out.
