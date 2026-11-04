@@ -480,3 +480,19 @@ def test_verifier_alternatives_offer_both_higher_and_lower_odds_and_the_prompt_s
     assert 'higher' in sides and 'lower' in sides and all('fair_odds' in a and 'ev' in a for a in alts)
     pr = H.build_prompt({})
     assert 'HIGHER or LOWER odds' in pr and 'fair_odds' in pr
+
+
+def test_core_ev_shadow_counts_the_legs_a_tighter_floor_would_drop_and_changes_nothing(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    monkeypatch.delenv('HFPTS_CORE_EV_MIN', raising=False)
+    monkeypatch.delenv('HFPTS_CORE_EV_SHADOW', raising=False)
+    P = params()
+    pool = [dict(patrow(f'c{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], ps=0.85, pm=0.7, xg=True),
+                 ev=(-0.02 if i % 3 == 0 else 0.03)) for i in range(40)]
+    slips, cores, _ = H.build_slips(pool, P)
+    meta = H.slips_meta_of(slips, cores, {}, P)
+    sh = meta['TOP39_CORE']['ev_shadow']
+    assert sh['floor_now'] == -0.035 and sh['floor_shadow'] == -0.01
+    assert sh['core_now'] == len(cores['TOP39']) and sh['dropped'] >= 1 and sh['core_at_shadow'] <= sh['core_now']
+    assert all(r['ev'] >= -0.035 for r in cores['TOP39'])                  # shadow only: the Core in force is unchanged
+    assert all(leg['fair_odds'] is not None for leg in (H.leg_of(r) for r in cores['TOP39']))

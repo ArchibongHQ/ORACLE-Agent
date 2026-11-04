@@ -2718,6 +2718,8 @@ def leg_of(r, analyst=None):
     return {'eventId': r['eventId'], 'type_key': tk, 'market_id': mi, 'cap_type': f"{cat}|{(ba or {}).get('specifier') or ''}",
             'tier': 'STRONG', 'odds': r['odds'], 'fair': r['p_mkt'] * (1 - r['push']), 'p': r['p_win'], 'p_sel': r['p_comb'],
             'p_vote': r['p_stats'], 'g': r['p_stats'] - r['p_mkt'], 'push': r['push'], 'kickoff_utc': r['ko'],
+            # the lowest price at which the engine's own maths still likes the leg (price guard, sharp plan step 2); additive, selection unchanged
+            'fair_odds': round((1 - r['push']) / r['p_win'], 4) if r['p_win'] > 0 else None,
             'book_as': ba, 'green_groups': green, 'opposing_groups': opp, 'applicable_groups': appl,
             'home': r['home'], 'away': r['away'], 'league': r['league'], 'contract_market_type': mt,
             'analyst': analyst or {}, 'sfpt': sfpt_obj(r)}
@@ -3168,12 +3170,13 @@ def ko_split():
     return (os.environ.get('HFPTS_KO_SPLIT') or 'median').strip().lower()
 
 
-def core_hybrid(legs, P):
+def core_hybrid(legs, P, ev_min=None):
     """Owner decision 2026-11-02 (hybrid): the Core codes rank by likelihood (acca score) and only take legs whose expected
     value is not negative; the big slips stay pattern-ranked. HFPTS_CORE=order restores the slip-order Core."""
     if (os.environ.get('HFPTS_CORE') or 'hybrid').strip().lower() == 'order':
         return core_in_order(legs, P)
-    ev_min = float(os.environ.get('HFPTS_CORE_EV_MIN') or -0.035)       # owner 2026-11-02: -3.5% (0.0 left 7 of 10 Core codes empty on 11-02)
+    if ev_min is None:
+        ev_min = float(os.environ.get('HFPTS_CORE_EV_MIN') or -0.035)   # owner 2026-11-02: -3.5% (0.0 left 7 of 10 Core codes empty on 11-02)
     return core_of([r for r in legs if r['ev'] >= ev_min], P)
 
 
@@ -3328,7 +3331,23 @@ def slips_meta_of(slips, cores, reasons, P):
                                                  f"{int(hp.get('core_max', 15))} legs (min {int(hp.get('core_min', 2))})"),
                                     reason=None if core else 'fewer than 2 clean (non-push) legs',
                                     book_by_default=True, booked=True, cap_exempt=kind in CAP_EXEMPT, display_only=False)
+        if kind in PATTERN_KINDS and rank_mode() == 'pattern':
+            meta[kind + '_CORE']['ev_shadow'] = core_ev_shadow(legs, core, P)
     return meta
+
+
+def core_ev_shadow(legs, core, P):
+    """Sharp plan step 1 (owner override: CORE slips only). What the Core would lose at the tighter target floor
+    (HFPTS_CORE_EV_SHADOW, default -1%) versus the floor in force (HFPTS_CORE_EV_MIN, default -3.5%). Reporting only: nothing is
+    removed. Flip by setting HFPTS_CORE_EV_MIN once the dropped counts show the Core codes still fill."""
+    cur = float(os.environ.get('HFPTS_CORE_EV_MIN') or -0.035)
+    sh = float(os.environ.get('HFPTS_CORE_EV_SHADOW') or -0.01)
+    alt = core_hybrid(legs, P, ev_min=sh)
+    now_ids = {leg_id(r) for r in core}
+    kept = {leg_id(r) for r in alt}
+    cmin = int(P['hfpts'].get('core_min', 2))
+    return {'floor_now': cur, 'floor_shadow': sh, 'core_now': len(core), 'core_at_shadow': len(alt),
+            'dropped': len(now_ids - kept), 'still_fills': len(alt) >= cmin}
 
 
 # =====================================================================  Sonnet 5.5 verifier (D1, plan item 5)

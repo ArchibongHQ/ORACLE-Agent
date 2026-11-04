@@ -82,3 +82,8 @@ A board and slips as above, `analystStatus` in `engineMeta`, and the usual HTML 
 - **Slips (10):** Bankers Core (15), Top best 40, BTTS/GG, Goals (up to 50, real-xG fixtures only), Corners, Halves, Defence & Results, Random 25 (seeded draw from Top best 40), Morning KO and Evening KO (both cut from Top best 40). Each has a `*_CORE` code. The old DEFENCE, SPECIALS and XG_BACKED slips are gone.
 - **Goals first:** a goals leg with p_comb >= 65% (or stats >= 65% and above the market) sorts ahead of every non-goals leg.
 - **Known caveat:** 1UP and First Goal are priced from the Poisson goal process; recent rows only know full-time and half-time scores, so their frequency sources are lower bounds or proxies. Booking labels for Excluded Goals, 1UP and Next Goal on the SportyBet page (DOM path) are not live-verified.
+
+## Sharp plan (2026-11-04, owner-approved overrides)
+Each step ships behind a flag, default off, shadow-tested first; one PR per step; the owner approves any flip.
+- **Step 1 - Core EV floor (Core slips ONLY, owner override).** `HFPTS_CORE_EV_MIN` (default -0.035, target -0.01) is the floor in force. `HFPTS_CORE_EV_SHADOW` (default -0.01) is reporting-only: every `*_CORE` entry in `slips_meta` carries `ev_shadow` = {floor_now, floor_shadow, core_now, core_at_shadow, dropped, still_fills}. Flip by setting `HFPTS_CORE_EV_MIN=-0.01` once `still_fills` is true for the Core codes. The main pattern pool keeps its -6% floor. Slip legs now also carry `fair_odds` = (1-push)/p_win for the price guard (step 2).
+
