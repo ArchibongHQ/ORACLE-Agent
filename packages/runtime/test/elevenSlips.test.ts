@@ -483,7 +483,7 @@ describe("§18 kinds, names, ceilings", () => {
     expect(CAPTION_SLIP_NAMES).toEqual(SLIP_NAMES);
     for (const k of SLIP_KINDS_ELEVEN) expect(SLIP_MAX_LEGS[k]).toBe(BOOKING_CODE_MAX_LEGS);
     expect(BOOKING_CODE_MAX_LEGS).toBe(50);
-    expect(ALL_SLIP_KINDS).toHaveLength(28); // seven + three themed + thirteen + legacy five
+    expect(ALL_SLIP_KINDS).toHaveLength(29); // seven + four themed (LOWCONF 2026-11-04) + thirteen + legacy five
   });
 
   it("a method file is read as eleven-slip by its keys, else as the legacy five", () => {

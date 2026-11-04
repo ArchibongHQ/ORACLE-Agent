@@ -721,18 +721,18 @@ describe("withSlipKindNotes — the 1024-character cap", () => {
     for (const l of notes.filter((n) => n.booked)) expect(out).toContain(l.line);
     // … the "not booked" notes are what went, and one line says how many
     expect(lines.filter((l) => NOTE_RE.test(l))).toHaveLength(0);
-    expect(lines.at(-1)).toBe("4 more categories not shown");
+    expect(lines.at(-1)).toBe("5 more categories not shown"); // + Lower confidence (2026-11-04)
   });
 
   it("sheds the not-booked notes one at a time, last in delivery order first", () => {
     const caption = HEAD_1021;
     const full = withSlipKindNotes(caption, notes);
-    expect(full.split("\n").filter((l) => NOTE_RE.test(l))).toHaveLength(4);
+    expect(full.split("\n").filter((l) => NOTE_RE.test(l))).toHaveLength(5);
     expect(full).not.toMatch(/more categor/);
     const tight = withSlipKindNotes(caption, notes, full.length - 1);
     expect(tight.length).toBeLessThanOrEqual(full.length - 1);
     for (const code of codes) expect(tight).toContain(code);
-    expect(tight.split("\n").filter((l) => NOTE_RE.test(l))).toHaveLength(3);
+    expect(tight.split("\n").filter((l) => NOTE_RE.test(l))).toHaveLength(4);
     expect(TRAILER_RE.exec(tight.split("\n").at(-1) ?? "")?.[1]).toBe("1");
   });
 
@@ -774,13 +774,14 @@ describe("withBookingCodes — the categories that used to vanish", () => {
     expect(lines[1]).toBe("🏆 Elite / Bankers (9) — UJN9TD · @14.21");
     expect(lines[6]).toBe("🌙 Evening kickoffs (12) — JZQV45 · @377.42");
     // and the five silent categories now say what happened to them
-    expect(lines.slice(7, 11)).toEqual([
+    expect(lines.slice(7, 12)).toEqual([
       "Morning kickoffs — not booked: no qualifying legs today",
       "Halves — not booked: the method doesn't book this one by default",
       "Defence & Results — not booked: the method doesn't book this one by default",
       "Random 25 — not booked: all 10 legs were dropped — an Under leg never ships",
+      "Lower confidence — not booked: the method listed nothing for it today", // 2026-11-04: the eleventh kind
     ]);
-    expect(lines.slice(11).join("\n")).toBe("Verifier: ALL CHECKS PASS");
+    expect(lines.slice(12).join("\n")).toBe("Verifier: ALL CHECKS PASS");
     // one line per category: no kind is named twice
     for (const name of KIND_NAMES) {
       expect(lines.filter((l) => l.startsWith(`${name} — `)).length, name).toBeLessThanOrEqual(1);
