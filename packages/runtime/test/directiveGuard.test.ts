@@ -36,6 +36,7 @@ describe("directiveGuard — the §23 pins", () => {
       "HALVES",
       "RESULTS",
       "RANDOM_25",
+      "LOWCONF",
     ]);
     expect(ALLOWED_MARKET_IDS).toHaveLength(81);
     expect(ALLOWED_MARKET_IDS).toContain("ou_u35");

@@ -532,6 +532,7 @@ const KIND_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["HALVES", "Halves"],
   ["RESULTS", "Defence & Results"],
   ["RANDOM_25", "Random 25"],
+  ["LOWCONF", "Lower confidence"], // [2026-11-04 Q5] the eleventh kind
 ];
 const KIND_NAMES: readonly string[] = KIND_LABELS.map(([, name]) => name);
 
@@ -564,7 +565,7 @@ describe("slipKindLines — Core tickets (2026-10-28 D6)", () => {
 });
 
 describe("slipKindLines — one plain-English line per slip kind", () => {
-  it("mixed day: says what happened to all ten kinds, in delivery order, once each", () => {
+  it("mixed day: says what happened to all eleven kinds, in delivery order, once each", () => {
     const lines = slipKindLines(ARTIFACT_1021);
     expect(lines.map((l) => l.kind)).toEqual([
       "ELITE_BANKERS",
@@ -577,6 +578,7 @@ describe("slipKindLines — one plain-English line per slip kind", () => {
       "HALVES",
       "RESULTS",
       "RANDOM_25",
+      "LOWCONF",
     ]);
     const lineOf = (kind: string): string | undefined => lines.find((l) => l.kind === kind)?.line;
     // booked: code + leg count
@@ -610,20 +612,21 @@ describe("slipKindLines — one plain-English line per slip kind", () => {
       unmatched: 0,
     }));
     const lines = slipKindLines({ tickets });
-    expect(lines).toHaveLength(10);
+    expect(lines).toHaveLength(11);
     expect(lines.every((l) => l.booked && l.code)).toBe(true);
     expect(lines.some((l) => l.line.includes("not booked"))).toBe(false);
     expect(lines[0]?.line).toBe("Elite / Bankers — booked · CD0X · 2 legs");
     expect(lines[9]?.line).toBe("Random 25 — booked · CD9X · 11 legs");
+    expect(lines[10]?.line).toBe("Lower confidence — booked · CD10X · 12 legs");
     for (const l of lines) expectPlain(l.line);
   });
 
-  it("every kind omitted: ten lines, each saying why nothing was booked", () => {
+  it("every kind omitted: eleven lines, each saying why nothing was booked", () => {
     const omissions = KIND_LABELS.map(
       ([kind]) => `${kind}: the method listed no qualifying legs today`
     );
     const lines = slipKindLines({ tickets: [], omissions });
-    expect(lines).toHaveLength(10);
+    expect(lines).toHaveLength(11);
     expect(lines.every((l) => !l.booked && l.code === null)).toBe(true);
     for (const l of lines) {
       expect(l.line).toBe(`${l.name} — not booked: no qualifying legs today`);
@@ -654,7 +657,7 @@ describe("slipKindLines — one plain-English line per slip kind", () => {
     const lines = slipKindLines({
       tickets: [{ kind: "TOP39", label: "Top best 39 (20)", code: "RU8P9N", booked: 20 }],
     });
-    expect(lines).toHaveLength(10);
+    expect(lines).toHaveLength(11);
     expect(lines.find((l) => l.kind === "RANDOM_25")?.line).toBe(
       "Random 25 — not booked: the method listed nothing for it today"
     );
