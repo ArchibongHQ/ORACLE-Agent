@@ -158,7 +158,9 @@ SLIP_LABELS_HFPTS = {
 }
 #: Source-agreement bar of the HFPTS engine (`pat_agree_min`) and its minimum stats-over-price gap
 #: (`min_gap`): stats must beat the de-vigged price by 2 points; the Bankers slip asks for 5.
-HFPTS_AGREE_MIN = 0.80
+#: Owner decision 2026-11-04: 80% -> 70%. The method file's own `method.cfg.pat_agree_min` wins (hfpts_agree_min), so an
+#: HFPTS_PAT_AGREE override in the engine never turns this page's self-audit red.
+HFPTS_AGREE_MIN = 0.70
 HFPTS_MIN_GAP = 0.02
 HFPTS_ELITE_GAP = 0.05
 #: [§23.13, WS9-F] The promotion bar, used only when the contract lacks a key (it pins all three).
@@ -351,7 +353,8 @@ def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None, revi
     #: run", any DOWNGRADE or VETO is named with its count, and a read-with-no-change says so.
     verdicts = (analyst or {}).get("verdicts") or {}
     keys_ = [k for k in (elite_keys or []) if isinstance(k, str)]
-    read_here = [k for k in keys_ if isinstance(verdicts.get(k), dict)]
+    # review 2026-11-04: a rule-only verdict (`source: deterministic`) is written for every shipped leg; it is not a Sonnet review
+    read_here = [k for k in keys_ if isinstance(verdicts.get(k), dict) and verdicts[k].get("source") != "deterministic"]
     lowered = [
         k for k in read_here
         if str((verdicts.get(k) or {}).get("action")) in ("DOWNGRADE", "VETO", "REMOVE")
@@ -404,7 +407,17 @@ def slip_notes_seven(P: dict, analyst: dict | None = None, elite_keys=None, revi
     }
 
 
-def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> dict:
+def hfpts_agree_min(src: dict | None = None) -> float:
+    """The engine's source-agreement bar: a model's `_agree_min` (set from the method file), a method file's
+    `method.cfg.pat_agree_min`, else HFPTS_AGREE_MIN."""
+    src = src if isinstance(src, dict) else {}
+    v = src.get("_agree_min")
+    if not _is_num(v):
+        v = (((src.get("method") or {}) if isinstance(src.get("method"), dict) else {}).get("cfg") or {}).get("pat_agree_min")
+    return float(v) if _is_num(v) and 0 < v <= 1 else HFPTS_AGREE_MIN
+
+
+def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree_min: float | None = None) -> dict:
     """[HFPTS 2026-11-02] One plain line for each of the ten slips of the HFPTS engine. The limit of
     each slip is read from `slips_meta.<KIND>.max_legs`, so the line cannot drift from the engine.
     The Bankers line keeps the verifier sentence of the base note."""
@@ -419,7 +432,7 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> di
     out = {
         "ELITE_BANKERS": (
             f"These are tier A selections that hit 70% of the time or more, with no push line. "
-            f"The probability from the data beats the price by {HFPTS_ELITE_GAP * 100:.0f} points or more and {HFPTS_AGREE_MIN * 100:.0f}% of the sources agree. "
+            f"The probability from the data beats the price by {HFPTS_ELITE_GAP * 100:.0f} points or more and {(agree_min or HFPTS_AGREE_MIN) * 100:.0f}% of the sources agree. "
             f"The slip has {mx('ELITE_BANKERS', 15)} legs at most. " + tail
         ).strip(),
         "TOP39": f"These are the best selections of all, 1 for each match. The slip has {mx('TOP39', 40)} legs at most.",
@@ -434,7 +447,7 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None) -> di
             "These are the markets on defence and on the result of the match, such as Draw No Bet, Double Chance and handicaps. "
             f"The slip has {mx('RESULTS', 40)} legs at most."
         ),
-        "RANDOM_25": f"These are {mx('RANDOM_25', 25)} selections drawn by chance from Top best 40. The date sets the draw, so the same date gives the same draw.",
+        "RANDOM_25": f"These are {mx('RANDOM_25', 25)} selections drawn by chance from the Top best 40 legs outside its Core, one market line never above a quarter of the draw. The same Top best list always gives the same draw.",
         "MORNING_KO": (
             "These are the earlier half, by kickoff, of the legs of Top best 40. "
             f"The slip has {mx('MORNING_KO', 40)} legs at most."
@@ -1375,7 +1388,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     if seven and is_ten_slip(method):
         # [HFPTS 2026-11-02] ten slips: the engine's labels and one plain note per slip
         labels.update({k: SLIP_LABELS_HFPTS[k] for k in kinds if k in SLIP_LABELS_HFPTS})
-        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P))
+        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method)))
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
     top40 = seven and "TOP39" in labels and (
         hfpts or len(slips.get("TOP39") or []) > 39
@@ -1556,6 +1569,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "eleven": eleven,
         "seven": seven,
         "hfpts": hfpts,
+        "_agree_min": hfpts_agree_min(method),
         "hidden_not_allowed": hidden,
         "allowed_type_keys": (
             {
@@ -1739,7 +1753,7 @@ def _seven_rule_items(m: dict, add) -> None:
                     # stats-over-price gap replaces the edge bar
                     agree, gap = sfpt_agree(leg, c), sfpt_gap(leg, c)
                     if (
-                        (agree is not None and agree < HFPTS_AGREE_MIN - _ZERO_TOL)
+                        (agree is not None and agree < hfpts_agree_min(m) - _ZERO_TOL)
                         or (gap is not None and gap < HFPTS_ELITE_GAP - _ZERO_TOL)
                         or not _is_num(pv) or pv < p_min - _ZERO_TOL
                         or (opus_verdict(m, leg.get("eventId"), leg.get("type_key"), leg) or {}).get("action") == "DOWNGRADE"
@@ -2023,15 +2037,17 @@ def self_audit(m: dict) -> list:
     bad = []
     if m.get("hfpts"):
         # [HFPTS 2026-11-02] "no group against" is replaced by source agreement: the share of the
-        # sources whose own probability is 60% or more (the engine's `pat_agree`) is 80% or more.
+        # sources whose own probability is 60% or more (the engine's `pat_agree`) is at least the engine's pat_agree_min (70% since 2026-11-04).
         # A pick with no source list is not judged (the engine did not write one).
         for r in picks:
             ag = sfpt_agree(r["pick"])
-            if ag is not None and ag < HFPTS_AGREE_MIN - _ZERO_TOL:
+            sf_ = r["pick"].get("sfpt") if isinstance(r["pick"], dict) else None
+            bar = 0.60 if isinstance(sf_, dict) and sf_.get("fam") in ("1UP", "DNB / No Bet", "First Goal") else hfpts_agree_min(m)   # coverage-slot markets: engine pat_ok_cov bar
+            if ag is not None and ag < bar - _ZERO_TOL:
                 bad.append(f"{name(r)} ({ag * 100:.0f}% of the sources agree)")
         add(
             "flags",
-            f"At least {HFPTS_AGREE_MIN * 100:.0f}% of the sources agree with each selection.",
+            f"At least {hfpts_agree_min(m) * 100:.0f}% of the sources agree with each selection.",
             "A source agrees when its own probability for the selection is 60% or more. A group of sources that is against does not fail a selection by itself.",
             bad,
             f"{len(picks)} picks",
@@ -2091,11 +2107,20 @@ def self_audit(m: dict) -> list:
             gap, pp = sfpt_gap(p), _gate_p(p)
             if gap is None:
                 continue  # no stats probability written: nothing to judge
-            if gap < HFPTS_MIN_GAP - _ZERO_TOL or (_is_num(pp) and pp < p_min - _ZERO_TOL):
+            fam_ = (p.get("sfpt") or {}).get("fam") if isinstance(p.get("sfpt"), dict) else None
+            sf_ = p.get("sfpt") if isinstance(p.get("sfpt"), dict) else {}
+            if _is_num(sf_.get("p_stats")):
+                # 2026-11-04: the probability floor reads the probability FROM THE DATA, as the engine's own pattern rule does
+                # (stats hit >= 60%); the blended `p` sits under 50% by design for a long price (Over 2.5 @ 2.10: market 45%,
+                # pinned by test_pattern_qualifier_reads_the_unclipped_stats_probability) and for a refund line (DNB: win 49%)
+                pp = sf_["p_stats"]
+            # review 2026-11-04: total corners are exempt from the 2-point gap (stats must still not sit below the price)
+            need = 0.0 if fam_ == "Corners Total" and os.environ.get("HFPTS_CORNER_GAP", "waive").lower() != "on" else HFPTS_MIN_GAP
+            if gap < need - _ZERO_TOL or (_is_num(pp) and pp < p_min - _ZERO_TOL):
                 bad.append(f"{name(r)} (gap {pts(gap)}, p {pct(pp)})")
         add(
             "value_gates",
-            f"Each probability from the data beats the price by {HFPTS_MIN_GAP * 100:.0f} points or more and each probability is {p_min * 100:.0f}% or more.",
+            f"Each probability from the data beats the price by {HFPTS_MIN_GAP * 100:.0f} points or more and each probability from the data is {p_min * 100:.0f}% or more.",
             "The gap is the probability from the data minus the probability in the price. A gap under 2 points is noise.",
             bad,
             f"{len(picks)} picks",
@@ -3723,7 +3748,8 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
     cited = v.get("evidence") if isinstance(v.get("evidence"), list) else []
     reason = _reason_plain(v.get("reason")) if cited else ""
     if verifier_mode(m):
-        text = f"{VERIFIER_NAME}: {word}" + (f" — {reason.replace('the analyst', 'the verifier')}" if reason else "")
+        who_ = "Rules only" if v.get("source") == "deterministic" else VERIFIER_NAME      # review 2026-11-04: a rule verdict is not a Sonnet review
+        text = f"{who_}: {word}" + (f" — {reason.replace('the analyst', 'the verifier')}" if reason else "")
     else:
         text = f"Opus {verb}" + (f" — {reason}" if reason else "")
     if action == "SWITCH" and v.get("to"):
@@ -4805,9 +4831,34 @@ def _closest_allowed(m: dict, rec: dict, cc: dict) -> bool:
     return False
 
 
+def _floor_cell(cc: dict) -> str:
+    """[2026-11-04 coverage floor] The HFPTS engine's best considered market with every number (no dash placeholders)."""
+    bits = [f"chance {pct(cc.get('p'))}", f"stats {pct(cc.get('p_stats'))} vs the price's fair {pct(cc.get('fair'))}"]
+    if _is_num(cc.get("fair_odds")):
+        bits.append(f"fair odds {num(cc.get('fair_odds'))}")
+    bits.append(f"edge {pts(cc.get('edge'))} pts")
+    if _is_num(cc.get("n_src")):
+        bits.append(f"{int(cc['n_src'])} sources")
+    if _is_num(cc.get("W")):
+        bits.append(f"reliability {num(cc.get('W'))} (needs {num(cc.get('W_floor'))})")
+    if _is_num(cc.get("ev")):
+        bits.append(f"value {spct(cc.get('ev'))}")
+    return (
+        f'{esc(cc.get("label") or cc.get("type_key"))} @ {num(cc.get("odds"))}'
+        f'<div class="mut cell">{esc(", ".join(bits))}</div>'
+        f'<div class="mut cell">Stopped at: {esc(cc.get("stage_plain") or "")}</div>'
+    )
+
+
 def _closest_cell(cc: dict, m: dict | None = None, rec: dict | None = None) -> str:
     if not cc:
         return '<span class="mut cell">no market could be scored</span>'
+    if _is_num(cc.get("odds")) and cc.get("reason_plain"):
+        return _floor_cell(cc)
+    if not _is_num(cc.get("odds")):
+        # never print a "market @ —, p —" row: an old closest candidate without numbers shows its rule codes only
+        codes = "; ".join(why_plain(w, (m or {}).get("P") or {}, bool(m and m.get("seven"))) for w in (cc.get("why_rejected") or []))
+        return f'<span class="mut cell">{esc(market_label(cc.get("type_key"), True) if m and m.get("seven") else cc.get("type_key"))}: no price recorded{(" (" + esc(codes) + ")") if codes else ""}</span>'
     seven = bool(m and m.get("seven"))
     if seven and not _closest_allowed(m, rec or {}, cc):
         return '<span class="mut cell">no allowed market could be scored</span>'
@@ -4845,12 +4896,21 @@ def render_nobet(m: dict) -> str:
             nb = r.get("no_bet") or {}
             cc = nb.get("closest_candidate") or {}
             wr = cc.get("why_rejected") or []
-            first = why_plain(wr[0], P, sv) if wr else "no market could be scored"
+            floor = bool(cc.get("reason_plain"))       # [2026-11-04] HFPTS coverage floor: the exact stage and its numbers
+            if floor:
+                first = cc.get("stage_plain") or cc["reason_plain"]
+            else:
+                first = why_plain(wr[0], P, sv) if wr else (nb.get("detail") or "no market could be scored")
             heads[first] = heads.get(first, 0) + 1
+            why_cell = (esc("; ".join(cc.get("reasons_plain") or [cc["reason_plain"]])) if floor
+                        else esc("; ".join(why_plain(w, P, sv) for w in wr)) or esc(nb.get("detail")))
+            cell = _closest_cell(cc, m, r)
+            if not cc and nb.get("detail"):            # no market at all: say why (e.g. every allowed market is outside the band)
+                cell = f'<span class="mut cell">{esc(nb.get("detail"))}</span>'
             detail_rows.append(
                 f'<tr><td>{_fx(r)}<div class="mut cell">{esc(r.get("league"))}</div></td>'
-                f"<td>{esc(_nobet_label(k))}</td><td>{_closest_cell(cc, m, r)}</td>"
-                f'<td>{esc("; ".join(why_plain(w, P, sv) for w in wr)) or esc(nb.get("detail"))}</td></tr>'
+                f"<td>{esc(first[:1].upper() + first[1:] if floor else _nobet_label(k))}</td><td>{cell}</td>"
+                f"<td>{why_cell}</td></tr>"
             )
     hrows = "".join(
         f'<tr><td>{esc(k)}</td><td class="n">{n}</td></tr>' for k, n in sorted(heads.items(), key=lambda kv: (-kv[1], kv[0]))
@@ -4940,11 +5000,17 @@ def render_verifier(m: dict) -> str:
     v = m["verify"]
     if not v:
         a = m.get("analyst") if isinstance(m.get("analyst"), dict) else {}
-        if verifier_mode(m) and a.get("status") in ("on", "partial"):
+        if verifier_mode(m) and a.get("status") in ("on", "partial", "replay"):
             # The Sonnet review is the verifier on HFPTS boards; the old second-engine cross-check is switched off (D4).
             n, tot = a.get("reviewed"), a.get("shortlisted")
+            refills = a.get("unreviewed_refills") or 0
+            warn = ""
+            if a.get("status") == "partial" or (_is_num(n) and _is_num(tot) and n < tot) or refills:
+                left = len(a.get("unreviewed") or []) or refills
+                warn = (f'<div class="banner warn"><p>Not every leg was reviewed by Sonnet: {esc(str(left))} shipped on the rule verdict alone'
+                        + (f' ({esc(str(refills))} of them refilled after the last review pass)' if refills else "") + ".</p></div>")
             return (
-                '<section class="panel" id="verifier"><h2>Verifier</h2>'
+                '<section class="panel" id="verifier"><h2>Verifier</h2>' + warn +
                 f'<p>Sonnet verifier: reviewed {esc(str(n))} of {esc(str(tot))} legs. '
                 "The older second-engine cross-check is switched off for this board.</p>"
                 "</section>"

@@ -1011,7 +1011,7 @@ def test_verifier_prompt_forbids_cross_slip_one_per_fixture_removals():
     assert 'ONE-PER-FIXTURE IS THE ENGINE' in p
     assert 'NEVER REMOVE or MODIFY a leg because another leg of the same fixture' in p
     assert 'EVERY slip' in p
-    assert H.PROMPT_VERSION == 'sfpt-verifier-v3'
+    assert H.PROMPT_VERSION == 'sfpt-verifier-v4'
 
 
 def test_parse_ts_naive_is_utc_and_comparable():
@@ -1064,7 +1064,11 @@ def test_source_weight_floor_is_lower_for_half_markets_and_whole_lines_only_with
     over25 = dict(base, fam='Goals O/U', key='18|O|2.5')
     over3 = dict(base, fam='Goals O/U', key='18|O|3')
     assert H.passes(weh, 1.25, 3.0) and H.passes(over3, 1.25, 3.0)             # 1.4 / 1.5 floors
-    assert not H.passes(over25, 1.25, 3.0)                                       # half lines keep the skill's 1.8
+    assert H.passes(over25, 1.25, 3.0)                                           # owner 2026-11-04: general floor 1.8 -> 1.5
+    assert not H.passes(dict(over25, W=1.45, core_W=1.45), 1.25, 3.0)
+    monkeypatch.setenv('HFPTS_MIN_W', '1.8')                                    # HFPTS_MIN_W restores the skill's 1.8 for half lines
+    assert not H.passes(over25, 1.25, 3.0) and H.passes(weh, 1.25, 3.0)
+    monkeypatch.delenv('HFPTS_MIN_W')
     assert not H.passes(dict(weh, W=1.3, core_W=1.3), 1.25, 3.0)
     monkeypatch.setenv('HFPTS_ENRICH', 'off')                                   # the pure skill keeps 1.8 everywhere
     assert not H.passes(weh, 1.25, 3.0) and not H.passes(over3, 1.25, 3.0)

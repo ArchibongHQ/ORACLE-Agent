@@ -85,11 +85,11 @@ def test_goals_first_and_the_ten_slips(monkeypatch):
     pool = [patrow(f'd{i:02d}', key=lines[i % 4][0], fam=lines[i % 4][1], ps=0.9 - i * 0.002, pm=0.7, ko=f'2026-10-28T{8 + i % 12:02d}:00:00Z', xg=True) for i in range(60)]
     slips, _cores, _reasons = H.build_slips(pool, P)
     top = {r['eventId'] for r in slips['TOP39']}
-    assert len(slips['TOP39']) == 40 and len(slips['RANDOM_25']) == 25
+    assert len(slips['TOP39']) == 40 and len(slips['RANDOM_25']) == 24       # 4 test lines x the 25% cap (6 of 25) = 24: the draw never breaks the cap to reach 25
     for k in ('RANDOM_25', 'MORNING_KO', 'EVENING_KO'):
         assert {r['eventId'] for r in slips[k]} <= top
-    morning, evening = slips['MORNING_KO'], slips['EVENING_KO']       # owner 2026-11-02: split at the Top best's median kickoff
-    assert len(morning) == len(evening) == 20 and not ({r['eventId'] for r in morning} & {r['eventId'] for r in evening})
+    morning, evening = slips['MORNING_KO'], slips['EVENING_KO']       # owner 2026-11-02: split at the Top best's median kickoff; 20 each, less the 25%-per-line trim (5 of 20) on 4 test lines = 18
+    assert len(morning) == len(evening) == 18 and not ({r['eventId'] for r in morning} & {r['eventId'] for r in evening})
     assert max(H.parse_ts(r['ko']) for r in morning) <= min(H.parse_ts(r['ko']) for r in evening)
     again = H.build_slips(pool, P)[0]['RANDOM_25']
     assert [r['eventId'] for r in again] == [r['eventId'] for r in slips['RANDOM_25']]        # seeded by the slate
@@ -108,7 +108,8 @@ def test_one_market_line_never_fills_more_than_25_percent_of_a_slip(monkeypatch)
     slips = H.build_slips(same + other, P)[0]
     n_same = sum(1 for r in slips['HALVES'] if r['key'] == '59|1.5|No')
     assert len(slips['HALVES']) == 40 and n_same == 10                  # 25% of 40; the rest are the next-best lines
-    assert sum(1 for r in slips['TOP39'] if r['key'] == '59|1.5|No') == 10
+    n_top = sum(1 for r in slips['TOP39'] if r['key'] == '59|1.5|No')
+    assert n_top < 10 and n_top <= 0.30 * len(slips['TOP39'])             # trimmed to the legs shipped (one pass, review 2026-11-04)
     monkeypatch.setenv('HFPTS_LINE_CAP', 'off')
     # line cap off: coverage still reserves one slot for each of the three other lines, so the dominant line fills the other 37
     assert sum(1 for r in H.build_slips(same + other, P)[0]['HALVES'] if r['key'] == '59|1.5|No') == 37
@@ -434,3 +435,48 @@ def test_legs_refilled_after_a_remove_are_reviewed_too(tmp_path):
     assert a['passes'] >= 2 and a['unreviewed_refills'] == 0
     shipped = {f"{l['eventId']}|{l['type_key']}" for v in method['slips'].values() for l in v}
     assert shipped <= set(a['verdicts']) and all(a['verdicts'][lid]['source'] == 'llm' for lid in shipped)
+
+
+def test_corner_totals_are_exempt_from_the_two_point_gap_rule(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    base = dict(n_src=5, core_n_src=5, W=2.0, core_W=2.0, p_stats=0.71, p_mkt=0.70, odds=1.4, push=0.0, ev=0.0, synthetic=False)
+    corner, goals = dict(base, fam='Corners Total', key='166|O|9.5'), dict(base, fam='Goals O/U', key='18|O|1.5')
+    assert H.passes(corner, 1.25, 2.5) and not H.passes(goals, 1.25, 2.5)        # owner 2026-11-04: only corner totals skip the 2-pt gap
+    assert not H.passes(dict(corner, p_stats=0.69), 1.25, 2.5)                    # but stats may not sit BELOW the price
+    monkeypatch.setenv('HFPTS_CORNER_GAP', 'on')
+    assert not H.passes(corner, 1.25, 2.5)
+
+
+def test_caps_are_sized_from_the_legs_shipped_and_same_bets_share_a_line(monkeypatch):
+    """Review 2026-11-04: caps were sized from the slip maximum; Goal Bounds 3-5+ is the same bet as Over 2.5."""
+    monkeypatch.delenv('HFPTS_LINE_CAP', raising=False)
+    monkeypatch.delenv('HFPTS_SCRIPT_CAP', raising=False)
+    assert H.line_key(dict(key='450001|3-5+')) == H.line_key(dict(key='18|O|2.5')) and H.line_key(dict(key='19|Yes')) == '19|Yes'
+    gv = [patrow(f'g{i:02d}', key='18|O|1.5', ps=0.9 - i * 0.001) for i in range(8)] + [patrow(f'n{i:02d}', key='19|Yes', fam='BTTS') for i in range(4)]
+    out = H.trim_caps('ELITE_BANKERS', gv)                                  # 12 legs: 3 per line, 7 goals-volume
+    assert sum(r['key'] == '18|O|1.5' for r in out) == 3 and len(out) == 6      # 3 goals + the 3 BTTS the line cap allows
+    same = [patrow(f'a{i:02d}', key='18|O|2.5') for i in range(6)] + [patrow(f'b{i:02d}', key='450001|3-5+', fam='Goal Bounds') for i in range(6)]
+    assert len(H.trim_caps('TOP39', same + [patrow(f'z{i:02d}', key='19|Yes', fam='BTTS') for i in range(28)])) < 40      # the two keys count as one line
+    assert H.trim_caps('BTTS_GG', [patrow(f'q{i:02d}', key='19|Yes', fam='BTTS') for i in range(20)]) and len(H.trim_caps('BTTS_GG', [patrow(f'q{i:02d}', key='19|Yes', fam='BTTS') for i in range(20)])) == 20
+    monkeypatch.setenv('HFPTS_LINE_CAP', 'off'); monkeypatch.setenv('HFPTS_SCRIPT_CAP', 'off')
+    assert len(H.trim_caps('ELITE_BANKERS', gv)) == 12
+
+
+def test_verifier_cache_key_ignores_the_snapshot_age_and_partial_replies_are_not_cached(tmp_path):
+    pk = {'a': {'leg': {'legId': 'a', 'snapshot_age_h': 1.0}, 'model': {'p': 0.7}}}
+    older = {'a': {'leg': {'legId': 'a', 'snapshot_age_h': 1.5}, 'model': {'p': 0.7}}}
+    assert H._batch_key(pk, 'm', 'x') == H._batch_key(older, 'm', 'y')      # age (and the prompt argument) never reach the key
+    assert H._batch_key(pk, 'm', 'x') != H._batch_key({'a': {'leg': {'legId': 'a'}, 'model': {'p': 0.8}}}, 'm', 'x')
+
+
+def test_verifier_alternatives_offer_both_higher_and_lower_odds_and_the_prompt_says_so(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    me = patrow('m1', key='18|O|2.5', odds=1.60, ps=0.82, pm=0.70)
+    sib = [patrow('m1', key=k, fam='Goals O/U', odds=o, freq=0.8 - i * 0.01, ps=0.80, pm=0.7) for i, (k, o) in enumerate(
+        [('18|O|1.5', 1.30), ('90|O|0.5', 1.28), ('16|home|1', 1.40), ('19|Yes', 1.45), ('59|1.5|No', 1.50), ('68|O|0.5', 1.35),
+         ('18|O|3', 1.95), ('50|Yes', 2.05), ('51|Yes', 2.30)])]
+    alts = H.alternatives_of(me, [me] + sib, 1.25, 2.5)
+    sides = {a['odds_vs_leg'] for a in alts}
+    assert 'higher' in sides and 'lower' in sides and all('fair_odds' in a and 'ev' in a for a in alts)
+    pr = H.build_prompt({})
+    assert 'HIGHER or LOWER odds' in pr and 'fair_odds' in pr

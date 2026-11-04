@@ -1372,7 +1372,12 @@ export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSl
     // (never stamped UNVERIFIED). The code below still gets the method file's slips.
     slate = decided;
     stamp = {
-      status: "Sonnet review on · old second-engine cross-check off",
+      // [review 2026-11-04] say what the Sonnet review actually did; "on" only when the engine reports it ran in full
+      status: `Sonnet review ${
+        hfptsFailure
+          ? "off (fallback engine decided)"
+          : (decided.engineMeta?.analystStatus ?? "off")
+      } · old second-engine cross-check off`,
       outcome: "unverified",
       mode: null,
       dropped: 0,

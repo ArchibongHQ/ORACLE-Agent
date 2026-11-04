@@ -61,6 +61,11 @@ vi.mock("@oracle/runtime", () => ({
   runTop39Pipeline: (...args: unknown[]) => runTop39PipelineMock(...args),
   SHARP_ODDS_STORAGE_KEY: "sharpOdds",
   sharpOddsRecordId: vi.fn(),
+  // [2026-11-03 zero-fixture outage] sendDailyFixtureReport now reads the
+  // acquisition verdict from this sidecar at call time. Point it at a path that
+  // does not exist, so the default is `unknown` (pre-fix behaviour) and every
+  // suite stays hermetic; tests that need a verdict inject `deps.acquisitionStatus`.
+  SPORTYBET_SIDECAR_PATH: "mock-does-not-exist/sportybet_today.json",
 }));
 
 vi.mock("@oracle/storage", () => ({
@@ -153,6 +158,7 @@ const {
   acquireDaily,
   acquireDailyJob,
   runEnrichTopUp,
+  readAcquisitionStatus,
   readSidecarEnrichedPct,
   truncateCaption,
   preservedCaptionHead,
@@ -953,5 +959,126 @@ describe("sendDailyFixtureReport — --force-redeliver override", () => {
     };
     expect(opts.forceRedelivery).toBe(true);
     expect(opts.redeliveryReason).toContain("corrected board");
+  });
+});
+
+describe("sendDailyFixtureReport — scrape-unreachable (2026-11-03 zero-fixture outage)", () => {
+  /** Live evidence: 06:12 WAT 2026-11-03, every source unreachable
+   *  (ERR_INTERNET_DISCONNECTED + getaddrinfo failed), 0 listing pages walked.
+   *  The report read an empty sidecar as "zero fixtures", stamped the
+   *  legitimate `no-fixtures` placeholder and told the owner "no SportyBet
+   *  fixtures found" — which switched off the hourly follow-up, the 09:00
+   *  heartbeat and the back-online acquisition for the rest of the day. The
+   *  same scrape at 09:05 WAT returned 172 events. */
+  beforeEach(() => {
+    heartbeat = {};
+    lakeFreshForToday = true;
+    writeHeartbeatCallOrder = [];
+    sendTelegramTextMock.mockClear();
+    sendTelegramDocumentMock.mockClear();
+    generateAndWriteFixtureWorkbookMock.mockReset();
+    // The --force-redeliver suite above leaves a resolved pipeline + a ledger
+    // that says "delivered"; neither may leak into these cases.
+    runTop39PipelineMock.mockReset();
+    readLedgerMock.mockReturnValue({ version: 1, records: [] });
+  });
+
+  it("does NOT stamp no-fixtures when the scrape could not reach the source", async () => {
+    generateAndWriteFixtureWorkbookMock.mockResolvedValue(null);
+    const errWriteSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await sendDailyFixtureReport({}, { acquisitionStatus: () => "unreachable" });
+
+    expect(heartbeat.fixtureReportPlaceholder).toEqual({
+      date: "2026-07-15",
+      reason: "scrape-unreachable",
+    });
+    // The owner is told the truth: retrying, NOT an empty match day.
+    expect(sendTelegramTextMock).toHaveBeenCalledTimes(1);
+    const text = String(sendTelegramTextMock.mock.calls[0]?.[2]);
+    expect(text).toContain("could not reach the source");
+    expect(text).toContain("NOT an empty match day");
+    expect(text).not.toContain("no SportyBet fixtures found");
+    expect(errWriteSpy.mock.calls.map((c) => String(c[0])).join("")).toContain(
+      "NOT stamping no-fixtures"
+    );
+    errWriteSpy.mockRestore();
+  });
+
+  it("still stamps no-fixtures when the scrape looked and the day is genuinely empty", async () => {
+    generateAndWriteFixtureWorkbookMock.mockResolvedValue(null);
+
+    await sendDailyFixtureReport({}, { acquisitionStatus: () => "empty" });
+
+    expect(heartbeat.fixtureReportPlaceholder).toEqual({
+      date: "2026-07-15",
+      reason: "no-fixtures",
+    });
+    expect(String(sendTelegramTextMock.mock.calls[0]?.[2])).toContain(
+      "no SportyBet fixtures found for 2026-07-15"
+    );
+  });
+
+  it("keeps the old behaviour when the sidecar carries no verdict (unknown)", async () => {
+    // A producer older than 2026-11-03 does not stamp acquisitionStatus; it must
+    // not be able to block delivery, so `unknown` falls through to no-fixtures.
+    generateAndWriteFixtureWorkbookMock.mockResolvedValue(null);
+
+    await sendDailyFixtureReport({}, { acquisitionStatus: () => "unknown" });
+
+    expect(heartbeat.fixtureReportPlaceholder?.reason).toBe("no-fixtures");
+  });
+
+  it("notices the unreachable state only once per day, but never marks the day settled", async () => {
+    generateAndWriteFixtureWorkbookMock.mockResolvedValue(null);
+
+    await sendDailyFixtureReport({}, { acquisitionStatus: () => "unreachable" });
+    await sendDailyFixtureReport({}, { acquisitionStatus: () => "unreachable" });
+
+    expect(sendTelegramTextMock).toHaveBeenCalledTimes(1); // no spam
+    // ...and the reason is the retryable one, so index.ts's `suppressedToday`
+    // (which only honours "no-fixtures") still retries the report all day.
+    expect(heartbeat.fixtureReportPlaceholder?.reason).toBe("scrape-unreachable");
+  });
+});
+
+describe("readAcquisitionStatus — sidecar verdict (2026-11-03)", () => {
+  let dir = "";
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "acq-status-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const write = (name: string, payload: unknown): string => {
+    const p = join(dir, name);
+    writeFileSync(p, JSON.stringify(payload));
+    return p;
+  };
+
+  const sidecar = (date: string, coverage: Record<string, unknown>) => ({
+    date,
+    scraped_at: "2026-11-03T05:12:50Z",
+    events: [],
+    coverage,
+  });
+
+  it("reads the verdict the producer stamped", () => {
+    const p = write("a.json", sidecar("2026-11-03", { acquisitionStatus: "unreachable" }));
+    expect(readAcquisitionStatus(p, "2026-11-03")).toBe("unreachable");
+    const q = write("b.json", sidecar("2026-11-03", { acquisitionStatus: "ok" }));
+    expect(readAcquisitionStatus(q, "2026-11-03")).toBe("ok");
+  });
+
+  it("refuses to let a stale sidecar speak for today", () => {
+    const p = write("c.json", sidecar("2026-11-02", { acquisitionStatus: "unreachable" }));
+    expect(readAcquisitionStatus(p, "2026-11-03")).toBe("unknown");
+  });
+
+  it("returns unknown for a missing sidecar, no coverage block, or an old producer", () => {
+    expect(readAcquisitionStatus(join(dir, "missing.json"), "2026-11-03")).toBe("unknown");
+    const noCov = write("d.json", { date: "2026-11-03", events: [] });
+    expect(readAcquisitionStatus(noCov, "2026-11-03")).toBe("unknown");
+    const oldProducer = write("e.json", sidecar("2026-11-03", { eventsForDate: 0 }));
+    expect(readAcquisitionStatus(oldProducer, "2026-11-03")).toBe("unknown");
   });
 });

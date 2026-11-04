@@ -24,6 +24,7 @@ import { dirname, join } from "node:path";
 import type { BatchResult } from "@oracle/engine";
 import { isRetriableNetworkError, withRetry } from "@oracle/engine";
 import { fixturesPartitionExists, killProcessTree, loadDailyFixtures } from "@oracle/runtime";
+import { type AcquisitionStatus, dayProvenEmpty } from "./acquisitionStatus.js";
 import { ROOT } from "./workerContext.js";
 
 // ── WAT calendar date ────────────────────────────────────────────────────────
@@ -265,6 +266,36 @@ export async function isLakePopulatedForToday(
   } catch {
     return false;
   }
+}
+
+/** [2026-11-03 zero-fixture outage] Does today still need a scrape it can
+ *  trust? The acquisition gates used to ask only `isLakeFreshForToday()`, i.e.
+ *  "does the partition exist". On 2026-11-03 the 06:12 WAT run wrote an EMPTY
+ *  dt=2026-11-03 partition while every source was unreachable (DNS down,
+ *  ERR_INTERNET_DISCONNECTED, 0 listing pages walked), so existence reported
+ *  "fresh" for the rest of the day and the back-online trigger — the one path
+ *  built for exactly this — never fired when connectivity returned at 06:52.
+ *  The hourly follow-up and the 09:00 heartbeat agreed with it (`no-fixtures`,
+ *  then "night run confirmed"), and no card shipped until a manual one-shot.
+ *
+ *  So the gate asks the question it actually means: "is there a card we could
+ *  analyse?". An empty partition is only settled when the scrape itself says
+ *  the day is genuinely empty (`"empty"`: it walked listing pages and SportyBet
+ *  reported zero fixtures) — that keeps a real empty day quiet, as documented.
+ *  A transport failure (`"unreachable"`) stays recoverable, and `"unknown"`
+ *  (no sidecar, or a producer too old to stamp the verdict) errs toward
+ *  recovery, which matches the pre-2026-09-29 handling of a missing artifact.
+ *
+ *  Pure so the three recovery nets (back-online, gate re-arm, watchdog re-fire)
+ *  share one tested decision instead of three copies of a condition. */
+export function shouldRecoverLake(
+  lakeFresh: boolean,
+  lakePopulated: boolean,
+  acquisitionStatus: AcquisitionStatus
+): boolean {
+  if (!lakeFresh) return true;
+  if (lakePopulated) return false;
+  return !dayProvenEmpty(acquisitionStatus);
 }
 
 // ── Memory telemetry ─────────────────────────────────────────────────────────

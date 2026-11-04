@@ -89,6 +89,13 @@ import {
   watYesterdayString,
   writeHeartbeat,
 } from "./workerUtils.js";
+
+// [2026-11-03 zero-fixture outage] The verdict's vocabulary lives in a leaf
+// module (acquisitionStatus.ts) because the daily heartbeat interprets it too
+// and must stay dependency-free.
+import type { AcquisitionStatus } from "./acquisitionStatus.js";
+export type { AcquisitionStatus } from "./acquisitionStatus.js";
+
 import { formatXgCoverageNote } from "./xgCoverageNote.js";
 
 /** Telegram's sendDocument caption limit is 1024 characters. The HTML report
@@ -258,6 +265,66 @@ export function readSidecarEnrichedPct(path: string = SPORTYBET_SIDECAR_PATH): n
     }
   } catch {
     return null; // unknown -> caller does not spawn the top-up
+  }
+}
+
+/** [2026-11-03 zero-fixture outage] The scrape's own verdict on today's
+ *  acquisition, read from the sidecar's additive `coverage` block.
+ *
+ *  Why this exists: `coverage.eventsForDate === 0` is ambiguous. On 2026-11-03
+ *  06:12 WAT every source was unreachable (DNS + ERR_INTERNET_DISCONNECTED), the
+ *  browserless sweep walked 0 listing pages, and the sidecar was written as a
+ *  plain zero-fixture card. `sendDailyFixtureReport` read that as a genuinely
+ *  empty day, stamped the *legitimate* `no-fixtures` placeholder, told the owner
+ *  "no SportyBet fixtures found", and every recovery net (hourly follow-up,
+ *  09:00 heartbeat, back-online acquire) treated the day as settled. The same
+ *  scrape four hours later returned 172 events / pages=4 / apiTotalNum=181.
+ *
+ *  Values:
+ *   - `"ok"`          — fixtures in hand.
+ *   - `"empty"`       — reached SportyBet, it reported zero fixtures for the
+ *                        date. A real empty day; `no-fixtures` is honest.
+ *   - `"unreachable"` — retryable: no listing page was fetched at all, or the
+ *                        API reported fixtures that never reached the card.
+ *                        Nothing downstream may call this day empty.
+ *   - `"unknown"`     — absent/stale sidecar or an older producer that does not
+ *                        stamp the key. Callers keep the pre-fix behaviour, so
+ *                        this change cannot regress a profile that lacks it.
+ *
+ *  Tail-read only, same technique (and for the same 33MB reason) as
+ *  readSidecarEnrichedPct: `write_sportybet_sidecar` emits
+ *  date, scraped_at, events, coverage in that order, so `date` is in the head
+ *  and `coverage` in the tail — never a full JSON.parse for two short strings. */
+export function readAcquisitionStatus(
+  path: string = SPORTYBET_SIDECAR_PATH,
+  today: string = watDateString()
+): AcquisitionStatus {
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size;
+      // Head: which date does this sidecar describe? A stale sidecar must never
+      // speak for today (the same date-arbiter rule the lake partition uses).
+      const headLen = Math.min(size, 512);
+      const headBuf = Buffer.alloc(headLen);
+      const headRead = readSync(fd, headBuf, 0, headLen, 0);
+      const head = headBuf.toString("utf8", 0, headRead);
+      const dateMatch = /"date"\s*:\s*"(\d{4}-\d{2}-\d{2})"/.exec(head);
+      if (!dateMatch || dateMatch[1] !== today) return "unknown";
+      // Tail: the coverage block.
+      const len = Math.min(size, 64 * 1024);
+      const buf = Buffer.alloc(len);
+      const read = readSync(fd, buf, 0, len, size - len);
+      const tail = buf.toString("utf8", 0, read);
+      const at = tail.lastIndexOf('"coverage"');
+      if (at < 0) return "unknown";
+      const m = /"acquisitionStatus"\s*:\s*"(ok|empty|unreachable)"/.exec(tail.slice(at));
+      return (m?.[1] as AcquisitionStatus | undefined) ?? "unknown";
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return "unknown"; // no sidecar / unreadable -> legacy behaviour
   }
 }
 
@@ -848,7 +915,10 @@ export interface ForceRedeliverOptions {
   redeliveryReason?: string | null;
 }
 
-export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): Promise<void> {
+export async function sendDailyFixtureReport(
+  opts: ForceRedeliverOptions = {},
+  deps: { acquisitionStatus?: () => AcquisitionStatus } = {}
+): Promise<void> {
   if (fixtureReportInFlight) {
     if (shouldReclaimFixtureReportLease(fixtureReportInFlightSince, Date.now())) {
       process.stderr.write(
@@ -1280,6 +1350,44 @@ export async function sendDailyFixtureReport(opts: ForceRedeliverOptions = {}): 
       }
       // No-fixtures is a real, reportable state — surface it loudly (was a silent
       // return that made "the report never fired" indistinguishable from a crash).
+      //
+      // [2026-11-03 zero-fixture outage] ...but ONLY when the scrape actually
+      // looked. Before this split, a transport failure (DNS/socket down, 0
+      // listing pages walked) was indistinguishable from an empty match day, so
+      // 06:12 WAT on 2026-11-03 stamped the *legitimate* `no-fixtures`
+      // placeholder and told the owner "no fixtures found" when the truth was
+      // "we never reached SportyBet". That single stamp is what switched off
+      // every recovery net: the hourly follow-up treats `no-fixtures` as
+      // settled (index.ts's `suppressedToday`), the 09:00 heartbeat calls an
+      // unpopulated partition "nothing to deliver", and the chain preamble
+      // refuses to re-run on a no-fixtures day. A retryable failure must
+      // therefore never borrow that reason.
+      const acquisitionStatus = deps.acquisitionStatus
+        ? deps.acquisitionStatus()
+        : readAcquisitionStatus(SPORTYBET_SIDECAR_PATH, today);
+      if (acquisitionStatus === "unreachable") {
+        process.stderr.write(
+          `[fixture-report] WARN the ${today} scrape could not reach SportyBet (transport/DNS failure: 0 listing pages or zero events from an API that reported fixtures) — NOT stamping no-fixtures; the day stays retryable\n`
+        );
+        const unreachableState = readFixtureReportState();
+        const unreachableFlagged =
+          unreachableState.placeholderDate === today &&
+          unreachableState.placeholderReason === "scrape-unreachable";
+        if (hasCreds && !unreachableFlagged) {
+          await sendTelegramText(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            `ORACLE — ${today}: the SportyBet scrape could not reach the source (network/transport failure), so no card was built. This is NOT an empty match day — retrying automatically.${dataHealthLine ? `\n${dataHealthLine}` : ""}`
+          );
+        }
+        if (!unreachableFlagged) {
+          writeHeartbeat("fixtureReportPlaceholder", {
+            date: today,
+            reason: "scrape-unreachable",
+          });
+        }
+        return;
+      }
       process.stderr.write("[fixture-report] WARN no SportyBet fixtures available for today\n");
       // Same placeholder/heartbeat suppression as the marketsEmpty branch below —
       // was firing the Telegram send unconditionally on every cron run (the

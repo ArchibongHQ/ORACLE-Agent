@@ -263,6 +263,74 @@ class TestSidecarCoverageBlock(unittest.TestCase):
         self.assertEqual(cov["enrichedPct"], 100.0)
 
 
+class TestAcquisitionStatus(unittest.TestCase):
+    """[2026-11-03 zero-fixture outage] "could not look" vs "looked, empty".
+
+    Live evidence: 06:12 WAT that morning every source was unreachable
+    (ERR_INTERNET_DISCONNECTED / getaddrinfo failed), the sweep walked 0 pages,
+    and the sidecar was written as a plain zero-fixture card. Downstream read
+    that as a legitimate empty day, stamped `no-fixtures`, and went quiet.
+    Four hours later the same scrape returned 172 events, pages=4,
+    apiTotalNum=181 — so the two states are distinguishable, and must be.
+    """
+
+    def test_events_mean_ok(self):
+        self.assertEqual(sf.acquisition_status(True, 4, 181), "ok")
+
+    def test_zero_pages_means_unreachable(self):
+        # The 2026-11-03 06:12 shape: nothing read, apiTotalNum unknown.
+        self.assertEqual(sf.acquisition_status(False, 0, 0), "unreachable")
+
+    def test_pages_but_total_means_merge_failure_is_retryable(self):
+        # The API said fixtures exist and the pages parsed, yet the card is
+        # empty — a delivery failure, not an empty day.
+        self.assertEqual(sf.acquisition_status(False, 3, 195), "unreachable")
+
+    def test_pages_and_zero_total_means_genuinely_empty(self):
+        self.assertEqual(sf.acquisition_status(False, 3, 0), "empty")
+
+    def test_an_empty_terminating_page_still_proves_we_reached_the_source(self):
+        # [review catch] `pages` counts only pages that CARRIED events, so a
+        # genuinely empty day (page 1 answers with zero tournaments) reports
+        # pages=0 — the same numbers as a dead socket. `pages_reached` is the
+        # successful-HTTP-read counter that breaks the tie; without it the fix
+        # would mislabel every real empty day as an outage and re-scrape all day.
+        self.assertEqual(sf.acquisition_status(False, 0, 0), "unreachable")
+        self.assertEqual(sf.acquisition_status(False, 0, 0, 1), "empty")
+
+    def test_browser_pages_count_when_the_http_merge_is_off(self):
+        # ORACLE_SPORTYBET_HTTP_MERGE=off skips the browserless sweep, so every
+        # http counter is 0 even on a healthy day. The Chromium crawl's parsed
+        # pages are then the only "the source answered" evidence.
+        self.assertEqual(sf.acquisition_status(False, 0, 0, 0, 7), "empty")
+
+    def test_coverage_block_stamps_status_and_pages(self):
+        cov = sf.sidecar_coverage_block([], None, 0, 0, 0)
+        self.assertEqual(cov["acquisitionStatus"], "unreachable")
+        self.assertEqual(cov["httpPages"], 0)
+        self.assertEqual(cov["httpPagesReached"], 0)
+
+        healthy = sf.sidecar_coverage_block(
+            [{"odds": None, "stats": None}], None, 181, 172, 4, 5
+        )
+        self.assertEqual(healthy["acquisitionStatus"], "ok")
+        self.assertEqual(healthy["httpPages"], 4)
+        self.assertEqual(healthy["httpPagesReached"], 5)
+
+        # A genuine empty day stays honest: pages walked, API total zero.
+        empty = sf.sidecar_coverage_block([], {"apiTotalNum": 0}, 0, 0, 3, 4)
+        self.assertEqual(empty["acquisitionStatus"], "empty")
+
+        # Same empty day, but the browserless sweep only read the terminating
+        # empty page (pages=0, pagesReached=1).
+        empty_http = sf.sidecar_coverage_block([], {"apiTotalNum": 0}, 0, 0, 0, 1)
+        self.assertEqual(empty_http["acquisitionStatus"], "empty")
+
+        # Merge off: only Chromium pages exist.
+        merge_off = sf.sidecar_coverage_block([], {"apiTotalNum": 0, "pages": 7}, 0, 0, 0, 0)
+        self.assertEqual(merge_off["acquisitionStatus"], "empty")
+
+
 class TestScraperWiring(unittest.TestCase):
     """The scraper must use the shared helpers — the old bespoke loop is retired."""
 
@@ -363,6 +431,16 @@ class TestFetchListingTelemetry(unittest.TestCase):
         self.assertLessEqual(len(records), telemetry["eventsForDate"])
         # sanity: the function really read the shared docstring'd seam
         self.assertIn("with_telemetry", inspect.getsource(fsa.fetch_listing))
+
+
+class TestHttpListingFailureShape(unittest.TestCase):
+    def test_a_failed_listing_fetch_still_returns_the_four_values_callers_unpack(self):
+        """Taken over from the 11-04 zero-fixture hotfix: the failure branch returned three values while the caller unpacks four."""
+        from unittest import mock
+        import fetch_sportybet_api as fsa
+        with mock.patch.object(fsa, "fetch_listing", side_effect=RuntimeError("dns down")):
+            out = sf._sportybet_http_listing_events(TODAY, quiet=True)
+        self.assertEqual(out, ([], 0, 0, 0))
 
 
 if __name__ == "__main__":
