@@ -152,6 +152,60 @@ def test_classify_notes_unreadable_system_log():
     assert "system log unreadable" in sentence
 
 
+def test_classify_a_starved_start_outranks_a_healthy_end():
+    """Run 40168336612, verbatim: python-tools started at 550 MB free, was killed
+    by the 180 s watchdog with no failing test, and the post-mortem — measuring
+    only the calm after the kill, 1545 MB — said "treat this failure as a code
+    failure". The start reading is the one that explains the kill."""
+    verdict, sentence = h.classify(
+        run_start_epoch=NOW - 600,
+        boot=NOW - 99999,
+        events=[],
+        mem_mb=1545.0,
+        disk_gb=16.7,
+        start_mem_mb=550.0,
+        start_disk_gb=21.9,
+    )
+    assert verdict == h.VERDICT_RESOURCES
+    assert "550 MB free RAM at start" in sentence
+    assert "1545 MB by the end" in sentence
+    assert "NOT a verdict about the code" in sentence
+    assert "code failure" not in sentence
+
+
+def test_classify_a_starved_start_is_readable_without_an_end_reading():
+    verdict, sentence = h.classify(
+        NOW - 600, NOW - 99999, [], None, None, start_mem_mb=200.0
+    )
+    assert verdict == h.VERDICT_RESOURCES
+    assert "200 MB free RAM at start" in sentence
+    assert "by the end" not in sentence  # nothing was measured to compare against
+
+
+def test_classify_a_starved_start_outranks_an_unmeasurable_end():
+    # The end probes failed, but the start was on record: this must not fall
+    # through to "box showed no reboot and no resource breach".
+    verdict, _ = h.classify(NOW - 600, NOW - 99999, [], None, None, start_mem_mb=900.0)
+    assert verdict == h.VERDICT_RESOURCES
+
+
+def test_classify_a_starved_start_on_disk_alone_is_enough():
+    verdict, sentence = h.classify(
+        NOW - 600, NOW - 99999, [], 8000.0, 50.0, start_disk_gb=1.5
+    )
+    assert verdict == h.VERDICT_RESOURCES
+    assert "free disk at start" in sentence
+
+
+def test_classify_a_healthy_start_and_end_still_names_a_code_failure():
+    # The fix must not turn every failure into an environmental excuse.
+    verdict, sentence = h.classify(
+        NOW - 600, NOW - 99999, [], 8000.0, 50.0, start_mem_mb=7000.0, start_disk_gb=60.0
+    )
+    assert verdict == h.VERDICT_HEALTHY
+    assert "code failure" in sentence
+
+
 def test_unclean_shutdowns_none_off_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert h.unclean_shutdowns(NOW) is None
@@ -426,6 +480,72 @@ def test_diagnose_closes_the_marker_it_was_given(monkeypatch, tmp_path):
 
 
 def test_main_diagnose_on_success_is_one_quiet_line(monkeypatch, tmp_path, capsys):
+    _healthy(monkeypatch)
+    path = str(tmp_path / "h.json")
+    h.write_state({"epoch": NOW - 600, "iso": "x", "mem_mb": 8000.0}, path)
+    code = h.main(["--diagnose", "--job-status", "success", "--state", path])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert h.VERDICT_PASSED in out
+    assert "::notice" not in out  # a green run must not grow a diagnostics panel
+    assert h.read_state(path)["verdict"] == h.VERDICT_PASSED
+    assert h.read_state(path)["closed_epoch"] is not None
+
+
+def test_diagnose_judges_the_run_by_its_start_not_only_its_end(monkeypatch, tmp_path):
+    """The marker is the only surviving record of how starved the box was when
+    the job began, so `diagnose` has to read it — not just re-measure and hope
+    the pressure is still there."""
+    path = str(tmp_path / "h.json")
+    h.write_state({"epoch": NOW - 600, "iso": "x", "mem_mb": 549.8, "disk_gb": 21.9}, path)
+    _healthy(monkeypatch, mem=1545.0, disk=16.7)
+    result = h.diagnose(path)
+    assert result["verdict"] == h.VERDICT_RESOURCES
+    assert "550 MB free RAM at start" in result["sentence"]
+    # ...and through main(), both readings end up in the marker, so the next
+    # reader never sees "mem_mb: 549" beside an "environment_healthy" verdict.
+    assert h.main(["--diagnose", "--state", path]) == 0
+    closed = h.read_state(path)
+    assert closed["verdict"] == h.VERDICT_RESOURCES
+    assert closed["mem_mb"] == 549.8
+    assert closed["closed_mem_mb"] == 1545.0
+    assert closed["closed_disk_gb"] == 16.7
+
+
+def test_diagnose_without_a_start_reading_can_still_blame_the_code(
+    monkeypatch, tmp_path
+):
+    # A job that failed before preflight wrote no numbers: no evidence of
+    # starvation either, so the healthy-end verdict stands.
+    path = str(tmp_path / "h.json")
+    h.write_state({"epoch": NOW - 600, "iso": "x"}, path)
+    _healthy(monkeypatch)
+    assert h.diagnose(path)["verdict"] == h.VERDICT_HEALTHY
+
+
+def test_diagnose_survives_mangled_start_numbers(monkeypatch, tmp_path):
+    path = str(tmp_path / "h.json")
+    h.write_state(
+        {"epoch": NOW - 600, "iso": "x", "mem_mb": "lots", "disk_gb": None}, path
+    )
+    _healthy(monkeypatch)
+    assert h.diagnose(path)["verdict"] == h.VERDICT_HEALTHY
+
+
+def test_main_diagnose_names_a_starved_start_instead_of_the_code(
+    monkeypatch, tmp_path, capsys
+):
+    state_path = str(tmp_path / "h.json")
+    h.write_state(
+        {"epoch": NOW - 600, "iso": "x", "mem_mb": 549.8, "disk_gb": 21.9}, state_path
+    )
+    _healthy(monkeypatch, mem=1545.0, disk=16.7)
+    assert h.main(["--diagnose", "--state", state_path]) == 0
+    out = capsys.readouterr().out
+    assert h.VERDICT_RESOURCES in out
+    assert "at start" in out
+    assert "code failure" not in out
+
     _healthy(monkeypatch)
     path = str(tmp_path / "h.json")
     h.write_state({"epoch": NOW - 600, "iso": "x", "mem_mb": 8000.0}, path)

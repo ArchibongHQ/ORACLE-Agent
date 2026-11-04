@@ -230,12 +230,25 @@ def classify(
     events: Optional[List[Dict[str, Any]]],
     mem_mb: Optional[float],
     disk_gb: Optional[float],
+    start_mem_mb: Optional[float] = None,
+    start_disk_gb: Optional[float] = None,
 ) -> Tuple[str, str]:
     """Turn probes into (verdict, one sentence a human can act on).
 
     Order matters: a host reboot outranks a logged shutdown, which outranks
     resource pressure, which outranks "healthy". A run that was cut by a restart
-    must not be reported as a code failure — that is the whole point."""
+    must not be reported as a code failure — that is the whole point.
+
+    `mem_mb` / `disk_gb` are measured *now*, at post-mortem time; `start_mem_mb`
+    / `start_disk_gb` are what the preflight recorded before the job's first
+    step. Both matter, because a suite can start starved and end on a box that
+    looks fine: the heavy step's memory is released the moment it is killed, so
+    the post-mortem's own reading is the one measurement guaranteed to be taken
+    *after* the pressure has passed. Run 40168336612 did exactly that — 550 MB
+    at start, killed by the 180 s watchdog with no failing test, 1545 MB at
+    post-mortem — and the instant reading alone turned a starved box into "treat
+    this failure as a code failure". The start reading therefore outranks a
+    healthy end, the same way a reboot does."""
     if boot is not None and run_start_epoch is not None and boot >= run_start_epoch:
         return VERDICT_REBOOTED, (
             f"host booted {_iso(boot)}, after this run started {_iso(run_start_epoch)} — "
@@ -270,6 +283,27 @@ def classify(
             + "; ".join(below)
             + " — heavy suite steps can be killed mid-run at this level; free resources and re-run "
             "before treating this as a code failure"
+            + caveat
+        )
+    starved = []
+    if start_mem_mb is not None and start_mem_mb < _MIN_FREE_MB:
+        starved.append(f"{start_mem_mb:.0f} MB free RAM at start (< {_MIN_FREE_MB} MB)")
+    if start_disk_gb is not None and start_disk_gb < _MIN_FREE_DISK_GB:
+        starved.append(f"{start_disk_gb:.1f} GB free disk at start (< {_MIN_FREE_DISK_GB:g} GB)")
+    if starved:
+        recovered = ""
+        if mem_mb is not None:
+            recovered = (
+                f"; it read {mem_mb:.0f} MB by the end, after the killed step's own memory "
+                "was released"
+            )
+        return VERDICT_RESOURCES, (
+            "below floor when this job started: "
+            + "; ".join(starved)
+            + recovered
+            + " — a suite that starts starved is killed mid-step without a single test "
+            "failing, and the post-mortem only ever measures the calm after the kill, so this "
+            "is NOT a verdict about the code; free resources and re-run"
             + caveat
         )
     if mem_mb is None and disk_gb is None and boot is None and events is None:
@@ -350,8 +384,34 @@ def read_state(state_path: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-def close_state(state_path: str, verdict: str, now: float, sentence: str = "") -> bool:
+def _state_num(state: Optional[Dict[str, Any]], key: str) -> Optional[float]:
+    """A number from the preflight marker, or None when it is missing/mangled.
+
+    The marker is written by an earlier process, so a value here can be absent,
+    null, or not a number at all. A bad field must degrade the verdict, never
+    raise: the post-mortem is the last thing that runs on a dying job."""
+    if not isinstance(state, dict):
+        return None
+    try:
+        return float(state.get(key))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def close_state(
+    state_path: str,
+    verdict: str,
+    now: float,
+    sentence: str = "",
+    end: Optional[Dict[str, Any]] = None,
+) -> bool:
     """Record that this run's post-mortem ran to completion.
+
+    `end` is the post-mortem's own measurement; when given, it is stored beside
+    the preflight's numbers (`closed_mem_mb` / `closed_disk_gb`) so the marker
+    carries both readings. Without it a marker can say `mem_mb: 550` and
+    `verdict: environment_healthy` in the same breath, which is the exact
+    contradiction run 40168336612 produced and a reader had to untangle.
 
     Returns True when a marker was actually updated, False when there was none to
     update (a job that failed before preflight) or the write failed. A marker
@@ -364,6 +424,10 @@ def close_state(state_path: str, verdict: str, now: float, sentence: str = "") -
     state["verdict"] = verdict
     if sentence:
         state["sentence"] = sentence
+    for key in ("mem_mb", "disk_gb"):
+        value = _state_num(end, key)
+        if value is not None:
+            state[f"closed_{key}"] = value
     try:
         write_state(state, state_path)
         return True
@@ -554,7 +618,15 @@ def diagnose(
     mem = available_memory_mb()
     disk = free_disk_gb(disk_path)
     boot = boot_epoch(now)
-    verdict, sentence = classify(run_start, boot, events, mem, disk)
+    verdict, sentence = classify(
+        run_start,
+        boot,
+        events,
+        mem,
+        disk,
+        start_mem_mb=_state_num(state, "mem_mb"),
+        start_disk_gb=_state_num(state, "disk_gb"),
+    )
     return {
         "job_status": status,
         "verdict": verdict,
@@ -654,7 +726,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     result = diagnose(
         state_path, args.run_started, disk_path=args.disk_path, job_status=args.job_status
     )
-    closed = close_state(state_path, result["verdict"], time.time(), result["sentence"])
+    closed = close_state(
+        state_path,
+        result["verdict"],
+        time.time(),
+        result["sentence"],
+        end=result.get("now"),
+    )
     quiet = result["verdict"] in (VERDICT_PASSED, VERDICT_CANCELLED)
     if quiet:
         print(f"runner health verdict: {result['verdict']} — {result['sentence']}")
