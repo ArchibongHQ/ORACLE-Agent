@@ -50,6 +50,10 @@ import {
 } from "@oracle/runtime";
 import { MemoryAdapter, STORAGE_KEYS } from "@oracle/storage";
 import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
+// [2026-11-03 zero-fixture outage] The verdict's vocabulary lives in a leaf
+// module (acquisitionStatus.ts) because the daily heartbeat interprets it too
+// and must stay dependency-free.
+import type { AcquisitionStatus } from "./acquisitionStatus.js";
 import { alertAnalystOutage, alertEngineFallback } from "./analystAlert.js";
 import { withBookingCodes } from "./captionCodes.js";
 import {
@@ -90,10 +94,6 @@ import {
   writeHeartbeat,
 } from "./workerUtils.js";
 
-// [2026-11-03 zero-fixture outage] The verdict's vocabulary lives in a leaf
-// module (acquisitionStatus.ts) because the daily heartbeat interprets it too
-// and must stay dependency-free.
-import type { AcquisitionStatus } from "./acquisitionStatus.js";
 export type { AcquisitionStatus } from "./acquisitionStatus.js";
 
 import { formatXgCoverageNote } from "./xgCoverageNote.js";
