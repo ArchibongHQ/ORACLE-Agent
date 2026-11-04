@@ -3643,7 +3643,7 @@ def _first_goal_flag(m: dict, queried_is_home: bool) -> Optional[str]:
     return None
 
 
-def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
+def _parse_recent_match_details(lastx_data: dict, n: int = 5, skip: int = 0) -> Optional[list]:
     """[2026-08-30 W2] Per-match last-N details from stats_team_lastxextended —
     the data behind the BTB Loop's doc-exact DRI (clean-sheet rate last-5
     home/away) and the recency-weighted λ (W = [0.40,0.25,0.15,0.12,0.08]).
@@ -3658,6 +3658,10 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
       [{venue: "home"|"away", gf, ga, htGf, htGa, date}]
     htGf/htGa are None when the match's periods doc lacks p1 (older matches).
     Empty/None when no countable matches — callers degrade gracefully.
+
+    [2026-11-04] ``skip`` starts after the newest ``skip`` matches (index-based, like
+    _parse_recent_match_details_long) so the goals-long block (skip=5) never repeats
+    a recent row. Default 0 = the unchanged 5-row recentMatchDetails.
     """
     if not lastx_data:
         return None
@@ -3667,7 +3671,7 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     if not isinstance(matches, list) or not team_ids:
         return None
     out: list = []
-    for m in matches[:n]:
+    for m in matches[skip:skip + n] if skip else matches[:n]:
         if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
             continue
         res = m.get("result")
@@ -5500,6 +5504,16 @@ def _fetch_fixture_detail(
         recent_matches_long["home"] = h_rml
     if a_rml:
         recent_matches_long["away"] = a_rml
+    # 11b4. [2026-11-04 no-selection audit] Matches 6-25 of the SAME lastx docs as
+    # goal rows (venue, gf, ga, HT scores, date, fg) — the source carries 30 scored
+    # matches per team but only the newest 5 were kept for goals, which left every
+    # HFPTS team-form source at reliability 5/13. A separate, additive block: the
+    # 5-row recentMatchDetails (and every consumer of it) is unchanged.
+    recent_matches_goals_long: dict[str, list] = {}
+    for _sd, _lx in (("home", home_lastx), ("away", away_lastx)):
+        _rows = _parse_recent_match_details(_lx, n=20, skip=5)
+        if _rows:
+            recent_matches_goals_long[_sd] = _rows
 
     # 11c. Scoring & Conceding profile (stats_season_teamscoringconceding) — the
     # richest pre-match goals subtab: BTTS rate, failed-to-score rate, half-time
@@ -5795,6 +5809,8 @@ def _fetch_fixture_detail(
         stats["recentMatchDetails"] = recent_matches
     if recent_matches_long:
         stats["recentMatchDetails_long"] = recent_matches_long
+    if recent_matches_goals_long:
+        stats["recentMatchDetails_goals_long"] = recent_matches_goals_long
     if specials_recent:
         stats["specialsRecent"] = specials_recent
     if scoring_conceding:

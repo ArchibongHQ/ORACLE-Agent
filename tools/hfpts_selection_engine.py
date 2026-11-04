@@ -157,6 +157,9 @@ SPECIALS_REASON = ('SFPT does not model cards, shots or fouls (no per-match list
                    'so the Specials slip stays empty')
 
 VOLATILE_RX = re.compile(r'\bU-?(15|16|17|18|19|20|21|23)\b|Reserves?|Juvenil|Primavera|Youth|Academy|\bII\b|\bB team\b', re.I)
+# [2026-11-04 no-selection audit] 'II' / 'B team' mark a reserve TEAM ('Lech II Poznan') but a second-tier LEAGUE
+# ('NB II', 'Liga II'): the league name is read without them (the contract's non_senior_league_pattern never had them).
+VOLATILE_LEAGUE_RX = re.compile(r'\bU-?(15|16|17|18|19|20|21|23)\b|Reserves?|Juvenil|Primavera|Youth|Academy', re.I)
 WOMEN_RX = re.compile(r'\bWomen|Womens|Femenin|Feminine|Frauen|\bW\b|Lionesses|Ladies', re.I)
 
 def _L(use, where, reason='', status='core'):
@@ -214,6 +217,8 @@ DATA_LEDGER = {
     'stats.recentMatchDetails': _L('consumed', 'build_ctx rows -> row_sources (every goal predicate, FT + halves); E-signals '
                                    '(a) L5/L10 form windows (emitted only when a side has more rows than the window: the feed '
                                    'carries 5 rows, so a no-op today)'),
+    'stats.recentMatchDetails_goals_long': _L('consumed', 'build_ctx rows: matches 6-10 appended to the 5 recent goal rows '
+                                              '(form_rows, HFPTS_FORM_ROWS, default 10); E10 120-day hygiene; thin_fixture games of data'),
     'stats.recentMatchDetails_long': _L('consumed', 'build_ctx long -> corner sources, corner_mu; E-signals (a) L5/L10 corner '
                                         'windows and (e) L25 corner freq (rows 15-25, both sides >= 20 rows after E10); '
                                         'rows carry corners only (cf/ca), no goals'),
@@ -477,6 +482,19 @@ def _h2h_rows(e, s, hn, an):
     return h2
 
 
+def form_rows():
+    """[2026-11-04 no-selection audit] Team-form goal rows per side. The scraper kept only the newest 5 matches of
+    stats_team_lastxextended for goals (the source holds 30 scored matches for 110 of 119 no-selection fixtures), so each
+    'last games' source sat at reliability 5/13 = 0.38 and every market without extra season sources (Double Chance, AH,
+    DNB, Goal Bounds, result-or-goals) fell under the W >= 1.8 floor. Default 10: matches 6-10 come from the new sidecar block
+    stats.recentMatchDetails_goals_long (same doc, E10 120-day hygiene). HFPTS_FORM_ROWS=5 restores the 5-row pool.
+    No-op on a sidecar without the block. The pure skill (HFPTS_ENRICH=off) keeps 5."""
+    try:
+        return max(5, min(25, int(os.environ.get('HFPTS_FORM_ROWS') or 10)))
+    except ValueError:
+        return 10
+
+
 def build_ctx(e):
     if enrich_on():
         e = clean_inputs(e)            # D13 data hygiene on INPUTS (no-op this pass)
@@ -488,8 +506,12 @@ def build_ctx(e):
     c['s1'] = s1
     rmd = s.get('recentMatchDetails') or {}
     rows = {}
+    n_form = form_rows() if enrich_on() else 0
     for side in ('home', 'away'):
         rows[side] = [m for m in (rmd.get(side) or []) if m.get('gf') is not None and m.get('ga') is not None]
+        if n_form > len(rows[side]) and rmd.get(side):     # [2026-11-04] matches 6-10 of the same lastx doc (see form_rows)
+            gl = (s.get('recentMatchDetails_goals_long') or {}).get(side) or []
+            rows[side] += [m for m in gl if isinstance(m, dict) and m.get('gf') is not None and m.get('ga') is not None][:n_form - len(rows[side])]
     c['r'] = rows
     # fixture-oriented rows (H, A, h1, a1): home team as-is, away team flipped
     c['rows_home'] = [(m['gf'], m['ga'], m.get('htGf'), m.get('htGa')) for m in rows['home']]
@@ -550,7 +572,7 @@ def build_ctx(e):
     c['lambda_adjust'] = (mh, ma)
     league = e.get('league') or ''
     names = f"{e.get('home', '')} {e.get('away', '')}"
-    c['volatile'] = bool(VOLATILE_RX.search(league) or VOLATILE_RX.search(names))
+    c['volatile'] = bool(VOLATILE_LEAGUE_RX.search(league) or VOLATILE_RX.search(names))
     c['women'] = bool(WOMEN_RX.search(league) or WOMEN_RX.search(names))
     # data tier: A = xG + rows + season O/U + H2H; B = rows + one of the others; C = thin
     have = sum([bool(models) if (xi is None or pmode == 'full') else bool(xi['use']),   # E9: tier A needs a real xG pair
@@ -1366,15 +1388,42 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
     return res
 
 
+def thin_basis():
+    """HFPTS_THIN_BASIS: history (default) / table. See thin_fixture."""
+    return 'table' if (os.environ.get('HFPTS_THIN_BASIS') or 'history').strip().lower() == 'table' else 'history'
+
+
+def games_of_data(c):
+    """[2026-11-04] Games of data per side (home, away): the larger of the table's played count and the dated history rows
+    the engine holds (recent goal rows + the 6-30 long rows, after E10 hygiene)."""
+    s = c.get('s') or {}
+    st = s.get('standings') or {}
+    rm, lg, gl = (s.get(k) or {} for k in ('recentMatchDetails', 'recentMatchDetails_long', 'recentMatchDetails_goals_long'))
+    out = []
+    for sd in ('home', 'away'):
+        hist = len(rm.get(sd) or []) + max(len(lg.get(sd) or []), len(gl.get(sd) or []))
+        out.append(int(max(fl((st.get(sd) or {}).get('played')) or 0, hist)))
+    return tuple(out)
+
+
 def thin_fixture(c):
-    """Owner decision 2026-11-02: a side with fewer than THIN_GAMES (6) played games (table) is thin; with no table, fewer than 5 recent rows."""
+    """Owner decision 2026-11-02: a side with fewer than THIN_GAMES (6) games of data is thin.
+    [2026-11-04 no-selection audit] The old test read only the competition table's 'played', so every UEFA / AFC league-phase
+    or early-season cup tie (table: 3 games) was thin although the source carries 25-30 matches per team: 30 of 107 no-selection
+    fixtures on 11-04 (Fenerbahce v Liverpool, RB Leipzig v Man City, ...). Default (history): the table test still applies,
+    but a fixture whose both sides hold >= 6 games of data (games_of_data) is not thin - history can only clear the flag,
+    never set it. HFPTS_THIN_BASIS=table restores the table-only test."""
     s = c.get('s') or {}
     st = s.get('standings') or {}
     played = [fl((st.get(sd) or {}).get('played')) for sd in ('home', 'away')]
     if all(p is not None for p in played):
-        return min(played) < THIN_GAMES
-    rm = s.get('recentMatchDetails') or {}
-    return any(len(rm.get(sd) or []) < 5 for sd in ('home', 'away'))
+        thin = min(played) < THIN_GAMES
+    else:
+        rm = s.get('recentMatchDetails') or {}
+        thin = any(len(rm.get(sd) or []) < 5 for sd in ('home', 'away'))
+    if thin and thin_basis() == 'history':
+        return min(games_of_data(c)) < THIN_GAMES
+    return thin
 
 
 # =====================================================================  gates & scoring (reference verbatim)
@@ -1712,12 +1761,13 @@ def clean_inputs(ev):
         return ev
     cut_r, cut_h = now - dt.timedelta(days=STALE_DAYS), now - dt.timedelta(days=365.25 * H2H_YEARS)
     st2, hyg = dict(st), {'stale_rows': 0, 'stale_long_rows': 0, 'h2h_removed': 0, 'sides_disabled': []}
-    for key, cnt in (('recentMatchDetails', 'stale_rows'), ('recentMatchDetails_long', 'stale_long_rows')):
+    for key, cnt in (('recentMatchDetails', 'stale_rows'), ('recentMatchDetails_long', 'stale_long_rows'),
+                     ('recentMatchDetails_goals_long', 'stale_rows')):     # 2026-11-04: goal rows 6-10 share the 120-day cut
         block = st.get(key)
         if not isinstance(block, dict):
             continue
         nb = dict(block)
-        cut = cut_r if key == 'recentMatchDetails' else now - dt.timedelta(days=STALE_LONG_DAYS)
+        cut = now - dt.timedelta(days=STALE_LONG_DAYS) if key == 'recentMatchDetails_long' else cut_r
         for sd in ('home', 'away'):
             rows = block.get(sd) or []
             keep = [m for m in rows if not isinstance(m, dict) or (_parse_row_date(m.get('date')) or now) >= cut]
@@ -3928,6 +3978,162 @@ def why_rejected(r):
     return out or ['NOT_SELECTED']
 
 
+# =====================================================================  coverage floor (2026-11-04 no-selection audit)
+#: The waterfall a priced, allowed row goes through, in order. A row's STAGE is the first step it fails; the furthest-reaching
+#: row of a fixture is its "best considered" market. Plain English: the report says exactly where and why each match stopped.
+FLOOR_STAGES = ('ODDS_BAND', 'SYNTHETIC_PRICE', 'GATE', 'SOURCES', 'RELIABILITY', 'STATS_NOT_ABOVE_PRICE', 'PUSH_EV', 'TRIVIAL_LINE',
+                'NON_SENIOR', 'WOMEN', 'THIN_FIXTURE', 'NOT_BOOKABLE', 'PATTERN', 'VERIFIER', 'SLIP_CAPS')
+STAGE_PLAIN = {
+    'ODDS_BAND': 'odds outside 1.25-2.50', 'SYNTHETIC_PRICE': 'no bookable price', 'GATE': 'data-quality gate',
+    'SOURCES': 'fewer than 4 stats sources', 'RELIABILITY': 'too little stats data (reliability weight)',
+    'STATS_NOT_ABOVE_PRICE': 'stats do not beat the price', 'PUSH_EV': 'refund line with poor value', 'TRIVIAL_LINE': 'trivial line',
+    'NON_SENIOR': 'youth / reserve match', 'WOMEN': "women's match", 'THIN_FIXTURE': 'a side with under 6 games of data',
+    'NOT_BOOKABLE': 'no SportyBet booking label', 'PATTERN': 'pattern test failed', 'VERIFIER': 'removed by the verifier',
+    'SLIP_CAPS': 'qualified, but the slips took stronger legs',
+}
+
+
+def coverage_floor_mode():
+    """HFPTS_COVERAGE_FLOOR: report (default) = every analysed fixture with no pick shows its best considered market with the
+    exact numbers and one plain reason; slip = also lists those markets as a labelled lower-confidence tier in the method file
+    (method.coverage_floor.tier; never booked, never in a slip); off = the old one-code closest candidate."""
+    v = (os.environ.get('HFPTS_COVERAGE_FLOOR') or 'report').strip().lower()
+    return v if v in ('report', 'slip', 'off') else 'report'
+
+
+def _pat_fails(r):
+    f = []
+    ps = r.get('p_stats_raw', r['p_stats'])
+    if ps < CFG['pat_hit_min']: f.append(f"stats hit {ps:.0%} (needs {CFG['pat_hit_min']:.0%})")
+    if pat_sd(r) >= CFG['pat_sd_max']: f.append(f"the stats sources disagree (spread {pat_sd(r):.2f}, needs under {CFG['pat_sd_max']:.2f})")
+    if pat_agree(r) < CFG['pat_agree_min']: f.append(f"only {pat_agree(r):.0%} of the sources reach 60% (needs {CFG['pat_agree_min']:.0%})")
+    if pat_nfreq(r) < CFG['pat_nfreq_min']: f.append(f"{pat_nfreq(r)} team-form source(s) with 4+ games (needs {CFG['pat_nfreq_min']})")
+    if r['ev'] < CFG['pat_ev_min']: f.append(f"expected value {r['ev']:+.1%} (floor {CFG['pat_ev_min']:+.0%})")
+    if r.get('push', 0) > CFG['pat_push_max']: f.append(f"refund share {r['push']:.0%} (max {CFG['pat_push_max']:.0%})")
+    return f
+
+
+def floor_stages(r, P, c=None, verdict=None, in_slip=False):
+    """[(code, plain sentence with the numbers)] of every waterfall step the row fails, in FLOOR_STAGES order."""
+    out = []
+    n_src, W, wf = r.get('core_n_src', r['n_src']), r.get('core_W', r['W']), w_floor(r)
+    if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']):
+        out.append(('ODDS_BAND', f"odds {r['odds']:.2f} are outside the {CFG['min_odds']:g}-{CFG['max_odds']:g} band"))
+    if r.get('synthetic'):
+        out.append(('SYNTHETIC_PRICE', 'the price is derived, SportyBet sells no such outcome'))
+    if r.get('gate_exclude'):
+        out.append(('GATE', 'a data-quality gate excludes it: ' + ','.join(x['gate'] for x in r.get('gates') or [])))
+    if n_src < CFG['min_src']:
+        out.append(('SOURCES', f"only {n_src} independent stats sources ({CFG['min_src']} needed)"))
+    if W < wf:
+        rows = ''
+        if c is not None:
+            rows = f"; {len(c['rows_home'])} / {len(c['rows_away'])} recent games per team, {len(c['h2h'])} head-to-head"
+        out.append(('RELIABILITY', f"too little stats data: reliability weight {W:.2f}, {wf:g} needed{rows}"))
+    if not gap_ok(r):
+        need = r['p_mkt'] if (allowlist_on() and r['fam'] == 'Corners Total' and (os.environ.get('HFPTS_CORNER_GAP') or 'waive').strip().lower() != 'on') \
+            else r['p_mkt'] + CFG['min_gap']
+        out.append(('STATS_NOT_ABOVE_PRICE', f"stats give {r['p_stats']:.0%}, the price's fair chance is {r['p_mkt']:.0%}: "
+                                             f"the stats need {need:.0%} or more"))
+    pe = CFG['pat_ev_min'] if allowlist_on() and rank_mode() == 'pattern' else -0.02
+    if r.get('push', 0) > 0 and r['ev'] < pe:
+        out.append(('PUSH_EV', f"refund line with expected value {r['ev']:+.1%} (floor {pe:+.0%})"))
+    if any(t(r) for t in TRIVIAL):
+        out.append(('TRIVIAL_LINE', 'the line is too wide to be a real bet'))
+    if r.get('volatile'):
+        out.append(('NON_SENIOR', 'youth / reserve / non-senior match: never booked'))
+    if fixture_filter_on() and r.get('women'):
+        out.append(('WOMEN', "women's match: off the slips while HFPTS_FIXTURE_FILTER=on"))
+    if fixture_filter_on() and r.get('thin'):
+        gd = games_of_data(c) if c is not None else ('?', '?')
+        out.append(('THIN_FIXTURE', f"a side has under {THIN_GAMES} games of data (home {gd[0]}, away {gd[1]})"))
+    if not bookable(r):
+        out.append(('NOT_BOOKABLE', 'no SportyBet market / outcome label to book it'))
+    if rank_mode() == 'pattern' and not pat_ok(r):
+        pf = _pat_fails(r)
+        if not (pat_ok_cov(r) and r['fam'] in COVERAGE_ONLY_FAMS):
+            out.append(('PATTERN', 'pattern test: ' + '; '.join(pf) if pf else 'pattern test failed'))
+    if verdict and verdict.get('verdict') in ('REMOVE', 'MODIFY'):
+        out.append(('VERIFIER', f"verifier {verdict['verdict']}: {str(verdict.get('note') or verdict.get('reason') or '')[:120]}"))
+    if not out and not in_slip:
+        out.append(('SLIP_CAPS', 'it passed every rule, but each slip it fits was already full of stronger legs '
+                                 '(one leg per fixture, 25% line cap, 60% goals-script cap, exposure cap)'))
+    return out
+
+
+def floor_candidate(rows, P, c=None, verdict_of=None):
+    """(best row, stages) of one fixture: the row that got furthest through the waterfall, then the highest acca score."""
+    best = None
+    for r in rows:
+        st = floor_stages(r, P, c, verdict_of(leg_id(r)) if verdict_of else None)
+        k = (FLOOR_STAGES.index(st[0][0]) if st else len(FLOOR_STAGES), r.get('score_acca') if r.get('score_acca') is not None else score(r, 'acca'))
+        if best is None or k > best[0]:
+            best = (k, r, st)
+    return (best[1], best[2]) if best else (None, [])
+
+
+def floor_record(r, stages):
+    """The closest_candidate object: the old keys (type_key, why_rejected) plus every number the report prints."""
+    cat, side, tk = market_names(r)
+    return {'type_key': tk, 'why_rejected': [s[0] for s in stages] or ['NOT_SELECTED'], 'label': f'{cat} - {side}',
+            'odds': r['odds'], 'p': r['p_comb'], 'p_stats': r.get('p_stats_raw', r['p_stats']), 'p_mkt': r['p_mkt'],
+            'fair': r['p_mkt'], 'fair_odds': round(1 / r['p_mkt'], 2) if r['p_mkt'] else None,
+            'edge': r.get('p_stats_raw', r['p_stats']) - r['p_mkt'], 'ev': r['ev'], 'n_src': r.get('core_n_src', r['n_src']),
+            'W': round(r.get('core_W', r['W']), 3), 'W_floor': w_floor(r), 'stage': stages[0][0] if stages else 'SLIP_CAPS',
+            'stage_plain': STAGE_PLAIN.get(stages[0][0] if stages else 'SLIP_CAPS'),
+            'reason_plain': stages[0][1] if stages else STAGE_PLAIN['SLIP_CAPS'], 'reasons_plain': [s[1] for s in stages]}
+
+
+#: Stages a lower-confidence tier may never skip: no price / no booking label / data-quality gate / youth / women /
+#: verifier removal / fewer than 4 sources.
+FLOOR_HARD = frozenset(('ODDS_BAND', 'SYNTHETIC_PRICE', 'GATE', 'SOURCES', 'NON_SENIOR', 'WOMEN', 'NOT_BOOKABLE', 'VERIFIER', 'TRIVIAL_LINE'))
+#: Policy options, each measured as a shadow count (never applied): the stage codes it would waive.
+FLOOR_OPTIONS = {
+    'reliability_floor_off': {'RELIABILITY'},
+    'gap_to_zero': {'STATS_NOT_ABOVE_PRICE'},          # stats >= price instead of price + 2 points (checked per row)
+    'pattern_gate_off': {'PATTERN'},
+    'women_on': {'WOMEN'},
+    'youth_reserve_on': {'NON_SENIOR'},
+    'thin_filter_off': {'THIN_FIXTURE'},
+    'w_gap_pattern_off': {'RELIABILITY', 'STATS_NOT_ABOVE_PRICE', 'PATTERN'},
+}
+
+
+def coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of):
+    """method.coverage_floor: the considered-not-booked list (every analysed no-pick fixture with a priced allowed market),
+    the shadow count of each policy option (fixtures / legs that would pass every OTHER rule; an upper bound before the slip
+    caps), and in slip mode the labelled lower-confidence tier (never booked)."""
+    mode = coverage_floor_mode()
+    if mode == 'off':
+        return {'mode': 'off'}
+    shadow = {k: {'fixtures': 0, 'legs': 0, 'examples': []} for k in FLOOR_OPTIONS}
+    for fr in floor_rows:
+        eid = str(fr['eventId'])
+        c = ctx_by_eid.get(eid)
+        hit = collections.Counter()
+        for r in rows_by_eid.get(eid, []):
+            st = {s[0] for s in floor_stages(r, P, c, verdict_of(leg_id(r)) if verdict_of else None)} - {'SLIP_CAPS'}
+            if not st:
+                continue
+            for k, waive in FLOOR_OPTIONS.items():
+                if st <= waive and not ('STATS_NOT_ABOVE_PRICE' in st and r['p_stats'] < r['p_mkt']):
+                    hit[k] += 1
+        for k, n in hit.items():
+            shadow[k]['fixtures'] += 1
+            shadow[k]['legs'] += n
+            if len(shadow[k]['examples']) < 5:
+                shadow[k]['examples'].append(fr['fixture'])
+    tier = []
+    if mode == 'slip':
+        ok = [fr for fr in floor_rows if not (set(fr['why_rejected']) & FLOOR_HARD) and fr['ev'] >= CFG['pat_ev_min']]
+        ok.sort(key=lambda fr: -fr['_row'].get('score_acca', 0.0))
+        tier = [{k: v for k, v in fr.items() if k != '_row'} for fr in ok[:int(P['max_legs'].get('TOP39', 40))]]
+    rows = [{k: v for k, v in fr.items() if k != '_row'} for fr in floor_rows]
+    return {'mode': mode, 'label': 'Considered, not booked', 'fixtures': len(rows),
+            'stages': dict(collections.Counter(fr['stage'] for fr in rows)), 'rows': rows, 'policy_shadow': shadow,
+            'tier': tier, 'tier_label': 'Lower-confidence tier (not booked; for review only)' if mode == 'slip' else None}
+
+
 def calibration_block(ctxs, n_gated):
     """Honest SFPT analogue of the old calibration table: mean de-vigged 1X2 market vs mean Poisson-model
     1X2 over the priced fixtures (H/S = 1, rho = 0: SFPT uses independent Poissons, no recalibration)."""
@@ -4269,12 +4475,13 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     calib = calibration_block(list(ctx_by_eid.values()), len(pool))
     rec_cal = {k: calib[k] for k in ('H', 'rho', 'S', 'target_n')}
     records, reports, nobet = [], [], []
+    floor_rows = []                 # coverage floor: best considered market of each analysed no-pick fixture
     dup_of = {id(e): kept for e, kept in dups}
     for e in events + [e for e, _ in dups]:
         eid = str(e.get('eventId'))
         c = ctx_by_eid.get(eid) if id(e) not in dup_of else None
         lg = e.get('league') or ''
-        vol = bool(VOLATILE_RX.search(lg) or VOLATILE_RX.search(f"{e.get('home', '')} {e.get('away', '')}"))
+        vol = bool(VOLATILE_LEAGUE_RX.search(lg) or VOLATILE_RX.search(f"{e.get('home', '')} {e.get('away', '')}"))
         wom = bool(WOMEN_RX.search(lg) or WOMEN_RX.search(f"{e.get('home', '')} {e.get('away', '')}"))
         tier = c['tier'] if c else None
         xh, xa = g(e, 'xg', 'home') or {}, g(e, 'xg', 'away') or {}
@@ -4321,7 +4528,34 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                       'DATA_ENTITY_MISMATCH': 'DATA_ENTITY_MISMATCH'}.get(rec_status, 'NO_MARKET_PASSES')
             closest = None
             cand = sorted(rows_by_eid.get(eid, []), key=lambda r: rank_key('TOP39', r)) if c is not None else []
-            if cand:
+            if c is not None and rec_status == 'NO_BET' and coverage_floor_mode() != 'off':
+                # [2026-11-04 coverage floor] the furthest-reaching market of the fixture with its numbers and the exact
+                # stage that stopped it (the old closest = highest-score row + its first gate code, which named
+                # RELIABILITY(W<1.8) for 76 fixtures although 24 of them had gated legs stopped later).
+                frows = cand
+                if not frows:            # nothing in the band: the allowed markets SportyBet prices outside it
+                    try:
+                        frows = price_fixture(c, 1.0, 99.0)
+                    except Exception:
+                        frows = []
+                    for r in frows:
+                        r['score_cand'], r['score_acca'] = score(r, 'candidates'), score(r, 'acca')
+                br, stg = floor_candidate(frows, P, c, verdict_of)
+                if br is not None:
+                    closest = floor_record(br, stg)
+                    if not cand:
+                        os_ = sorted(r['odds'] for r in frows)
+                        why = (f"all {len(frows)} allowed markets SportyBet prices for this match are outside "
+                               f"{CFG['min_odds']:g}-{CFG['max_odds']:g} (from {os_[0]:.2f} to {os_[-1]:.2f})")
+                    else:
+                        why = f"best market {closest['label']} @ {br['odds']:.2f} stopped at: {closest['reason_plain']}"
+                    floor_rows.append(dict(closest, eventId=eid, fixture=f"{e.get('home')} v {e.get('away')}", league=e.get('league'),
+                                           kickoff_utc=e.get('kickoff_utc'), _row=br))
+                elif not (g(e, 'odds', 'allMarkets', default=[]) or []):
+                    why = 'the snapshot holds no SportyBet market list for this match'
+                else:
+                    why = 'SportyBet offers no allowed market with both sides priced for this match'
+            elif cand:
                 cr = cand[0]
                 closest = {'type_key': market_names(cr)[2], 'why_rejected': why_rejected(cr) if not cr.get('gated') else ['NOT_SELECTED']}
             rec['no_bet'] = {'reason': reason, 'detail': why, 'closest_candidate': closest}
@@ -4330,6 +4564,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         records.append(rec)
         reports.append({'key': eid, 'fixture': f"{e.get('home')} v {e.get('away')}", 'tier': tier, 'league': e.get('league'),
                         'status': rep_status, 'suppressions': [why] if why and rep_status != 'ANALYZED' else []})
+    coverage_floor = coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of)
     # ---- census
     st_counts = collections.Counter(r['status'] for r in records)
     census = {'events': len(records), 'analysed': len(ctx_by_eid), 'priced': sum(len(v) for v in rows_by_eid.values()),
@@ -4362,7 +4597,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         'profile': 'hfpts', 'seven': True, 'calibration': calib,
         'method': {'seven': True, 'engine': ENGINE_ID, 'selection': 'sfpt', 'min_odds': CFG['min_odds'], 'max_odds': CFG['max_odds'],
                    'buffer_min': CFG['buffer_min'], 'fixes': dict(FIXES), 'enrich': enrich_on(), 'cfg': {k: v for k, v in CFG.items() if k != 'quota'}},
-        'census': census, 'slips': m_slips, 'slips_meta': slips_meta,
+        'census': census, 'slips': m_slips, 'slips_meta': slips_meta, 'coverage_floor': coverage_floor,
         'slip_policy': {'fill_order': FILL_ORDER, 'cap_exempt': list(CAP_EXEMPT), 'display_only': list(DISPLAY_ONLY),
                         'family_cap_exempt': list(FAMILY_CAP_EXEMPT), **P['hfpts']},
         'records': records, 'analyst': analyst, 'board': m_slips['TOP39'],
