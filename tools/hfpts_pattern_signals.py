@@ -261,7 +261,7 @@ def _logit(p):
 
 def cal_map(p_comb, p_mkt, ab=None):
     a, b = ab or cal_ab()
-    z = a + _logit(p_mkt) + b * (_logit(p_comb) - _logit(p_mkt))
+    z = max(-9.0, min(9.0, a + _logit(p_mkt) + b * (_logit(p_comb) - _logit(p_mkt))))
     return 1.0 / (1.0 + math.exp(-z))
 
 
