@@ -24,7 +24,7 @@ const CONTRACT = JSON.parse(
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 describe("directiveGuard — the §23 pins", () => {
-  it("pins the eleven slips in owner order and the 81 activated ids + 26 prefixes + 3 corner prefixes", () => {
+  it("pins the ten slips in owner order and the 81 activated ids + 26 prefixes + 3 corner prefixes", () => {
     expect([...SEVEN_SLIP_KINDS]).toEqual([
       "ELITE_BANKERS",
       "TOP39",
@@ -34,12 +34,9 @@ describe("directiveGuard — the §23 pins", () => {
       "MORNING_KO",
       "EVENING_KO",
       "HALVES",
-      "DEFENCE",
       "RESULTS",
-      "SPECIALS",
-      // [2026-10-21 owner ruling] display-only "xG backed" slip: a contract
-      // kind, never a booking code.
-      "XG_BACKED",
+      "RANDOM_25",
+      "LOWCONF",
     ]);
     expect(ALLOWED_MARKET_IDS).toHaveLength(81);
     expect(ALLOWED_MARKET_IDS).toContain("ou_u35");

@@ -644,7 +644,16 @@ export function resolveSelection(
     // strict team-relative gate) AND a specifier carrying no key beyond the
     // line key. Prefix variants ("Over/Under - Early Goals" minsnr=30|total=2.5,
     // "1X2 - 1UP") are NOT proven and keep the ODDS_MISMATCH_TOLERANCE.
-    const allowedKeys = mapping.line === undefined ? [] : ["total", "hcp"];
+    // [2026-11-02] A mapping naming an exact specifier (Next Goal "goalnr=1")
+    // binds only that specifier, and that key is then allowed.
+    const wantSpec = exact?.specifier !== undefined ? exactSpec(exact.specifier) : null;
+    if (wantSpec !== null && exactSpec(mkt.specifier) !== wantSpec) continue;
+    const allowedKeys =
+      wantSpec !== null
+        ? [...parseSpecifier(wantSpec).keys()]
+        : mapping.line === undefined
+          ? []
+          : ["total", "hcp"];
     const proven = (nameExact || teamOk) && [...spec.keys()].every((k) => allowedKeys.includes(k));
     for (const outcome of mkt.outcomes ?? []) {
       const descNorm = canonicalLine(normalise(outcome.desc ?? ""));
@@ -674,7 +683,7 @@ export function resolveSelection(
 
         const lineOk =
           mapping.line === undefined
-            ? !specifierHasLine(spec)
+            ? wantSpec !== null || !specifierHasLine(spec)
             : specifierLineMatches(spec, mapping.line) ||
               outcomeContainsLineToken(descNorm, mapping.line);
         if (!lineOk) continue;
@@ -702,7 +711,7 @@ export function resolveSelection(
           asian !== null
             ? hcpAgreesWithSideLine(spec, asian.side, asian.line)
             : mapping.line === undefined
-              ? !specifierHasLine(spec)
+              ? wantSpec !== null || !specifierHasLine(spec)
               : specifierLineMatches(spec, mapping.line),
       });
     }

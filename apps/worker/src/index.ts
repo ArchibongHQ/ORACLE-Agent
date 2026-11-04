@@ -34,6 +34,7 @@ import {
 } from "@oracle/notify";
 import { markPrompted, SLIP_LABELS, shouldReprompt } from "@oracle/runtime";
 import cron from "node-cron";
+import { dayProvenEmpty } from "./acquisitionStatus.js";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
 import { loadCatalogOverlay } from "./catalogOverlay.js";
 import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
@@ -43,6 +44,7 @@ import {
   awaitAcquireDailyJobOrTimeout,
   closingOddsSweepJob,
   learningLoopJob,
+  readAcquisitionStatus,
   reconcileFixtureDeliveryHeartbeat,
   runCatalogDiffRefresh,
   runWeeklyKaggleRefresh,
@@ -56,6 +58,7 @@ import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
 import {
   isStatsGapFillFreshForToday,
+  runSidecarGapFillPass,
   runStatsGapFill,
   statsGapFillStateForToday,
 } from "./statsGapFill.js";
@@ -72,6 +75,7 @@ import {
   readFixtureReportState,
   readLastBatch,
   runPythonScript,
+  shouldRecoverLake,
   WAT_TZ,
   watDateString,
   watMinutesSinceMidnight,
@@ -530,12 +534,20 @@ const chainPreambleGate = new TriggerGate({
 // finished today's run — never a duplicate.
 function onScrapeComplete(count: number): void {
   if (count > 0)
-    logJob("unified-batch@scrape-complete", () =>
+    logJob("unified-batch@scrape-complete", async () => {
+      // [2026-11-01] The sidecar-dependent gap-fill steps (injuries/referee AI-mode + remerge) can only run
+      // once today's sidecar exists, so they run HERE, before the engine reads it. Best-effort, bounded.
+      try {
+        await runSidecarGapFillPass();
+      } catch (err) {
+        process.stderr.write(`[stats-gapfill] sidecar pass failed: ${String(err)}
+`);
+      }
       // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
       // (booking → render → Telegram) the moment analysis completes, instead
       // of leaving it chained behind the (possibly slow/hung) acquire job.
-      runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport())
-    );
+      return runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport());
+    });
 }
 
 // ── Daily chain @06:00 WAT + heartbeats @09:00/11:00 WAT ──────────────────────
@@ -614,6 +626,33 @@ async function runDailyChain(): Promise<void> {
  *  A lake that is fresh but EMPTY is not a miss: zero fixtures is a legitimate
  *  day, the chain already stamped the no-fixtures placeholder, and re-running
  *  would just scrape nothing again. */
+/** [2026-11-03 zero-fixture outage] Does today still need a scrape it can
+ *  trust?
+ *
+ *  `isLakeFreshForToday()` answers "is there a partition", which is the wrong
+ *  question after a bad morning: the 06:12 WAT run on 2026-11-03 wrote an EMPTY
+ *  `dt=2026-11-03` partition while every source was unreachable, so existence
+ *  reported "fresh" for the rest of the day. That single true is what stopped
+ *  the back-online trigger — the one path built for exactly this case — from
+ *  ever firing when connectivity returned at 06:52.
+ *
+ *  An empty partition is treated as recovered only when the scrape itself says
+ *  the day is genuinely empty (`acquisitionStatus === "empty"`, i.e. it read
+ *  listing pages and SportyBet reported zero fixtures). That keeps a real empty
+ *  day quiet — the documented "re-running would just scrape nothing again"
+ *  rule — while a transport failure stays recoverable.
+ *
+ *  Async because population reads the lake, not the heartbeat; the DECISION
+ *  itself is the pure, tested `shouldRecoverLake()` in workerUtils.ts so all
+ *  three recovery nets cannot drift apart. */
+async function lakeNeedsRecovery(): Promise<boolean> {
+  return shouldRecoverLake(
+    isLakeFreshForToday(),
+    await isLakePopulatedForToday(),
+    readAcquisitionStatus()
+  );
+}
+
 async function runDailyHeartbeat(): Promise<void> {
   const today = watDateString();
   const reportState = readFixtureReportState();
@@ -630,6 +669,10 @@ async function runDailyHeartbeat(): Promise<void> {
     gapFillPartial: gapFill.ranToday && gapFill.partial,
     lakeOk,
     lakePopulated,
+    // [2026-11-03] "We couldn't look" must never read as "nothing to deliver".
+    // The verdict itself is passed through so the heartbeat applies the SAME
+    // rule as the recovery net (dayProvenEmpty) instead of a second opinion.
+    acquisitionStatus: readAcquisitionStatus(),
     batchOk: isDailyBatchFreshForToday(readLastBatch()?.at),
     reportDeliveredDate: reportState.deliveredDate,
     reportPlaceholderDate: reportState.placeholderDate,
@@ -692,6 +735,7 @@ async function runDailyHeartbeat(): Promise<void> {
       gapFillPartial: statsGapFillStateForToday().ranToday && statsGapFillStateForToday().partial,
       lakeOk: isLakeFreshForToday(),
       lakePopulated: await isLakePopulatedForToday(),
+      acquisitionStatus: readAcquisitionStatus(),
       batchOk: isDailyBatchFreshForToday(readLastBatch()?.at),
       reportDeliveredDate: readFixtureReportState().deliveredDate,
     }).confirmed,
@@ -791,7 +835,16 @@ async function checkHeartbeatFreshness(): Promise<void> {
 
   // Checked before any lastBatch-related early return below, so a healthy
   // lastBatch never short-circuits this independent trigger.
-  if (!isLakeFreshForToday() && lakeTriggerGate.shouldFire(Date.now(), crashLoopCooldownUntil)) {
+  //
+  // [2026-11-03 zero-fixture outage] Was `!isLakeFreshForToday()` — existence
+  // only, so an empty partition written by a run with no internet (06:12 WAT
+  // that morning) locked this trigger out for the whole day even after the
+  // network came back at 06:52. `lakeNeedsRecovery()` asks the question this
+  // trigger actually means: "is there a card we could analyse?"
+  if (
+    (await lakeNeedsRecovery()) &&
+    lakeTriggerGate.shouldFire(Date.now(), crashLoopCooldownUntil)
+  ) {
     lakeTriggerGate.markFired();
     process.stdout.write(
       "[worker] daily lake stale/missing — triggering back-online acquisition\n"
@@ -824,9 +877,12 @@ async function checkHeartbeatFreshness(): Promise<void> {
       // (observed live 2026-09-21: back-online fired 09:59Z during an outage,
       // network healed ~10:0xZ, next allowed retry was 16:59 WAT). Re-arming
       // restores hourly retries until a run actually acquires fixtures —
-      // isLakeFreshForToday() is re-checked so a successful acquire never
-      // re-arms.
-      if (!isLakeFreshForToday()) lakeTriggerGate.rearm();
+      // lakeNeedsRecovery() is re-checked so a successful (or genuinely empty)
+      // day never re-arms. [2026-11-03] The check is population-aware now: the
+      // old `!isLakeFreshForToday()` returned FALSE for the empty partition a
+      // network-outage run leaves behind, so no re-arm happened and recovery
+      // waited for the next 6h window instead of the next hour.
+      if (await lakeNeedsRecovery()) lakeTriggerGate.rearm();
       await sendDailyFixtureReport();
     });
   }
@@ -1323,8 +1379,11 @@ if (!IS_ONE_SHOT) {
     { timezone: WAT_TZ }
   );
 
-  // 6. Weekly Kaggle refresh — Saturday 04:00 WAT.
-  cron.schedule("0 4 * * 6", () => logJob("kaggle-refresh", runWeeklyKaggleRefresh), {
+  // 6. Kaggle refresh — DAILY 04:00 WAT (was Saturday-only until 2026-11-01). kaggle_fetch.py skips any
+  //    dataset still inside its own cadence window, so on a day the Kaggle files have not moved this is
+  //    the cheap local re-derivation (transfermarkt, availability, xG table); on a day they have, the
+  //    06:00 WAT chain reads them fresh. The function keeps its historical name.
+  cron.schedule("0 4 * * *", () => logJob("kaggle-refresh", runWeeklyKaggleRefresh), {
     timezone: WAT_TZ,
   });
 
@@ -1368,6 +1427,11 @@ if (!IS_ONE_SHOT) {
   // present partition is re-checked for POPULATION — empty today ⇒ same LOUD
   // + re-fire path. isLakeFreshForToday itself is untouched (gap-fill and
   // back-online depend on its existence form).
+  //
+  // [2026-11-03 zero-fixture outage] The re-fire also consults the scrape's own
+  // verdict (see the dayProvenEmpty branch below): an empty partition the
+  // scrape PROVED is empty is settled, everything else (unreachable, unknown,
+  // 0 listing pages walked) is a miss that keeps retrying.
   cron.schedule(
     "*/20 * * * *",
     () =>
@@ -1375,8 +1439,19 @@ if (!IS_ONE_SHOT) {
         if (watMinutesSinceMidnight() < ACQUIRE_SLOT_MINUTES + WATCHDOG_GRACE_MINUTES) return;
         if (isLakeFreshForToday()) {
           if (await isLakePopulatedForToday()) return;
+          // [2026-11-03 zero-fixture outage] An empty partition is only a MISS
+          // when the scrape could not prove it looked. When the verdict says the
+          // day is genuinely empty, re-firing just scrapes nothing again — the
+          // rule this watchdog's own comment states. Before this split the
+          // verdict did not exist, so a real empty day was re-fired every 6h.
+          if (dayProvenEmpty(readAcquisitionStatus())) {
+            process.stderr.write(
+              `[watchdog] empty fixtures partition for ${watDateString()} — the scrape proved the day is genuinely empty, nothing to re-fire\n`
+            );
+            return;
+          }
           process.stderr.write(
-            `[watchdog] EMPTY fixtures partition for ${watDateString()} — acquisition ran but scraped 0 events; re-firing via the lake trigger gate\n`
+            `[watchdog] EMPTY fixtures partition for ${watDateString()} — acquisition ran but scraped 0 events (or could not reach the source); re-firing via the lake trigger gate\n`
           );
         } else {
           process.stderr.write(
@@ -1391,6 +1466,12 @@ if (!IS_ONE_SHOT) {
         }
         lakeTriggerGate.markFired();
         await acquireDailyJob(onScrapeComplete);
+        // [2026-11-03 zero-fixture outage] A re-fire that acquires nothing (the
+        // outage is still on) must not consume the 6h window: re-arm so the
+        // next tick can try again, exactly as the back-online trigger does.
+        // lakeNeedsRecovery() is the same question, so a genuine empty day (or a
+        // successful scrape) leaves the gate closed.
+        if (await lakeNeedsRecovery()) lakeTriggerGate.rearm();
       }),
     { timezone: WAT_TZ }
   );

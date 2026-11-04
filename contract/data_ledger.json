@@ -888,6 +888,18 @@
     "where": "tools/oracle_engine/source_families.py::row_date"
   },
   {
+    "key": "stats.recentMatchDetails.fg",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/hfpts_selection_engine.py::fg_sources"
+  },
+  {
+    "key": "stats.recentMatchDetails_long.fg",
+    "source_query": "stats_team_lastxextended/{uid}",
+    "consumer": "family:Recent5",
+    "where": "tools/hfpts_selection_engine.py::fg_sources"
+  },
+  {
     "key": "stats.recentMatchDetails.ga",
     "source_query": "stats_team_lastxextended/{uid}",
     "consumer": "family:Recent5",
@@ -922,6 +934,55 @@
     "source_query": "stats_team_lastxextended/{uid} (matches 6-30 kept)",
     "consumer": "corners:Recent10",
     "where": "tools/oracle_engine/corners_slip.py::recent10_rows"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "family:Recent10",
+    "where": "tools/hfpts_selection_engine.py::build_ctx"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long.gf",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "family:Recent10",
+    "where": "tools/hfpts_selection_engine.py::build_ctx"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long.ga",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "family:Recent10",
+    "where": "tools/hfpts_selection_engine.py::build_ctx"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long.htGf",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "family:Recent10",
+    "where": "tools/hfpts_selection_engine.py::build_ctx"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long.htGa",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "family:Recent10",
+    "where": "tools/hfpts_selection_engine.py::build_ctx"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long.date",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "screen:recent_row_age_hygiene",
+    "where": "tools/hfpts_selection_engine.py::clean_inputs"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long.fg",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "family:Recent10",
+    "where": "tools/hfpts_selection_engine.py::fg_sources"
+  },
+  {
+    "key": "stats.recentMatchDetails_goals_long.venue",
+    "source_query": "stats_team_lastxextended/{uid} (matches 6-25 kept as goal rows)",
+    "consumer": "report",
+    "reason": "Shown in the raw payload only; HFPTS orients rows by gf/ga.",
+    "where": "packages/runtime/scripts/render_top39_html.py::render_raw_json"
   },
   {
     "key": "stats.recentMatchDetails_long.ca",
@@ -1162,6 +1223,24 @@
     "source_query": "stats_team_info/{uid}",
     "consumer": ["context:new_manager", "analyst"],
     "where": "tools/oracle_engine/source_families.py::context_signals"
+  },
+  {
+    "key": "stats.teamProfiles.uid",
+    "source_query": "stats_team_info/{uid} (team._id)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/hfpts_selection_engine.py::id_proven_entity"
+  },
+  {
+    "key": "stats.teamProfiles.suffix",
+    "source_query": "stats_team_info/{uid} (team.suffix, e.g. U20)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/hfpts_selection_engine.py::id_proven_entity"
+  },
+  {
+    "key": "stats.teamProfiles.sex",
+    "source_query": "stats_team_info/{uid} (team.sex)",
+    "consumer": "screen:entity_mismatch",
+    "where": "tools/hfpts_selection_engine.py::id_proven_entity"
   },
   {
     "key": "stats.teamProfiles.awayjersey",

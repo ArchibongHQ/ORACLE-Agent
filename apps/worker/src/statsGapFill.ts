@@ -152,6 +152,70 @@ export async function runStatsGapFill(): Promise<void> {
   );
 }
 
+/** [2026-11-01] SECOND gap-fill pass, run by `onScrapeComplete` AFTER the scrape wrote today's sidecar and
+ *  BEFORE the engine reads it. The first pass (step 1 of the chain) runs at 06:00 WAT, when the sidecar on
+ *  disk is still yesterday's, so `injuries-aimode`, `referee-aimode` and `sidecar-remerge` skipped on
+ *  `sidecar date X != card date Y` every single day and the heartbeat was PARTIAL every day. This pass runs
+ *  only those steps (`gapfill_daily.py --pass sidecar`), merges into the first pass's summary and restamps
+ *  the gap-fill heartbeat, so the engine sees liveInjuries/referee and "complete" is true when it is.
+ *  Best-effort and bounded: a failure leaves the first-pass result and never blocks the batch. */
+export const SIDECAR_PASS_TIMEOUT_MS = 12 * 60 * 1000;
+
+export async function runSidecarGapFillPass(): Promise<{ partial: boolean; missing: string[] }> {
+  const startedAt = Date.now();
+  const today = watDateString();
+  process.stdout.write(`[stats-gapfill] sidecar pass start ${new Date().toISOString()}
+`);
+  let partial = true;
+  let missing: string[] = ["sidecar-pass-not-run"];
+  try {
+    const { err, stdout, stderr } = await runPythonScript(
+      PYTHON_BIN,
+      join(ROOT, "tools", "gapfill_daily.py"),
+      ["--date", today, "--out", STATS_CACHE_DIR, "--pass", "sidecar"],
+      { cwd: ROOT, timeoutMs: SIDECAR_PASS_TIMEOUT_MS }
+    );
+    if (stdout) process.stdout.write(stdout);
+    if (stderr) process.stderr.write(stderr);
+    if (err) {
+      process.stderr.write(`[stats-gapfill] sidecar pass error: ${err.message}
+`);
+    } else {
+      const summary = JSON.parse(
+        readFileSync(join(STATS_CACHE_DIR, `${today}_gapfill_summary.json`), "utf8")
+      ) as { partial?: boolean; missing?: string[] };
+      partial = summary.partial === true;
+      missing = summary.missing ?? [];
+    }
+  } catch (err) {
+    process.stderr.write(`[stats-gapfill] sidecar pass threw: ${String(err)}
+`);
+  }
+  const state = {
+    date: today,
+    partial,
+    elapsedMs: Date.now() - startedAt,
+    at: new Date().toISOString(),
+  };
+  writeHeartbeat("statsGapFill", state);
+  try {
+    mkdirSync(dirname(STATS_GAPFILL_HEARTBEAT), { recursive: true });
+    writeFileSync(
+      STATS_GAPFILL_HEARTBEAT,
+      JSON.stringify({ statsGapFill: state }, null, 2),
+      "utf8"
+    );
+  } catch (err) {
+    process.stderr.write(`[stats-gapfill] gate-heartbeat write failed: ${String(err)}
+`);
+  }
+  process.stdout.write(
+    `[stats-gapfill] sidecar pass done in ${((Date.now() - startedAt) / 1000).toFixed(1)}s ${partial ? `(PARTIAL: ${missing.join(", ")})` : "(complete)"}
+`
+  );
+  return { partial, missing };
+}
+
 /** ADVISORY freshness check — did the daily chain's gap-fill complete for
  *  today's WAT date? Returns true only when the gap-fill ran today AND completed
  *  (not partial). It never blocks anything: nothing waits on it and it cannot

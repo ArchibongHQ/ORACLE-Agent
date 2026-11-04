@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -60,7 +61,12 @@ def _load_env() -> dict[str, str]:
             line = line.strip()
             if "=" in line and not line.startswith("#"):
                 k, _, v = line.partition("=")
-                env[k.strip()] = v.strip().strip('"').strip("'")
+                v = v.strip()
+                if v[:1] in ('"', "'") and v.find(v[0], 1) > 0:
+                    v = v[1:v.find(v[0], 1)]
+                else:           # an inline ` # comment` is not part of the value (it broke the API key header)
+                    v = re.split(r"\s+#", v, maxsplit=1)[0].strip()
+                env[k.strip()] = v
     # os.environ takes precedence
     for key in ("API_FOOTBALL_KEY", "API_FOOTBALL_HOST"):
         if key in os.environ:

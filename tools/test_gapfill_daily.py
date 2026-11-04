@@ -360,3 +360,19 @@ def test_gapfill_aimode_skips_with_clear_status_when_sidecar_is_another_days_fil
     p.write_text(json.dumps({"date": "2026-10-12", "events": [{"home": "A", "away": "B"}]}), encoding="utf-8")
     _write(root / "tools" / "fetch_injuries_aimode.py", FAKE_AIMODE_INJ)
     assert gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})["status"] == "ok"
+
+
+def test_sidecar_pass_runs_only_sidecar_steps_and_keeps_first_pass(tmp_path):
+    import json
+
+    from tools import gapfill_daily as G
+
+    (tmp_path / "2026-11-01_gapfill_summary.json").write_text(
+        json.dumps({"steps": {"xg": {"status": "ok"}, "injuries-aimode": {"status": "skipped:sidecar date x != card date y"}}}),
+        encoding="utf-8",
+    )
+    assert G.main(["--date", "2026-11-01", "--out", str(tmp_path), "--dry-run", "--pass", "sidecar"]) == 0
+    steps = json.loads((tmp_path / "2026-11-01_gapfill_summary.json").read_text(encoding="utf-8"))["steps"]
+    assert steps["xg"] == {"status": "ok"}                              # first-pass result preserved
+    assert set(G.SIDECAR_STEPS) <= set(steps)                            # second-pass steps re-run
+    assert "weather" not in steps and "injuries" not in steps            # nothing else re-run

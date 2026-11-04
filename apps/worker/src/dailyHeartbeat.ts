@@ -32,6 +32,8 @@
  *  Pure: no I/O, no clock — the caller reads the files and passes the state in.
  */
 
+import { dayProvenEmpty } from "./acquisitionStatus.js";
+
 export interface DailyNightState {
   /** Today's WAT date (YYYY-MM-DD). */
   date: string;
@@ -47,6 +49,12 @@ export interface DailyNightState {
   lakeOk: boolean;
   /** ...and it holds at least one fixture (false on a legitimately empty day). */
   lakePopulated: boolean;
+  /** [2026-11-03 zero-fixture outage] The scrape's own verdict for today —
+   *  `readAcquisitionStatus()`. An empty lake only means "nothing to deliver"
+   *  when this says the day is genuinely empty (see `dayProvenEmpty`).
+   *  Omitted / `undefined` keeps the pre-fix reading (treat as proven), so a
+   *  caller that has not been updated cannot start re-running every day. */
+  acquisitionStatus?: "ok" | "empty" | "unreachable" | "unknown";
   /** Today's analysis stamp (heartbeat `lastBatch`). */
   batchOk: boolean;
   /** `fixtureReportDelivered.date` (undefined when never delivered). */
@@ -74,7 +82,13 @@ export function dailyHeartbeatVerdict(s: DailyNightState): DailyHeartbeatVerdict
   const reportOk = s.reportDeliveredDate === s.date;
   const withheldNoFixtures =
     s.reportPlaceholderDate === s.date && s.reportPlaceholderReason === "no-fixtures";
-  const nothingToDeliver = s.lakeOk && !s.lakePopulated;
+  const nothingToDeliver =
+    s.lakeOk &&
+    !s.lakePopulated &&
+    // [2026-11-03 zero-fixture outage] An empty lake is only "nothing to
+    // deliver" when the scrape proves it looked; `undefined` keeps the pre-fix
+    // reading for callers that do not pass a verdict.
+    (s.acquisitionStatus === undefined || dayProvenEmpty(s.acquisitionStatus));
   // `undefined` = this caller does not measure it, so print nothing rather than
   // a misleading ok/MISSING.
   const gapFillSegment =
@@ -95,6 +109,22 @@ export function dailyHeartbeatVerdict(s: DailyNightState): DailyHeartbeatVerdict
     );
   }
   if (!s.xgOk) warnings.push("live-xG prior is stale — it enriches the next scrape, not this card");
+  // [2026-11-03 zero-fixture outage] An empty lake used to mean "nothing to
+  // deliver" unconditionally. When the scrape could not reach the source it is
+  // the opposite: the day is unproduced, and saying "confirmed" here (at 09:00
+  // and again at the 11:00 final word) is how a 3-hour outage became a silent
+  // no-card day. `unknown` gets its own wording: a scrape that died before
+  // writing a sidecar proves nothing either, and the two must not be confused
+  // with a gate decision.
+  if (s.acquisitionStatus === "unreachable") {
+    warnings.push(
+      "today's scrape could not reach SportyBet (transport/DNS failure) — the empty lake is NOT an empty match day"
+    );
+  } else if (s.acquisitionStatus === "unknown") {
+    warnings.push(
+      "no acquisition verdict for today (sidecar missing, stale or from an older producer) — an empty lake is unproven, not empty"
+    );
+  }
 
   // Nothing landed at all: the machine was off / the daemon died across midnight.
   if (!s.lakeOk) {

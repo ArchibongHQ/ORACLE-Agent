@@ -28,7 +28,10 @@ const {
   isLakeFreshForToday,
   isLakePopulatedForToday,
   runPythonScript,
+  shouldRecoverLake,
 } = await import("../src/workerUtils.js");
+// Leaf module (no imports of its own) — the rule the two recovery nets share.
+const { dayProvenEmpty } = await import("../src/acquisitionStatus.js");
 
 describe("runPythonScript — timeout bound", () => {
   it("kills a hung subprocess and resolves a timeout error instead of hanging forever", async () => {
@@ -206,6 +209,64 @@ describe("isLakePopulatedForToday — 2026-09-29 empty-partition incident", () =
         now: NOW,
       })
     ).resolves.toBe(false);
+  });
+});
+
+/** [2026-11-03 zero-fixture outage] The recovery gate. Live failure that day:
+ *  the 06:12 WAT scrape could not reach anything (DNS + ERR_INTERNET_DISCONNECTED,
+ *  0 listing pages), wrote an EMPTY dt=2026-11-03 partition, and the existence
+ *  gate reported "fresh" — so the back-online trigger never fired at 06:52 when
+ *  the network healed, the 09:00 heartbeat said "confirmed", and no card shipped
+ *  until a manual one-shot at 09:07. The same scrape four hours later returned
+ *  172 events / 4 listing pages / apiTotalNum=181.
+ *
+ *  The gate now asks "is there a card we could analyse?", not "does a partition
+ *  exist". These cases pin all four verdicts, including the one that must stay
+ *  quiet (a genuinely empty match day). */
+describe("shouldRecoverLake — 'could not look' is not 'nothing to deliver'", () => {
+  it("recovers when today's partition is missing, whatever the verdict says", () => {
+    expect(shouldRecoverLake(false, false, "unreachable")).toBe(true);
+    expect(shouldRecoverLake(false, false, "empty")).toBe(true);
+    expect(shouldRecoverLake(false, false, "unknown")).toBe(true);
+  });
+
+  it("leaves a POPULATED lake alone even if a stale sidecar says unreachable", () => {
+    expect(shouldRecoverLake(true, true, "unreachable")).toBe(false);
+    expect(shouldRecoverLake(true, true, "ok")).toBe(false);
+  });
+
+  it("recovers an EMPTY partition the scrape could not look at (the 2026-11-03 case)", () => {
+    expect(shouldRecoverLake(true, false, "unreachable")).toBe(true);
+  });
+
+  it("stays quiet on a genuinely empty day (scrape walked pages, SportyBet had 0 fixtures)", () => {
+    expect(shouldRecoverLake(true, false, "empty")).toBe(false);
+  });
+
+  it("errs toward recovery when no verdict exists (missing sidecar / old producer)", () => {
+    expect(shouldRecoverLake(true, false, "unknown")).toBe(true);
+  });
+});
+
+/** [2026-11-03 zero-fixture outage] The rule both recovery nets share:
+ *  `unknown` (missing / stale / pre-fix sidecar) proves nothing, so it can
+ *  neither settle a day (shouldRecoverLake) nor confirm one (the heartbeat).
+ *  Pinned here because the first draft had them disagree on it. */
+describe("dayProvenEmpty — 'we could not tell' never counts as proof", () => {
+  it("counts only a source that answered with zero fixtures", () => {
+    expect(dayProvenEmpty("empty")).toBe(true);
+  });
+
+  it("refuses every other verdict", () => {
+    expect(dayProvenEmpty("ok")).toBe(false);
+    expect(dayProvenEmpty("unreachable")).toBe(false);
+    expect(dayProvenEmpty("unknown")).toBe(false);
+  });
+
+  it("is the exact complement of shouldRecoverLake on an empty lake", () => {
+    for (const status of ["ok", "empty", "unreachable", "unknown"] as const) {
+      expect(shouldRecoverLake(true, false, status)).toBe(!dayProvenEmpty(status));
+    }
   });
 });
 

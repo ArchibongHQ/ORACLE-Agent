@@ -36,6 +36,26 @@ that count was not independently re-measured). Without that inventory written do
 cannot be told apart from a regression; write the file list, the count and the reason each pin is
 invalidated, then either re-base each pin or name it as an accepted delta.
 
+## `intel` block (plan `FIXTURE_INTELLIGENCE_ENGINE_PLAN_2026_10_25.md`, 2026-10-26)
+
+The `intel` block in `contract/method_params.json` ships **inert** (`enabled=false`,
+`gate="off"`, `rank="off"`). Three rules apply before any of it may be flipped:
+
+1. **`support` is not calibrated and may never price anything.** It does not enter
+   `p`, `fair`, EV, stake or Kelly. It is a ranking and veto input only. Promotion to
+   `support_calibrated: true` needs a scored sample (Brier/ignorance by support band)
+   with the band edges and the MDE stated up front — the same bar as any other
+   selection change below.
+2. **Flipping `intel.gate` to `on` is a selection change**, so it takes the red-test
+   inventory route described at :28-37. The inventory lives at
+   `docs/evidence/fixture_intel/phase4_redtests.md` and must be written *before* the
+   flip, not after.
+3. **Intel may only remove or re-rank a leg.** It may never add one, and no analyst
+   verdict may reinstate a market intel excluded (`directive_select.apply_analyst_verdicts`
+   re-checks `is_eligible` on every SWITCH target, so this holds by construction).
+   A change that lets intel promote a leg through `p_min` or the EV gate is a bug, not
+   a feature — it is refused by name in the plan (§9.1 R5).
+
 ## Crown-mode shadow procedure (plan Phase 1.1/B1)
 
 `tools/replay_crown.py` compares support-mode vs ev-mode crowns on recorded

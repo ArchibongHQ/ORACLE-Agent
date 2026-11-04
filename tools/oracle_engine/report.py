@@ -1035,6 +1035,101 @@ def _news_rows(rows: Optional[list[dict]]) -> list[dict]:
     ]
 
 
+def intel_verdict(src: dict) -> Optional[dict]:
+    """[§7 Phase 5] KEEP / MODIFY / VETO as ONE line, plus the §4.5/I7 price comparison.
+
+    Phase 5's acceptance is that the analyses end with a KEEP/MODIFY line and a price
+    comparison against the top-supported market — presentation and provenance for a
+    decision Phase 4 already took. So this formats, and never decides: ``verdict``,
+    ``source``, ``to`` and ``price`` are copied from the record
+    (``directive_select._intel_rule``), and the only arithmetic is the implied
+    probability of two prices that were already on the board.
+
+    ``None`` when the record carries no verdict — with ``intel.enabled=false`` that is
+    every fixture, and a key holding ``None`` would be a claim the engine never made.
+    A partial line is still honest: a MISSING market label shortens the text rather
+    than inventing one.
+    """
+    verdict = src.get("intelVerdict")
+    if not isinstance(verdict, str) or not verdict:
+        return None
+    to = src.get("intelTo")
+    price = src.get("intelPrice") if isinstance(src.get("intelPrice"), dict) else None
+    pick_label = ""
+    if price:
+        pick = price.get("pick") if isinstance(price.get("pick"), dict) else {}
+        pick_label = str(pick.get("label") or "")
+    if verdict == "KEEP":
+        line = f"KEEP: {pick_label}" if pick_label else "KEEP"
+    elif verdict == "DOWNGRADE":
+        line = f"MODIFY (downgrade): {pick_label}" if pick_label else "MODIFY (downgrade)"
+    elif verdict == "SWITCH":
+        frm = pick_label or "the pick"
+        line = f"MODIFY: {frm} → {to}" if to else f"MODIFY: {frm} → alternative"
+    elif verdict == "VETO":
+        line = "MODIFY: NO BET (intel contradiction)"
+    else:                                   # an engine spelling this renderer did not expect
+        line = verdict
+    return {"verdict": verdict, "source": src.get("intelVerdictSource"),
+            "to": to, "line": line, "price": price}
+
+
+def intel_section(fx: dict) -> Optional[dict]:
+    """[Phase 2 intel] The reviewer-facing ``intel`` card for one fixture, or ``None``.
+
+    It reads what the sidecar block says and never recomputes, re-ranks or re-vetoes
+    anything: the decision was taken in selection (plan §4.5), and a report that
+    derived its own support number would be a second, unauditable opinion. ``None``
+    (no key on the card) whenever the fixture carries no block, which keeps the
+    pre-intel report byte-identical.
+    """
+    raw = fx.get("intel")
+    if not isinstance(raw, dict) or not raw:
+        return None
+    alignment = raw.get("alignment") if isinstance(raw.get("alignment"), dict) else {}
+    support = [
+        {
+            "market": mid,
+            "support": (entry or {}).get("support"),
+            "contradicted": bool((entry or {}).get("contradicted")),
+            "killerRows": list((entry or {}).get("killerRows") or []),
+            "status": (entry or {}).get("status"),
+        }
+        for mid, entry in sorted(alignment.items())
+        if isinstance(entry, dict)
+    ]
+    sources = [
+        {
+            "name": s.get("name") or s.get("id") or "",
+            "url": s.get("url") or "",
+            "lang": s.get("lang") or "",
+            "weight": s.get("weight"),
+            # [§7 Phase 2] "source list with URLs AND QUOTES" — the plan's words. The
+            # quote is what makes a support number auditable by a human; without it the
+            # card names a publisher and asks to be believed.
+            "claims": [
+                {"market": c.get("market"), "side": c.get("side"), "quote": c.get("quote")}
+                for c in (s.get("claims") or [])
+                if isinstance(c, dict)
+            ],
+        }
+        for s in (raw.get("sources") or [])
+        if isinstance(s, dict)
+    ]
+    return {
+        "status": raw.get("status"),
+        "sha256": raw.get("sha256"),
+        "coverageN": raw.get("coverageN"),
+        "sources": sources,
+        "support": support,
+        "blocked": list(raw.get("blocked") or []),
+        "coverageLine": raw.get("coverageLine") or "",
+        "stale": bool(raw.get("stale")),
+        # [§7 Phase 5] The verdict, when the record one was stamped from carries it.
+        "verdict": intel_verdict(fx),
+    }
+
+
 _PASSTHROUGH = ("qc", "consensusExam", "consistency", "movement", "protocol", "familyLadder")
 
 
@@ -1079,6 +1174,11 @@ def build_fixture_reports(fixtures: list[dict]) -> list[dict]:
         panel = build_panel(fx) if analyzed else None
         if panel is not None:
             card["panel"] = panel
+        # [Phase 2 intel] Only when the fixture carries a block, so a pre-intel slate
+        # keeps exactly the keys it had.
+        intel_card = intel_section(fx)
+        if intel_card is not None:
+            card["intel"] = intel_card
         for k in _PASSTHROUGH:
             if fx.get(k) is not None:
                 card[k] = fx[k]

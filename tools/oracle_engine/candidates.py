@@ -78,7 +78,7 @@ from .anchor import blend, model_weight
 from .calibrate import calibrate, k_for, k_source
 from .contract import load_market_types
 from .core import DevigInputError, devig_power, devig_shin
-from .directive import selection_mode
+from .directive import METHOD_PARAMS, selection_mode
 from .signal_families import score_tally
 from .gates_policy import (
     HIGH_STAKES_ENV_DEFLATOR,
@@ -896,7 +896,71 @@ def build_fixture(ev: dict, analysis: dict, *, now: datetime, news_by_team: dict
     best = max(cands, key=lambda c: (not c["gate_reasons"], not c["is_under"], c["ev_ship"]), default=None)
     if best is not None and best["tally"].get("claim"):
         fx["tally"] = best["tally"]
+    _attach_intel(ev, cands, fx, now)
     return {"candidates": cands, "fixture": fx, "census": census}
+
+
+def _intel_enabled() -> bool:
+    """§7: the master switch, read at CALL time so a params reload is visible.
+
+    Read through ``METHOD_PARAMS`` directly rather than importing
+    ``directive_select._intel_cfg``: this module sits BELOW selection in the import
+    graph, and reaching up for a config accessor would invert that.
+    """
+    return bool((METHOD_PARAMS or {}).get("intel", {}).get("enabled"))
+
+
+def _attach_intel(ev: dict, cands: list[dict], fx: dict, now=None) -> None:
+    """[Phase 2 intel] Publish the fixture's ``intel`` block and per-candidate support.
+
+    Two licences, both required:
+
+    * ``intel.enabled`` false ⇒ **nothing here runs**. The freeze says every consumer
+      must be a no-op when the flag is off, and this one is not decoration: the
+      analyst packet is built from this fixture dict, so a published block with the
+      flags down would hand the reviewer a `intel.support.*` key to cite and a VETO to
+      land — a selection change with every switch off.
+    * with no block the slate must be BYTE-IDENTICAL to the pre-intel engine — that is
+      the licence the whole feature rests on (`test_intel_absent_is_noop.py`). So no
+      key is created unless the sidecar event actually carries ``intel``.
+
+    ``intelSupport`` is only set when the block speaks to that market: an absent
+    alignment entry means *unknown*, and writing ``None`` (or worse, 50) would put
+    a number on the board that no evidence produced (``intel_contract`` §4.3).
+    """
+    if not _intel_enabled():
+        return
+    raw = ev.get("intel")
+    if not isinstance(raw, dict):
+        return
+    try:
+        from . import intel_contract as IC
+    except Exception:                                   # noqa: BLE001 - module is optional here
+        return
+    block = IC.parse_intel(ev)
+    if block is None:
+        return
+    # §5.2: the same TTL rule as the selection path, from the same clock. Without this
+    # the card and the analyst packet offered evidence the engine had already refused —
+    # and `stale` could never be true, because `intel_summary` needs `now` to measure it.
+    if IC.is_stale(block, now):
+        return
+    summary = dict(IC.intel_summary(block, now=now))
+    # `intel_summary` reports the source COUNT under "sources"; the report card needs the
+    # list (name/url/lang) to be auditable, so keep the count under its own name and hand
+    # the card the real entries. Two different questions, two different keys — never one
+    # key silently doing both.
+    summary["sourceCount"] = summary.pop("sources", 0)
+    summary["sources"] = [dict(s) for s in block.sources if isinstance(s, dict)]
+    summary["alignment"] = dict(block.alignment)
+    fx["intel"] = summary
+    for c in cands:
+        mid = c.get("market_id")
+        sup = IC.support_of(block, mid)
+        if sup is not None:
+            c["intelSupport"] = sup
+        if IC.contradicted_of(block, mid):
+            c["intelContradicted"] = True
 
 
 def _report_candidates(cands: list[dict]) -> list[dict]:

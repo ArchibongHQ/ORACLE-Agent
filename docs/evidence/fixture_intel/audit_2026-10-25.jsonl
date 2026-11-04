@@ -1,0 +1,1 @@
+{"blocked": [{"reason": "capped_at_60", "source": "tier_b"}, {"reason": "no_llm", "source": "panel"}], "blocks": 819, "calls": 0, "date": "2026-10-25", "merged": false, "status": {"partial": 809, "unavailable": 10}, "ts": "2026-10-26T00:21:52Z"}

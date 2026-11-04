@@ -43,7 +43,6 @@ import {
   buildSlipPolicy,
   buildSlipTicketPicks,
   getActiveMethod,
-  isDisplayKind,
   isGoalMarketType,
   isLongShotKind,
   isPushCapableMarketType,
@@ -59,7 +58,6 @@ import {
   parseBookLongShots,
   pushProbOf,
   SLIP_KINDS,
-  SLIP_KINDS_DISPLAY,
   SLIP_KINDS_LEGACY,
   SLIP_MAX_LEGS,
   SLIP_NAMES,
@@ -267,12 +265,12 @@ describe("W5b — exactly five codes, membership from the method file", () => {
     expect(SLIP_NAMES).toEqual(CAPTION_SLIP_NAMES);
     expect(SLIP_MAX_LEGS).toMatchObject({
       BANKERS: 6,
-      GOALS: 39,
-      GOALRICH: 39,
-      ACCA39: 39,
+      GOALS: 50,
+      GOALRICH: 50,
+      ACCA39: 50,
       FULL: null,
     });
-    expect(BOOKING_CODE_MAX_LEGS).toBe(39);
+    expect(BOOKING_CODE_MAX_LEGS).toBe(50);
     expect(MAX_SAME_CAP_TYPE_PER_SLIP).toBe(12);
   });
 
@@ -370,15 +368,15 @@ describe("W5b — defensive checks (never membership)", () => {
     expect(bankers?.dropped?.[0]?.reason).toContain("6-leg ceiling for BANKERS");
   });
 
-  it("GOALS / GOALRICH / ACCA39 are capped at 39 (§17.3: goals are NOT cut to 6); FULL has NO count limit (spec §10.6: 65 legs on 10-09)", () => {
+  it("GOALS / GOALRICH / ACCA39 are capped at 50 (§17.3: goals are NOT cut to 6); FULL has NO count limit (spec §10.6: 65 legs on 10-09)", () => {
     const codes = codesOf(bigFile(65)).codes;
     const n = (k: string): number => codes.find((c) => c.kind === k)?.legs.length ?? -1;
     expect(n("BANKERS")).toBe(6);
-    expect(n("GOALS")).toBe(39);
-    expect(n("GOALRICH")).toBe(39);
-    expect(n("ACCA39")).toBe(39);
+    expect(n("GOALS")).toBe(50);
+    expect(n("GOALRICH")).toBe(50);
+    expect(n("ACCA39")).toBe(50);
     expect(n("FULL")).toBe(65);
-    expect(codes.find((c) => c.kind === "ACCA39")?.dropped).toHaveLength(26);
+    expect(codes.find((c) => c.kind === "ACCA39")?.dropped).toHaveLength(15);
   });
 
   it("at most 12 legs of one cap_type per slip, in the method's own order", () => {
@@ -576,7 +574,7 @@ describe("W5b — the active method slot and the board", () => {
   it("no method output => no codes and a stated omission for each of the eleven", () => {
     const policy = buildSlipPolicy([], "on");
     expect(policy.codes).toEqual([]);
-    expect(policy.omissions).toHaveLength(11); // [§23.13] SLIP_KINDS = seven + four themed
+    expect(policy.omissions).toHaveLength(11); // SLIP_KINDS = seven + four themed (LOWCONF, 2026-11-04)
     expect(policy.omissions?.[0]).toContain("method output unavailable");
     expect(getActiveMethod()).toBeNull();
   });
@@ -827,7 +825,7 @@ describe("§17.3 — optional long shots and slips_meta", () => {
   });
 
   it("a themed slip with book_by_default=false is not booked and not delivered", () => {
-    for (const kind of ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const) {
+    for (const kind of ["HALVES", "RESULTS", "RANDOM_25", "LOWCONF"] as const) {
       expect(shouldBookSlip(kind, { book_by_default: false }, true)).toBe(false);
       expect(shouldBookSlip(kind, { book_by_default: true }, false)).toBe(true);
       expect(shouldBookSlip(kind, undefined, false)).toBe(true);
@@ -848,16 +846,10 @@ describe("§17.3 — optional long shots and slips_meta", () => {
     };
     const kinds = Object.keys(contract.slips.booked).filter((k) => !k.startsWith("_"));
     const display = contract.slips.display_only.kinds;
-    expect(display).toEqual([...SLIP_KINDS_DISPLAY]);
+    expect(display).toEqual([]); // [2026-11-01] no display-only slip any more
     for (const kind of kinds) {
-      if (display.includes(kind)) {
-        expect(isDisplayKind(kind)).toBe(true);
-        expect(contract.slips.booked[kind]).toBe(false); // never a fifth code
-        expect(shouldBookSlip(kind, { book_by_default: false }, true)).toBe(false);
-      } else {
-        expect(contract.slips.booked[kind]).toBe(true);
-        expect(shouldBookSlip(kind, { book_by_default: true }, false)).toBe(true);
-      }
+      expect(contract.slips.booked[kind]).toBe(true);
+      expect(shouldBookSlip(kind, { book_by_default: true }, false)).toBe(true);
     }
     for (const kind of SLIP_KINDS) expect(display).not.toContain(kind);
     expect(kinds).toEqual(expect.arrayContaining([...SLIP_KINDS]));
@@ -866,7 +858,7 @@ describe("§17.3 — optional long shots and slips_meta", () => {
   it("slips_meta.max_legs tightens a ceiling and never loosens it", () => {
     expect(slipCeiling("BANKERS", { max_legs: 4 })).toBe(4);
     expect(slipCeiling("BANKERS", { max_legs: 9 })).toBe(6);
-    expect(slipCeiling("GOALS", undefined)).toBe(39);
+    expect(slipCeiling("GOALS", undefined)).toBe(50);
     expect(slipCeiling("GOALRICH", { max_legs: 39 })).toBe(39);
     expect(slipCeiling("FULL", undefined)).toBeNull();
     expect(slipCeiling("FULL", { max_legs: 20 })).toBe(20);

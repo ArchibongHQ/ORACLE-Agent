@@ -666,7 +666,14 @@ describe("booking_<date>.json (what the renderer, the caption and the sender rea
     writeFileSync(join(eng, `method_${DATE}.json`), JSON.stringify(methodFixture()));
     expect(loadDirectiveInputs(dir, DATE)?.verify).toBeNull();
     writeFileSync(join(eng, `verify_${DATE}.json`), JSON.stringify(verifyFixture()));
-    expect(loadDirectiveInputs(dir, DATE)?.verify).toMatchObject({ verifier: "oracle_verify" });
+    // [2026-10-28 D4] verdicts are read only while ORACLE_VERIFIER is on (off by default)
+    expect(loadDirectiveInputs(dir, DATE)?.verify).toBeNull();
+    vi.stubEnv("ORACLE_VERIFIER", "on");
+    try {
+      expect(loadDirectiveInputs(dir, DATE)?.verify).toMatchObject({ verifier: "oracle_verify" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
@@ -702,9 +709,11 @@ describe("runTop39Pipeline directive booking (engine + verifier faked, booker fa
       "ENABLE_SPORTYBET_BOOKING",
       "ORACLE_NOW_UTC",
       "ORACLE_BOOK_LONG_SHOTS",
+      "ORACLE_VERIFIER",
     ]) {
       saved[k] = process.env[k];
     }
+    process.env.ORACLE_VERIFIER = "on"; // [2026-10-28 D4] off by default; these cases exercise it
     delete process.env.ORACLE_NOW_UTC;
     process.env.ORACLE_BOOK_LONG_SHOTS = "on"; // these tests book all five (the §17.3 opt-in)
     delete process.env.ENABLE_SPORTYBET_BOOKING; // booking ON

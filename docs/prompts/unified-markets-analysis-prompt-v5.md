@@ -181,7 +181,7 @@ is the candidate universe (subject to Rule 0.14).
 | Corners markets | Corners module (3.10) — only with corners stats | per odds |
 | Cards/bookings markets | Cards module (3.10) — only with card stats | per odds |
 | Player markets (any) | **No engine — never candidates** | — |
-| `1X2 — Never Down`, `1UP`, `2UP`, early-payout/insurance variants | **Excluded (§5.7)** | — |
+| `1X2 — Never Down`, `1UP`, `2UP`, early-payout/insurance variants | **Excluded (§5.7)** — EXCEPT `1X2 - 1UP` Home/Away, which the 2026-11-02 owner directive overrides and allows (booked via its own exact-header branch; Draw, `2UP` and Never Down stay excluded) | — |
 
 Unmapped markets default to Class X or are skipped. Never guess a probability for a market you
 cannot derive from the grid or an active module.

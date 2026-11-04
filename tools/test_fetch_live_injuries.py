@@ -86,3 +86,18 @@ def test_summarise_injuries_counts_and_meta() -> None:
     assert summary["away_injuries"] == []
     assert summary["home_count"] == 1
     assert summary["away_count"] == 0
+
+
+def test_load_env_strips_inline_comments_and_keeps_quoted_hashes(tmp_path, monkeypatch):
+    # An inline ` # comment` (with a non-latin-1 em dash) used to be sent as part of the API key header.
+    from tools import fetch_live_injuries as F
+
+    (tmp_path / ".env").write_text(
+        'API_FOOTBALL_KEY=abc123   # free tier \u2014 100 calls\nAPI_FOOTBALL_HOST="h #x"\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(F, "ROOT", tmp_path)
+    monkeypatch.delenv("API_FOOTBALL_KEY", raising=False)
+    monkeypatch.delenv("API_FOOTBALL_HOST", raising=False)
+    env = F._load_env()
+    assert env["API_FOOTBALL_KEY"] == "abc123"
+    assert env["API_FOOTBALL_HOST"] == "h #x"

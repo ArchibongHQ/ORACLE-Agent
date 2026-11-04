@@ -55,7 +55,10 @@ SEVEN_SLIP_KINDS: tuple[str, ...] = (
 )
 #: Every directive slip this module knows, in the order they are reported (the eleven first, then the
 #: reference five; the seven are keyed apart from both, so a file only ever holds one of the three sets).
-METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS + SEVEN_SLIP_KINDS
+#: [2026-11-02] the three further HFPTS slips (Halves, Defence & Results, Random 25); DEFENCE / SPECIALS / XG_BACKED are retired.
+#: [2026-11-04 owner decision Q5] + LOWCONF, the Lower confidence code (the coverage-floor tier), settled like the others.
+HFPTS_EXTRA_SLIP_KINDS: tuple[str, ...] = ("HALVES", "RESULTS", "RANDOM_25", "LOWCONF")
+METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS + SEVEN_SLIP_KINDS + HFPTS_EXTRA_SLIP_KINDS
 
 #: Short names for the one-line caption.
 SLIP_LABELS: dict[str, str] = {
@@ -79,12 +82,17 @@ SLIP_LABELS: dict[str, str] = {
     "FULL": "Full",
     # [§23] the seven slips
     "ELITE_BANKERS": "Elite / Bankers",
-    "TOP39": "Top best 39",
+    "TOP39": "Top best 40",
     "BTTS_GG": "BTTS/GG",
     "GOALS_ONLY": "Goals",
     "CORNERS_OVER": "Corners",
     "MORNING_KO": "Morning kickoffs",
     "EVENING_KO": "Evening kickoffs",
+    # [HFPTS 2026-11-02] ten-slip engine: labels added, none changed (Core codes read "<label> (Core)")
+    "HALVES": "Halves",
+    "RESULTS": "Defence & Results",
+    "RANDOM_25": "Random 25",
+    "LOWCONF": "Lower confidence",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).
@@ -444,6 +452,8 @@ def leg_spec(record: dict, cand: dict, tier: Optional[str], method: dict) -> dic
         "pivot": pivot,
         "type_key": cand.get("type_key"),
         "contract_market_type": cand.get("contract_market_type"),
+        # HFPTS legs with an `sfpt_*` type are settled from the booked market text (book_as_grade)
+        "book_as": cand.get("book_as") if isinstance(cand.get("book_as"), dict) else None,
         "dq_score": _num(dq.get("score")),
         "goal_rich": bool(labels.get("goal_rich")),
     }
@@ -551,6 +561,18 @@ def _booked_type_key(leg: dict, rec: Optional[dict], prefer: Any = ()) -> Option
     return hits[0]["type_key"]
 
 
+def _base_kind(kind: str) -> str:
+    """[2026-10-29] HFPTS engine: `<KIND>_CORE` is the Core code of `<KIND>` (a real booked slip)."""
+    return kind[:-5] if kind.endswith("_CORE") else kind
+
+
+def _slip_label(kind: str) -> str:
+    if kind.endswith("_CORE"):
+        base = _base_kind(kind)
+        return f"{SLIP_LABELS.get(base, base)} (Core)"
+    return SLIP_LABELS.get(kind, kind)
+
+
 def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], list[dict]]:
     """`(leg specs, slips)` for the whole directive board and all slips.
 
@@ -653,11 +675,11 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
             dropped = len([k for k in method_keys if k not in members])
         entry = {
             "kind": kind,
-            "label": SLIP_LABELS.get(kind, kind),
+            "label": _slip_label(kind),
             "legs": members,
             "dropped": dropped,
             "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
-            "known_kind": kind in METHOD_SLIP_KINDS,
+            "known_kind": _base_kind(kind) in METHOD_SLIP_KINDS,
             "booked": booked,
         }
         if booked:

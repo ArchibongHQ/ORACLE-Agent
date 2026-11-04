@@ -245,6 +245,68 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(res.checks.some((c) => c.code === "V1-MISMATCH" && c.scope === "board")).toBe(true);
   });
 
+  // [2026-10-28 D8] HFPTS rows: no vote tally; V-1 recomputes p_comb from `sfpt`.
+  const sfpt = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    p_mkt: 0.5,
+    p_stats: 0.6,
+    W: 3,
+    p_comb: 0.55, // (3*0.5 + 3*0.6)/6
+    sd: 0.04,
+    n_src: 2,
+    srcs: [],
+    ...over,
+  });
+  const hfptsRow = (f: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    ...pyRow(2, 0, [1, 1, 1, 1]),
+    cPrime: 99, // a tally the OLD V-1 would reject: it must not run on an hfpts row
+    sfpt: f,
+    ...extra,
+  });
+  const hfptsRun = (row: Record<string, unknown>) =>
+    runValidationHarness(
+      harnessInput({ samples: [pythonTallySample(row, null, { hfpts: true })] })
+    );
+
+  it("V-1-HFPTS: a consistent sfpt blend PASSes, and the old tally re-derivation does not run", () => {
+    const res = hfptsRun(hfptsRow(sfpt()));
+    expect(res.v1).toEqual({ sampled: 1, matched: 1, skipped: 0, mismatches: [] });
+    expect(res.checks.some((c) => c.code === "V1-MISMATCH")).toBe(false);
+    expect(res.verdict).toBe("PASS");
+    // V-PI / V-DIV / V-NULL are SKIP (ok) when the hfpts slate carries no census
+    expect(res.vPi.status).toBe("SKIP");
+    expect(res.vDiv.status).toBe("SKIP");
+    expect(res.vNull.status).toBe("SKIP");
+  });
+
+  it("V-1-HFPTS: p_comb off by more than 0.005 FAILs board-scope; 0.004 off passes", () => {
+    const bad = hfptsRun(hfptsRow(sfpt({ p_comb: 0.57 })));
+    expect(bad.verdict).toBe("FAIL");
+    expect(bad.checks.some((c) => c.code === "V-1-HFPTS" && !c.ok && c.scope === "board")).toBe(
+      true
+    );
+    expect(hfptsRun(hfptsRow(sfpt({ p_comb: 0.554 }))).verdict).toBe("PASS");
+  });
+
+  it("V-1-HFPTS: a gated row needs p_stats >= p_mkt + 0.02", () => {
+    const thin = sfpt({ p_stats: 0.51, p_comb: 0.505 });
+    expect(hfptsRun(hfptsRow(thin)).verdict).toBe("PASS"); // not gated
+    const gated = hfptsRun(hfptsRow(thin, { gated: true }));
+    expect(gated.verdict).toBe("FAIL");
+    expect(gated.checks.some((c) => c.code === "V-1-HFPTS" && !c.ok)).toBe(true);
+    expect(hfptsRun(hfptsRow(sfpt(), { gated: true })).verdict).toBe("PASS");
+    // the margin is exact (1e-9 slack)
+    expect(hfptsRun(hfptsRow(sfpt({ p_stats: 0.52, p_comb: 0.51 }), { gated: true })).verdict).toBe(
+      "PASS"
+    );
+  });
+
+  it("V-1-HFPTS: a malformed sfpt FAILs; a row with no sfpt SKIPs", () => {
+    expect(hfptsRun(hfptsRow(sfpt({ W: "x" }))).verdict).toBe("FAIL");
+    const none = hfptsRun({ home: "Alpha", away: "Beta" });
+    expect(none.v1).toEqual({ sampled: 1, matched: 0, skipped: 1, mismatches: [] });
+    expect(none.verdict).toBe("PASS");
+  });
+
   it("V-1 python: a genuinely count-less row (no claims, no blocks) SKIPS", () => {
     const row = { home: "Alpha", away: "Beta" };
     const res = runValidationHarness(harnessInput({ samples: [pythonTallySample(row)] }));

@@ -1,0 +1,75 @@
+{
+  "_doc": "Phase 6 acceptance matrix (plan §7 Phase 6) + the stated evidence each fixture's intel block carries. The four fixtures are REAL sidecar events (2026-10-25); their full pricing needs the live sidecar, which is not committed, so this file pins the DECISION layer (verdict, market, ordering) that the plan actually asks for. Every quote below is one the transcript states; no source is invented.",
+  "_generatedBy": "tools.oracle_engine.test_intel_golden_4 (run: python -m pytest tools/oracle_engine/test_intel_golden_4.py -q)",
+  "fixtures": [
+    {
+      "eventId": "sr:match:72366410",
+      "fixture": "Club Brugge v St. Truidense VV",
+      "league": "Pro League",
+      "transcriptVerdict": "KEEP Away Corners Over 3.5",
+      "market": "cor_a_o35",
+      "typeKey": "Away Team Total Corners Over 3.5",
+      "expect": {"verdict": "KEEP", "eligible": true},
+      "intel": {
+        "status": "complete",
+        "alignment": {
+          "cor_a_o35": {"agree": 6, "contradict": 1, "neutral": 4, "killerRows": [],
+                        "support": 78.5, "contradicted": false, "status": "complete"}
+        }
+      }
+    },
+    {
+      "eventId": "sr:match:73578934",
+      "fixture": "Crevillente Deportivo v CD Bunol",
+      "league": "Tercera Federacion, Group 6",
+      "transcriptVerdict": "MODIFY (AH -0.5 -> DC / DNB)",
+      "market": "ah_h_-0.5",
+      "typeKey": "Asian Handicap Home -0.5",
+      "expect": {"verdict": "SWITCH_or_VETO", "excludedMarket": "ah_h_-0.5"},
+      "intel": {
+        "status": "complete",
+        "alignment": {
+          "ah_h_-0.5": {"agree": 2, "contradict": 6, "neutral": 5,
+                        "killerRows": ["corners.conceded.pg"],
+                        "support": 24.0, "contradicted": true, "status": "complete"},
+          "dc_1x": {"agree": 5, "contradict": 1, "neutral": 4, "killerRows": [],
+                    "support": 64.0, "contradicted": false, "status": "complete"}
+        }
+      }
+    },
+    {
+      "eventId": "sr:match:72036254",
+      "fixture": "Toulouse v ESTAC Troyes",
+      "league": "Ligue 1",
+      "transcriptVerdict": "KEEP Corners Over 8.5",
+      "market": "cor_t_o85",
+      "typeKey": "Total Corners Over 8.5",
+      "expect": {"verdict": "KEEP", "eligible": true, "ordering": "over15_at_least_corners"},
+      "intel": {
+        "status": "complete",
+        "alignment": {
+          "cor_t_o85": {"agree": 6, "contradict": 1, "neutral": 3, "killerRows": [],
+                        "support": 72.0, "contradicted": false, "status": "complete"},
+          "ou_o15": {"agree": 5, "contradict": 2, "neutral": 4, "killerRows": [],
+                     "support": 66.0, "contradicted": false, "status": "complete"}
+        }
+      }
+    },
+    {
+      "eventId": "sr:match:71463586",
+      "fixture": "Viking FK v Tromsoe IL",
+      "league": "Eliteserien",
+      "transcriptVerdict": "KEEP Away Team Total Corner Over 2.5",
+      "market": "cor_a_o25",
+      "typeKey": "Away Team Total Corners Over 2.5",
+      "expect": {"verdict": "KEEP", "eligible": true},
+      "intel": {
+        "status": "complete",
+        "alignment": {
+          "cor_a_o25": {"agree": 7, "contradict": 0, "neutral": 3, "killerRows": [],
+                        "support": 84.0, "contradicted": false, "status": "complete"}
+        }
+      }
+    }
+  ]
+}

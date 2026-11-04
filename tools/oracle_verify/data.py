@@ -17,7 +17,15 @@ PROFILES = ("normative", "reference")
 
 def load_params(path: str | Path | None = None) -> dict:
     with open(path or DEFAULT_PARAMS, encoding="utf-8") as fh:
-        return json.load(fh)
+        params = json.load(fh)
+    # Legacy 12-kind `slips` section for the deprecated python engine's verifier
+    # (main contract's `slips` is the 10-slip layout); only for the default contract.
+    legacy = DEFAULT_PARAMS.with_name("method_params_legacy.json")
+    if path is None and legacy.exists():
+        slips = json.loads(legacy.read_text(encoding="utf-8")).get("slips")
+        if isinstance(slips, dict):
+            params["slips"] = slips
+    return params
 
 
 def resolve_profile(params: dict, profile: str) -> dict:

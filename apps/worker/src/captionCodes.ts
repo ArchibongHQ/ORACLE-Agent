@@ -12,7 +12,7 @@
  *  be silently dropped on the way to Telegram.
  *
  *  [2026-10-21 owner ruling, Q1 stage 4] Two things were still silent: a kind the
- *  pipeline had no line for at all (MORNING_KO/DEFENCE/SPECIALS, "no qualifying
+ *  pipeline had no line for at all (MORNING_KO/RESULTS/RANDOM_25, "no qualifying
  *  legs") and a kind the method held back on purpose (HALVES/RESULTS,
  *  "book_by_default to false"). Neither appeared anywhere on the card. So the
  *  merge now also emits ONE plain-English line per slip kind from the artifact's
@@ -49,23 +49,24 @@ export interface BookedTicket {
  *  CAPTION_SLIP_NAMES), keyed by the ticket `kind`. A caption line is a slip line
  *  when its text before the " — " is one of these names plus its leg count, e.g.
  *  "Bankers (5)"; the caption's own text is never rewritten from scratch. */
-const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+const BASE_NAME_BY_KIND: Readonly<Record<string, string>> = {
   // [§23] the seven slips of METHOD_VERSION 2026-10-15.1 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE_BANKERS: "Elite / Bankers",
-  TOP39: "Top best 39",
+  TOP39: "Top best 40", // [2026-10-28 D11] the key stays TOP39
   BTTS_GG: "BTTS/GG",
   GOALS_ONLY: "Goals",
   CORNERS_OVER: "Corners",
   MORNING_KO: "Morning kickoffs",
   EVENING_KO: "Evening kickoffs",
-  // [§23.13, added 2026-10-21] the four themed slips. They print their own
+  // [§23.13, 2026-11-01] the themed slips. They print their own
   // "not booked" lines on the card, so the merge must recognise them too —
   // a category the caption cannot name is a category that can vanish.
   HALVES: "Halves",
-  DEFENCE: "Defence",
-  RESULTS: "Results",
-  SPECIALS: "Specials",
+  RESULTS: "Defence & Results",
+  RANDOM_25: "Random 25",
+  // [2026-11-04 owner decision Q5] the coverage-floor tier, booked as its own code (lower confidence)
+  LOWCONF: "Lower confidence",
   // [§18] the twelve slips of METHOD_VERSION 2026-10-12.2 (same text as SLIP_NAMES in
   // packages/runtime/src/slipPolicy.ts - keep the two tables identical).
   ELITE: "Elite Gate",
@@ -88,11 +89,33 @@ const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
   ACCA39: "ACCA 39",
   FULL: "Full board",
 };
+/** [2026-10-28 D6] The kinds that can also carry a `<KIND>_CORE` ticket: the seven + the
+ *  themed slips (mirrors slipPolicy.CORE_ELIGIBLE). A Core prints as "<name> (Core)"; the Full beside it may print
+ *  "<name> (Full)" (aliased below). */
+const CORE_BASES = [
+  "ELITE_BANKERS",
+  "TOP39",
+  "BTTS_GG",
+  "GOALS_ONLY",
+  "CORNERS_OVER",
+  "MORNING_KO",
+  "EVENING_KO",
+  "HALVES",
+  "RESULTS",
+  "RANDOM_25",
+  "LOWCONF",
+] as const;
+const SLIP_NAME_BY_KIND: Readonly<Record<string, string>> = {
+  ...BASE_NAME_BY_KIND,
+  ...Object.fromEntries(CORE_BASES.map((k) => [`${k}_CORE`, `${BASE_NAME_BY_KIND[k]} (Core)`])),
+};
 /** [§23] The caption-only short names of deliveryCaption.ts CAPTION_SHORT_NAMES that differ
  *  from the full slip names; a caption that overflowed prints these, and the line
  *  must still take its booked code. */
 const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
-  "Top 39": "Top best 39",
+  "Top 40": "Top best 40", // deliveryCaption.CAPTION_SHORT_NAMES.TOP39 (2026-10-29)
+  "Top 39": "Top best 40",
+  "Top best 39": "Top best 40", // the pre-2026-10-28 name still resolves
   Morning: "Morning kickoffs",
   Evening: "Evening kickoffs",
   // the remaining caption-only short names that differ from the full slip name
@@ -105,6 +128,10 @@ const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
   "DC Home or Away": "Double Chance Home or Away",
   "Shortest-priced, all agree": "Shortest-priced, all sources agree",
   "BHU 1.5 No": "Both Halves Under 1.5 No",
+  "Lower conf.": "Lower confidence", // deliveryCaption.CAPTION_SHORT_NAMES.LOWCONF
+  ...Object.fromEntries(
+    CORE_BASES.map((k) => [`${BASE_NAME_BY_KIND[k]} (Full)`, BASE_NAME_BY_KIND[k]])
+  ),
 };
 const SLIP_NAMES = new Set([...Object.values(SLIP_NAME_BY_KIND), ...Object.keys(SHORT_NAME_ALIAS)]);
 const _LINE_RE = /^(\S+)\s+([^—\n]+?)\s+—\s+(.*)$/;
@@ -126,7 +153,7 @@ const KINDS_SEVEN = [
   "MORNING_KO",
   "EVENING_KO",
 ] as const;
-const KINDS_THEMED = ["HALVES", "DEFENCE", "RESULTS", "SPECIALS"] as const;
+const KINDS_THEMED = ["HALVES", "RESULTS", "RANDOM_25", "LOWCONF"] as const;
 const KINDS_ELEVEN = [
   "ELITE",
   "GOALS_RICH",
@@ -146,8 +173,7 @@ const KINDS_LEGACY = ["BANKERS", "GOALS", "GOALRICH", "ACCA39", "FULL"] as const
 /** Every kind in delivery order: notes sort by this, so the same artifact always
  *  produces the same lines in the same order. */
 const KIND_ORDER: readonly string[] = [
-  ...KINDS_SEVEN,
-  ...KINDS_THEMED,
+  ...[...KINDS_SEVEN, ...KINDS_THEMED].flatMap((k) => [k, `${k}_CORE`]),
   ...KINDS_ELEVEN,
   ...KINDS_LEGACY,
 ];
@@ -430,45 +456,52 @@ export function withBookingCodes(caption: string, date: string, root: string): s
       (typeof t.label === "string" ? nameOf(t.label) : undefined);
     if (name) byName.set(name, t);
   }
-  const merged = caption
-    .split("\n")
-    .map((line) => {
-      const m = _LINE_RE.exec(line);
-      if (!m) return line;
-      const printed = nameOf((m[2] ?? "").trim());
-      if (!SLIP_NAMES.has(printed)) return line;
-      const name = SHORT_NAME_ALIAS[printed] ?? printed;
-      const t = byName.get(name);
-      if (!t) return line;
-      // [§17.3] An optional long shot that was not booked on purpose keeps the
-      // pipeline's line ("optional long shot - not booked, market 1 in N"): it is
-      // not a failed booking, so it must not be rewritten to "not booked (reason)".
-      if (t.optionalLongShot && !t.code) return line;
-      // The booked ticket's own label carries the booked leg count.
-      const label = (typeof t.label === "string" && t.label.trim()) || (m[2] ?? "").trim();
-      if (!t.code) {
-        // Stays "not booked", but carries the booking step's own reason when it
-        // has one — a banned leg and "no code returned" are different problems.
-        // [2026-10-21] ...except the one reason that is engine vocabulary: the
-        // owner gets the plain sentence, never the config flag's name.
-        const raw = t.error ?? `0 of ${(t.booked ?? 0) + (t.unmatched ?? 0)} legs matched`;
-        const why = /book_?by_?default/i.test(raw)
-          ? "the method doesn't book this one by default"
-          : raw;
-        return `${m[1]} ${label} — not booked (${why})`;
-      }
-      const odds =
-        typeof t.totalOdds === "number" && t.totalOdds > 1 ? ` · @${t.totalOdds.toFixed(2)}` : "";
-      const hit =
-        name.startsWith("ACCA") && typeof t.hitProbModel === "number"
-          ? ` · model hit ≈ ${Math.round(t.hitProbModel * 100)}%`
-          : "";
-      const nUnverified = Array.isArray(t.liveUnverified) ? t.liveUnverified.length : 0;
-      const unverified =
-        nUnverified > 0 ? ` · ⚠ ${nUnverified} leg(s) LIVE_UNVERIFIED (stale price)` : "";
-      return `${m[1]} ${label} — ${t.code}${odds}${hit}${unverified}`;
-    })
-    .join("\n");
+  // [review 2026-11-04] The ticket's own label ("... (Full)", leg count) is longer than the name the pipeline printed. With 10 slips the
+  // merged caption can pass Telegram's cap AFTER it was fitted, and the hard cut then drops the Verifier line. So: ticket labels first,
+  // and if that overflows, merge again with the printed names.
+  const mergeLines = (ticketLabels: boolean): string =>
+    caption
+      .split("\n")
+      .map((line) => {
+        const m = _LINE_RE.exec(line);
+        if (!m) return line;
+        const printed = nameOf((m[2] ?? "").trim());
+        if (!SLIP_NAMES.has(printed)) return line;
+        const name = SHORT_NAME_ALIAS[printed] ?? printed;
+        const t = byName.get(name);
+        if (!t) return line;
+        // [§17.3] An optional long shot that was not booked on purpose keeps the
+        // pipeline's line ("optional long shot - not booked, market 1 in N"): it is
+        // not a failed booking, so it must not be rewritten to "not booked (reason)".
+        if (t.optionalLongShot && !t.code) return line;
+        // The booked ticket's own label carries the booked leg count.
+        const label =
+          (ticketLabels && typeof t.label === "string" && t.label.trim()) || (m[2] ?? "").trim();
+        if (!t.code) {
+          // Stays "not booked", but carries the booking step's own reason when it
+          // has one — a banned leg and "no code returned" are different problems.
+          // [2026-10-21] ...except the one reason that is engine vocabulary: the
+          // owner gets the plain sentence, never the config flag's name.
+          const raw = t.error ?? `0 of ${(t.booked ?? 0) + (t.unmatched ?? 0)} legs matched`;
+          const why = /book_?by_?default/i.test(raw)
+            ? "the method doesn't book this one by default"
+            : raw;
+          return `${m[1]} ${label} — not booked (${why})`;
+        }
+        const odds =
+          typeof t.totalOdds === "number" && t.totalOdds > 1 ? ` · @${t.totalOdds.toFixed(2)}` : "";
+        const hit =
+          name.startsWith("ACCA") && typeof t.hitProbModel === "number"
+            ? ` · model hit ≈ ${Math.round(t.hitProbModel * 100)}%`
+            : "";
+        const nUnverified = Array.isArray(t.liveUnverified) ? t.liveUnverified.length : 0;
+        const unverified =
+          nUnverified > 0 ? ` · ⚠ ${nUnverified} leg(s) LIVE_UNVERIFIED (stale price)` : "";
+        return `${m[1]} ${label} — ${t.code}${odds}${hit}${unverified}`;
+      })
+      .join("\n");
+  let merged = mergeLines(true);
+  if (merged.length > CAPTION_MAX_CHARS) merged = mergeLines(false);
   // [2026-10-21 Q1 stage 4 — visibility] Anything the merge above could not speak
   // for is not allowed to stay silent: every remaining kind of the day gets one
   // plain-English line, and the booked codes survive the 1024-character cap.

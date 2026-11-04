@@ -59,11 +59,11 @@
       "additionalProperties": true,
       "properties": {
         "ceiling": {
-          "description": "Owner rule 1: 39 is a MAXIMUM, never a quota. Fewer is fine, 0 is a NO-BET day, nothing is padded to reach it.",
+          "description": "Owner rule 1: 40 (Top best 40; 39 before 2026-10-28) is a MAXIMUM, never a quota. Fewer is fine, 0 is a NO-BET day, nothing is padded to reach it.",
           "type": "integer",
           "minimum": 0
         },
-        "selectedRows": { "type": "integer", "minimum": 0, "maximum": 39 },
+        "selectedRows": { "type": "integer", "minimum": 0, "maximum": 40 },
         "quarantinedRows": { "type": "integer", "minimum": 0 },
         "fixtureReports": { "type": "integer", "minimum": 0 }
       }
@@ -150,9 +150,9 @@
   ],
   "$defs": {
     "rows": {
-      "description": "A board row list. The ≤39 ceiling is asserted here AND by the invariant tests; 0 rows is legal (a NO-BET day).",
+      "description": "A board row list. The ≤40 ceiling (Top best 40; boards of ≤39 rows from the older engine still pass) is asserted here AND by the invariant tests; 0 rows is legal (a NO-BET day).",
       "type": "array",
-      "maxItems": 39,
+      "maxItems": 40,
       "items": { "$ref": "#/$defs/row" }
     },
     "row": {

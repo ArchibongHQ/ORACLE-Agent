@@ -16,7 +16,7 @@
 
 export const DIRECTIVE_GUARD_VERSION = "seven-slips";
 
-/** [§23.5 + §23.13] The eleven booking slips, in owner delivery order. */
+/** [2026-11-01] The ten booking slips, in owner delivery order. */
 export const SEVEN_SLIP_KINDS: readonly string[] = [
   "ELITE_BANKERS",
   "TOP39",
@@ -26,13 +26,9 @@ export const SEVEN_SLIP_KINDS: readonly string[] = [
   "MORNING_KO",
   "EVENING_KO",
   "HALVES",
-  "DEFENCE",
   "RESULTS",
-  "SPECIALS",
-  // [2026-10-21 owner ruling] Display-only "xG backed" slip: it IS a contract
-  // slip kind (so this pin must list it), it is NOT a booking code — the card
-  // still carries exactly four codes.
-  "XG_BACKED",
+  "RANDOM_25",
+  "LOWCONF", // [2026-11-04 owner decision Q5] the Lower confidence code
 ];
 
 /** [§23.1 + owner activation 2026-10-21] The activated static market ids. */

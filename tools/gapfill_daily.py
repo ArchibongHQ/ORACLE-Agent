@@ -65,6 +65,9 @@ from typing import Callable, Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+#: Steps that read TODAY's sidecar, so they skip when the daily chain runs the gap-fill before the scrape.
+SIDECAR_STEPS = ("injuries-aimode", "referee-aimode", "sidecar-remerge")
+
 # (label, script, args) — args are the fetchers' own stable CLIs.
 STEPS: list[tuple[str, str, list[str]]] = [
     ("xg", "fetch_xg.py", []),
@@ -381,6 +384,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--date", required=True, help="Card date YYYY-MM-DD")
     ap.add_argument("--out", required=True, help="Stats dir (per-fixture JSONs live here)")
     ap.add_argument("--dry-run", action="store_true", help="Presence checks only, no subprocess")
+    ap.add_argument(
+        "--pass", dest="which_pass", choices=("all", "sidecar"), default="all",
+        help="'sidecar' = the second pass, run AFTER the scrape wrote today's sidecar: only the steps that "
+             "need it (injuries-aimode, referee-aimode, sidecar-remerge). Merges into the existing summary.",
+    )
     args = ap.parse_args(argv)
 
     try:
@@ -393,8 +401,24 @@ def main(argv: list[str] | None = None) -> int:
     global _CARD_DATE
     _CARD_DATE = args.date
     steps: dict[str, dict] = {}
+    dest = out_dir / f"{args.date}_gapfill_summary.json"
+    if args.which_pass == "sidecar":
+        # Second pass: keep every first-pass result, re-run only the sidecar-dependent steps.
+        try:
+            steps = dict(json.loads(dest.read_text(encoding="utf-8")).get("steps") or {})
+        except (OSError, ValueError):
+            steps = {}
     for label, script, sargs in STEPS:
+        if args.which_pass == "sidecar" and label not in SIDECAR_STEPS:
+            continue
         steps[label] = run_step(label, script, sargs, args.dry_run, steps)
+    # referee-assignments needs an article URL (automated discovery is not implemented, by design);
+    # referee-aimode covers every league, so an empty assignments list is covered, not a gap.
+    ra = steps.get("referee-assignments") or {}
+    if str(ra.get("status", "")).startswith("skipped:no rows written") and str(
+        (steps.get("referee-aimode") or {}).get("status", "")
+    ) == "ok":
+        steps["referee-assignments"] = dict(ra, status="ok", detail="no article URL configured; covered by referee-aimode")
     # Corners are sidecar-covered by the main scrape (no fetcher exists by
     # design — see statsGapFill.ts runCornerFetch); record, don't fetch.
     steps["corners"] = {"status": "ok", "detail": "sidecar-covered: captured by main scrape, no fetcher by design"}
@@ -413,7 +437,6 @@ def main(argv: list[str] | None = None) -> int:
         "skipped": [] if args.dry_run else skipped,
         "steps": steps,
     }
-    dest = out_dir / f"{args.date}_gapfill_summary.json"
     try:
         dest.write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     except OSError as exc:

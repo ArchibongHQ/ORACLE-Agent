@@ -551,6 +551,42 @@ export interface HarnessSample {
      *  (`run.py::_enrich` always stamps them); null with no claims ⇒ SKIPPED. */
     blocks: Array<{ block?: unknown; vote?: unknown }> | null;
   };
+  /** [2026-10-28 D8] Present ⇒ a row of an HFPTS-engine slate (`engineMeta.engineId
+   *  === "hfpts"`). That engine stamps no vote tally; V-1 instead recomputes the
+   *  blended probability from the row's own `sfpt` object. `sfpt` null ⇒ the row
+   *  claims nothing ⇒ SKIPPED. `gated` ⇒ the row sits on a gated slip. */
+  hfpts?: { sfpt: Record<string, unknown> | null; gated: boolean };
+}
+
+/** V-1-HFPTS tolerances: the blend must reproduce to 0.005; a gated row's stats
+ *  probability must beat the market's by 0.02 (1e-9 float slack). */
+export const HFPTS_BLEND_TOL = 0.005;
+export const HFPTS_GATE_MARGIN = 0.02;
+
+/** Independent recomputation of `p_comb = (3·p_mkt + W·p_stats) / (3 + W)` from an
+ *  `sfpt` object. Plain English: the engine says how it blended the market's and the
+ *  statistics' probabilities; this redoes the sum from the same two inputs and checks
+ *  the engine's answer. Returns the defect, or null when the row is consistent. */
+export function rederiveHfptsBlend(sfpt: Record<string, unknown>, gated: boolean): string | null {
+  const num = (k: string): number | null => {
+    const v = sfpt[k];
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  const pMkt = num("p_mkt");
+  const pStats = num("p_stats");
+  const pComb = num("p_comb");
+  const w = num("W");
+  if (pMkt == null || pStats == null || pComb == null || w == null || !(3 + w > 0)) {
+    return "sfpt is missing a numeric p_mkt / p_stats / p_comb / W";
+  }
+  const recomputed = (3 * pMkt + w * pStats) / (3 + w);
+  if (Math.abs(pComb - recomputed) > HFPTS_BLEND_TOL) {
+    return `p_comb ${pComb} ≠ recomputed ${recomputed.toFixed(4)} (tolerance ${HFPTS_BLEND_TOL})`;
+  }
+  if (gated && !(pStats >= pMkt + HFPTS_GATE_MARGIN - 1e-9)) {
+    return `gated row: p_stats ${pStats} is not ≥ p_mkt ${pMkt} + ${HFPTS_GATE_MARGIN}`;
+  }
+  return null;
 }
 
 /** [2026-10-09 WS4 vocabulary drift] The python engine votes in TWO
@@ -659,10 +695,25 @@ export const PYTHON_TALLY_BLOCKS: ReadonlySet<string> = new Set([
  *  but the V-NULL independent recount reads it (as on the TS path). */
 export function pythonTallySample(
   row: Record<string, unknown>,
-  rawStats: Record<string, unknown> | null = null
+  rawStats: Record<string, unknown> | null = null,
+  opts: { hfpts?: boolean } = {}
 ): HarnessSample {
   const n = (v: unknown): number | null => (typeof v === "number" ? v : null);
   const t = (row.tally ?? null) as { c?: unknown; x?: unknown; blocks?: unknown } | null;
+  if (opts.hfpts === true) {
+    // [D8] An hfpts row is verified by its `sfpt` blend, not by a vote tally.
+    const sfpt =
+      typeof row.sfpt === "object" && row.sfpt !== null && !Array.isArray(row.sfpt)
+        ? (row.sfpt as Record<string, unknown>)
+        : null;
+    const gated = row.gated === true || (sfpt != null && sfpt.gated === true);
+    return {
+      key: `${row.home}|${row.away}`,
+      engine: { goals: 0, fh: 0, corners: 0, suppression: 0 },
+      rawStats,
+      hfpts: { sfpt, gated },
+    };
+  }
   return {
     key: `${row.home}|${row.away}`,
     engine: { goals: 0, fh: 0, corners: 0, suppression: 0 },
@@ -1200,6 +1251,27 @@ export function runValidationHarness(input: HarnessInput): HarnessResult {
 
   // ── V-1 two-path tally re-run ──
   for (const s of input.samples) {
+    // [2026-10-28 D8] HFPTS rows skip the tally re-derivation (that engine casts no
+    // votes) and are checked by an independent recompute of the sfpt blend instead.
+    if (s.hfpts) {
+      if (s.hfpts.sfpt == null) {
+        v1skipped++; // no sfpt claim ⇒ nothing to verify
+        continue;
+      }
+      const defect = rederiveHfptsBlend(s.hfpts.sfpt, s.hfpts.gated);
+      if (defect == null) {
+        v1matched++;
+      } else {
+        v1mismatches.push(`${s.key} ${defect}`);
+        checks.push({
+          code: "V-1-HFPTS",
+          ok: false,
+          scope: "board",
+          detail: `${defect} for ${s.key}`,
+        });
+      }
+      continue;
+    }
     if (s.pythonTally) {
       const pt = s.pythonTally;
       const claimsC = pt.claimedC.filter((v): v is number => v != null);

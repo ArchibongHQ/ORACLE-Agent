@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CONTRACT_VERSION } from "@oracle/engine";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const spawnSpy = vi.fn();
 vi.mock("node:child_process", async (orig) => {
@@ -24,8 +24,13 @@ const { runDisplaySlate } = await import("../src/engineDisplaySlate.js");
 
 const DATE = "2026-10-11";
 const dirs: string[] = [];
+beforeEach(() => {
+  // [2026-10-28 D4] verdicts are applied only while the (default-off) verifier is on
+  vi.stubEnv("ORACLE_VERIFIER", "on");
+});
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 

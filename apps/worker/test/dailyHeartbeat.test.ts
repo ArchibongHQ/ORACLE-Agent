@@ -63,6 +63,78 @@ describe("dailyHeartbeatVerdict", () => {
     expect(v.line).toContain("withheld (no-fixtures)");
   });
 
+  // [2026-11-03 zero-fixture outage] An EMPTY lake only means "nothing to
+  // deliver" when the scrape actually looked. On 2026-11-03 06:12 WAT every
+  // source was unreachable, the run wrote an empty partition, and this verdict
+  // said "night run confirmed" at 09:00 — so nothing re-ran and no card shipped
+  // until a manual one-shot at 09:07. A retryable failure must not confirm.
+  it("re-runs when the empty lake came from a scrape that could not reach the source", () => {
+    const v = dailyHeartbeatVerdict({
+      ...base,
+      lakePopulated: false,
+      acquisitionStatus: "unreachable",
+      batchOk: false,
+      reportDeliveredDate: undefined,
+      reportPlaceholderDate: "2026-10-21",
+      reportPlaceholderReason: "scrape-unreachable",
+    });
+    expect(v.confirmed).toBe(false);
+    expect(v.reason).toContain("never analysed");
+    expect(v.line).toContain("report=MISSING");
+    expect(v.warnings.join(" ")).toContain("could not reach SportyBet");
+  });
+
+  it("still confirms a genuinely empty day (scrape looked, 0 fixtures)", () => {
+    const v = dailyHeartbeatVerdict({
+      ...base,
+      lakePopulated: false,
+      acquisitionStatus: "empty",
+      batchOk: false,
+      reportDeliveredDate: undefined,
+      reportPlaceholderDate: "2026-10-21",
+      reportPlaceholderReason: "no-fixtures",
+    });
+    expect(v.confirmed).toBe(true);
+    expect(v.line).toContain("withheld (no-fixtures)");
+  });
+
+  it("keeps the pre-2026-11-03 reading when no acquisition verdict is supplied", () => {
+    const v = dailyHeartbeatVerdict({
+      ...base,
+      lakePopulated: false,
+      batchOk: false,
+      reportDeliveredDate: undefined,
+    });
+    expect(v.confirmed).toBe(true);
+  });
+
+  // [review catch, 2026-11-03] `unknown` must not read as proof either: a
+  // scrape that died before writing a sidecar leaves exactly that, and the
+  // recovery net (shouldRecoverLake) already re-fires on it. Treating it as
+  // "fine" here was the two nets disagreeing about the same input.
+  it("does not confirm an empty lake when the sidecar proves nothing (unknown)", () => {
+    const v = dailyHeartbeatVerdict({
+      ...base,
+      lakePopulated: false,
+      acquisitionStatus: "unknown",
+      batchOk: false,
+      reportDeliveredDate: undefined,
+    });
+    expect(v.confirmed).toBe(false);
+    expect(v.warnings.join(" ")).toContain("no acquisition verdict");
+  });
+
+  it("does not settle an empty lake on a sidecar that claims fixtures (contradiction)", () => {
+    const v = dailyHeartbeatVerdict({
+      ...base,
+      lakePopulated: false,
+      acquisitionStatus: "ok",
+      batchOk: false,
+      reportDeliveredDate: undefined,
+    });
+    expect(v.confirmed).toBe(false);
+  });
+
   it("does not re-run a delivered card just because yesterday's stamp is stale", () => {
     const v = dailyHeartbeatVerdict({ ...base, reportDeliveredDate: "2026-10-20" });
     expect(v.confirmed).toBe(false); // today's card is what matters

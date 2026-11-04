@@ -395,20 +395,19 @@
   "slips": {
     "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market. §23.14 (2026-10-19.1, PR E WS10): a fixture may be booked in at most max_slips_per_fixture slips; slips fill in fill_priority order and take their next-ranked fixture when the cap is reached (never padded). §23.14 (2026-10-19.3, close-out WP-1): owner decisions D1/D2/D3 — cap_exempt slips are never counted or refused by the cap, legs rank by p_sel x r_m inside every slip, fill_priority is ELITE, TOP39, the three market slips, the four themed slips, then the two kickoff slips, and a themed slip books/delivers only while its own `booked` flag is true (promoted automatically by the nightly report).",
     "max_slips_per_fixture": 3,
-    "cap_exempt": ["GOALS_ONLY", "BTTS_GG", "CORNERS_OVER", "XG_BACKED"],
+    "cap_exempt": ["GOALS_ONLY", "BTTS_GG", "CORNERS_OVER"],
     "fill_priority": [
       "ELITE_BANKERS",
       "TOP39",
       "GOALS_ONLY",
       "BTTS_GG",
       "CORNERS_OVER",
-      "XG_BACKED",
       "HALVES",
-      "DEFENCE",
       "RESULTS",
-      "SPECIALS",
+      "RANDOM_25",
       "MORNING_KO",
-      "EVENING_KO"
+      "EVENING_KO",
+      "LOWCONF"
     ],
     "kinds": [
       "ELITE_BANKERS",
@@ -419,10 +418,9 @@
       "MORNING_KO",
       "EVENING_KO",
       "HALVES",
-      "DEFENCE",
       "RESULTS",
-      "SPECIALS",
-      "XG_BACKED"
+      "RANDOM_25",
+      "LOWCONF"
     ],
     "labels": {
       "ELITE_BANKERS": "Elite / Bankers",
@@ -433,10 +431,9 @@
       "MORNING_KO": "Morning kickoffs",
       "EVENING_KO": "Evening kickoffs",
       "HALVES": "Halves",
-      "DEFENCE": "Defence",
-      "RESULTS": "Results",
-      "SPECIALS": "Specials",
-      "XG_BACKED": "xG backed"
+      "RESULTS": "Defence & Results",
+      "RANDOM_25": "Random 25",
+      "LOWCONF": "Lower confidence"
     },
     "max_legs": {
       "ELITE_BANKERS": 15,
@@ -446,11 +443,10 @@
       "CORNERS_OVER": 39,
       "MORNING_KO": 39,
       "EVENING_KO": 39,
-      "HALVES": 15,
-      "DEFENCE": 15,
-      "RESULTS": 12,
-      "SPECIALS": 15,
-      "XG_BACKED": 39
+      "HALVES": 40,
+      "RESULTS": 40,
+      "RANDOM_25": 25,
+      "LOWCONF": 40
     },
     "book_all_by_default": true,
     "booked": {
@@ -463,16 +459,13 @@
       "MORNING_KO": true,
       "EVENING_KO": true,
       "HALVES": true,
-      "DEFENCE": true,
       "RESULTS": true,
-      "SPECIALS": true,
-      "XG_BACKED": false
+      "RANDOM_25": true,
+      "LOWCONF": true
     },
     "display_only": {
       "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",
-      "kinds": [
-        "XG_BACKED"
-      ]
+      "kinds": []
     },
     "elite": {
       "p_vote_min": 0.7,
@@ -532,6 +525,26 @@
     "under_gap_max": 0.1,
     "_under_gap_max_doc_2026_10_19_2": "§23.15: Under 3.5 / 4.5 only. When g = p_vote - fair exceeds under_gap_max the leg ranks at the cap in rank_R (g -> under_gap_max, p_vote -> fair + under_gap_max): a large disagreement with the market is never rewarded. Same thresholds re-check as sop.under_env.",
     "over35_asymmetric": { "enabled": true, "min_teams": 6 }
+  },
+  "intel": {
+    "_doc": "Fixture-intelligence block (docs/plans/FIXTURE_INTELLIGENCE_ENGINE_PLAN_2026_10_25.md §4.3/§4.5/§7). SHIPS INERT: enabled=false, gate=off, rank=off, so the board is byte-identical to the pre-intel engine (licence: tools/oracle_engine/test_intel_absent_is_noop.py). support is UNCALIBRATED and never enters p, fair, EV, stake or Kelly — it is a ranking and veto input only (plan §9.1 R5/R10); promoting support_calibrated to true needs a scored sample with band edges and MDE stated up front (docs/PROMOTION_CHECKLIST.md). Flipping gate to 'on' is a selection change and takes the red-test inventory route (docs/evidence/fixture_intel/phase4_redtests.md) BEFORE the flip.",
+    "enabled": false,
+    "gate": "off",
+    "rank": "off",
+    "support_calibrated": false,
+    "min_sources": 10,
+    "min_prediction_sources": 6,
+    "min_matrix_rows": 15,
+    "require_ru_source": true,
+    "support_min": 60,
+    "switch_delta": 10,
+    "weights": { "matrix": 0.4, "sources": 0.4, "green": 0.2 },
+    "row_weight": { "model": 1.0, "source": 0.7, "soft": 0.25 },
+    "max_fixtures": 60,
+    "max_panel_calls_per_day": 120,
+    "max_confirm_fetches_per_fixture": 3,
+    "ttl_minutes": { "predictions": 360, "news": 120, "matrix": 10080 },
+    "retention_days": 30
   },
   "calibration": {
     "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",

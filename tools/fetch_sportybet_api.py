@@ -168,6 +168,12 @@ def fetch_listing(date_str: str, use_cache: bool = True,
               sf.SportyBetScraper.API_BASE_3DAY]
     api_pages: list[dict] = []
     api_total = 0  # primary sweep's totalNum — the ground truth for today's card
+    # [2026-11-03 zero-fixture outage] Successful HTTP page READS, including the
+    # empty page that legitimately ends a sweep. `pages_fetched` cannot do this
+    # job: it only counts pages that carried events, so a genuinely empty day
+    # (page 1 answers with zero tournaments) looks identical to a dead socket.
+    # Kept as its own counter so the pagination arithmetic is untouched.
+    pages_reached = 0
     for sweep_idx, sweep in enumerate(sweeps):
         fetched_events = 0
         pages_fetched = 0
@@ -184,6 +190,7 @@ def fetch_listing(date_str: str, use_cache: bool = True,
             except Exception as exc:
                 _warn(f"listing sweep page {next_page}: {exc}")
                 break
+            pages_reached += 1  # the source answered, whatever it answered
             page_events = sf.sportybet_page_event_count(data)
             if page_events == 0:
                 # Empty page (or no tournaments at all) ends this sweep — the
@@ -204,6 +211,9 @@ def fetch_listing(date_str: str, use_cache: bool = True,
 
     if with_telemetry:
         records, telemetry = sf.sportybet_parse_listing_pages(api_pages, date_str)
+        # [2026-11-03] Additive: transport reach, distinct from `pages` (which
+        # counts only pages that carried events).
+        telemetry["pagesReached"] = pages_reached
         return records, telemetry
 
     seen: set[tuple[str, str, str]] = set()

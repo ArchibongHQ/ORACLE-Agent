@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mapMarket, resolvePageTarget, splitUnifiedLabel } from "../src/marketMap.js";
+import { resolveSelection } from "../src/resolveSelection.js";
 
 describe("[2026-09-07 — HT seat] FH-overs label routing", () => {
   it("splits the unified FH Over label and routes to 1st Half - Over/Under", () => {
@@ -924,5 +925,112 @@ describe("mapMarket — count-market refusal guard", () => {
     expect(mapMarket("Shots on Target Over 7.5", null)?.sportyMarket).toBe(
       "Shots on Target Over/Under"
     );
+  });
+});
+
+describe("[2026-11-02 owner directive] Excluded Goals / 1X2 - 1UP / Next Goal", () => {
+  type Mk = NonNullable<Parameters<typeof resolveSelection>[0]["markets"]>[number];
+  const mk = (id: string, name: string, specifier: string, outs: Array<[string, string]>): Mk => ({
+    id,
+    name,
+    specifier,
+    outcomes: outs.map(([d, odds], i) => ({ id: `${id}-${i}`, desc: d, odds })),
+  });
+  // Real labels from the 2026-11-01 allMarkets feed.
+  const live = {
+    eventId: "sr:match:1",
+    gameId: "1",
+    markets: [
+      mk("1", "1X2", "", [
+        ["Home", "2.00"],
+        ["Draw", "3.20"],
+        ["Away", "3.50"],
+      ]),
+      mk("450004", "Excluded Goals", "", [
+        ["0", "9.00"],
+        ["1", "5.50"],
+        ["2", "3.10"],
+        ["3", "2.10"],
+        ["4", "1.60"],
+        ["5+", "1.30"],
+      ]),
+      mk("60200", "1X2 - 1UP", "", [
+        ["Home", "1.40"],
+        ["Draw", "6.00"],
+        ["Away", "2.20"],
+      ]),
+      mk("8", "Next Goal", "goalnr=2", [
+        ["Home", "2.50"],
+        ["None", "9.0"],
+        ["Away", "2.60"],
+      ]),
+      mk("8", "Next Goal", "goalnr=1", [
+        ["Home", "1.90"],
+        ["None", "9.5"],
+        ["Away", "2.30"],
+      ]),
+    ],
+  };
+  const target = (cat: string, side: string | null, odds = 2) => {
+    const mapping = mapMarket(cat, side);
+    expect(mapping).not.toBeNull();
+    return { mapping: mapping!, odds };
+  };
+
+  it("Excluded Goals 0 and 1 map and resolve to market 450004", () => {
+    for (const o of ["0", "1"]) {
+      const r = resolveSelection(live, target("Excluded Goals", o, o === "0" ? 9 : 5.5));
+      expect(r.matched).toBe(true);
+      expect(r.selection?.marketId).toBe("450004");
+      expect(r.selection?.outcomeDesc).toBe(o);
+    }
+    expect(mapMarket("Excluded Goals 0", null)?.sportySelection).toBe("0");
+    expect(mapMarket("Excluded Goals", "2")).toBeNull();
+    expect(mapMarket("Excluded Goals", "5+")).toBeNull();
+  });
+
+  it("1X2 - 1UP Home/Away resolve to 60200 while plain 1X2 stays on market 1", () => {
+    for (const w of ["Home", "Away"]) {
+      const r = resolveSelection(live, target("1X2 - 1UP", w, w === "Home" ? 1.4 : 2.2));
+      expect(r.matched).toBe(true);
+      expect(r.selection?.marketId).toBe("60200");
+      expect(r.selection?.outcomeDesc).toBe(w);
+    }
+    expect(splitUnifiedLabel("1X2 - 1UP Home")).toEqual({ cat: "1X2 - 1UP", side: "Home" });
+    expect(mapMarket("1X2 - 1UP", "Draw")).toBeNull();
+    const plain = resolveSelection(live, target("1X2", "Home", 2));
+    expect(plain.selection?.marketId).toBe("1");
+    expect(mapMarket("1X2 Home", null)?.sportyMarket).toBe("1X2");
+  });
+
+  it("Next Goal / First Goal Home/Away bind goalnr=1 only (never goalnr=2)", () => {
+    for (const cat of ["Next Goal", "First Goal"]) {
+      const r = resolveSelection(live, target(cat, "Away", 2.3));
+      expect(r.matched).toBe(true);
+      expect(r.selection?.specifier).toBe("goalnr=1");
+      expect(r.selection?.odds).toBe(2.3);
+    }
+    expect(mapMarket("Next Goal", "None")).toBeNull();
+  });
+
+  it("page targets use EXACT headers; plain 1X2 never selects the 1UP block", () => {
+    const pick = { home: "A", away: "B" };
+    const one = mapMarket("1X2 Home", null)!;
+    const t1 = resolvePageTarget(one, pick)!;
+    expect(t1.headerMatches("1X2")).toBe(true);
+    expect(t1.headerMatches("1X2 - 1UP")).toBe(false);
+    const up = resolvePageTarget(mapMarket("1X2 - 1UP", "Home")!, pick)!;
+    expect(up.headerMatches("1X2 - 1UP")).toBe(true);
+    expect(up.headerMatches("1X2")).toBe(false);
+    expect(up.headerMatches("1X2 - 2UP")).toBe(false);
+    expect(up.labelMatches("Home")).toBe(true);
+    const eg = resolvePageTarget(mapMarket("Excluded Goals", "1")!, pick)!;
+    expect(eg.headerMatches("Excluded Goals")).toBe(true);
+    expect(eg.headerMatches("1st Half - Excluded Goals")).toBe(false);
+    expect(eg.labelMatches("1")).toBe(true);
+    const ng = resolvePageTarget(mapMarket("First Goal", "Home")!, pick)!;
+    expect(ng.headerMatches("Next Goal")).toBe(true);
+    expect(ng.headerMatches("First Goal")).toBe(true);
+    expect(ng.headerMatches("Next Goal 2")).toBe(false);
   });
 });

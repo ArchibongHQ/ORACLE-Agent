@@ -1,5 +1,7 @@
 """[2026-10-04 P7 - engine-merge analyst] Opus analyst stage (plan §4.4 ``analyst.py``).
 
+DEPRECATED fallback engine — see tools/hfpts_selection_engine.py
+
 **Plain English:** after the deterministic engine has picked the board, an Opus
 "expert football analyst + quant" reads each pick next to the fixture's raw
 stats and may only say KEEP, DOWNGRADE or VETO. It can never add a pick or
@@ -7,7 +9,7 @@ change a number, and any non-KEEP must cite the input keys it relied on. An
 analyst outage never blocks the board: every failure path is a pass-through
 stamped ``analystStatus`` partial / unavailable.
 
-Call path: ``claude -p --model claude-opus-5-5 --output-format json --max-turns 1``, prompt
+Call path: ``claude -p --model <MODEL> --output-format json --max-turns 1``, prompt
 on stdin (precedent ``tools/swarm_dispatch.py`` ``_call_claude_code_haiku``,
 ``packages/llm/src/callClaudeCode.ts``). Optional second rung: the Anthropic SDK,
 only when ``ANTHROPIC_API_KEY`` (else ``CLAUDE_API_KEY``) is set and ``anthropic`` imports. The transport
@@ -21,6 +23,7 @@ stakePct, cPrime, xPrime, ...). ``pickId`` = ``row["pickId"]`` if present, else
 Public entry points:
     run_analyst(rows, packets, mode, ...) -> dict      (never raises)
     review_method_legs(result, raw_events, mode, ...) -> dict   (never raises)
+    leg_coverage(verdicts, leg_ids) -> (reviewed, total)   (unique legs, reviewed <= total)
     build_leg_packet(rec, cand, ev) -> dict
     shortlist_method_legs(result) -> [(eventId, type_key)]
     analyst_badge(action, note) / leg_badge(verdict) -> str
@@ -46,9 +49,9 @@ from typing import Any, Callable, Optional
 from .staking import S6_VALUE_STAKE_CAP_PCT, stake_pct_v3
 from .xg_source import is_proxy_xg_side
 
-PROMPT_VERSION = "analyst-v4"  # v4: §23.12 soft "context" block (cache keys change with it)
-MODEL = "claude-opus-5-5"
-SDK_MODEL = "claude-opus-5-5"
+PROMPT_VERSION = "analyst-v5"  # v5: model default Opus -> Sonnet 5.5 (cache keys change with it); v4: §23.12 soft "context" block
+#: [2026-10-29] The reviewer is the "Sonnet verifier" now; ORACLE_ANALYST_MODEL overrides it.
+MODEL = SDK_MODEL = os.environ.get("ORACLE_ANALYST_MODEL", "").strip() or "claude-sonnet-5-5"
 ACTIONS = ("KEEP", "DOWNGRADE", "VETO", "SWITCH")
 REASONS = ("STAT_CONTRADICTION", "DRAW_HEAVY_PROFILE", "MOTIVATION",
            "NEWS_CONTEXT", "DATA_SANITY", "THIN_SAMPLE", "GAME_STATE")
@@ -188,6 +191,24 @@ def build_stats_packet(fx: dict) -> dict:
         "nullMapGaps": build_null_map_row(fx)["missing"],
         "oddsAgeMin": _num(fx.get("oddsAgeMin")),
     }
+    # [Phase 2 intel] The reviewer's evidence, flattened so a verdict can cite
+    # `intel.support.<marketId>` and be resolved by `validate_verdict` exactly like
+    # any other packet key. Added only when the fixture carries a block: a verdict
+    # citing `intel.*` on a blockless fixture is then rejected by the existing
+    # unknown-key rule (:667-669) rather than silently accepted.
+    intel = fx.get("intel")
+    if isinstance(intel, dict) and intel:
+        alignment = intel.get("alignment") if isinstance(intel.get("alignment"), dict) else {}
+        pkt["intel"] = {
+            "status": intel.get("status"),
+            "coverageN": intel.get("coverageN"),
+            "stale": bool(intel.get("stale")),
+            "sources": len(intel.get("sources") or []),
+            "support": {mid: (e or {}).get("support") for mid, e in alignment.items()
+                        if isinstance(e, dict)},
+            "contradicted": [mid for mid, e in sorted(alignment.items())
+                             if isinstance(e, dict) and e.get("contradicted")],
+        }
     return _prune(pkt)
 
 
@@ -758,8 +779,24 @@ def _envelope_error(stdout: str) -> str:
     return "reply had no result"
 
 
+# [2026-10-29] run the CLI from an empty directory with skills/tools/MCP/session saving off: a bare `claude -p`
+# in the repo loaded ~65k input tokens per call (~$0.26 measured); this needs ~7k (~$0.03). One turn, JSON in/out.
+_CLI_LEAN_ARGS = ["--disable-slash-commands", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+                  "--setting-sources", "user", "--exclude-dynamic-system-prompt-sections"]
+
+
+def _cli_cwd() -> str | None:
+    import tempfile  # noqa: PLC0415 - only this call needs it
+    d = os.path.join(tempfile.gettempdir(), "oracle_claude_cwd")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except OSError:
+        return None
+    return d
+
+
 def call_claude_cli(prompt: str, timeout_s: float) -> str | None:
-    """Local Claude Code CLI pinned to Opus. Never raises; None on any failure
+    """Local Claude Code CLI pinned to ``MODEL``. Never raises; None on any failure
     (the reason is kept for ``failure_reason``)."""
     bin_ = os.environ.get("CLAUDE_BIN") or "claude"
     exe = shutil.which(bin_) or bin_
@@ -771,9 +808,9 @@ def call_claude_cli(prompt: str, timeout_s: float) -> str | None:
     kw: dict[str, Any] = {} if os.name == "nt" else {"start_new_session": True}
     try:
         proc = subprocess.Popen(
-            [exe, "-p", "--model", MODEL, "--output-format", "json", "--max-turns", "1"],
+            [exe, "-p", "--model", MODEL, "--output-format", "json", "--max-turns", "1", *_CLI_LEAN_ARGS],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env=env, text=True, encoding="utf-8", errors="replace", **kw)
+            env=env, text=True, encoding="utf-8", errors="replace", cwd=_cli_cwd(), **kw)
     except OSError as err:
         _note_failure(f"cannot start {exe}: {err}")
         return None
@@ -1105,12 +1142,24 @@ def leg_badge(verdict: dict | None) -> str:
     return analyst_badge(v.get("action"), v.get("note"))
 
 
+def leg_coverage(verdicts: dict | None, leg_ids: list[str] | set[str] | tuple) -> tuple[int, int]:
+    """``(reviewed, total)`` over UNIQUE legs: verdicts for legs outside ``leg_ids`` never count.
+
+    [2026-10-29] The 2026-10-28 warning "reviewed 198 of 138 legs" compared verdicts
+    ACCUMULATED over two review passes with one pass's shortlist. Both sides must be
+    the same unique set (the shipped legs), so ``reviewed <= total`` always holds.
+    """
+    legs = {str(i) for i in leg_ids or ()}
+    have = verdicts or {}
+    return sum(1 for lid in legs if lid in have), len(legs)
+
+
 def review_method_legs(result: dict, raw_events: list[dict] | None, mode: str = "on", *,
                        call_fn: CallFn | None = None, cache_dir: str | Path | None = None,
                        root: str | Path = ".",
                        call_timeout_s: float = CALL_TIMEOUT_S, total_budget_s: float = TOTAL_BUDGET_S,
                        clock: Callable[[], float] = time.monotonic) -> dict:
-    """Review the provisional seven-slip legs with Opus 5.5.
+    """Review the provisional seven-slip legs with ``MODEL`` (Sonnet 5.5 by default).
 
     Shortlist = unique ``(eventId, type_key)`` across the provisional seven
     slips (board ⊂ TOP39), ordered ``SLIPS7_ORDER``, first occurrence wins.

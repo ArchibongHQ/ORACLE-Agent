@@ -30,6 +30,7 @@ import {
   liveValueVerdict,
   loadBookingSafetyParams,
   parseAhOutcome,
+  priceGuardMode,
   priceWindowDrop,
   type SafetyBookOutcome,
   type SafetyBoundLeg,
@@ -1644,6 +1645,83 @@ describe("bookSlipWithSafety — LIVE_VALUE_GONE (§16.11)", () => {
     const h = withBind(harness({ pool: legs, live: { "sr:match:1": live("1.70", "2.10", 1.7) } }));
     const res = await bookSlipWithSafety(legs, h.deps, PARAMS);
     expect(res.drops[0]?.reason).toBe("ODDS_DRIFT");
+  });
+});
+
+describe("bookSlipWithSafety — price guard on Core legs (sharp plan step 2)", () => {
+  const cleg = (id: string, over: Partial<Leg> = {}): Leg => ({
+    ...leg(id),
+    bookAs: OVER25,
+    fairOdds: 1.95,
+    ...over,
+  });
+  const withBind = (h: Harness): Harness => {
+    const book0 = h.deps.book;
+    h.deps.book = async (legs) => {
+      const out = await book0(legs);
+      return {
+        ...out,
+        bookedLegs: out.bookedLegs.map((bl) => {
+          const l = legs.find((x) => x.eventId === bl.pick.eventId);
+          return l?.bookAs
+            ? {
+                ...bl,
+                boundMarket: l.bookAs.market_name,
+                boundSpecifier: l.bookAs.specifier,
+                boundOutcome: l.bookAs.selection_desc,
+              }
+            : bl;
+        }),
+      };
+    };
+    return h;
+  };
+  const live = (price: number): LiveEvent => ({
+    live: price,
+    markets: [ouMarket(String(price), "1.90")],
+  });
+
+  it("drops a Core leg priced under its fair odds when the guard is on, with the reason", async () => {
+    const legs = [cleg("1", { skipPriceGuard: true })];
+    const h = withBind(harness({ pool: legs, live: { "sr:match:1": live(1.9) } }));
+    const res = await bookSlipWithSafety(legs, h.deps, { ...PARAMS, priceGuard: "on" });
+    expect(res.drops).toHaveLength(1);
+    expect(res.drops[0]).toMatchObject({ reason: "PRICE_BELOW_FAIR", liveOdds: 1.9 });
+    expect(res.drops[0]?.detail).toContain("under the fair odds 1.95");
+  });
+
+  it("only logs in log mode (the default) and keeps the leg", async () => {
+    const legs = [cleg("1", { skipPriceGuard: true })];
+    const h = withBind(harness({ pool: legs, live: { "sr:match:1": live(1.9) } }));
+    const res = await bookSlipWithSafety(legs, h.deps, { ...PARAMS, priceGuard: "log" });
+    expect(res.drops).toEqual([]);
+    expect(h.logs.some((l) => l.includes("[price-guard] LOG ONLY"))).toBe(true);
+    const h2 = withBind(harness({ pool: legs, live: { "sr:match:1": live(1.9) } }));
+    expect((await bookSlipWithSafety(legs, h2.deps, PARAMS)).drops).toEqual([]);
+  });
+
+  it("ignores fair odds when off, and a leg priced at or over fair odds stays in", async () => {
+    const legs = [cleg("1", { skipPriceGuard: true })];
+    const off = withBind(harness({ pool: legs, live: { "sr:match:1": live(1.9) } }));
+    expect(
+      (await bookSlipWithSafety(legs, off.deps, { ...PARAMS, priceGuard: "off" })).drops
+    ).toEqual([]);
+    const ok = withBind(harness({ pool: legs, live: { "sr:match:1": live(1.95) } }));
+    expect(
+      (await bookSlipWithSafety(legs, ok.deps, { ...PARAMS, priceGuard: "on" })).drops
+    ).toEqual([]);
+  });
+
+  it("a Full-slip leg (no fairOdds) is never touched, and the mode parser defaults to log", async () => {
+    const legs = [cleg("1", { skipPriceGuard: true, fairOdds: undefined })];
+    const h = withBind(harness({ pool: legs, live: { "sr:match:1": live(1.5) } }));
+    expect((await bookSlipWithSafety(legs, h.deps, { ...PARAMS, priceGuard: "on" })).drops).toEqual(
+      []
+    );
+    expect(priceGuardMode(undefined)).toBe("log");
+    expect(priceGuardMode(" ON ")).toBe("on");
+    expect(priceGuardMode("off")).toBe("off");
+    expect(priceGuardMode("banana")).toBe("log");
   });
 });
 

@@ -1270,6 +1270,41 @@ def entity_mismatch(listing: Optional[str], stats_name: Optional[str]) -> bool:
 _AVAILABILITY_TABLE_PATH = ROOT / ".tmp" / "squad-availability" / "availability_features.csv"
 
 
+#: [2026-11-01 Kaggle-mapping audit] The Kaggle/Understat club tables describe SENIOR MEN'S first teams, but the
+#: lookups matched on a normalised club name only (normalise() even strips U-age suffixes), so a U19 / Juvenil /
+#: reserve / women's fixture of the same club silently received the senior side's availability index and xG
+#: (12 of 13 Kaggle availability matches and ~21 xG sides on 2026-11-01 were such false matches).
+_NON_SENIOR_LEAGUE_RE = re.compile(
+    r"\b(u-?\d{2}|juvenil|youth|reserves?|primavera|nachwuchsliga|diski|women'?s?|ladies|f[eé]minin[ae]?|"
+    r"academy|junior(es)?|under[- ]?\d{2})\b",
+    re.IGNORECASE,
+)
+_NON_SENIOR_TEAM_RE = re.compile(
+    r"(\bu-?\d{2}|[\s-](ii|b|2|w|wfc|women|ladies|reserves?|youth|juvenil))$", re.IGNORECASE
+)
+
+
+def is_senior_men_fixture(ev: dict) -> bool:
+    """False for a youth / reserve / B-team / women's fixture (league or team-name markers)."""
+    league = " ".join(str(ev.get(k) or "") for k in ("league", "category", "tournament"))
+    if _NON_SENIOR_LEAGUE_RE.search(league):
+        return False
+    return not any(_NON_SENIOR_TEAM_RE.search(str(ev.get(k) or "").strip()) for k in ("home", "away"))
+
+
+def _fold_accents(name: str) -> str:
+    """'Borussia Mönchengladbach' -> 'Borussia Monchengladbach'. normalise() DELETES accented letters
+    ('mnchengladbach'), which can never match a table key; fold them first on the lookup path only."""
+    import unicodedata
+
+    return "".join(c for c in unicodedata.normalize("NFKD", name) if not unicodedata.combining(c))
+
+
+#: Availability rows older than this are not "current" squad state (the table kept each club's LAST row, however
+#: old: QPR 2015, Hull 2017, Norwich 2020 were served as today's availability).
+AVAILABILITY_MAX_AGE_DAYS = int(os.environ.get("ORACLE_AVAIL_MAX_AGE_DAYS", "365"))
+
+
 def _load_availability_table() -> dict[str, dict]:
     """Load the squad-availability CSV, keyed by normalise()'d club name, keeping
     only each club's most recent row (by date). Missing/corrupt file or row →
@@ -1298,7 +1333,13 @@ def _load_availability_table() -> dict[str, dict]:
                 # the WHOLE day's sidecar file, not just this one row/fixture).
                 if not math.isfinite(idx) or not (0.0 <= idx <= 1.0):
                     continue
-                key = normalise(club)
+                try:
+                    age_days = (datetime.now(timezone.utc).date() - datetime.fromisoformat(date[:10]).date()).days
+                except ValueError:
+                    continue
+                if age_days > AVAILABILITY_MAX_AGE_DAYS:
+                    continue
+                key = normalise(_fold_accents(club))
                 existing = table.get(key)
                 if existing is not None and existing["date"] >= date:
                     continue
@@ -1316,7 +1357,7 @@ def _load_availability_table() -> dict[str, dict]:
 def _availability_for(table: dict[str, dict], team: str) -> Optional[dict]:
     """Look up a team's most recent {idx, keyPlayerPresent} by normalised name.
     None when uncovered (team outside top-5 Kaggle coverage, or table absent)."""
-    rec = table.get(normalise(team))
+    rec = table.get(normalise(_fold_accents(team)))
     if not rec:
         return None
     out: dict = {"idx": rec["idx"]}
@@ -3580,7 +3621,29 @@ def _parse_recent_form_goals(
     }
 
 
-def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
+def _first_goal_flag(m: dict, queried_is_home: bool) -> Optional[str]:
+    """[2026-11-02] First-goal flag for the queried team from a lastx match dict.
+    Raw `firstgoal` is the venue string "home"/"away" (or null); `result` is
+    venue-keyed too. 'scored' = queried team scored first, 'conceded' = the
+    opponent did, 'none' = a 0-0 (result numeric and both zero). Anything else
+    (field missing/null/unknown with goals in the match, or unreadable result)
+    returns None so the caller omits the key - never guessed."""
+    fg = m.get("firstgoal")
+    if fg in ("home", "away"):
+        return "scored" if (fg == "home") == queried_is_home else "conceded"
+    res = m.get("result")
+    if isinstance(res, dict):
+        h, a = res.get("home"), res.get("away")
+        if (
+            all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (h, a))
+            and h == 0
+            and a == 0
+        ):
+            return "none"
+    return None
+
+
+def _parse_recent_match_details(lastx_data: dict, n: int = 5, skip: int = 0) -> Optional[list]:
     """[2026-08-30 W2] Per-match last-N details from stats_team_lastxextended —
     the data behind the BTB Loop's doc-exact DRI (clean-sheet rate last-5
     home/away) and the recency-weighted λ (W = [0.40,0.25,0.15,0.12,0.08]).
@@ -3595,6 +3658,10 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
       [{venue: "home"|"away", gf, ga, htGf, htGa, date}]
     htGf/htGa are None when the match's periods doc lacks p1 (older matches).
     Empty/None when no countable matches — callers degrade gracefully.
+
+    [2026-11-04] ``skip`` starts after the newest ``skip`` matches (index-based, like
+    _parse_recent_match_details_long) so the goals-long block (skip=5) never repeats
+    a recent row. Default 0 = the unchanged 5-row recentMatchDetails.
     """
     if not lastx_data:
         return None
@@ -3604,7 +3671,7 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
     if not isinstance(matches, list) or not team_ids:
         return None
     out: list = []
-    for m in matches[:n]:
+    for m in matches[skip:skip + n] if skip else matches[:n]:
         if not isinstance(m, dict) or m.get("postponed") or m.get("canceled"):
             continue
         res = m.get("result")
@@ -3638,6 +3705,9 @@ def _parse_recent_match_details(lastx_data: dict, n: int = 5) -> Optional[list]:
         tdate = ((m.get("time") or {}).get("date")) or ""
         if tdate:
             entry["date"] = tdate
+        fg_flag = _first_goal_flag(m, venue == "home")
+        if fg_flag is not None:
+            entry["fg"] = fg_flag
         out.append(entry)
         if len(out) >= n:
             break
@@ -3682,15 +3752,18 @@ def _parse_recent_match_details_long(
         teams = m.get("teams") or {}
         home, away = teams.get("home") or {}, teams.get("away") or {}
         if home.get("_id") in team_ids or home.get("uid") in team_ids:
-            cf, conceded = float(ch), float(ca_)
+            cf, conceded, is_home = float(ch), float(ca_), True
         elif away.get("_id") in team_ids or away.get("uid") in team_ids:
-            cf, conceded = float(ca_), float(ch)
+            cf, conceded, is_home = float(ca_), float(ch), False
         else:
             continue
         row: dict = {"cf": cf, "ca": conceded}
         tdate = ((m.get("time") or {}).get("date")) or ""
         if tdate:
             row["date"] = tdate
+        fg_flag = _first_goal_flag(m, is_home)
+        if fg_flag is not None:
+            row["fg"] = fg_flag
         out.append(row)
     return out or None
 
@@ -4243,6 +4316,15 @@ def _parse_team_profile(ti_data: dict, ref_uts: Optional[float] = None) -> Optio
             out["name"] = tm.get("name")
         if tm.get("founded"):
             out["founded"] = tm.get("founded")
+        # [2026-11-04 no-selection audit Q6] Sportradar's team id and its level fields. The doc names a youth side
+        # without its tag ('SSC Napoli', _id 1177127) but carries suffix 'U20' (senior Napoli: _id 2714, suffix
+        # null); the engine's entity gate reads them to clear a false "different team" warning, never to admit one.
+        if isinstance(tm.get("_id"), int) and not isinstance(tm.get("_id"), bool):
+            out["uid"] = tm["_id"]
+        if isinstance(tm.get("suffix"), str) and tm["suffix"].strip():
+            out["suffix"] = tm["suffix"].strip()
+        if tm.get("sex") in ("m", "f"):
+            out["sex"] = tm["sex"]
     for key in ("homejersey", "awayjersey", "awayjersey2", "gkjersey"):
         j = ti_data.get(key)
         if isinstance(j, dict) and j.get("base"):
@@ -5431,6 +5513,16 @@ def _fetch_fixture_detail(
         recent_matches_long["home"] = h_rml
     if a_rml:
         recent_matches_long["away"] = a_rml
+    # 11b4. [2026-11-04 no-selection audit] Matches 6-25 of the SAME lastx docs as
+    # goal rows (venue, gf, ga, HT scores, date, fg) — the source carries 30 scored
+    # matches per team but only the newest 5 were kept for goals, which left every
+    # HFPTS team-form source at reliability 5/13. A separate, additive block: the
+    # 5-row recentMatchDetails (and every consumer of it) is unchanged.
+    recent_matches_goals_long: dict[str, list] = {}
+    for _sd, _lx in (("home", home_lastx), ("away", away_lastx)):
+        _rows = _parse_recent_match_details(_lx, n=20, skip=5)
+        if _rows:
+            recent_matches_goals_long[_sd] = _rows
 
     # 11c. Scoring & Conceding profile (stats_season_teamscoringconceding) — the
     # richest pre-match goals subtab: BTTS rate, failed-to-score rate, half-time
@@ -5726,6 +5818,8 @@ def _fetch_fixture_detail(
         stats["recentMatchDetails"] = recent_matches
     if recent_matches_long:
         stats["recentMatchDetails_long"] = recent_matches_long
+    if recent_matches_goals_long:
+        stats["recentMatchDetails_goals_long"] = recent_matches_goals_long
     if specials_recent:
         stats["specialsRecent"] = specials_recent
     if scoring_conceding:
@@ -5828,12 +5922,16 @@ def enrich_sportybet_events(
     injuries_table = _load_injuries_table()
 
     def _xg_block(ev: dict) -> dict:
+        if not is_senior_men_fixture(ev):          # youth / reserve / women's: never the senior club's xG
+            return {"home": None, "away": None}
         return {
-            "home": _xg_for(xg_table, ev.get("home", ""), venue="home"),
-            "away": _xg_for(xg_table, ev.get("away", ""), venue="away"),
+            "home": _xg_for(xg_table, _fold_accents(ev.get("home", "")), venue="home"),
+            "away": _xg_for(xg_table, _fold_accents(ev.get("away", "")), venue="away"),
         }
 
     def _availability_block(ev: dict) -> dict:
+        if not is_senior_men_fixture(ev):          # youth / reserve / women's: never the senior club's squad index
+            return {"home": None, "away": None}
         return {
             "home": _availability_for(availability_table, ev.get("home", "")),
             "away": _availability_for(availability_table, ev.get("away", "")),
@@ -7058,13 +7156,27 @@ def merge_and_dedup(existing: list[str], new_fixtures: list[Fixture]) -> tuple[l
 
 def _sportybet_http_listing_events(
     date_str: str, quiet: bool = False
-) -> tuple[list[dict], int]:
+) -> tuple[list[dict], int, int, int]:
     """Browserless listing via fetch_sportybet_api (P2 hybrid direct-API client).
 
-    Returns (records, api_total). Records are the SAME sidecar shape the
-    Chromium path produces (both go through _sportybet_event_to_record), so
-    merge_sportybet_events can union them and enrichment treats them identically.
-    Never raises — failures degrade to ([], 0) and are logged honestly.
+    Returns (records, api_total, pages, pages_reached). Records are the SAME
+    sidecar shape the Chromium path produces (both go through
+    _sportybet_event_to_record), so merge_sportybet_events can union them and
+    enrichment treats them identically. Never raises — failures degrade to
+    ([], 0, 0, 0) and are logged honestly.
+
+    [2026-11-03 zero-fixture outage] `pages`/`pages_reached` are returned
+    because they are the ONE pair of numbers that separates "we looked and there
+    was nothing" from "we could not look". 2026-11-03 06:12 WAT: every source
+    was unreachable (DNS/ERR_INTERNET_DISCONNECTED), the sweep read 0 pages, and
+    the sidecar was still written as a plain zero-fixture card — which
+    downstream read as a legitimate empty day and silenced all recovery. A
+    healthy sweep reports pages_reached>0 (172 events / pages=4 /
+    apiTotalNum=181 minutes later that morning).
+
+    `pages` alone is NOT enough: it counts only pages that carried events, so a
+    genuinely empty day (page 1 answers with zero tournaments) also reports 0
+    and would be misread as an outage.
     """
     try:
         try:
@@ -7073,7 +7185,7 @@ def _sportybet_http_listing_events(
             from tools import fetch_sportybet_api as fsa
     except Exception as exc:
         _warn(f"sportybet http listing unavailable: {exc}")
-        return [], 0
+        return [], 0, 0, 0
 
     # Idempotent DNS heal — this path is plain HTTP, so it needs the
     # getaddrinfo override (fetch_listing does its own, but the page-1 probe
@@ -7089,23 +7201,26 @@ def _sportybet_http_listing_events(
         )
     except Exception as exc:
         _warn(f"sportybet http listing failed: {exc}")
-        return [], 0
+        return [], 0, 0, 0
 
     # totalNum ground truth comes straight from the primary sweep's own page 1
     # (carried in the telemetry) rather than a second probe request — same
     # number, one fewer network hop, and it can never disagree with the pages
     # this call actually walked.
     api_total = int(telemetry.get("apiTotalNum") or 0)
+    pages_fetched = int(telemetry.get("pages") or 0)
+    pages_reached = int(telemetry.get("pagesReached") or 0)
 
     if not quiet:
         print(
             f"[sportybet-http] {len(records)} events for {date_str} "
             f"(pages={telemetry.get('pages', 0)}, "
+            f"pagesReached={pages_reached}, "
             f"apiTotalNum={api_total or '?'}, "
             f"dupes={telemetry.get('duplicatesSkipped', 0)})",
             flush=True,
         )
-    return records, api_total
+    return records, api_total, pages_fetched, pages_reached
 
 
 def merge_sportybet_events(
@@ -7142,11 +7257,63 @@ def merge_sportybet_events(
     return merged
 
 
+def acquisition_status(
+    has_events: bool,
+    pages_fetched: int,
+    api_total: int,
+    pages_reached: int = 0,
+    browser_pages: int = 0,
+) -> str:
+    """One verdict that separates "looked, found nothing" from "could not look".
+
+    [2026-11-03 zero-fixture outage] The sidecar could only ever say "0 events",
+    so a DNS outage and a genuinely empty match day were the same artifact. That
+    conflation is what let the 06:12 WAT run stamp a *legitimate*
+    `no-fixtures` placeholder and go quiet for the rest of the day.
+
+    Values (additive; consumers that do not know this key keep the old
+    behaviour):
+
+      * ``"ok"``          — fixtures are in hand. Nothing else matters.
+      * ``"empty"``       — we reached SportyBet and it reported 0 fixtures for
+                            the date. A real empty day: no retry is warranted,
+                            and stamping `no-fixtures` is honest.
+      * ``"unreachable"`` — retryable. Either no listing page was ever read
+                            (DNS/socket outage) or the API said N>0 fixtures
+                            exist and none survived (data-delivery failure).
+                            Both mean "we do not know that the day is empty",
+                            so nothing may claim that it is.
+
+    "Reached" needs all three page counters because each path counts a
+    different thing, and any one of them being non-zero proves the source
+    answered:
+
+      * ``pages_fetched``  — browserless pages that yielded events. An empty
+                             terminating page does NOT count here.
+      * ``pages_reached``  — browserless *successful HTTP responses*, including
+                             that empty terminating page. This is the one that
+                             makes a genuinely empty day read as `empty`
+                             instead of a (false) outage.
+      * ``browser_pages``  — Chromium pages that parsed. The only signal when
+                             ``ORACLE_SPORTYBET_HTTP_MERGE=off`` skips the
+                             browserless sweep entirely.
+    """
+    if has_events:
+        return "ok"
+    if api_total > 0:
+        return "unreachable"
+    if pages_fetched > 0 or pages_reached > 0 or browser_pages > 0:
+        return "empty"
+    return "unreachable"
+
+
 def sidecar_coverage_block(
     events: list[dict],
     browser_coverage: Optional[dict],
     http_total: int,
     http_events: int,
+    http_pages: int = 0,
+    http_reached: int = 0,
 ) -> dict:
     """Final sidecar `coverage` block — listing completeness + enrich coverage.
 
@@ -7187,6 +7354,21 @@ def sidecar_coverage_block(
     api_total = coverage.get("apiTotalNum") or 0
     coverage["coveragePct"] = (
         min(100.0, round(100.0 * len(events) / api_total, 1)) if api_total else None
+    )
+    # [2026-11-03 zero-fixture outage] Additive: how many listing pages the
+    # browserless sweep actually walked, plus the single retryability verdict
+    # built on it. `eventsForDate` alone cannot tell a dead socket from an
+    # empty day; these can.
+    #
+    # `pages` in `browser_coverage` counts Chromium pages that PARSED (the sweep
+    # only appends a payload once it is a dict), so it is a valid "the source
+    # answered" signal — and the only one available when
+    # ORACLE_SPORTYBET_HTTP_MERGE=off skips the browserless sweep.
+    browser_pages = int((browser_coverage or {}).get("pages") or 0)
+    coverage["httpPages"] = http_pages
+    coverage["httpPagesReached"] = http_reached
+    coverage["acquisitionStatus"] = acquisition_status(
+        bool(events), http_pages, api_total, http_reached, browser_pages
     )
     return coverage
 
@@ -7246,9 +7428,13 @@ def run_acquisition(
     ).strip().lower() != "off"
     http_events: list[dict] = []
     http_total = 0
+    http_pages = 0
+    http_reached = 0
     if http_merge_on:
         t_http_start = time.perf_counter()
-        http_events, http_total = _sportybet_http_listing_events(date_str, quiet=quiet)
+        http_events, http_total, http_pages, http_reached = _sportybet_http_listing_events(
+            date_str, quiet=quiet
+        )
         t_http = time.perf_counter() - t_http_start
         browser_n = len(sportybet_events)
         sportybet_events = merge_sportybet_events(sportybet_events, http_events)
@@ -7316,7 +7502,12 @@ def run_acquisition(
             date_str,
             sportybet_events,
             coverage=sidecar_coverage_block(
-                sportybet_events, sb_coverage, http_total, len(http_events)
+                sportybet_events,
+                sb_coverage,
+                http_total,
+                len(http_events),
+                http_pages,
+                http_reached,
             ),
         )
     return merged, sportybet_events

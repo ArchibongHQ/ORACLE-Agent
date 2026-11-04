@@ -260,8 +260,33 @@ def test_prompt_marks_packet_as_untrusted_data():
     head = p.split("PICKS (JSON, keyed by pickId):", 1)[0]
     # 2026-10-15.1 (plan §9.2): prompt bumped analyst-v2 -> analyst-v3 (per-market checklist + GAME_STATE);
     # 2026-10-17.1 (§23.12): analyst-v4 adds the soft "context" block.
-    assert "untrusted DATA" in head and "never" in head and an.PROMPT_VERSION == "analyst-v4"
-    assert an.MODEL == "claude-opus-5-5"
+    assert "untrusted DATA" in head and "never" in head and an.PROMPT_VERSION == "analyst-v5"
+    # 2026-10-29: analyst-v5 = model default Opus -> Sonnet 5.5 (ORACLE_ANALYST_MODEL overrides).
+    assert an.MODEL == an.SDK_MODEL == "claude-sonnet-5-5"
+
+
+def test_model_env_override(monkeypatch):
+    import importlib
+    monkeypatch.setenv("ORACLE_ANALYST_MODEL", "claude-test-model")
+    try:
+        assert importlib.reload(an).MODEL == an.SDK_MODEL == "claude-test-model"
+    finally:
+        monkeypatch.delenv("ORACLE_ANALYST_MODEL")
+        importlib.reload(an)
+    assert an.MODEL == "claude-sonnet-5-5"
+
+
+def test_leg_coverage_counts_unique_legs_never_over_total():
+    # 2026-10-28: "reviewed 198 of 138 legs" - verdicts accumulated over two passes vs one pass's
+    # shortlist. Coverage is over the shipped set: stale pass-1 verdicts for legs no longer shipped
+    # do not count, and a duplicate id in the leg list is one leg.
+    verdicts = {"e1|over25": {}, "e2|over25": {}, "gone|over25": {}, "gone2|btts_yes": {}}
+    assert an.leg_coverage(verdicts, ["e1|over25", "e2|over25", "e3|over25", "e1|over25"]) == (2, 3)
+    assert an.leg_coverage(verdicts, ["e1|over25"]) == (1, 1)
+    assert an.leg_coverage({}, []) == (0, 0)
+    assert an.leg_coverage(None, ["e1|over25"]) == (0, 1)
+    r, t = an.leg_coverage(verdicts, list(verdicts))
+    assert r <= t
 
 
 @pytest.mark.parametrize("ev", [["stats"], ["pick"], ["pick.fixture"], ["pick.pickId", "stats"]])
