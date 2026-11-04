@@ -4812,9 +4812,34 @@ def _closest_allowed(m: dict, rec: dict, cc: dict) -> bool:
     return False
 
 
+def _floor_cell(cc: dict) -> str:
+    """[2026-11-04 coverage floor] The HFPTS engine's best considered market with every number (no dash placeholders)."""
+    bits = [f"chance {pct(cc.get('p'))}", f"stats {pct(cc.get('p_stats'))} vs the price's fair {pct(cc.get('fair'))}"]
+    if _is_num(cc.get("fair_odds")):
+        bits.append(f"fair odds {num(cc.get('fair_odds'))}")
+    bits.append(f"edge {pts(cc.get('edge'))} pts")
+    if _is_num(cc.get("n_src")):
+        bits.append(f"{int(cc['n_src'])} sources")
+    if _is_num(cc.get("W")):
+        bits.append(f"reliability {num(cc.get('W'))} (needs {num(cc.get('W_floor'))})")
+    if _is_num(cc.get("ev")):
+        bits.append(f"value {spct(cc.get('ev'))}")
+    return (
+        f'{esc(cc.get("label") or cc.get("type_key"))} @ {num(cc.get("odds"))}'
+        f'<div class="mut cell">{esc(", ".join(bits))}</div>'
+        f'<div class="mut cell">Stopped at: {esc(cc.get("stage_plain") or "")}</div>'
+    )
+
+
 def _closest_cell(cc: dict, m: dict | None = None, rec: dict | None = None) -> str:
     if not cc:
         return '<span class="mut cell">no market could be scored</span>'
+    if _is_num(cc.get("odds")) and cc.get("reason_plain"):
+        return _floor_cell(cc)
+    if not _is_num(cc.get("odds")):
+        # never print a "market @ —, p —" row: an old closest candidate without numbers shows its rule codes only
+        codes = "; ".join(why_plain(w, (m or {}).get("P") or {}, bool(m and m.get("seven"))) for w in (cc.get("why_rejected") or []))
+        return f'<span class="mut cell">{esc(market_label(cc.get("type_key"), True) if m and m.get("seven") else cc.get("type_key"))}: no price recorded{(" (" + esc(codes) + ")") if codes else ""}</span>'
     seven = bool(m and m.get("seven"))
     if seven and not _closest_allowed(m, rec or {}, cc):
         return '<span class="mut cell">no allowed market could be scored</span>'
@@ -4852,12 +4877,21 @@ def render_nobet(m: dict) -> str:
             nb = r.get("no_bet") or {}
             cc = nb.get("closest_candidate") or {}
             wr = cc.get("why_rejected") or []
-            first = why_plain(wr[0], P, sv) if wr else "no market could be scored"
+            floor = bool(cc.get("reason_plain"))       # [2026-11-04] HFPTS coverage floor: the exact stage and its numbers
+            if floor:
+                first = cc.get("stage_plain") or cc["reason_plain"]
+            else:
+                first = why_plain(wr[0], P, sv) if wr else (nb.get("detail") or "no market could be scored")
             heads[first] = heads.get(first, 0) + 1
+            why_cell = (esc("; ".join(cc.get("reasons_plain") or [cc["reason_plain"]])) if floor
+                        else esc("; ".join(why_plain(w, P, sv) for w in wr)) or esc(nb.get("detail")))
+            cell = _closest_cell(cc, m, r)
+            if not cc and nb.get("detail"):            # no market at all: say why (e.g. every allowed market is outside the band)
+                cell = f'<span class="mut cell">{esc(nb.get("detail"))}</span>'
             detail_rows.append(
                 f'<tr><td>{_fx(r)}<div class="mut cell">{esc(r.get("league"))}</div></td>'
-                f"<td>{esc(_nobet_label(k))}</td><td>{_closest_cell(cc, m, r)}</td>"
-                f'<td>{esc("; ".join(why_plain(w, P, sv) for w in wr)) or esc(nb.get("detail"))}</td></tr>'
+                f"<td>{esc(first[:1].upper() + first[1:] if floor else _nobet_label(k))}</td><td>{cell}</td>"
+                f"<td>{why_cell}</td></tr>"
             )
     hrows = "".join(
         f'<tr><td>{esc(k)}</td><td class="n">{n}</td></tr>' for k, n in sorted(heads.items(), key=lambda kv: (-kv[1], kv[0]))
