@@ -3762,16 +3762,16 @@ def _cli_cwd():
 
 def verifier_add_on():
     """Owner 2026-11-04: Sonnet may ADD a leg / fixture, SWAP one for another and REMOVE a whole fixture or market, judged on the
-    whole acquired fixture list (ORACLE_VERIFIER_ADD, default off until a paid replay has been read). Every addition must still
+    whole acquired fixture list (ORACLE_VERIFIER_ADD, default ON by owner decision 2026-11-04). Every addition must still
     be a gated, allow-listed, in-band, priced leg of the pool; caps, one-leg-per-fixture and the exposure rules still apply."""
-    return _flag('ORACLE_VERIFIER_ADD')
+    return _flag('ORACLE_VERIFIER_ADD', 'on')            # owner 2026-11-04: turned ON (ORACLE_VERIFIER_ADD=off disables)
 
 
 def verifier_add_max():
     try:
-        return max(0, int(os.environ.get('ORACLE_VERIFIER_ADD_MAX') or 10))
+        return max(0, int(os.environ.get('ORACLE_VERIFIER_ADD_MAX') or 20))      # owner 2026-11-04: up to 20 adds
     except ValueError:
-        return 10
+        return 20
 
 
 def fixture_index(pool, slips, rows_by_eid, limit=60):

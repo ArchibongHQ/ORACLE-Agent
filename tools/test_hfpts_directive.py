@@ -596,8 +596,10 @@ def test_owner_grant_sonnet_can_add_swap_and_remove_fixtures_within_the_rails(mo
     a3, _ = H.parse_adjudication(good.replace(H.leg_id(on), 'zzz|bogus'), idx, pool_by, {H.leg_id(on)}, set(), 5)
     assert a3[H.leg_id(off)]['replace'] is None
     assert H.parse_adjudication('not json', idx, pool_by, set(), set(), 5) == ({}, [])
-    monkeypatch.delenv('ORACLE_VERIFIER_ADD', raising=False)
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'off')
     assert not H.verifier_add_on()
+    monkeypatch.delenv('ORACLE_VERIFIER_ADD')
+    assert H.verifier_add_on() and H.verifier_add_max() == 20            # owner 2026-11-04: on by default, 20 adds
     monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'on')
     assert H.verifier_add_on() and 'FIXTURE ADJUDICATION' in H.build_adjudication_prompt(idx, 3)
 
@@ -625,7 +627,7 @@ def test_pipeline_runs_the_adjudication_pass_only_when_the_flag_is_on(tmp_path, 
             seen.append(prompt)
             return json.dumps({'adds': [], 'remove_fixtures': []})
         return json.dumps({'verdicts': [{'pickId': pid, 'verdict': 'KEEP', 'evidence': [], 'reason': None} for pid in _picks_of(prompt)]})
-    monkeypatch.delenv('ORACLE_VERIFIER_ADD', raising=False)
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'off')
     _s, _slate, m0 = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o0', 'on', call_fn=fake)
     assert not seen and 'adjudication' not in m0['analyst']
     monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'on')
