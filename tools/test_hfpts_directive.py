@@ -72,7 +72,7 @@ def test_edge_ceiling_clips_only_overstated_edges(monkeypatch):
 def test_goals_first_and_the_ten_slips(monkeypatch):
     monkeypatch.delenv('HFPTS_RANK', raising=False)
     P = params()
-    assert len(H.SLIP_KINDS) == 10
+    assert len(H.SLIP_KINDS) == 11 and H.SLIP_KINDS[-1] == 'LOWCONF'       # 2026-11-04 Q5: + the Lower confidence code
     assert P['max_legs']['GOALS_ONLY'] == 50 and P['max_legs']['RANDOM_25'] == 25 and P['max_legs']['TOP39'] == 40
     assert P['labels']['RESULTS'] == 'Defence & Results' and P['labels']['RANDOM_25'] == 'Random 25'
     assert H.CFG['buffer_min'] == 25.0 and H.CFG['max_odds'] == 2.5 and H.CFG['min_odds'] == 1.25
@@ -433,7 +433,7 @@ def test_legs_refilled_after_a_remove_are_reviewed_too(tmp_path):
     _s, _slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'on', call_fn=fake)
     a = method['analyst']
     assert a['passes'] >= 2 and a['unreviewed_refills'] == 0
-    shipped = {f"{l['eventId']}|{l['type_key']}" for v in method['slips'].values() for l in v}
+    shipped = {f"{l['eventId']}|{l['type_key']}" for k, v in method['slips'].items() if not k.startswith('LOWCONF') for l in v}   # Lower confidence: never reviewed, labelled
     assert shipped <= set(a['verdicts']) and all(a['verdicts'][lid]['source'] == 'llm' for lid in shipped)
 
 

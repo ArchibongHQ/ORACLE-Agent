@@ -120,9 +120,9 @@ SLIP_DEFAULTS = {
     'labels': {'ELITE_BANKERS': 'Bankers Core', 'TOP39': 'Top best 40', 'BTTS_GG': 'BTTS/GG',
                'GOALS_ONLY': 'Goals', 'CORNERS_OVER': 'Corners', 'MORNING_KO': 'Morning KO',
                'EVENING_KO': 'Evening KO', 'HALVES': 'Halves', 'RESULTS': 'Defence & Results',
-               'RANDOM_25': 'Random 25'},
+               'RANDOM_25': 'Random 25', 'LOWCONF': 'Lower confidence'},
     'max_legs': {'ELITE_BANKERS': 15, 'TOP39': 40, 'BTTS_GG': 40, 'GOALS_ONLY': 50, 'CORNERS_OVER': 40,
-                 'MORNING_KO': 40, 'EVENING_KO': 40, 'HALVES': 40, 'RESULTS': 40, 'RANDOM_25': 25},
+                 'MORNING_KO': 40, 'EVENING_KO': 40, 'HALVES': 40, 'RESULTS': 40, 'RANDOM_25': 25, 'LOWCONF': 40},
     'morning': {'start_utc': '10:00', 'end_utc': '14:00'},
     'evening': {'start_utc': '14:00'},
     'elite': {'p_vote_min': 0.70, 'g_min': 0.05},
@@ -133,11 +133,14 @@ SLIP_DEFAULTS = {
 FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'MORNING_KO', 'EVENING_KO', 'RANDOM_25']
 SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'HALVES', 'RESULTS',
-              'RANDOM_25', 'MORNING_KO', 'EVENING_KO']
+              'RANDOM_25', 'MORNING_KO', 'EVENING_KO', 'LOWCONF']
+#: [2026-11-04 owner decision Q5] Lower confidence: the coverage floor's tier, BOOKED as its own code. Built last (lowconf_legs),
+#: from analysed fixtures that got no leg in any other slip; every leg failed one or more selection rules. Not in FILL_ORDER.
+LOWCONF = 'LOWCONF'
 DERIVED_KINDS = ('MORNING_KO', 'EVENING_KO', 'RANDOM_25')   # cut from the Top best 40, in its order; never counted by the exposure cap
 DISPLAY_ONLY = ()
-CAP_EXEMPT = ('TOP39',) + DERIVED_KINDS                    # never counted by / refused by the exposure cap
-FAMILY_CAP_EXEMPT = ('TOP39', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS') + DERIVED_KINDS
+CAP_EXEMPT = ('TOP39', 'LOWCONF') + DERIVED_KINDS                    # never counted by / refused by the exposure cap
+FAMILY_CAP_EXEMPT = ('TOP39', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS', 'LOWCONF') + DERIVED_KINDS
 ACCA_RANKED = ('ELITE_BANKERS',)
 def real_xg(r):
     return r.get('xg_kind') in ('real', 'other_src') and any(s['name'] == 'xG model' for s in r['srcs'])
@@ -2853,7 +2856,8 @@ def load_slip_params(path=None):
             P['max_legs'][k] = P['max_legs']['TOP39']
         P['max_legs']['GOALS_ONLY'] = 50      # the contract's 39 belongs to the legacy engine; the directive allows 50 here
         P['max_legs']['RANDOM_25'] = 25
-    for k in ('ELITE_BANKERS', 'RESULTS', 'RANDOM_25', 'MORNING_KO', 'EVENING_KO'):   # directive names win over the legacy contract labels
+    P['max_legs']['LOWCONF'] = int(P['max_legs'].get('LOWCONF', 40))
+    for k in ('ELITE_BANKERS', 'RESULTS', 'RANDOM_25', 'MORNING_KO', 'EVENING_KO', 'LOWCONF'):   # directive names win over the legacy contract labels
         P['labels'][k] = SLIP_DEFAULTS['labels'][k]
     if 'labels' not in sl or str(P['labels'].get('TOP39', '')).endswith('39'):
         P['labels']['TOP39'] = f"Top best {P['max_legs']['TOP39']}"
@@ -3287,6 +3291,9 @@ SLIP_DESC = {
     'RANDOM_25': 'Random 25: 25 legs drawn at random (seeded by the slate) from the Top best {tb}; one per fixture',
     'MORNING_KO': 'Morning KO: the earlier half (by kickoff) of the Top best {tb} legs, in Top best order',
     'EVENING_KO': 'Evening KO: the later half (by kickoff) of the Top best {tb} legs, in Top best order',
+    'LOWCONF': ('Lower confidence: every leg here failed one or more selection rules (negative model value). Up to {n}: the best '
+                'pattern-score market of each analysed fixture with no other leg, odds 1.25-2.50, allowed markets only, no women / '
+                'youth / reserve, one per fixture; never padded'),
 }
 
 
@@ -3387,6 +3394,7 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
             reasons[kind] = 'no gated leg qualified' + (f' ({refused} refused by the exposure cap)' if refused else '')
         elif len(legs) < mx:
             reasons[kind] = f'{len(legs)} of max {mx}: never padded' + (f'; {refused} refused by the exposure cap' if refused else '')
+    slips.setdefault(LOWCONF, []); cores.setdefault(LOWCONF, [])     # filled by lowconf_legs after the verifier (run_pipeline)
     return slips, cores, reasons
 
 
@@ -3402,7 +3410,8 @@ def slips_meta_of(slips, cores, reasons, P):
         core = cores.get(kind) or []
         m = dict(max_legs=mx, label=P['labels'].get(kind, kind), legs=len(legs), n_legs=len(legs), **slip_maths(legs),
                  description=desc, core_of=None, reason=reasons.get(kind), book_by_default=not disp, booked=not disp,
-                 cap_exempt=kind in CAP_EXEMPT, display_only=disp, family_cap_exempt=kind in FAMILY_CAP_EXEMPT)
+                 cap_exempt=kind in CAP_EXEMPT, display_only=disp, family_cap_exempt=kind in FAMILY_CAP_EXEMPT,
+                 lower_confidence=kind == LOWCONF)
         cm = slip_maths(core)
         if not disp:
             m['recommendation'] = (f"Core {len(core)} legs: P(all win) {cm['p_joint'] * 100:.1f}% at {cm['total_odds']:,.1f}x"
@@ -4037,8 +4046,8 @@ def coverage_floor_mode():
     """HFPTS_COVERAGE_FLOOR: report (default) = every analysed fixture with no pick shows its best considered market with the
     exact numbers and one plain reason; slip = also lists those markets as a labelled lower-confidence tier in the method file
     (method.coverage_floor.tier; never booked, never in a slip); off = the old one-code closest candidate."""
-    v = (os.environ.get('HFPTS_COVERAGE_FLOOR') or 'report').strip().lower()
-    return v if v in ('report', 'slip', 'off') else 'report'
+    v = (os.environ.get('HFPTS_COVERAGE_FLOOR') or 'slip').strip().lower()      # owner 2026-11-04 (Q5): the tier is booked (LOWCONF)
+    return v if v in ('report', 'slip', 'off') else 'slip'
 
 
 def _pat_fails(r):
@@ -4139,7 +4148,44 @@ FLOOR_OPTIONS = {
 }
 
 
-def coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of):
+def lowconf_ok(r, verdict=None):
+    """A Lower confidence leg may fail the selection rules (sources weight, stats-over-price gap, pattern test, thin data)
+    but never the booking safety ones: inside 1.25-2.50, allowed market, real bookable price, >= 4 stats sources, not a trivial
+    line, no data-quality exclusion, not a women's / youth / reserve match, EV not below the -6% pattern floor, not removed
+    or switched by the verifier."""
+    if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']) or r.get('synthetic') or r.get('gate_exclude') or not bookable(r):
+        return False
+    if allowlist_on() and not is_allowed(r['key']):
+        return False
+    if r.get('core_n_src', r['n_src']) < CFG['min_src'] or any(t(r) for t in TRIVIAL):
+        return False
+    if r.get('volatile') or r.get('women'):
+        return False
+    if r['ev'] < CFG['pat_ev_min']:
+        return False
+    return not (verdict and verdict.get('verdict') in ('REMOVE', 'MODIFY'))
+
+
+def lowconf_legs(slips, rows_by_eid, status, P, verdict_of, cut, removed=()):
+    """[2026-11-04 owner decision Q5] The Lower confidence code: for each analysed fixture (still not started at ``cut``) with
+    no leg in any other slip, its best lowconf_ok market by pattern score; the fixtures ranked by that score; at most
+    max_legs (40); one leg per fixture; never padded. Empty unless HFPTS_COVERAGE_FLOOR=slip (the default)."""
+    if coverage_floor_mode() != 'slip':
+        return []
+    taken = {str(r['eventId']) for k, legs in slips.items() if k != LOWCONF for r in legs}
+    taken |= {str(eid) for eid in (removed or ())}         # a fixture the verifier removed a leg of never re-enters by the back door
+    best = []
+    for eid, rows in rows_by_eid.items():
+        if str(eid) in taken or (status.get(eid) or ('ANALYZED',))[0] != 'ANALYZED':
+            continue
+        ok = [r for r in rows if parse_ts(r['ko']) > cut and lowconf_ok(r, verdict_of(leg_id(r)) if verdict_of else None)]
+        if ok:
+            best.append(max(ok, key=lambda r: (pat_score(r), r['p_comb'], r['key'])))
+    best.sort(key=lambda r: (-pat_score(r), -r['p_comb'], str(r['eventId']), r['key']))
+    return best[:int(P['max_legs'].get(LOWCONF, 40))]
+
+
+def coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of, lowconf=()):
     """method.coverage_floor: the considered-not-booked list (every analysed no-pick fixture with a priced allowed market),
     the shadow count of each policy option (fixtures / legs that would pass every OTHER rule; an upper bound before the slip
     caps), and in slip mode the labelled lower-confidence tier (never booked)."""
@@ -4164,14 +4210,16 @@ def coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of):
             if len(shadow[k]['examples']) < 5:
                 shadow[k]['examples'].append(fr['fixture'])
     tier = []
-    if mode == 'slip':
-        ok = [fr for fr in floor_rows if not (set(fr['why_rejected']) & FLOOR_HARD) and fr['ev'] >= CFG['pat_ev_min']]
-        ok.sort(key=lambda fr: -fr['_row'].get('score_acca', 0.0))
-        tier = [{k: v for k, v in fr.items() if k != '_row'} for fr in ok[:int(P['max_legs'].get('TOP39', 40))]]
+    for r in lowconf:              # the booked Lower confidence code (slips.LOWCONF), with the rules each leg failed
+        c = ctx_by_eid.get(str(r['eventId']))
+        tier.append(dict(floor_record(r, floor_stages(r, P, c, verdict_of(leg_id(r)) if verdict_of else None)),
+                         eventId=str(r['eventId']), fixture=f"{r['home']} v {r['away']}", league=r.get('league'), kickoff_utc=r['ko'],
+                         pat_score=round(pat_score(r), 4)))
     rows = [{k: v for k, v in fr.items() if k != '_row'} for fr in floor_rows]
-    return {'mode': mode, 'label': 'Considered, not booked', 'fixtures': len(rows),
+    return {'mode': mode, 'label': 'Considered, not in a main slip', 'fixtures': len(rows),
             'stages': dict(collections.Counter(fr['stage'] for fr in rows)), 'rows': rows, 'policy_shadow': shadow,
-            'tier': tier, 'tier_label': 'Lower-confidence tier (not booked; for review only)' if mode == 'slip' else None}
+            'tier': tier, 'tier_slip': LOWCONF if mode == 'slip' else None,
+            'tier_label': 'Lower confidence (booked as its own code; every leg failed one or more rules)' if mode == 'slip' else None}
 
 
 def calibration_block(ctxs, n_gated):
@@ -4464,6 +4512,17 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
             for eid in started:
                 status[eid] = ('SKIPPED_STARTED', 'BETTING_CLOSED', 'kicked off during the run')
     verdict_of = lambda lid: final_v.get(lid) or det_all.get(lid)   # noqa: E731
+    # [2026-11-04 Q5] Lower confidence: built last, from the fixtures every other (final) slip left out
+    removed_eids = {lid.split('|', 1)[0] for lid, v in final_v.items() if v.get('verdict') in ('REMOVE', 'MODIFY')}
+    slips[LOWCONF] = lowconf_legs(slips, rows_by_eid, status, P, verdict_of, now + dt.timedelta(seconds=clock() - t_start) + buf,
+                                  removed_eids)
+    cores[LOWCONF] = []                      # no Core: a Core of legs that each failed a rule would not be a stronger ticket
+    if slips[LOWCONF]:
+        reasons[LOWCONF] = f"{len(slips[LOWCONF])} of max {int(P['max_legs'].get(LOWCONF, 40))}: lower confidence, never padded"
+    elif coverage_floor_mode() == 'slip':
+        reasons[LOWCONF] = 'no analysed fixture outside the other slips has a market that passes the booking safety rules'
+    else:
+        reasons[LOWCONF] = 'off (HFPTS_COVERAGE_FLOOR is not slip)'
     # ---- legs, slips, meta
     m_slips, shipped = {}, collections.OrderedDict()
     for kind in SLIP_KINDS:
@@ -4481,9 +4540,11 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         if v:
             verdicts[lid] = public_verdict(v)
     analyst['verdicts'] = verdicts
-    analyst['unreviewed_refills'] = sum(1 for l in shipped if l not in final_v)
+    low_lids = {leg_id(r) for r in slips[LOWCONF]}       # Lower confidence legs are never sent to the verifier: labelled, not 'partial'
+    analyst['lowconf_unreviewed'] = len(low_lids)
+    analyst['unreviewed_refills'] = sum(1 for l in shipped if l not in final_v and l not in low_lids)
     if analyst_mode == 'on' and analyst['unreviewed_refills']:       # legs refilled after the last pass / the budget: shipped on rules alone
-        unrev = [l for l in shipped if l not in final_v]
+        unrev = [l for l in shipped if l not in final_v and l not in low_lids]
         analyst['unreviewed'] = list(analyst.get('unreviewed') or []) + unrev
         analyst['shortlisted'] = (analyst.get('shortlisted') or 0) + len(unrev)
         if analyst.get('status') == 'on':
@@ -4498,7 +4559,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
             kinds_of[leg_id(r)].append(kind)
     top_ids = [r['eventId'] for r in slips['TOP39']]
     fixture_legs = collections.defaultdict(list)
-    booked_lids = {leg_id(r) for kind in SLIP_KINDS if kind not in DISPLAY_ONLY for r in slips[kind]}
+    booked_lids = {leg_id(r) for kind in SLIP_KINDS if kind not in DISPLAY_ONLY and kind != LOWCONF for r in slips[kind]}   # a Lower confidence leg is booked, not a PICK
     for lid, r in shipped.items():        # a display-only (XG_BACKED) leg is never a PICK: staking stakes every PICK record
         if lid in booked_lids:
             fixture_legs[str(r['eventId'])].append(r)
@@ -4516,6 +4577,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     rec_cal = {k: calib[k] for k in ('H', 'rho', 'S', 'target_n')}
     records, reports, nobet = [], [], []
     floor_rows = []                 # coverage floor: best considered market of each analysed no-pick fixture
+    low_by_eid = {str(r['eventId']): r for r in slips[LOWCONF]}
     dup_of = {id(e): kept for e, kept in dups}
     for e in events + [e for e, _ in dups]:
         eid = str(e.get('eventId'))
@@ -4581,12 +4643,19 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                     for r in frows:
                         r['score_cand'], r['score_acca'] = score(r, 'candidates'), score(r, 'acca')
                 br, stg = floor_candidate(frows, P, c, verdict_of)
+                low = low_by_eid.get(eid)
+                if low is not None:          # Q5: the fixture's market booked in Lower confidence is the one the report shows
+                    br, stg = low, floor_stages(low, P, c, verdict_of(leg_id(low)))
                 if br is not None:
                     closest = floor_record(br, stg)
                     if not cand:
                         os_ = sorted(r['odds'] for r in frows)
                         why = (f"all {len(frows)} allowed markets SportyBet prices for this match are outside "
                                f"{CFG['min_odds']:g}-{CFG['max_odds']:g} (from {os_[0]:.2f} to {os_[-1]:.2f})")
+                    elif low is not None:
+                        closest['lower_confidence'] = True
+                        why = (f"booked in the Lower confidence code: {closest['label']} @ {br['odds']:.2f}; "
+                               f"it failed: {closest['reason_plain']}")
                     else:
                         why = f"best market {closest['label']} @ {br['odds']:.2f} stopped at: {closest['reason_plain']}"
                     floor_rows.append(dict(closest, eventId=eid, fixture=f"{e.get('home')} v {e.get('away')}", league=e.get('league'),
@@ -4604,7 +4673,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         records.append(rec)
         reports.append({'key': eid, 'fixture': f"{e.get('home')} v {e.get('away')}", 'tier': tier, 'league': e.get('league'),
                         'status': rep_status, 'suppressions': [why] if why and rep_status != 'ANALYZED' else []})
-    coverage_floor = coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of)
+    coverage_floor = coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of, slips[LOWCONF])
     # ---- census
     st_counts = collections.Counter(r['status'] for r in records)
     census = {'events': len(records), 'analysed': len(ctx_by_eid), 'priced': sum(len(v) for v in rows_by_eid.values()),
