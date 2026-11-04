@@ -355,9 +355,11 @@ describe("§23.5/§23.13 the eleven kinds", () => {
       "HALVES",
       "RESULTS",
       "RANDOM_25",
+      "LOWCONF",
     ]);
     expect([...ALL_SLIP_KINDS].slice(0, 7)).toEqual([...SLIP_KINDS_SEVEN]);
-    expect([...ALL_SLIP_KINDS].slice(7, 10)).toEqual(["HALVES", "RESULTS", "RANDOM_25"]);
+    expect([...ALL_SLIP_KINDS].slice(7, 11)).toEqual(["HALVES", "RESULTS", "RANDOM_25", "LOWCONF"]);
+    expect(SLIP_NAMES.LOWCONF).toBe("Lower confidence");
     expect(ALL_SLIP_KINDS).toHaveLength(
       SLIP_KINDS.length + SLIP_KINDS_ELEVEN.length + SLIP_KINDS_LEGACY.length
     );
@@ -388,6 +390,7 @@ describe("§23.5/§23.13 the eleven kinds", () => {
       HALVES: 40,
       RESULTS: 40,
       RANDOM_25: 25,
+      LOWCONF: 40,
     });
     expect(BOOKING_CODE_MAX_LEGS).toBe(50);
     expect(slipCeiling("TOP39", { max_legs: 40 })).toBe(40);
@@ -1068,5 +1071,38 @@ describe("[2026-10-29 D11] bookingMaxPicks: only Top best 40 may pass the contra
     ]) {
       expect(bookingMaxPicks(kind, 39)).toBe(40);
     }
+  });
+});
+
+describe("[2026-11-04 owner decision Q5] LOWCONF, the Lower confidence code", () => {
+  it("is a booked themed kind: in SLIP_KINDS and the contract set, named, 40 legs, type-cap exempt, short caption name", () => {
+    expect(SLIP_KINDS).toContain("LOWCONF");
+    expect(CONTRACT_SLIP_KINDS).toContain("LOWCONF");
+    expect(SLIP_KINDS).toHaveLength(11);
+    expect(SLIP_NAMES.LOWCONF).toBe("Lower confidence");
+    expect(CAPTION_SLIP_NAMES.LOWCONF).toBe("Lower confidence");
+    expect(CAPTION_SHORT_NAMES.LOWCONF).toBe("Lower conf.");
+    expect(SLIP_MAX_LEGS.LOWCONF).toBe(40);
+    expect(slipCeiling("LOWCONF", { max_legs: 45 })).toBe(40);
+    expect(isTypeCapExempt("LOWCONF", { marketType: "match_result" })).toBe(true);
+    expect(isSevenKind("LOWCONF")).toBe(false);
+  });
+
+  it("a method file's LOWCONF slip is read like any other slip (an empty LOWCONF_CORE is not a code)", () => {
+    const leg = { eventId: "sr:match:9", type_key: "Over/Under Over 1.5", odds: 1.4 };
+    const file: MethodFileLike = {
+      method: { seven: true },
+      slips: { TOP39: [], LOWCONF: [leg], LOWCONF_CORE: [] },
+    } as unknown as MethodFileLike;
+    expect(slipKindsOf(file)).toContain("LOWCONF");
+    expect(methodSlipsOf(file).LOWCONF).toHaveLength(1);
+  });
+
+  it("the contract lists LOWCONF as a booked kind with its label and 40-leg maximum", () => {
+    const P = JSON.parse(readFileSync(join(ROOT, "contract", "method_params.json"), "utf-8"));
+    expect(P.slips.kinds).toContain("LOWCONF");
+    expect(P.slips.labels.LOWCONF).toBe("Lower confidence");
+    expect(P.slips.max_legs.LOWCONF).toBe(40);
+    expect(P.slips.booked.LOWCONF).toBe(true);
   });
 });

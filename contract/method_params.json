@@ -406,7 +406,8 @@
       "RESULTS",
       "RANDOM_25",
       "MORNING_KO",
-      "EVENING_KO"
+      "EVENING_KO",
+      "LOWCONF"
     ],
     "kinds": [
       "ELITE_BANKERS",
@@ -418,7 +419,8 @@
       "EVENING_KO",
       "HALVES",
       "RESULTS",
-      "RANDOM_25"
+      "RANDOM_25",
+      "LOWCONF"
     ],
     "labels": {
       "ELITE_BANKERS": "Elite / Bankers",
@@ -430,7 +432,8 @@
       "EVENING_KO": "Evening kickoffs",
       "HALVES": "Halves",
       "RESULTS": "Defence & Results",
-      "RANDOM_25": "Random 25"
+      "RANDOM_25": "Random 25",
+      "LOWCONF": "Lower confidence"
     },
     "max_legs": {
       "ELITE_BANKERS": 15,
@@ -442,7 +445,8 @@
       "EVENING_KO": 39,
       "HALVES": 40,
       "RESULTS": 40,
-      "RANDOM_25": 25
+      "RANDOM_25": 25,
+      "LOWCONF": 40
     },
     "book_all_by_default": true,
     "booked": {
@@ -456,7 +460,8 @@
       "EVENING_KO": true,
       "HALVES": true,
       "RESULTS": true,
-      "RANDOM_25": true
+      "RANDOM_25": true,
+      "LOWCONF": true
     },
     "display_only": {
       "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",

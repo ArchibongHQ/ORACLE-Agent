@@ -224,19 +224,58 @@ def test_pipeline_every_no_pick_fixture_has_a_numbered_closest_market(tmp_path, 
         assert isinstance(cc['odds'], float) and cc['reason_plain'] and 'NOT_SELECTED' not in cc['why_rejected']
         assert 'gated legs exist but none survived' not in r['no_bet']['detail']
     cf = method['coverage_floor']
-    assert cf['mode'] == 'report' and cf['fixtures'] == sum(1 for r in nb if r['no_bet']['closest_candidate'])
-    assert set(cf['policy_shadow']) == set(H.FLOOR_OPTIONS) and cf['tier'] == []
+    assert cf['mode'] == 'slip' and cf['fixtures'] == sum(1 for r in nb if r['no_bet']['closest_candidate'])   # Q5 default: slip
+    assert set(cf['policy_shadow']) == set(H.FLOOR_OPTIONS)
+    assert len(cf['tier']) == len(method['slips']['LOWCONF'])
 
 
-def test_floor_slip_mode_tier_is_labelled_and_never_booked(tmp_path, directive, monkeypatch):
-    monkeypatch.setenv('HFPTS_COVERAGE_FLOOR', 'slip')
+def test_lowconf_slip_is_booked_lower_confidence_and_safe(tmp_path, directive):
+    """[2026-11-04 owner decision Q5] The tier is the LOWCONF slip (default HFPTS_COVERAGE_FLOOR=slip): one leg per fixture, only
+    fixtures with no leg in any other slip, inside 1.25-2.50, allowed markets, >= 4 sources, EV >= -6%, no women / youth; ranked by
+    pattern score; never padded; no Core; never a PICK record; flagged lower confidence in slips_meta."""
+    snap = synthetic_snapshot(8)
+    for e in snap['events'][:4]:                        # half the slate a little shorter: some fixtures lose their pick, EV stays above -6%
+        for m in e['odds']['allMarkets']:
+            for o in m['outcomes']:
+                o['odds'] = f"{max(1.01, float(o['odds']) * 0.94):.2f}"
+    p = write_snap(tmp_path / 's.json.gz', snap)
+    _s, _slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'off')
+    lc = method['slips']['LOWCONF']
+    assert lc, 'the tier should hold the fixtures the other slips left out'
+    other = {l['eventId'] for k, v in method['slips'].items() if k not in ('LOWCONF', 'LOWCONF_CORE') for l in v}
+    eids = [l['eventId'] for l in lc]
+    assert len(eids) == len(set(eids)) and not (set(eids) & other)
+    recs = {r['eventId']: r for r in method['records']}
+    for l in lc:
+        assert 1.25 <= l['odds'] <= 2.5 and H.is_allowed(l['sfpt']['key'])
+        assert recs[l['eventId']]['status'] == 'NO_BET'
+        assert recs[l['eventId']]['no_bet']['closest_candidate']['lower_confidence'] is True
+        assert 'Lower confidence' in recs[l['eventId']]['no_bet']['detail']
+    assert method['slips']['LOWCONF_CORE'] == [] and method['slips_meta']['LOWCONF']['lower_confidence'] is True
+    assert method['slips_meta']['LOWCONF']['label'] == 'Lower confidence'
+    cf = method['coverage_floor']
+    assert cf['tier_slip'] == 'LOWCONF' and [t['eventId'] for t in cf['tier']] == eids
+    assert all(not (set(t['why_rejected']) & H.FLOOR_HARD) for t in cf['tier'])
+    sc = [t['pat_score'] for t in cf['tier']]
+    assert sc == sorted(sc, reverse=True)
+
+
+def test_lowconf_ok_refuses_the_booking_safety_failures(directive):
+    base = patrow('e1', key='18|O|2.5', odds=1.6)
+    base.update(core_n_src=5, women=False, volatile=False)
+    assert H.lowconf_ok(base)
+    for bad in (dict(base, odds=1.20), dict(base, odds=2.6), dict(base, women=True), dict(base, volatile=True),
+                dict(base, core_n_src=3), dict(base, ev=-0.07), dict(base, synthetic=True), dict(base, key='18|O|4')):
+        assert not H.lowconf_ok(bad)
+    assert not H.lowconf_ok(base, {'verdict': 'REMOVE'})
+
+
+def test_lowconf_empty_when_the_floor_is_report_only(tmp_path, directive, monkeypatch):
+    monkeypatch.setenv('HFPTS_COVERAGE_FLOOR', 'report')
     p = write_snap(tmp_path / 's.json.gz', synthetic_snapshot(6))
     _s, _slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'off')
-    cf = method['coverage_floor']
-    assert cf['mode'] == 'slip' and 'not booked' in cf['tier_label']
-    booked = {(l['eventId'], l.get('type_key')) for v in method['slips'].values() for l in v}
-    assert all((t['eventId'], t['type_key']) not in booked for t in cf['tier'])
-    assert all(not (set(t['why_rejected']) & H.FLOOR_HARD) for t in cf['tier'])
+    assert method['slips']['LOWCONF'] == [] and method['coverage_floor']['tier'] == []
+    assert 'off' in method['slips_meta']['LOWCONF']['reason']
 
 
 def test_floor_off_restores_the_old_closest(tmp_path, directive, monkeypatch):

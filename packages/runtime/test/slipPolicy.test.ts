@@ -571,10 +571,10 @@ describe("W5b — leg maths", () => {
 });
 
 describe("W5b — the active method slot and the board", () => {
-  it("no method output => no codes and a stated omission for each of the ten", () => {
+  it("no method output => no codes and a stated omission for each of the eleven", () => {
     const policy = buildSlipPolicy([], "on");
     expect(policy.codes).toEqual([]);
-    expect(policy.omissions).toHaveLength(10); // SLIP_KINDS = seven + three themed
+    expect(policy.omissions).toHaveLength(11); // SLIP_KINDS = seven + four themed (LOWCONF, 2026-11-04)
     expect(policy.omissions?.[0]).toContain("method output unavailable");
     expect(getActiveMethod()).toBeNull();
   });
@@ -825,7 +825,7 @@ describe("§17.3 — optional long shots and slips_meta", () => {
   });
 
   it("a themed slip with book_by_default=false is not booked and not delivered", () => {
-    for (const kind of ["HALVES", "RESULTS", "RANDOM_25"] as const) {
+    for (const kind of ["HALVES", "RESULTS", "RANDOM_25", "LOWCONF"] as const) {
       expect(shouldBookSlip(kind, { book_by_default: false }, true)).toBe(false);
       expect(shouldBookSlip(kind, { book_by_default: true }, false)).toBe(true);
       expect(shouldBookSlip(kind, undefined, false)).toBe(true);

@@ -36,6 +36,7 @@ describe("directiveGuard — the §23 pins", () => {
       "HALVES",
       "RESULTS",
       "RANDOM_25",
+      "LOWCONF",
     ]);
     expect(ALLOWED_MARKET_IDS).toHaveLength(81);
     expect(ALLOWED_MARKET_IDS).toContain("ou_u35");
@@ -80,7 +81,7 @@ describe("directiveGuard — the §23 pins", () => {
     patched.allowed_markets.corner_prefixes = ["cor_t_o"];
     const violations = checkDirectiveContract(patched);
     expect(violations.some((v) => v.includes("seven is not true"))).toBe(true);
-    expect(violations.some((v) => v.includes("kinds is not the ten"))).toBe(true);
+    expect(violations.some((v) => v.includes("kinds is not the eleven"))).toBe(true);
     expect(violations.some((v) => v.includes("allowed_markets.ids"))).toBe(true);
     expect(violations.some((v) => v.includes("allowed_markets.prefixes"))).toBe(true);
     expect(violations.some((v) => v.includes("corner_prefixes"))).toBe(true);

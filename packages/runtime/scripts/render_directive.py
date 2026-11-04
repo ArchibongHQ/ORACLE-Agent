@@ -143,6 +143,7 @@ SLIP_ORDER_HFPTS = (
     "RANDOM_25",
     "MORNING_KO",
     "EVENING_KO",
+    "LOWCONF",   # [2026-11-04 owner decision Q5] the Lower confidence code, drawn last
 )
 SLIP_LABELS_HFPTS = {
     "ELITE_BANKERS": "Bankers Core",
@@ -155,6 +156,7 @@ SLIP_LABELS_HFPTS = {
     "RANDOM_25": "Random 25",
     "MORNING_KO": "Morning KO",
     "EVENING_KO": "Evening KO",
+    "LOWCONF": "Lower confidence",
 }
 #: Source-agreement bar of the HFPTS engine (`pat_agree_min`) and its minimum stats-over-price gap
 #: (`min_gap`): stats must beat the de-vigged price by 2 points; the Bankers slip asks for 5.
@@ -455,6 +457,11 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree
         "EVENING_KO": (
             "These are the later half, by kickoff, of the legs of Top best 40. "
             f"The slip has {mx('EVENING_KO', 40)} legs at most."
+        ),
+        "LOWCONF": (
+            "LOWER CONFIDENCE. Every leg here failed one or more of the selection rules (too little data, stats not above the price, "
+            "or the pattern test); the model's own value is about zero or negative. One market for each analysed match that no other "
+            f"slip took, odds 1.25 to 2.50, no women's or youth matches, no Core code. The slip has {mx('LOWCONF', 40)} legs at most."
         ),
     }
     return out
@@ -886,6 +893,8 @@ def slip_key_seven(text) -> str | None:
         ("defenceresults", "RESULTS"),
         ("defenseresults", "RESULTS"),
         ("random", "RANDOM_25"),
+        ("lowerconfidence", "LOWCONF"),
+        ("lowconf", "LOWCONF"),
         ("elite", "ELITE_BANKERS"),
         ("bankers", "ELITE_BANKERS"),
         ("btts", "BTTS_GG"),
@@ -1769,7 +1778,7 @@ def _seven_rule_items(m: dict, add) -> None:
                     why = "Elite bars"
             elif k == "BTTS_GG" and (not is_full_time_btts(leg, mid) if hf else mid != "btts_yes"):
                 why = "not BTTS"
-            elif hf and k in ("GOALS_ONLY", "CORNERS_OVER", "HALVES", "RESULTS", "RANDOM_25", "TOP39"):
+            elif hf and k in ("GOALS_ONLY", "CORNERS_OVER", "HALVES", "RESULTS", "RANDOM_25", "TOP39", "LOWCONF"):
                 pass  # the engine writes its own market ids (`sfpt_*`); the allowed-id lists do not apply
             elif k == "GOALS_ONLY" and mid not in goal_ids:
                 why = "not a goal market"
