@@ -45,6 +45,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional
 
+from tools.settlement import book_as_grade
 from tools.settlement import clv as clvmod
 from tools.settlement import closing_odds as co
 from tools.settlement import directive, grading
@@ -246,8 +247,14 @@ def build_rows(
                     err = reason = None
             if not err:
                 g = grading.grade_leg(row["market_type"], mr, odds=row["odds"], line=line)
+                book_why = None
+                if g is None and str(row["market_type"]).startswith("sfpt_"):
+                    # HFPTS legs have no exact contract type: settle from the booked market text,
+                    # exactly as settle_daily's leg ledger does (never guessed).
+                    g, book_why = book_as_grade.grade_book_as(cand.get("book_as"), mr, odds=row["odds"])
                 if g is None:
-                    reason = grading.unsettled_reason(row["market_type"], mr, line) or "unsettleable"
+                    reason = (book_why or grading.unsettled_reason(row["market_type"], mr, line)
+                              or "unsettleable")
                 else:
                     outcome = _OUTCOME_OF_LETTER.get(g.result_letter)
                     if flip:
