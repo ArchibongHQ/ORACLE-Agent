@@ -448,6 +448,9 @@ export interface BookingSafetyParams {
   /** [§18] Per-slip odds floors and gates of the twelve slips (absent for a
    *  legacy contract: every leg then keeps `oddsMin` and the EV-gate re-check). */
   slipRules?: SlipRuleConstants;
+  /** [sharp plan step 2] ORACLE_PRICE_GUARD: "off" ignores fair odds, "log" (default) logs a Core leg whose live price is under
+   *  its fair odds, "on" drops it (PRICE_BELOW_FAIR). Core legs only. */
+  priceGuard?: "off" | "log" | "on";
 }
 
 /** [§16.11] Constants of the live value re-check, all from the contract. */
@@ -469,6 +472,12 @@ export interface LiveValueParams {
 /** Read the booking-safety constants from `contract/method_params.json`.
  *  Throws on a missing/non-numeric key: a silent default here would let a
  *  contract edit change nothing, which is exactly the drift the file prevents. */
+/** ORACLE_PRICE_GUARD -> off | log | on; anything else (and unset) is "log". */
+export function priceGuardMode(v: string | undefined): "off" | "log" | "on" {
+  const s = (v ?? "").trim().toLowerCase();
+  return s === "off" || s === "on" ? s : "log";
+}
+
 export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): BookingSafetyParams {
   const raw = JSON.parse(
     readFileSync(join(repoRoot, "contract", "method_params.json"), "utf8")
@@ -535,6 +544,10 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
         : LOW_FLOOR_SURVIVAL_MIN,
     liveValue: loadLiveValueParams(repoRoot, raw),
     ...(slipRules ? { slipRules } : {}),
+    // absent = "log" (the default); only an explicit off / on is carried
+    ...(priceGuardMode(process.env.ORACLE_PRICE_GUARD) !== "log"
+      ? { priceGuard: priceGuardMode(process.env.ORACLE_PRICE_GUARD) }
+      : {}),
   };
 }
 
@@ -726,6 +739,9 @@ export interface SafetyLeg {
    *  drop, the live value re-check, the unverified-thin drop and the post-bind
    *  price check (the market/selection comparison still runs). */
   skipPriceGuard?: boolean;
+  /** [sharp plan step 2, 2026-11-04] The engine's fair odds for the leg (`(1-push)/p_win`): the lowest price at which its own
+   *  maths still likes the bet. Set on Core-slip legs ONLY (owner override); see `BookingSafetyParams.priceGuard`. */
+  fairOdds?: number | null;
   /** The method's `cap_type` (the engine's per-slip cap key). When present the
    *  safety loop caps on it, exactly as the engine and the slip policy do. */
   capType?: string;
@@ -860,6 +876,8 @@ export type SafetyDropReason =
   | "UNMAPPABLE"
   /** [§16.11] At the live price the edge or the Benter EV gate no longer clears. */
   | "LIVE_VALUE_GONE"
+  /** [sharp plan step 2] A Core leg's live price is below the engine's fair odds for it (ORACLE_PRICE_GUARD=on). */
+  | "PRICE_BELOW_FAIR"
   /** The live book could not be fetched (after retries) AND the leg's margin at
    *  the stale price is thin, or unknown for a directive leg: not booked blind. */
   | "LIVE_UNVERIFIED_THIN"
@@ -1737,6 +1755,14 @@ async function checkLegLive<L extends SafetyLeg>(
     };
   }
   const live = res.liveOdds;
+  // [sharp plan step 2] Core legs carry the engine's fair odds: below it, the leg is -EV by the engine's own maths.
+  const pg = params.priceGuard ?? "log";
+  if (pg !== "off" && typeof leg.fairOdds === "number" && leg.fairOdds > 1 && live < leg.fairOdds) {
+    const detail = `live ${live.toFixed(2)} is under the fair odds ${leg.fairOdds.toFixed(2)} (taken at ${leg.odds})`;
+    if (pg === "on")
+      return { ok: false, drop: { ...base, reason: "PRICE_BELOW_FAIR", liveOdds: live, detail } };
+    log(`[price-guard] LOG ONLY, would drop ${leg.fixture} | ${leg.market}: ${detail}`);
+  }
   // [§23] Seven-slip legs (skipPriceGuard) book at whatever live price exists:
   // no price-window drop and no live value re-check (market/selection binding
   // still verified; kickoff/unmappable/suspended drops still run).

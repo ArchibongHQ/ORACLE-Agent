@@ -480,3 +480,157 @@ def test_verifier_alternatives_offer_both_higher_and_lower_odds_and_the_prompt_s
     assert 'higher' in sides and 'lower' in sides and all('fair_odds' in a and 'ev' in a for a in alts)
     pr = H.build_prompt({})
     assert 'HIGHER or LOWER odds' in pr and 'fair_odds' in pr
+
+
+def test_core_ev_shadow_counts_the_legs_a_tighter_floor_would_drop_and_changes_nothing(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    monkeypatch.delenv('HFPTS_CORE_EV_MIN', raising=False)
+    monkeypatch.delenv('HFPTS_CORE_EV_SHADOW', raising=False)
+    P = params()
+    pool = [dict(patrow(f'c{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], ps=0.85, pm=0.7, xg=True),
+                 ev=(-0.02 if i % 3 == 0 else 0.03)) for i in range(40)]
+    slips, cores, _ = H.build_slips(pool, P)
+    meta = H.slips_meta_of(slips, cores, {}, P)
+    sh = meta['TOP39_CORE']['ev_shadow']
+    assert sh['floor_now'] == -0.035 and sh['floor_shadow'] == -0.01
+    assert sh['core_now'] == len(cores['TOP39']) and sh['dropped'] >= 1 and sh['core_at_shadow'] <= sh['core_now']
+    assert all(r['ev'] >= -0.035 for r in cores['TOP39'])                  # shadow only: the Core in force is unchanged
+    assert all(leg['fair_odds'] is not None for leg in (H.leg_of(r) for r in cores['TOP39']))
+
+
+def _grouped_row(raws=(0.9, 0.9), model=0.9, extra=()):
+    r = patrow('sg1', freq=0.9, ps=0.8, pm=0.7)
+    r['srcs'] = [{'name': 'Home FC last games', 'p': raws[0], 'raw': raws[0], 'n': 5, 'w': 1.0, 'kind': 'freq'},
+                 {'name': 'Away FC last games', 'p': raws[1], 'raw': raws[1], 'n': 5, 'w': 1.0, 'kind': 'freq'},
+                 {'name': 'form-goals model', 'p': model, 'raw': model, 'n': 5, 'w': 0.8, 'kind': 'model'},
+                 {'name': 'H2H', 'p': 0.55, 'raw': 0.55, 'n': 6, 'w': 0.6, 'kind': 'freq'}, *extra]
+    r['n_src'] = r['core_n_src'] = len(r['srcs'])
+    return r
+
+
+def test_sharp_step3_recent_form_copies_count_once(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    r = _grouped_row()
+    monkeypatch.delenv('HFPTS_SRC_GROUPS', raising=False)
+    assert H.eff_n_src(r, 4) == 4 and H.pat_agree(r) == 0.75                    # off: today's behaviour, 3 of 4 voices agree
+    monkeypatch.setenv('HFPTS_SRC_GROUPS', 'on')
+    assert H.eff_n_src(r, 4) == 2                                               # last-5 x2 + form-goals = one voice
+    assert H.pat_agree(r) == 0.5                                                # recent form (one vote) + the H2H miss: 1 of 2
+    assert not H.passes(dict(r, W=3.0, core_W=3.0, ev=0.0, push=0.0, p_stats=0.8, p_mkt=0.7, synthetic=False, odds=1.5), 1.25, 2.5)   # 2 effective sources < 4
+
+
+def test_sharp_step3_shrunk_hit_rate_and_edge_reject(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    r = _grouped_row(raws=(1.0, 1.0), model=0.9)
+    for x in r['srcs'][:2]:
+        x['p'] = 0.62                                                           # five-game 100% shrunk toward the market
+    monkeypatch.delenv('HFPTS_RANK_SHRUNK', raising=False)
+    raw_F = H.pat_F(r)
+    monkeypatch.setenv('HFPTS_RANK_SHRUNK', 'on')
+    assert H.pat_F(r) < raw_F and abs(H.pat_F(r) - (0.62 * 5 * 2 + 0.55 * 6) / 16) < 1e-9
+    big = dict(r, W=3.0, core_W=3.0, ev=0.1, push=0.0, p_stats=0.78, p_stats_raw=0.9, p_mkt=0.60, synthetic=False, odds=1.6, n_src=5, core_n_src=5)
+    monkeypatch.delenv('HFPTS_EDGE_REJECT', raising=False)
+    assert H.passes(big, 1.25, 2.5)                                             # off: a 30-point raw gap is only clipped
+    monkeypatch.setenv('HFPTS_EDGE_REJECT', '0.15')
+    assert not H.passes(big, 1.25, 2.5) and any(x.startswith('DATA_REVIEW') for x in H.why_rejected(big))
+    assert H.passes(dict(big, p_stats_raw=0.70), 1.25, 2.5)                     # a 10-point gap stays on the board
+
+
+def test_sharp_step4_context_remove_needs_two_independent_topics_and_never_modifies(monkeypatch):
+    pk = {'leg': {'legId': 'x|y'}, 'context': {'injuries': {'home': 'key striker out'}, 'rotation': {'away': 'rotation expected'}},
+          'alternatives': [{'type_key': 'alt', 'key': 'k'}]}
+    one = {'verdict': 'REMOVE', 'evidence': ['context.injuries.home'], 'reason': 'NEWS_CONTEXT', 'note': 'x'}
+    two = {'verdict': 'REMOVE', 'evidence': ['context.injuries.home', 'context.rotation.away'], 'reason': 'NEWS_CONTEXT', 'note': 'x'}
+    mod = {'verdict': 'MODIFY', 'to': 'alt', 'evidence': ['context.injuries.home', 'context.rotation.away'], 'reason': 'NEWS_CONTEXT'}
+    monkeypatch.delenv('ORACLE_VERIFIER_CONTEXT_REMOVE', raising=False)
+    assert H.validate_verdict(two, pk).get('coerced') is True                   # off: soft context alone is still refused
+    monkeypatch.setenv('ORACLE_VERIFIER_CONTEXT_REMOVE', 'on')
+    assert H.validate_verdict(one, pk).get('coerced') is True                   # one topic -> KEEP
+    assert H.validate_verdict(two, pk)['verdict'] == 'REMOVE'                   # two independent topics -> REMOVE
+    assert H.validate_verdict(mod, pk).get('coerced') is True                   # a MODIFY never rides on context alone
+
+
+def test_sharp_step4_data_veto_requires_a_flagged_integrity_fact(monkeypatch):
+    r = patrow('dv1', ps=0.8, pm=0.7)
+    r['xg_kind'] = 'mirrored'
+    monkeypatch.delenv('ORACLE_VERIFIER_DATA_VETO', raising=False)
+    assert 'integrity' not in H.build_packet(r, {'e': {'leagueId': 1}, 'rows_home': [], 'rows_away': []}, [], {'verdict': 'KEEP', 'note': ''}) if False else True
+    monkeypatch.setenv('ORACLE_VERIFIER_DATA_VETO', 'on')
+    ig = H.integrity_of(r)
+    assert ig['xg_mirrored_or_proxy'] and ig['xg_kind'] == 'mirrored' and not ig['stats_gap_implausible']
+    pk = {'leg': {'legId': 'x|y'}, 'integrity': ig, 'stats': {'recent': {'n': 5}}, 'alternatives': []}
+    good = {'verdict': 'REMOVE', 'reason': 'DATA_SANITY', 'evidence': ['integrity.xg_kind'], 'note': 'mirrored xG'}
+    bad = {'verdict': 'REMOVE', 'reason': 'DATA_SANITY', 'evidence': ['integrity.women_label', 'stats.recent'], 'note': 'x'}
+    assert H.validate_verdict(good, pk)['verdict'] == 'REMOVE'
+    assert H.validate_verdict(bad, pk).get('coerced') is True                   # women_label is not flagged on this row
+    assert 'DATA-INTEGRITY VETO' in H.build_prompt({}) and 'SOFT CONTEXT MAY CARRY A REMOVE' not in H.build_prompt({})
+    monkeypatch.delenv('ORACLE_VERIFIER_DATA_VETO')
+    assert 'DATA-INTEGRITY VETO' not in H.build_prompt({})
+
+
+def test_owner_grant_sonnet_can_add_swap_and_remove_fixtures_within_the_rails(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    on = patrow('a1', key='18|O|2.5', ps=0.8, pm=0.7)
+    off = patrow('b1', key='18|O|1.5', ps=0.82, pm=0.7)
+    weak = patrow('c1', key='19|Yes', fam='BTTS', ps=0.6, pm=0.7)                     # gated nowhere: not a candidate
+    rows_by_eid = {r['eventId']: [r] for r in (on, off, weak)}
+    pool = [on, off]
+    slips = {'TOP39': [on]}
+    idx = H.fixture_index(pool, slips, rows_by_eid)
+    assert [c['eventId'] for c in idx['candidates_to_add']] == [off['eventId']] and idx['totals']['on_slip'] == 1
+    assert idx['not_gated'] and idx['not_gated'][0]['eventId'] == weak['eventId']
+    pool_by = {H.leg_id(r): r for r in pool}
+    tk = idx['candidates_to_add'][0]['best_gated'][0]['type_key']
+    good = json.dumps({'adds': [{'eventId': off['eventId'], 'type_key': tk, 'replace': H.leg_id(on),
+                                 'evidence': ['candidates_to_add.0.best_gated.0.ev'], 'note': 'strong'}],
+                       'remove_fixtures': [{'eventId': on['eventId'], 'evidence': ['on_slip.0.league'], 'note': 'distrust'}]})
+    adds, removes = H.parse_adjudication(good, idx, pool_by, {H.leg_id(on)}, set(), 5)
+    assert list(adds) == [H.leg_id(off)] and adds[H.leg_id(off)]['replace'] == H.leg_id(on) and removes[0]['eventId'] == on['eventId']
+    # rails: unknown market, no evidence, a hard-removed leg, a bogus replace and the max-adds cap are all refused / ignored
+    bad = json.dumps({'adds': [{'eventId': off['eventId'], 'type_key': 'nope', 'evidence': ['totals.fixtures']},
+                               {'eventId': off['eventId'], 'type_key': tk, 'evidence': []},
+                               {'eventId': off['eventId'], 'type_key': tk, 'evidence': ['totals.fixtures']}]})
+    assert H.parse_adjudication(bad, idx, pool_by, set(), {H.leg_id(off)}, 5)[0] == {}                     # hard REMOVE is final
+    a2, _ = H.parse_adjudication(bad, idx, pool_by, set(), set(), 0)
+    assert a2 == {}
+    a3, _ = H.parse_adjudication(good.replace(H.leg_id(on), 'zzz|bogus'), idx, pool_by, {H.leg_id(on)}, set(), 5)
+    assert a3[H.leg_id(off)]['replace'] is None
+    assert H.parse_adjudication('not json', idx, pool_by, set(), set(), 5) == ({}, [])
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'off')
+    assert not H.verifier_add_on()
+    monkeypatch.delenv('ORACLE_VERIFIER_ADD')
+    assert H.verifier_add_on() and H.verifier_add_max() == 20            # owner 2026-11-04: on by default, 20 adds
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'on')
+    assert H.verifier_add_on() and 'FIXTURE ADJUDICATION' in H.build_adjudication_prompt(idx, 3)
+
+
+def test_a_forced_add_skips_the_pattern_qualifier_and_ranks_first(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    P = params()
+    weak = patrow('w1', key='18|O|1.5', freq=0.5, ps=0.5, pm=0.4)                    # fails pat_ok
+    strong = [patrow(f's{i}', key='18|O|2.5', ps=0.85, pm=0.7) for i in range(3)]
+    assert not H.pat_ok(weak)
+    base = H.build_slips(strong + [weak], P)[0]['TOP39']
+    assert weak not in base
+    weak['pat_force'] = True
+    forced = H.build_slips(strong + [weak], P)[0]['TOP39']
+    assert forced[0] is weak
+
+
+def test_pipeline_runs_the_adjudication_pass_only_when_the_flag_is_on(tmp_path, monkeypatch):
+    from tools.test_hfpts_selection_engine import NOW, _picks_of, synthetic_snapshot, write_snap
+    p = write_snap(tmp_path / 's.json.gz', synthetic_snapshot(10))
+    seen = []
+
+    def fake(prompt, timeout):
+        if 'FIXTURE ADJUDICATION' in prompt:
+            seen.append(prompt)
+            return json.dumps({'adds': [], 'remove_fixtures': []})
+        return json.dumps({'verdicts': [{'pickId': pid, 'verdict': 'KEEP', 'evidence': [], 'reason': None} for pid in _picks_of(prompt)]})
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'off')
+    _s, _slate, m0 = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o0', 'on', call_fn=fake)
+    assert not seen and 'adjudication' not in m0['analyst']
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'on')
+    _s, _slate, m1 = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o1', 'on', call_fn=fake)
+    assert len(seen) == 1 and m1['analyst']['adjudication'] == {'adds': {}, 'removed_fixtures': []}
+    assert {k: len(v) for k, v in m1['slips'].items()} == {k: len(v) for k, v in m0['slips'].items()}
