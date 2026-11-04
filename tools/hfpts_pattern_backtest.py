@@ -54,9 +54,12 @@ CONFIGS = {
     'TREND+': {'HFPTS_PS_TREND': 'on', 'HFPTS_PS_TREND_W': '0.10'},
     'TREND-': {'HFPTS_PS_TREND': 'on', 'HFPTS_PS_TREND_W': '-0.10'},
     'CAL': {'HFPTS_PS_CAL': 'on'},
+    'EB+STABLE': {'HFPTS_PS_EB': 'on', 'HFPTS_PS_STABLE': 'on'},
     'EB+STABLE+CAL': {'HFPTS_PS_EB': 'on', 'HFPTS_PS_STABLE': 'on', 'HFPTS_PS_CAL': 'on'},
+    'RANK_SHRUNK(step3b)': {'HFPTS_RANK_SHRUNK': 'on'},       # the existing sharp-plan comparator (shrink_k 2 toward the market)
 }
-PS_ENV = ('HFPTS_PS_EB', 'HFPTS_PS_STABLE', 'HFPTS_PS_TREND', 'HFPTS_PS_CAL', 'HFPTS_PS_M', 'HFPTS_PS_TREND_W', 'HFPTS_PS_CAL_AB')
+PS_ENV = ('HFPTS_PS_EB', 'HFPTS_PS_STABLE', 'HFPTS_PS_TREND', 'HFPTS_PS_CAL', 'HFPTS_PS_M', 'HFPTS_PS_TREND_W', 'HFPTS_PS_CAL_AB',
+          'HFPTS_RANK_SHRUNK')
 
 
 def set_env(over):
@@ -261,7 +264,7 @@ def dates(a, b):
     return [(d0 + dt.timedelta(days=i)).isoformat() for i in range((d1 - d0).days + 1)]
 
 
-def run(date_from, date_to, out_dir, snap_dir, results_dir, inputs_dir, configs=None, log=print):
+def run(date_from, date_to, out_dir, snap_dir, results_dir, inputs_dir, configs=None, log=print, reuse=False):
     out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
     configs = configs or CONFIGS
     P = H.load_slip_params()
@@ -281,7 +284,13 @@ def run(date_from, date_to, out_dir, snap_dir, results_dir, inputs_dir, configs=
             except ValueError:
                 inputs = None
         t0 = time.time()
-        pool, excl, info = price_day(d, snap, json.loads(rf.read_text(encoding='utf-8')), inputs)
+        pk = out / f'pool_{d}.json'                    # priced pool cache (re-scoring configs needs no re-pricing); JSON, not pickle
+        if reuse and pk.is_file():
+            pool, excl, info = json.loads(pk.read_text(encoding='utf-8'))
+            excl = set(excl)
+        else:
+            pool, excl, info = price_day(d, snap, json.loads(rf.read_text(encoding='utf-8')), inputs)
+            pk.write_text(json.dumps([pool, sorted(excl), info], default=str), encoding='utf-8')
         info.update(date=d, gated=len(pool), graded=sum(1 for r in pool if r.get('hit') in (0, 1)), excluded=len(excl),
                     secs=round(time.time() - t0, 1))
         log(f"{d}: {info}")
@@ -423,8 +432,12 @@ def main(argv=None):
     ap.add_argument('--snap-dir', default=str(LIVE / 'fixtures' / 'archive'))
     ap.add_argument('--results-dir', default=str(LIVE / 'results'))
     ap.add_argument('--inputs-dir', default=str(LIVE / 'oracle_engine'))
+    ap.add_argument('--reuse', action='store_true', help='reuse the priced pools cached in --out (pool_<date>.json)')
+    ap.add_argument('--configs', default='', help='comma list of CONFIGS names (default: all)')
     a = ap.parse_args(argv)
-    run(a.date_from, a.date_to, a.out, a.snap_dir, a.results_dir, a.inputs_dir, log=lambda s: print(s, flush=True))
+    cfg = {k: CONFIGS[k] for k in a.configs.split(',') if k} if a.configs else None
+    run(a.date_from, a.date_to, a.out, a.snap_dir, a.results_dir, a.inputs_dir, configs=cfg,
+        log=lambda s: print(s, flush=True), reuse=a.reuse)
     return 0
 
 

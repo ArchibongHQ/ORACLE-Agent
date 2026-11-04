@@ -269,12 +269,13 @@ def cal_p(r):
     return cal_map(r['p_comb'], r['p_mkt'])
 
 
-def fit_cal(rows, l2=1.0, iters=60):
+def fit_cal(rows, l2=1.0, iters=60, b0=0.0):
     """(a, b) maximising the Bernoulli log-likelihood of sigma(a + logit(p_mkt) + b*d), d = logit(p_comb) - logit(p_mkt)
-    (logit(p_mkt) is an offset: the market is the base forecast). Newton steps with a small ridge l2 pulling b to 1 and a
-    to 0 (identity map). rows: iterable of (p_comb, p_mkt, hit 0/1)."""
+    (logit(p_mkt) is an offset: the market is the base forecast). Newton steps with a small ridge l2 pulling a to 0 and b
+    to b0 (default 0 = trust the market until the data show the engine's deviation carries information; b0=1 = identity
+    on p_comb). rows: iterable of (p_comb, p_mkt, hit 0/1)."""
     data = [(_logit(pm), _logit(pc) - _logit(pm), y) for pc, pm, y in rows]
-    a, b = 0.0, 1.0
+    a, b = 0.0, b0
     for _ in range(iters):
         ga = gb = haa = hab = hbb = 0.0
         for off, d, y in data:
@@ -283,7 +284,7 @@ def fit_cal(rows, l2=1.0, iters=60):
             v = p * (1 - p)
             ga += e; gb += e * d
             haa += v; hab += v * d; hbb += v * d * d
-        ga -= l2 * a; gb -= l2 * (b - 1.0)
+        ga -= l2 * a; gb -= l2 * (b - b0)
         haa += l2; hbb += l2
         det = haa * hbb - hab * hab
         if det <= 1e-12:
