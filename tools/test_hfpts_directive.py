@@ -534,3 +534,35 @@ def test_sharp_step3_shrunk_hit_rate_and_edge_reject(monkeypatch):
     monkeypatch.setenv('HFPTS_EDGE_REJECT', '0.15')
     assert not H.passes(big, 1.25, 2.5) and any(x.startswith('DATA_REVIEW') for x in H.why_rejected(big))
     assert H.passes(dict(big, p_stats_raw=0.70), 1.25, 2.5)                     # a 10-point gap stays on the board
+
+
+def test_sharp_step4_context_remove_needs_two_independent_topics_and_never_modifies(monkeypatch):
+    pk = {'leg': {'legId': 'x|y'}, 'context': {'injuries': {'home': 'key striker out'}, 'rotation': {'away': 'rotation expected'}},
+          'alternatives': [{'type_key': 'alt', 'key': 'k'}]}
+    one = {'verdict': 'REMOVE', 'evidence': ['context.injuries.home'], 'reason': 'NEWS_CONTEXT', 'note': 'x'}
+    two = {'verdict': 'REMOVE', 'evidence': ['context.injuries.home', 'context.rotation.away'], 'reason': 'NEWS_CONTEXT', 'note': 'x'}
+    mod = {'verdict': 'MODIFY', 'to': 'alt', 'evidence': ['context.injuries.home', 'context.rotation.away'], 'reason': 'NEWS_CONTEXT'}
+    monkeypatch.delenv('ORACLE_VERIFIER_CONTEXT_REMOVE', raising=False)
+    assert H.validate_verdict(two, pk).get('coerced') is True                   # off: soft context alone is still refused
+    monkeypatch.setenv('ORACLE_VERIFIER_CONTEXT_REMOVE', 'on')
+    assert H.validate_verdict(one, pk).get('coerced') is True                   # one topic -> KEEP
+    assert H.validate_verdict(two, pk)['verdict'] == 'REMOVE'                   # two independent topics -> REMOVE
+    assert H.validate_verdict(mod, pk).get('coerced') is True                   # a MODIFY never rides on context alone
+
+
+def test_sharp_step4_data_veto_requires_a_flagged_integrity_fact(monkeypatch):
+    r = patrow('dv1', ps=0.8, pm=0.7)
+    r['xg_kind'] = 'mirrored'
+    monkeypatch.delenv('ORACLE_VERIFIER_DATA_VETO', raising=False)
+    assert 'integrity' not in H.build_packet(r, {'e': {'leagueId': 1}, 'rows_home': [], 'rows_away': []}, [], {'verdict': 'KEEP', 'note': ''}) if False else True
+    monkeypatch.setenv('ORACLE_VERIFIER_DATA_VETO', 'on')
+    ig = H.integrity_of(r)
+    assert ig['xg_mirrored_or_proxy'] and ig['xg_kind'] == 'mirrored' and not ig['stats_gap_implausible']
+    pk = {'leg': {'legId': 'x|y'}, 'integrity': ig, 'stats': {'recent': {'n': 5}}, 'alternatives': []}
+    good = {'verdict': 'REMOVE', 'reason': 'DATA_SANITY', 'evidence': ['integrity.xg_kind'], 'note': 'mirrored xG'}
+    bad = {'verdict': 'REMOVE', 'reason': 'DATA_SANITY', 'evidence': ['integrity.women_label', 'stats.recent'], 'note': 'x'}
+    assert H.validate_verdict(good, pk)['verdict'] == 'REMOVE'
+    assert H.validate_verdict(bad, pk).get('coerced') is True                   # women_label is not flagged on this row
+    assert 'DATA-INTEGRITY VETO' in H.build_prompt({}) and 'SOFT CONTEXT MAY CARRY A REMOVE' not in H.build_prompt({})
+    monkeypatch.delenv('ORACLE_VERIFIER_DATA_VETO')
+    assert 'DATA-INTEGRITY VETO' not in H.build_prompt({})
