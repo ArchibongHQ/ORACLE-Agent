@@ -566,3 +566,69 @@ def test_sharp_step4_data_veto_requires_a_flagged_integrity_fact(monkeypatch):
     assert 'DATA-INTEGRITY VETO' in H.build_prompt({}) and 'SOFT CONTEXT MAY CARRY A REMOVE' not in H.build_prompt({})
     monkeypatch.delenv('ORACLE_VERIFIER_DATA_VETO')
     assert 'DATA-INTEGRITY VETO' not in H.build_prompt({})
+
+
+def test_owner_grant_sonnet_can_add_swap_and_remove_fixtures_within_the_rails(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    on = patrow('a1', key='18|O|2.5', ps=0.8, pm=0.7)
+    off = patrow('b1', key='18|O|1.5', ps=0.82, pm=0.7)
+    weak = patrow('c1', key='19|Yes', fam='BTTS', ps=0.6, pm=0.7)                     # gated nowhere: not a candidate
+    rows_by_eid = {r['eventId']: [r] for r in (on, off, weak)}
+    pool = [on, off]
+    slips = {'TOP39': [on]}
+    idx = H.fixture_index(pool, slips, rows_by_eid)
+    assert [c['eventId'] for c in idx['candidates_to_add']] == [off['eventId']] and idx['totals']['on_slip'] == 1
+    assert idx['not_gated'] and idx['not_gated'][0]['eventId'] == weak['eventId']
+    pool_by = {H.leg_id(r): r for r in pool}
+    tk = idx['candidates_to_add'][0]['best_gated'][0]['type_key']
+    good = json.dumps({'adds': [{'eventId': off['eventId'], 'type_key': tk, 'replace': H.leg_id(on),
+                                 'evidence': ['candidates_to_add.0.best_gated.0.ev'], 'note': 'strong'}],
+                       'remove_fixtures': [{'eventId': on['eventId'], 'evidence': ['on_slip.0.league'], 'note': 'distrust'}]})
+    adds, removes = H.parse_adjudication(good, idx, pool_by, {H.leg_id(on)}, set(), 5)
+    assert list(adds) == [H.leg_id(off)] and adds[H.leg_id(off)]['replace'] == H.leg_id(on) and removes[0]['eventId'] == on['eventId']
+    # rails: unknown market, no evidence, a hard-removed leg, a bogus replace and the max-adds cap are all refused / ignored
+    bad = json.dumps({'adds': [{'eventId': off['eventId'], 'type_key': 'nope', 'evidence': ['totals.fixtures']},
+                               {'eventId': off['eventId'], 'type_key': tk, 'evidence': []},
+                               {'eventId': off['eventId'], 'type_key': tk, 'evidence': ['totals.fixtures']}]})
+    assert H.parse_adjudication(bad, idx, pool_by, set(), {H.leg_id(off)}, 5)[0] == {}                     # hard REMOVE is final
+    a2, _ = H.parse_adjudication(bad, idx, pool_by, set(), set(), 0)
+    assert a2 == {}
+    a3, _ = H.parse_adjudication(good.replace(H.leg_id(on), 'zzz|bogus'), idx, pool_by, {H.leg_id(on)}, set(), 5)
+    assert a3[H.leg_id(off)]['replace'] is None
+    assert H.parse_adjudication('not json', idx, pool_by, set(), set(), 5) == ({}, [])
+    monkeypatch.delenv('ORACLE_VERIFIER_ADD', raising=False)
+    assert not H.verifier_add_on()
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'on')
+    assert H.verifier_add_on() and 'FIXTURE ADJUDICATION' in H.build_adjudication_prompt(idx, 3)
+
+
+def test_a_forced_add_skips_the_pattern_qualifier_and_ranks_first(monkeypatch):
+    monkeypatch.delenv('HFPTS_RANK', raising=False)
+    P = params()
+    weak = patrow('w1', key='18|O|1.5', freq=0.5, ps=0.5, pm=0.4)                    # fails pat_ok
+    strong = [patrow(f's{i}', key='18|O|2.5', ps=0.85, pm=0.7) for i in range(3)]
+    assert not H.pat_ok(weak)
+    base = H.build_slips(strong + [weak], P)[0]['TOP39']
+    assert weak not in base
+    weak['pat_force'] = True
+    forced = H.build_slips(strong + [weak], P)[0]['TOP39']
+    assert forced[0] is weak
+
+
+def test_pipeline_runs_the_adjudication_pass_only_when_the_flag_is_on(tmp_path, monkeypatch):
+    from tools.test_hfpts_selection_engine import NOW, _picks_of, synthetic_snapshot, write_snap
+    p = write_snap(tmp_path / 's.json.gz', synthetic_snapshot(10))
+    seen = []
+
+    def fake(prompt, timeout):
+        if 'FIXTURE ADJUDICATION' in prompt:
+            seen.append(prompt)
+            return json.dumps({'adds': [], 'remove_fixtures': []})
+        return json.dumps({'verdicts': [{'pickId': pid, 'verdict': 'KEEP', 'evidence': [], 'reason': None} for pid in _picks_of(prompt)]})
+    monkeypatch.delenv('ORACLE_VERIFIER_ADD', raising=False)
+    _s, _slate, m0 = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o0', 'on', call_fn=fake)
+    assert not seen and 'adjudication' not in m0['analyst']
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'on')
+    _s, _slate, m1 = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o1', 'on', call_fn=fake)
+    assert len(seen) == 1 and m1['analyst']['adjudication'] == {'adds': {}, 'removed_fixtures': []}
+    assert {k: len(v) for k, v in m1['slips'].items()} == {k: len(v) for k, v in m0['slips'].items()}
