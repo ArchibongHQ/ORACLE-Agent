@@ -1419,8 +1419,10 @@ def passes(r, min_odds, max_odds, relaxed=False):
     # HFPTS: source-count gates read the BASELINE (non-enrichment) sources only, so enrichment can
     # never rescue a thin-data pick (core_n_src == n_src when no enrichment source exists), and an
     # enrichment gate marked 'exclude' fails the selection. Otherwise reference verbatim.
-    n_src, W = r.get('core_n_src', r['n_src']), r.get('core_W', r['W'])
+    n_src, W = eff_n_src(r, r.get('core_n_src', r['n_src'])), r.get('core_W', r['W'])
     if r.get('gate_exclude'): return False
+    er = edge_reject()
+    if er is not None and r.get('p_stats_raw', r['p_stats']) - r['p_mkt'] > er: return False       # data review, not the board
     if r.get('synthetic'): return False                       # no bettable price in the feed
     if not (min_odds <= r['odds'] <= max_odds): return False
     if relaxed:                                               # used for MODIFY suggestions within the same family
@@ -2866,14 +2868,60 @@ def _pat_base(r):
     return [x for x in r['srcs'] if not x.get('enrich')]
 
 
+def _flag(name, default='off'):
+    return (os.environ.get(name) or default).strip().lower() in ('on', '1', 'true', 'yes')
+
+
+def src_groups_on():
+    """Sharp plan step 3a (HFPTS_SRC_GROUPS, default off): the last-5 rows, the form-goals model and a proxy / mirrored xG are
+    copies of the same recent games, so they count as ONE 'recent form' voice in the source count and the agreement test."""
+    return _flag('HFPTS_SRC_GROUPS')
+
+
+def rank_shrunk_on():
+    """Sharp plan step 3b (HFPTS_RANK_SHRUNK, default off): the pattern ranking / agreement read the small-sample-SHRUNK
+    frequency (`p`, pulled toward the market) instead of the raw frequency."""
+    return _flag('HFPTS_RANK_SHRUNK')
+
+
+def edge_reject():
+    """Sharp plan step 3c (HFPTS_EDGE_REJECT, target 0.15, default off): a stats-vs-market gap above this is far more likely a data
+    error than a bet, so the leg goes to data review instead of the board (the 8-point ceiling only CLIPS it)."""
+    v = (os.environ.get('HFPTS_EDGE_REJECT') or '').strip().lower()
+    return None if v in ('', 'off', '0') else float(v)
+
+
+def _recent_form_member(r, x):
+    n = x.get('name', '')
+    if n.endswith(' last games') or n == 'form-goals model':
+        return True
+    return n == 'xG model' and r.get('xg_kind') in ('proxy', 'mirrored', 'thin')
+
+
+def eff_n_src(r, n_src):
+    """n_src with the recent-form copies counted once (HFPTS_SRC_GROUPS); unchanged when the flag is off."""
+    if not src_groups_on():
+        return n_src
+    k = sum(1 for x in _pat_base(r) if _recent_form_member(r, x))
+    return n_src - max(0, k - 1)
+
+
+def _rv(x):
+    return x['p'] if rank_shrunk_on() else x['raw']
+
+
 def pat_F(r):
     s = [x for x in _pat_base(r) if x['kind'] == 'freq']
-    return sum(x['raw'] * min(x['n'], 10) for x in s) / sum(min(x['n'], 10) for x in s) if s else r['p_stats']
+    return sum(_rv(x) * min(x['n'], 10) for x in s) / sum(min(x['n'], 10) for x in s) if s else r['p_stats']
 
 
 def pat_agree(r):
     s = [x for x in _pat_base(r) if x['kind'] == 'freq' or x['w'] > 0.2]
-    return sum(1 for x in s if x['raw'] >= 0.6) / len(s) if s else 0.0
+    if src_groups_on():          # the recent-form copies vote once, with their mean
+        rf = [x for x in s if _recent_form_member(r, x)]
+        if len(rf) > 1:
+            s = [x for x in s if not _recent_form_member(r, x)] + [{'raw': sum(_rv(x) for x in rf) / len(rf), 'p': sum(_rv(x) for x in rf) / len(rf)}]
+    return sum(1 for x in s if _rv(x) >= 0.6) / len(s) if s else 0.0
 
 
 def pat_nfreq(r):
@@ -3939,7 +3987,9 @@ def why_rejected(r):
     if r.get('gate_exclude'): out.append('GATE:' + ','.join(x['gate'] for x in r.get('gates') or []))
     if r.get('synthetic'): out.append('SYNTHETIC_PRICE')
     if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']): out.append('ODDS_BAND')
-    if r.get('core_n_src', r['n_src']) < CFG['min_src']: out.append(f"SOURCES(<{CFG['min_src']})")
+    er = edge_reject()
+    if er is not None and r.get('p_stats_raw', r['p_stats']) - r['p_mkt'] > er: out.append(f"DATA_REVIEW(stats edge over {er * 100:.0f} points)")
+    if eff_n_src(r, r.get('core_n_src', r['n_src'])) < CFG['min_src']: out.append(f"SOURCES(<{CFG['min_src']})")
     if r.get('core_W', r['W']) < CFG['min_W']: out.append(f"RELIABILITY(W<{CFG['min_W']})")
     if not gap_ok(r): out.append('STATS_NOT_ABOVE_PRICE')
     if r.get('push', 0) > 0 and r['ev'] < -0.02: out.append('PUSH_EV')

@@ -496,3 +496,41 @@ def test_core_ev_shadow_counts_the_legs_a_tighter_floor_would_drop_and_changes_n
     assert sh['core_now'] == len(cores['TOP39']) and sh['dropped'] >= 1 and sh['core_at_shadow'] <= sh['core_now']
     assert all(r['ev'] >= -0.035 for r in cores['TOP39'])                  # shadow only: the Core in force is unchanged
     assert all(leg['fair_odds'] is not None for leg in (H.leg_of(r) for r in cores['TOP39']))
+
+
+def _grouped_row(raws=(0.9, 0.9), model=0.9, extra=()):
+    r = patrow('sg1', freq=0.9, ps=0.8, pm=0.7)
+    r['srcs'] = [{'name': 'Home FC last games', 'p': raws[0], 'raw': raws[0], 'n': 5, 'w': 1.0, 'kind': 'freq'},
+                 {'name': 'Away FC last games', 'p': raws[1], 'raw': raws[1], 'n': 5, 'w': 1.0, 'kind': 'freq'},
+                 {'name': 'form-goals model', 'p': model, 'raw': model, 'n': 5, 'w': 0.8, 'kind': 'model'},
+                 {'name': 'H2H', 'p': 0.55, 'raw': 0.55, 'n': 6, 'w': 0.6, 'kind': 'freq'}, *extra]
+    r['n_src'] = r['core_n_src'] = len(r['srcs'])
+    return r
+
+
+def test_sharp_step3_recent_form_copies_count_once(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    r = _grouped_row()
+    monkeypatch.delenv('HFPTS_SRC_GROUPS', raising=False)
+    assert H.eff_n_src(r, 4) == 4 and H.pat_agree(r) == 0.75                    # off: today's behaviour, 3 of 4 voices agree
+    monkeypatch.setenv('HFPTS_SRC_GROUPS', 'on')
+    assert H.eff_n_src(r, 4) == 2                                               # last-5 x2 + form-goals = one voice
+    assert H.pat_agree(r) == 0.5                                                # recent form (one vote) + the H2H miss: 1 of 2
+    assert not H.passes(dict(r, W=3.0, core_W=3.0, ev=0.0, push=0.0, p_stats=0.8, p_mkt=0.7, synthetic=False, odds=1.5), 1.25, 2.5)   # 2 effective sources < 4
+
+
+def test_sharp_step3_shrunk_hit_rate_and_edge_reject(monkeypatch):
+    monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
+    r = _grouped_row(raws=(1.0, 1.0), model=0.9)
+    for x in r['srcs'][:2]:
+        x['p'] = 0.62                                                           # five-game 100% shrunk toward the market
+    monkeypatch.delenv('HFPTS_RANK_SHRUNK', raising=False)
+    raw_F = H.pat_F(r)
+    monkeypatch.setenv('HFPTS_RANK_SHRUNK', 'on')
+    assert H.pat_F(r) < raw_F and abs(H.pat_F(r) - (0.62 * 5 * 2 + 0.55 * 6) / 16) < 1e-9
+    big = dict(r, W=3.0, core_W=3.0, ev=0.1, push=0.0, p_stats=0.78, p_stats_raw=0.9, p_mkt=0.60, synthetic=False, odds=1.6, n_src=5, core_n_src=5)
+    monkeypatch.delenv('HFPTS_EDGE_REJECT', raising=False)
+    assert H.passes(big, 1.25, 2.5)                                             # off: a 30-point raw gap is only clipped
+    monkeypatch.setenv('HFPTS_EDGE_REJECT', '0.15')
+    assert not H.passes(big, 1.25, 2.5) and any(x.startswith('DATA_REVIEW') for x in H.why_rejected(big))
+    assert H.passes(dict(big, p_stats_raw=0.70), 1.25, 2.5)                     # a 10-point gap stays on the board
