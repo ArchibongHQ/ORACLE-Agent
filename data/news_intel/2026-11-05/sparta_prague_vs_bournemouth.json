@@ -1,0 +1,21 @@
+{
+  "home": "Sparta Prague",
+  "away": "Bournemouth",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-11-05T17:45:00Z",
+  "injuries": [
+    "Martinec (Sparta Prague) — out, health problems (aggregator listing)",
+    "Hoever (Bournemouth) — out, hip injury (aggregator listing)"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://starting11.com/fixtures/sparta-praha-vs-bournemouth",
+    "https://futboltotal.futbol/partido/sparta-praha-vs-bournemouth-uefa-europa-league-2026-11-05"
+  ],
+  "confidence": 0.3,
+  "model": "cloud-routine",
+  "observedAt": "2026-11-05T07:00:00Z"
+}

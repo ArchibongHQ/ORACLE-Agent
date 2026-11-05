@@ -1,0 +1,17 @@
+{
+  "home": "Crystal Palace",
+  "away": "Hoffenheim",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-11-05",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://starting11.com/es/fixtures/crystal-palace-vs-1899-hoffenheim"
+  ],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-11-05T07:00:00Z"
+}

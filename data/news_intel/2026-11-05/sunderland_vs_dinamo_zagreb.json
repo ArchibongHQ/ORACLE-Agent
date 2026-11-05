@@ -1,0 +1,21 @@
+{
+  "home": "Sunderland",
+  "away": "Dinamo Zagreb",
+  "league": "UEFA Europa League",
+  "kickoff": "2026-11-05T20:00:00Z",
+  "injuries": [
+    "Adingra (Sunderland) — out, foot injury (aggregator)",
+    "Theophile-Catherine (Sunderland) — out (aggregator)",
+    "Stojkovic (Sunderland) — doubtful (aggregator)"
+  ],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://starting11.com/fixtures/sunderland-vs-dinamo-zagreb"
+  ],
+  "confidence": 0.3,
+  "model": "cloud-routine",
+  "observedAt": "2026-11-05T07:00:00Z"
+}

@@ -1,0 +1,16 @@
+{
+  "date": "2026-11-05",
+  "slateSize": 0,
+  "attempted": 4,
+  "written": 4,
+  "withNews": 0,
+  "sourcesUsed": {
+    "rss": 0,
+    "transfermarkt": 0,
+    "perplexity": 0,
+    "agentic": 4
+  },
+  "startedAt": "2026-11-05T06:46:00Z",
+  "finishedAt": "2026-11-05T07:00:00Z",
+  "note": "acquire_daily returned 0 fixtures (ESPN 0 events, LiveScore proxy 403); slate sourced via WebSearch (Europa League MD4, Conference League). Only 4 of ~24 fixtures researched; team-news sources were aggregator/predicted only; footballwebpages.co.uk not in network allowlist."
+}
