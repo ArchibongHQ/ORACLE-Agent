@@ -287,6 +287,16 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(hfptsRun(hfptsRow(sfpt({ p_comb: 0.554 }))).verdict).toBe("PASS");
   });
 
+  it("V-1-HFPTS: a Corners Total row skips the 2-point gap but not stats-below-price", () => {
+    const corner = (over: Record<string, unknown>) => sfpt({ fam: "Corners Total", ...over });
+    // gap 0.0198 (the 2026-11-06 Gaziantep leg): waived for corner totals, still fails for goals
+    const near = { p_mkt: 0.686, p_stats: 0.7058, p_comb: (3 * 0.686 + 3 * 0.7058) / 6, W: 3 };
+    expect(hfptsRun(hfptsRow(corner(near), { gated: true })).verdict).toBe("PASS");
+    expect(hfptsRun(hfptsRow(sfpt(near), { gated: true })).verdict).toBe("FAIL");
+    const below = { p_mkt: 0.686, p_stats: 0.67, p_comb: (3 * 0.686 + 3 * 0.67) / 6, W: 3 };
+    expect(hfptsRun(hfptsRow(corner(below), { gated: true })).verdict).toBe("FAIL");
+  });
+
   it("V-1-HFPTS: a gated row needs p_stats >= p_mkt + 0.02", () => {
     const thin = sfpt({ p_stats: 0.51, p_comb: 0.505 });
     expect(hfptsRun(hfptsRow(thin)).verdict).toBe("PASS"); // not gated

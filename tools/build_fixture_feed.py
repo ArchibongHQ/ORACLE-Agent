@@ -155,6 +155,25 @@ def pick_items(top39_path: str) -> list[dict]:
     except (OSError, ValueError):
         return []
     items: list[dict] = []
+    # 2026-11-06: the HFPTS board carries its picks in top39 (fixtureReports has no absoluteSelection any more)
+    for pk in blob.get("top39") or []:
+        if not isinstance(pk, dict) or not pk.get("market"):
+            continue
+        home, away = pk.get("home") or "", pk.get("away") or ""
+        if not (home or away):
+            continue
+        odds = pk.get("bookOdds") or 0
+        ev_pct = (pk.get("ev") or 0) * 100
+        items.append({
+            "id": f"pick|{pk.get('eventId') or (home + '|' + away)}|{pk['market']}",
+            "title": f"PICK {home} vs {away}: {pk['market']}@{odds:.2f}",
+            "url": FEED_URL_BASE,
+            "summary": f"{pk['market']} @{odds:.2f} EV{ev_pct:+.1f}% tier={pk.get('tier') or ''}",
+            "date_modified": pk.get("kickoffUtc") or blob.get("generatedAt") or now_utc(),
+            "tags": ["oracle-pick"],
+        })
+    if items:
+        return items
     for fr in blob.get("fixtureReports") or []:
         ab = fr.get("absoluteSelection") or {}
         if not isinstance(ab, dict):
@@ -291,6 +310,8 @@ def main() -> None:
     picks_file = args.picks_file or os.path.join(TMP, f"top39_final_{date_str}.json")
     if os.path.exists(picks_file):
         picks = pick_items(picks_file)
+        if not picks:
+            print(f"ERROR: {picks_file} exists but yielded 0 pick items (board shape changed?)", file=sys.stderr)
     base = os.path.join(FEEDS_DIR, "oracle-picks")
     write_rss(base + ".rss", f"ORACLE picks {date_str}", FEED_URL_BASE, picks)
     write_jsonfeed(base + ".json", f"ORACLE picks {date_str}", FEED_URL_BASE, picks)

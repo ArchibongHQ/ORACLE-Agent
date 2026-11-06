@@ -583,8 +583,15 @@ export function rederiveHfptsBlend(sfpt: Record<string, unknown>, gated: boolean
   if (Math.abs(pComb - recomputed) > HFPTS_BLEND_TOL) {
     return `p_comb ${pComb} ≠ recomputed ${recomputed.toFixed(4)} (tolerance ${HFPTS_BLEND_TOL})`;
   }
-  if (gated && !(pStats >= pMkt + HFPTS_GATE_MARGIN - 1e-9)) {
-    return `gated row: p_stats ${pStats} is not ≥ p_mkt ${pMkt} + ${HFPTS_GATE_MARGIN}`;
+  // [2026-11-06] Owner 11-04: corner totals skip the 2-point gap (stats must still not sit BELOW the price),
+  // exactly as the engine's `passes` does; HFPTS_CORNER_GAP=on restores the rule. Without this mirror the
+  // harness BLOCKED the whole board on a Corners Total leg with a 1.98-point gap.
+  const waived =
+    sfpt.fam === "Corners Total" &&
+    (process.env.HFPTS_CORNER_GAP ?? "waive").trim().toLowerCase() !== "on";
+  const margin = waived ? 0 : HFPTS_GATE_MARGIN;
+  if (gated && !(pStats >= pMkt + margin - 1e-9)) {
+    return `gated row: p_stats ${pStats} is not ≥ p_mkt ${pMkt} + ${margin}`;
   }
   return null;
 }
