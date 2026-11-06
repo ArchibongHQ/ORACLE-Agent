@@ -123,6 +123,16 @@ class TestWritersAndDelta(unittest.TestCase):
         self.assertTrue(d3["delta"])
         self.assertEqual(d3["deltaItems"], 1)
 
+    def test_pick_items_reads_the_hfpts_top39_board(self):
+        p = os.path.join(tempfile.mkdtemp(), "b.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump({"generatedAt": "2026-11-06T05:00:00Z", "fixtureReports": [{"key": "A|B", "status": "x"}],
+                       "top39": [{"home": "A", "away": "B", "eventId": "sr:match:1", "market": "Over/Under Over 1.5",
+                                  "bookOdds": 1.3, "ev": 0.01, "tier": "STRONG", "kickoffUtc": "2026-11-06T16:00:00Z"}]}, f)
+        picks = bf.pick_items(p)
+        self.assertEqual(len(picks), 1)
+        self.assertIn("Over/Under Over 1.5@1.30", picks[0]["title"])
+
     def test_pick_items(self):
         p = _fake_top39(self.tmp)
         picks = bf.pick_items(p)
