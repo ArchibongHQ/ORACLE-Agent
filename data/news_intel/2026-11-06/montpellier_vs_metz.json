@@ -1,0 +1,17 @@
+{
+  "home": "Montpellier",
+  "away": "Metz",
+  "league": "Ligue 2",
+  "kickoff": "2026-11-06T18:45:00+01:00",
+  "injuries": [],
+  "suspensions": [],
+  "lineupHints": [],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://ontourfootball.com/fixtures/montpellier-vs-metz-2026-11-06"
+  ],
+  "confidence": 0.0,
+  "model": "cloud-routine",
+  "observedAt": "2026-11-06T06:47:50.134103+00:00"
+}

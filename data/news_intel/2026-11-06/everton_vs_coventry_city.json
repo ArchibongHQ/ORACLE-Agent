@@ -1,0 +1,21 @@
+{
+  "home": "Everton",
+  "away": "Coventry City",
+  "league": "Premier League",
+  "kickoff": "2026-11-06T20:00:00+00:00",
+  "injuries": [
+    "Coventry: Amenda (calf) — return date unknown (per 26 Oct preview, may be stale)"
+  ],
+  "suspensions": [],
+  "lineupHints": [
+    "Coventry: Thomas (unspecified injury) — ~75% chance of playing (preview dated 26 Oct, may be stale)"
+  ],
+  "motivationFlags": [],
+  "travelFlags": [],
+  "sources": [
+    "https://www.footballdream.in/blog/everton-vs-coventry-city-gw10-premier-league-2026-27"
+  ],
+  "confidence": 0.3,
+  "model": "cloud-routine",
+  "observedAt": "2026-11-06T06:47:50.134103+00:00"
+}
