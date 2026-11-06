@@ -437,6 +437,19 @@ def test_legs_refilled_after_a_remove_are_reviewed_too(tmp_path):
     assert shipped <= set(a['verdicts']) and all(a['verdicts'][lid]['source'] == 'llm' for lid in shipped)
 
 
+def test_fixture_index_skips_fixtures_that_priced_to_nothing():
+    """2026-11-06: an empty rows list made rows[0] raise IndexError and the Sonnet adjudication never ran (11-05 and 11-06)."""
+    idx = H.fixture_index([], {'empty1': [], 'empty2': []}, {'empty1': [], 'empty2': []})
+    assert idx['totals']['fixtures'] == 0 and idx['candidates_to_add'] == [] and idx['on_slip'] == []
+
+
+def test_adjudication_may_add_up_to_forty_legs_by_default(monkeypatch):
+    monkeypatch.delenv('ORACLE_VERIFIER_ADD_MAX', raising=False)
+    assert H.verifier_add_max() == 40
+    monkeypatch.setenv('ORACLE_VERIFIER_ADD_MAX', 'x')
+    assert H.verifier_add_max() == 40
+
+
 def test_corner_totals_are_exempt_from_the_two_point_gap_rule(monkeypatch):
     monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
     base = dict(n_src=5, core_n_src=5, W=2.0, core_W=2.0, p_stats=0.71, p_mkt=0.70, odds=1.4, push=0.0, ev=0.0, synthetic=False)
@@ -599,7 +612,7 @@ def test_owner_grant_sonnet_can_add_swap_and_remove_fixtures_within_the_rails(mo
     monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'off')
     assert not H.verifier_add_on()
     monkeypatch.delenv('ORACLE_VERIFIER_ADD')
-    assert H.verifier_add_on() and H.verifier_add_max() == 20            # owner 2026-11-04: on by default, 20 adds
+    assert H.verifier_add_on() and H.verifier_add_max() == 40            # owner 2026-11-06: on by default, 40 adds (was 20)
     monkeypatch.setenv('ORACLE_VERIFIER_ADD', 'on')
     assert H.verifier_add_on() and 'FIXTURE ADJUDICATION' in H.build_adjudication_prompt(idx, 3)
 
