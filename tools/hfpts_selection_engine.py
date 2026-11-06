@@ -3510,7 +3510,7 @@ LAST_STATUS_FILE = '_last_status.json'   # analyst_cache marker: the previous ru
 # [2026-10-29] first real-model run on the frozen 10-28 slate: 4 parallel / 90 s per call / 480 s budget reviewed only
 # 181 of 236 legs (CLI cold start ~17 s + 8-leg packets). 6 / 150 s / 780 s fits the TS engine timeout (>= 900 s).
 MAX_PARALLEL = 6
-REFILL_PASSES = 2          # extra review passes over the legs a Sonnet REMOVE/MODIFY made the slips refill with
+REFILL_PASSES = 4          # 2026-11-06: 2 left the last refill unreviewed (7 legs shipped on rules alone); the loop stops early once nothing is left to review. # extra review passes over the legs a Sonnet REMOVE/MODIFY made the slips refill with
 REFILL_BUDGET_S = 150.0    # each refill pass is small (a few legs); keeps the whole run inside the TS spawn timeout
 CALL_TIMEOUT_S = 150.0
 TOTAL_BUDGET_S = 600.0       # pricing ~60 s + this + kill overhead must stay well inside the TS spawn timeout floor (900 s)
@@ -3868,9 +3868,9 @@ def verifier_add_on():
 
 def verifier_add_max():
     try:
-        return max(0, int(os.environ.get('ORACLE_VERIFIER_ADD_MAX') or 20))      # owner 2026-11-04: up to 20 adds
+        return max(0, int(os.environ.get('ORACLE_VERIFIER_ADD_MAX') or 40))      # owner 2026-11-06: up to 40 adds (was 20)
     except ValueError:
-        return 20
+        return 40
 
 
 def fixture_index(pool, slips, rows_by_eid, limit=60):
@@ -3885,6 +3885,8 @@ def fixture_index(pool, slips, rows_by_eid, limit=60):
         gated_by[r['eventId']].append(r)
     fx, leagues = [], collections.defaultdict(lambda: {'fixtures': 0, 'on_slip': 0, 'gated_fixtures': 0})
     for eid, rows in rows_by_eid.items():
+        if not rows:              # a fixture that priced to nothing has no row to describe (2026-11-06: IndexError killed the adjudication)
+            continue
         r0 = rows[0]
         lg = leagues[r0['league']]
         lg['fixtures'] += 1
@@ -4752,6 +4754,22 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                             excluded.add(leg_id(r))
                 if adds or removes:
                     slips, cores, reasons = build_slips(pool, P, frozenset(excluded), inherit)
+                    # the rebuild can refill with legs Sonnet has not read: review them once, apply any removal, rebuild
+                    left_b = TOTAL_BUDGET_S + REFILL_BUDGET_S - (clock() - t_ver0)
+                    late = list(collections.OrderedDict((leg_id(r), r) for k in FILL_ORDER for r in slips[k] if leg_id(r) not in final_v).values())
+                    if late and left_b >= 30:
+                        fv3, an3, vw3, det3 = run_verifier(late, ctx_by_eid, rows_by_eid, 'on', out, call_fn=call_fn, min_odds=CFG['min_odds'],
+                                                           max_odds=CFG['max_odds'], marker=False, snapshot_age_h=age_h,
+                                                           budget_s=min(REFILL_BUDGET_S, left_b))
+                        warnings += vw3
+                        if fv3:
+                            final_v.update(fv3); det.update(det3)
+                            analyst['reviewed'] = (analyst.get('reviewed') or 0) + (an3.get('reviewed') or 0)
+                            analyst['shortlisted'] = (analyst.get('shortlisted') or 0) + (an3.get('shortlisted') or 0)
+                            drop = {l for l, v in fv3.items() if v['verdict'] != 'KEEP'}
+                            if drop:
+                                excluded |= drop
+                                slips, cores, reasons = build_slips(pool, P, frozenset(excluded), inherit)
                 analyst['adjudication'] = {'adds': dict(adds), 'removed_fixtures': removes}
                 if text is None:
                     warnings.append('analyst note: fixture adjudication returned no reply (slips unchanged)')

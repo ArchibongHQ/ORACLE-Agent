@@ -71,6 +71,18 @@ describe("alertAnalystOutage — once per (date, status), never throws", () => {
     rmSync(dirname(board), { recursive: true, force: true });
   });
 
+  it("blames the engine refill step, not the CLI, for a refilled-leg partial", async () => {
+    write({
+      analystStatus: "partial",
+      warnings: ["analyst partial: 7 refilled leg(s) shipped without a Sonnet review"],
+    });
+    const send = vi.fn(async () => undefined);
+    await alertAnalystOutage({ jsonPath: board, date: "2026-11-06", ...creds, send });
+    const text = (send.mock.calls[0] as unknown as string[])[2] as string;
+    expect(text).toContain("not the claude CLI");
+    expect(text).not.toContain("Check the worker's claude CLI version");
+  });
+
   it("sends the reason once, then dedupes the hourly retry", async () => {
     write({ analystStatus: "unavailable", warnings: [WHY] });
     const send = vi.fn(async () => undefined);

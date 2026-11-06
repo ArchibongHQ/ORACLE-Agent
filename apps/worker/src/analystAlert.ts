@@ -83,7 +83,9 @@ export async function alertAnalystOutage(opts: {
       `ORACLE — Sonnet verifier review ${outage.status} for ${opts.date}. ` +
         `${outage.note.slice(0, 600)}. ` +
         `The picks shipped without the Sonnet verifier check on the legs it did not read. ` +
-        `Check the worker's claude CLI version and login (CLAUDE_BIN).`
+        (/refilled leg/.test(outage.note)
+          ? `This is the engine's refill step, not the claude CLI: the CLI answered, but legs added after Sonnet's removals were not re-read.`
+          : `Check the worker's claude CLI version and login (CLAUDE_BIN).`)
     );
     writeHeartbeat("analystOutageAlert", { date: opts.date, status: outage.status });
     return "sent";
