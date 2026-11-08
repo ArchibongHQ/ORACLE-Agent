@@ -1,7 +1,7 @@
 # SOP: HFPTS Selection Engine (Highest Frequency Patterns, Trends and Signals)
 
 ## Objective
-Pick the day's board from the scraped slate with `tools/hfpts_selection_engine.py`. Plain English: it replaces the old Python engine (`python -m tools.oracle_engine run`). It turns the stats on each fixture into a hit probability, keeps only the picks whose stats-based chance beats the bookmaker's de-vigged chance (the price with the bookmaker's margin removed) by at least 2 points, then cuts the slips. An optional Sonnet 5.5 "verifier" reads the result and may tighten it. Spec of the maths: `.claude/skills/highest-frequency-patterns-trends-signals/SKILL.md`. Spec of the output files: `docs/method/HFPTS_ENGINE.md`.
+Pick the day's board from the scraped slate with `tools/hfpts_selection_engine.py`. Plain English: it replaces the old Python engine (`python -m tools.oracle_engine run`). It turns the stats on each fixture into a hit probability, keeps only the picks whose stats-based chance beats the bookmaker's de-vigged chance (the price with the bookmaker's margin removed) by at least 2 points, then cuts the slips. A Sonnet 5.5 "verifier" (on by default, `ORACLE_ANALYST`) reads the result and may tighten it. Spec of the maths: `.claude/skills/highest-frequency-patterns-trends-signals/SKILL.md`. Spec of the output files: `docs/method/HFPTS_ENGINE.md`.
 
 The old engine is DEPRECATED but stays as an automatic one-shot fallback (see Edge cases).
 
@@ -12,7 +12,8 @@ The old engine is DEPRECATED but stays as an automatic one-shot fallback (see Ed
 
 ## Tools Used
 - `tools/hfpts_selection_engine.py` - the deterministic SFPT maths, the slips and the output files.
-- Sonnet 5.5 verifier (`claude -p --model claude-sonnet-5-5`; model set by `ORACLE_ANALYST_MODEL`) - optional second reader.
+- Sonnet 5.5 verifier (`claude -p --model claude-sonnet-5-5`, chat mode; model set by `HFPTS_VERIFIER_MODEL`) - second reader, on by default (`ORACLE_ANALYST`).
+- v5 verifier inputs: `tools/hfpts_market_model.py`, `tools/verifier_snapshot.py` (also `python -m tools.verifier_snapshot slim --src <snapshot> --out <path>`, a ~3 MB gzipped copy for off-machine review), `tools/verifier_web_evidence.py`.
 - `tools/oracle_verify` - the older independent re-derivation of the picks from raw data. It is a different thing from the Sonnet verifier; it still runs on `method_<date>.json` (see `docs/method/HFPTS_ENGINE.md` section 6 for how it behaves with this engine).
 - `packages/runtime/scripts/render_top39_html.py` -> `render_directive.py` - the HTML report.
 
@@ -27,8 +28,16 @@ The old engine is DEPRECATED but stays as an automatic one-shot fallback (see Ed
 | Flag | Values | Meaning |
 |---|---|---|
 | `ORACLE_ENGINE` | `hfpts` (default) / `python` | Which engine the worker spawns. `python` = the deprecated engine. |
-| `ORACLE_VERIFIER` | `on` / `off` (default off) | Run the Sonnet verifier after the deterministic pass. Off by default: the deterministic board ships alone. |
-| `ORACLE_ANALYST_MODEL` | model id, default `claude-sonnet-5-5` | Reviewer model. Read by the deprecated engine (`tools/oracle_engine/analyst.py`) and by the verifier. |
+| `ORACLE_ANALYST` | `on` (default) / `off` | **The Sonnet verifier switch.** The worker passes `--analyst on` unless `ORACLE_ANALYST=off` (`top39Pipeline.ts`). On by default (owner confirmed 2026-11-08). |
+| `ORACLE_VERIFIER` | `on` / `off` (default off) | **NOT the Sonnet verifier** (corrected 2026-11-08). Spawns `tools/oracle_verify`, the old second-engine cross-check that re-derives the board under the retired method (`VERIFIER_METHOD_VERSION` 2026-10-19.3) and may DROP picks. Stays off for HFPTS boards; on only for the `ORACLE_ENGINE=python` rollback. |
+| `HFPTS_VERIFIER_MODEL` | model id, default `claude-sonnet-5-5` | Sonnet verifier model (`verifier_model()`). `ORACLE_ANALYST_MODEL` is read only by the deprecated engine (`tools/oracle_engine/analyst.py`). |
+| `ORACLE_VERIFIER_TRANSPORT` | `auto` (default) / `cli_chat` / `sdk` | How Sonnet is reached. `auto` (owner 2026-11-08): the subscription CLI in chat mode first, the Anthropic API key (`ANTHROPIC_API_KEY`) only as the backup when the CLI gives no reply. `cli_chat` = subscription only; `sdk` = API only. `analyst.transport.answered_by` counts which rung answered. |
+| `ORACLE_VERIFIER_MARKET_MODEL` / `HFPTS_MM_DC` | `on` (default) / `off`; `off` (default) / `on` | v5 market model block (`tools/hfpts_market_model.py`); `HFPTS_MM_DC=on` adds the Dixon-Coles low-score correction from `.tmp/oracle_engine/rho_by_league_fit.json`. |
+| `ORACLE_VERIFIER_LIVE` / `_LIVE_MAX` / `_LIVE_BUDGET_S` | `on` / `120` / `45` | v5 live odds + kickoff re-check of the first shortlist (`tools/verifier_snapshot.py`). Kicked off or <= 25 min to kickoff, market suspended, or odds outside 1.25-2.50 = deterministic HARD remove. |
+| `ORACLE_VERIFIER_WEB` / `_WEB_MAX` / `_WEB_BUDGET_S` | `on` / `60` / `120` | v5 deterministic web evidence (`tools/verifier_web_evidence.py`, Google AI Mode, one browser page at a time, cache `.tmp/web_evidence/<date>/`). |
+| `ORACLE_VERIFIER_V5_RULES` | `on` (default) / `off` | The stricter v5 prompt rules 13-15. `off` keeps the new packet blocks and removes those rules (the plan's fallback if a later backtest fails). |
+| `ORACLE_VERIFIER_SWAP_ONLY` | `on` (default) / `off` | Owner 2026-11-08: Sonnet replaces, it never just removes. A Sonnet REMOVE becomes a MODIFY to the fixture's best gated alternative (pattern order: combined data, patterns and trends). A MODIFY to an ungated market is retargeted the same way. Only a leg with no gated alternative keeps REMOVE; its slip slot then goes to the best leg of another fixture, which Sonnet reviews in the next pass. The adjudication pass may SWAP but not remove whole fixtures. A deterministic hard rule failure is still final, though a suspended or out-of-band live market swaps to a bookable sibling. `off` restores the old REMOVE behaviour. |
+| `ORACLE_VERIFIER_WEB_TOOL` | `off` (default) / `on` | Owner experiments only: Sonnet may browse (`--tools WebSearch,WebFetch --max-turns 4`). Browsed claims cannot be cited as packet keys, so they never license a change. |
 | `CLAUDE_BIN` | path | The `claude` CLI binary. |
 | `HFPTS_ENRICH` | `on` (default) / `off` | `off` = the pure skill (parity with `tools/hfpts_reference`); also switches the calibration layer off. |
 | `HFPTS_PROXY_XG` | `reduce` (default) / `drop` / `full` | How proxy/mirrored xG counts as a source. |
@@ -63,15 +72,30 @@ Other 2026-11-02 changes: E10 keeps one season (365 d) of the 25-match history r
 ## Steps
 1. Build the sidecar (daily_run step 1).
 2. Run the engine: `python -m tools.hfpts_selection_engine run --date <date> --sidecar <sidecar> --inputs <inputs> --now <ISO time> --out <dir>` (same arguments as the old engine; the worker passes them). Confirm the exact entry point with the file's `--help`.
-3. If `ORACLE_VERIFIER=on`, the engine calls the Sonnet verifier on the shortlisted legs and applies the verdicts under the rule below.
+3. Unless `ORACLE_ANALYST=off`, the engine calls the Sonnet verifier on the shortlisted legs and applies the verdicts under the rule below.
 4. Run `tools.oracle_verify`, book, render and settle as in `workflows/daily_run.md`.
 
 ## Sonnet verifier: the asymmetric safety rule
 The verifier may only make a verdict stricter. Plain English: Sonnet can say "remove this leg", "move it to another priced market of the same match", or "lower it (Elite only)", but it can never rescue a leg that the deterministic rules already removed.
 - A deterministic hard REMOVE (a rule failure such as stale data, a banned market, kicked off, price missing) is final. A Sonnet KEEP or MODIFY on that leg is ignored and logged.
-- Sonnet may turn a deterministic KEEP into MODIFY or REMOVE, citing evidence keys that exist in the packet. A non-KEEP verdict without cited evidence is treated as KEEP.
+- Sonnet may turn a deterministic KEEP into MODIFY or REMOVE, citing evidence keys that exist in the packet. A non-KEEP verdict without cited evidence is treated as KEEP. Under `ORACLE_VERIFIER_SWAP_ONLY` (default on) a REMOVE becomes a swap to the best gated alternative whenever one exists (see the flags table).
+- Every slip rebuild is followed by a review of the legs it added: after the first review, after the fixture adjudication and after the kick-off drop at write time. This repeats until no shipped leg is unread or the time budget is spent. (2026-11-08 fix: the 11-08 board shipped 1 refilled leg unread because the last refill pass rebuilt and stopped.)
 - Sonnet never adds a leg and never changes a number.
 - If the CLI is down, times out or returns junk, the board ships on the deterministic verdicts alone (`analyst.status` = `unavailable` or `partial`, with a reason). The report shows "Sonnet verifier: not available (reason)" and the warning that the legs it did not read shipped without the verifier check.
+
+## Sonnet verifier v5 (2026-11-08, prompt `sfpt-verifier-v5`)
+Plan: `docs/plans/2026-11-08_sonnet_verifier_v5_plan.md`. Each leg's packet can now carry three more blocks. Each block is optional: a missing one is left out, the leg is reviewed as in v4, and `analyst.inputs_missing` counts the gaps.
+- `market_model`: the bookmaker's own prices (1X2, every goal line, BTTS, team totals) fitted to one Poisson goals model, then used to price the leg. Fields: `p_mm` (the market-model chance), `ev_mm` (expected value at that chance), `fit_rmse` (how well the book's prices agree with each other), `gap_stats_mm` (stats minus market model). Corners, 1UP and First Goal are not priced, so their block is absent.
+- `live`: price and kickoff re-read just before the review. A hard rule failure here (see the flags table) is final, like any deterministic hard REMOVE.
+- `web`: `confirmed` facts (two different web domains agree, the page date matches the fixture date and season) count as hard evidence. `unconfirmed` facts are soft, like `context`.
+- `deterministic.flags` (soft): `edge_unconfirmed_by_market` (stats beat `p_mm` by more than `CFG.mm_gap_max` with no confirmed web fact), `market_inconsistent` (`fit_rmse` > 0.03), `ev_mm_negative` (`ev_mm` < `CFG.mm_ev_floor`).
+- Transport: chat-only. The rules go in as the system prompt (`--system-prompt-file`), the PICKS data goes on stdin, and the reply is checked against a JSON schema (`--json-schema`, reply in `structured_output`). It runs on Claude Code 2.1.302 with `--tools ""` and `--max-turns 1`.
+- Timing: live and web are gathered once, before the review clock starts, inside their own budgets (45 s + 120 s). An injected `call_fn` (tests, harnesses) never fetches live or web data.
+- A resumed run (after a session limit) reuses the first run's live and web facts (`analyst_cache/_v5_inputs.json`). Its packets and cache keys therefore stay the same, and only the unreviewed legs cost calls.
+- Audit: `method.audit.mean_uplift_vs_mm` is the mean of `p_comb - p_mm` over shipped legs, in points; `alert` is set above 3. Slip legs carry `sfpt.p_mm` / `ev_mm` so settlement can score them (`tools/settlement/sharp_baseline.py` `calibration_vs_market`).
+- Backtest: `python -m tools.verifier_v5_backtest --from <d> --to <d> --out <dir>` rebuilds `p_mm` for graded slip legs from the sha-matched archived snapshots and sweeps (`mm_gap_max`, `mm_ev_floor`).
+- **Thresholds (owner accepted 2026-11-08):** `mm_gap_max` 0.06 and `mm_ev_floor` -0.03. Backtest on 460 graded legs from 11-01 to 11-07: `p_mm` Brier 0.2067 vs `p_comb` 0.2075. With the starting floor of -5%, the removed legs earned +0.8% per bet while the kept legs earned -2.7%, so -5% was rejected. With -3%, the removed legs hit 64.2% (ROI -5.4%) and the kept legs hit 74.4% (ROI -0.3%). The stable region is gap 4-6 points with a floor between -3% and 0%. Re-run the backtest once 30+ days are graded.
+- **Golden replay 11-08 (v5 vs the live v4 run, before the floor moved to -3%):** REMOVE went from 66 to 115 and shipped legs from 216 to 183; 131 changed verdicts cite `market_model.*`. A full replay costs about 30 Sonnet calls and hit the subscription session limit near the end, so replay outside the 05:00 run window.
 
 ## Expected Output
 A board and slips as above, `analystStatus` in `engineMeta`, and the usual HTML report with Top best 40, Core + Full codes per slip, and P(all win) with combined odds on each code.

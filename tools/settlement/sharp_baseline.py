@@ -159,6 +159,10 @@ def build_rows(
                 "fair_odds": fair_odds_of(sf),
                 "p_mkt": _num(sf.get("p_mkt")),
                 "p_model": _num(sf.get("p_comb")),
+                "p_stats": _num(sf.get("p_stats")),
+                "p_mm": _num(sf.get("p_mm")),
+                "W": _num(sf.get("W")),
+                "fam": sf.get("fam"),
                 "ev": _num(sf.get("ev")),
                 "closing_odds": close,
                 "closing_source": source,
@@ -233,6 +237,178 @@ def _slip_rank(s: str) -> int:
     base = s[:-5] if s.endswith("_CORE") else s
     i = SLIP_ORDER.index(base) if base in SLIP_ORDER else len(SLIP_ORDER)
     return i * 2 + (1 if s.endswith("_CORE") else 0)
+
+
+# ── calibration vs market (v5 workstream C) ──────────────────────────────────
+
+PROB_KEYS = {"p_comb": "p_model", "p_stats": "p_stats", "p_mkt": "p_mkt", "p_mm": "p_mm"}
+UPLIFT_ALERT_POINTS = 3.0
+_CLIP = 1e-4
+
+
+def _logloss(pairs: list[tuple[float, int]]) -> Optional[float]:
+    """Mean negative log likelihood of the 0/1 results, with p clipped to [1e-4, 1-1e-4]."""
+    if not pairs:
+        return None
+    tot = 0.0
+    for p, y in pairs:
+        p = min(max(p, _CLIP), 1.0 - _CLIP)
+        tot += -math.log(p if y else 1.0 - p)
+    return tot / len(pairs)
+
+
+def _score_cell(rows: list[dict], names: list[str]) -> dict:
+    """Score each probability in `names` on `rows` (all of which already carry every one of them)."""
+    n = len(rows)
+    out: dict[str, Any] = {"n": n, "thin": n < MIN_N, "probs": {}}
+    for nm in names:
+        k = PROB_KEYS[nm]
+        pairs = [(r[k], r["hit"]) for r in rows]
+        out["probs"][nm] = {
+            "n": n,
+            "brier": _brier(pairs),
+            "logloss": _logloss(pairs),
+            "mean_p": math.fsum(p for p, _ in pairs) / n if n else None,
+            "hit_rate": math.fsum(y for _, y in pairs) / n if n else None,
+            "thin": n < MIN_N,
+        }
+    return out
+
+
+def _score_group(rows: list[dict]) -> dict:
+    """One group (overall or a family): graded W/L rows only. Two like-for-like comparisons:
+    `without_mm` = rows holding p_comb, p_stats and p_mkt; `with_mm` = rows that also hold p_mm.
+    Rows missing p_mm are counted in `n_missing_mm`, never filled in."""
+    graded = [r for r in rows if r["hit"] in (0, 1)]
+    base = ["p_comb", "p_stats", "p_mkt"]
+    have3 = [r for r in graded if all(r[PROB_KEYS[k]] is not None for k in base)]
+    have4 = [r for r in have3 if r["p_mm"] is not None]
+    return {
+        "n_graded": len(graded),
+        "n_missing_mm": sum(1 for r in graded if r["p_mm"] is None),
+        "without_mm": _score_cell(have3, base),
+        "with_mm": _score_cell(have4, base + ["p_mm"]),
+    }
+
+
+def score_block(rows: list[dict], window_days: int, today: Any) -> dict:
+    """Scores of p_comb / p_stats / p_mkt / p_mm against settled results over the last
+    `window_days` days up to `today` (inclusive), overall and per family. Pushes excluded.
+    A cell with fewer than MIN_N rows is marked `thin`."""
+    t = today if isinstance(today, _date) else _date.fromisoformat(str(today))
+    lo = (t - timedelta(days=window_days - 1)).isoformat()
+    inwin = [r for r in dedupe_legs(rows) if lo <= str(r["date"]) <= t.isoformat()]
+    fams = sorted({str(r.get("fam")) for r in inwin if r.get("fam") is not None})
+    return {
+        "window_days": window_days,
+        "from": lo,
+        "to": t.isoformat(),
+        "overall": _score_group(inwin),
+        "by_family": {f: _score_group([r for r in inwin if str(r.get("fam")) == f]) for f in fams},
+    }
+
+
+def mean_uplift_vs_mm(rows: list[dict]) -> dict:
+    """Mean of (p_comb - p_mm) in percentage points over rows that have p_mm; `alert` when the
+    engine sits more than 3.0 points above the market-model probability on average."""
+    d = [(r["p_model"] - r["p_mm"]) * 100.0 for r in dedupe_legs(rows)
+         if r.get("p_model") is not None and r.get("p_mm") is not None]
+    m = math.fsum(d) / len(d) if d else None
+    return {"n": len(d), "mean_uplift_points": m,
+            "alert": bool(m is not None and m > UPLIFT_ALERT_POINTS),
+            "threshold_points": UPLIFT_ALERT_POINTS}
+
+
+def _blend_ll(k: float, trip: list[tuple[float, float, float, int]]) -> float:
+    tot = 0.0
+    for pm, ps, w, y in trip:
+        p = min(max((k * pm + w * ps) / (k + w), _CLIP), 1.0 - _CLIP)
+        tot += -math.log(p if y else 1.0 - p)
+    return tot / len(trip)
+
+
+def _fit_k(trip: list[tuple[float, float, float, int]], hi: float = 50.0) -> float:
+    """Golden-section search for k in [0, hi] minimising blend log loss (no scipy needed)."""
+    gr = (math.sqrt(5.0) - 1.0) / 2.0
+    a, b = 0.0, hi
+    c, d = b - gr * (b - a), a + gr * (b - a)
+    fc, fd = _blend_ll(c, trip), _blend_ll(d, trip)
+    for _ in range(80):
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - gr * (b - a)
+            fc = _blend_ll(c, trip)
+        else:
+            a, c, fc = c, d, fd
+            d = a + gr * (b - a)
+            fd = _blend_ll(d, trip)
+    k = (a + b) / 2.0
+    return min((0.0, k, hi), key=lambda x: _blend_ll(x, trip))  # a boundary minimum is legitimate
+
+
+def propose_market_weight(rows: list[dict], min_n: int = 300) -> dict:
+    """PROPOSAL ONLY (writes nothing). Per family with >= `min_n` graded rows holding p_mm, fit the
+    market weight k >= 0 in `p = (k*p_mm + W*p_stats) / (k + W)` that minimises log loss, and
+    compare with the engine's current p_comb and with the pure market-model p_mm. Families below
+    `min_n` are listed with a refusal."""
+    uniq = dedupe_legs(rows)
+    out: dict[str, dict] = {}
+    for fam in sorted({str(r.get("fam")) for r in uniq if r.get("fam") is not None}):
+        use = [r for r in uniq if str(r.get("fam")) == fam and r["hit"] in (0, 1)
+               and all(r.get(x) is not None for x in ("p_mm", "p_stats", "W", "p_model"))
+               and r["W"] > 0]
+        n = len(use)
+        if n < min_n:
+            out[fam] = {"n": n, "k": None, "proposal": f"{fam}: only {n} graded rows with p_mm "
+                        f"(need {min_n}); no proposal."}
+            continue
+        trip = [(r["p_mm"], r["p_stats"], r["W"], r["hit"]) for r in use]
+        k = _fit_k(trip)
+        ll_fit = _blend_ll(k, trip)
+        ll_comb = _logloss([(r["p_model"], r["hit"]) for r in use])
+        ll_mm = _logloss([(r["p_mm"], r["hit"]) for r in use])
+        beats = ll_fit < ll_comb - 1e-9
+        out[fam] = {
+            "n": n, "k": k, "logloss_fit": ll_fit, "logloss_p_comb": ll_comb, "logloss_p_mm": ll_mm,
+            "beats_p_comb": beats,
+            "proposal": (f"{fam}: a market weight k={k:.2f} would score log loss {ll_fit:.4f} vs "
+                         f"{ll_comb:.4f} for the current p_comb ({n} rows); "
+                         + ("this beats the current blend - consider raising the market weight."
+                            if beats else "the current blend is already as good; keep it.")
+                         + " Proposal only, nothing was changed."),
+        }
+    return out
+
+
+def calibration_vs_market(rows: list[dict], windows: list[int], today: Any, min_n: int = 300) -> dict:
+    return {
+        "windows": {str(w): score_block(rows, w, today) for w in windows},
+        "uplift_vs_mm": mean_uplift_vs_mm(rows),
+        "market_weight_proposal": propose_market_weight(rows, min_n=min_n),
+    }
+
+
+def render_calibration(cal: dict) -> str:
+    L = ["", "## Calibration vs market (p_comb / p_stats / p_mkt / p_mm)", "",
+         "Graded W/L legs only (pushes excluded). Each comparison uses only legs holding every "
+         "probability compared; `p_mm` is absent on days before v5 and is never guessed.", ""]
+    up = cal["uplift_vs_mm"]
+    L.append(f"- Mean p_comb - p_mm: {_num_s(up['mean_uplift_points'], 2, True)} points on n={up['n']}"
+             + (" **ALERT: above 3.0 points**" if up["alert"] else "") + ".")
+    for w, blk in cal["windows"].items():
+        g = blk["overall"]
+        for tag in ("without_mm", "with_mm"):
+            c = g[tag]
+            L += ["", f"### {w}-day window ({blk['from']} .. {blk['to']}), {tag.replace('_', ' ')}, "
+                  f"n={c['n']}{' THIN' if c['thin'] else ''} (missing p_mm: {g['n_missing_mm']})", "",
+                  "| prob | n | Brier | log loss | mean p | hit rate |", "|---|---|---|---|---|---|"]
+            for nm, s in c["probs"].items():
+                L.append(f"| {nm} | {s['n']} | {_num_s(s['brier'])} | {_num_s(s['logloss'])} | "
+                         f"{_pct(s['mean_p'])} | {_pct(s['hit_rate'])} |")
+    L += ["", "### Market-weight proposal (proposal only)", ""]
+    for p in cal["market_weight_proposal"].values():
+        L.append(f"- {p['proposal']}")
+    return "\n".join(L) + "\n"
 
 
 # ── report ────────────────────────────────────────────────────────────────────
@@ -331,7 +507,8 @@ def regrade(method: dict, date: str, results_file: Path, closing_rows: list[dict
 
 
 def run(date_from: str, date_to: str, *, engine_dir: Path, outcomes_path: Path, closing_dir: Path,
-        out_dir: Path, args_line: str = "", results_dir: Optional[Path] = None) -> dict:
+        out_dir: Path, args_line: str = "", results_dir: Optional[Path] = None,
+        windows: Optional[list[int]] = None, today: Optional[str] = None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     oidx = outcome_index(co.read_rows(Path(outcomes_path)))
@@ -372,8 +549,12 @@ def run(date_from: str, date_to: str, *, engine_dir: Path, outcomes_path: Path, 
         for r in all_rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
     report = render_report(all_rows, {"lines": lines}, args_line, date_from, date_to)
+    cal = calibration_vs_market(all_rows, windows or [30, 90], today or date_to)
+    report += render_calibration(cal)
     (out_dir / "sharp_baseline_report.md").write_text(report, encoding="utf-8")
-    return {"rows": len(all_rows), "split": split(all_rows), "gaps": lines}
+    (out_dir / "sharp_baseline_report.json").write_text(
+        json.dumps({"calibration_vs_market": cal}, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"rows": len(all_rows), "split": split(all_rows), "gaps": lines, "calibration_vs_market": cal}
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -387,11 +568,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--results-dir", default=None,
                     help="folder of results_<date>.json (recorded results); when a day's file exists the "
                          "outcomes are RE-GRADED from it instead of read from --outcomes")
+    ap.add_argument("--windows", default="30,90", help="calibration windows in days, e.g. 30,90")
+    ap.add_argument("--today", default=None, help="window end date (default: --to)")
     a = ap.parse_args(argv)
     line = "python -m tools.settlement.sharp_baseline " + " ".join(shlex.quote(x) for x in (argv if argv is not None else sys.argv[1:]))
     res = run(a.date_from, a.date_to, engine_dir=Path(a.engine_dir), outcomes_path=Path(a.outcomes),
               closing_dir=Path(a.closing_dir), out_dir=Path(a.out), args_line=line,
-              results_dir=Path(a.results_dir) if a.results_dir else None)
+              results_dir=Path(a.results_dir) if a.results_dir else None,
+              windows=[int(x) for x in a.windows.split(",") if x.strip()], today=a.today)
     print(f"[sharp_baseline] {res['rows']} slip-leg rows -> {a.out}")
     return 0
 
