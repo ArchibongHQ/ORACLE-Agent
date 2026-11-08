@@ -582,6 +582,7 @@ def test_sharp_step4_data_veto_requires_a_flagged_integrity_fact(monkeypatch):
 
 
 def test_owner_grant_sonnet_can_add_swap_and_remove_fixtures_within_the_rails(monkeypatch):
+    monkeypatch.setenv('ORACLE_VERIFIER_SWAP_ONLY', 'off')  # legacy grant: whole-fixture removal (swap-only ignores it)
     monkeypatch.setenv('HFPTS_ALLOWLIST', 'on')
     on = patrow('a1', key='18|O|2.5', ps=0.8, pm=0.7)
     off = patrow('b1', key='18|O|1.5', ps=0.82, pm=0.7)
