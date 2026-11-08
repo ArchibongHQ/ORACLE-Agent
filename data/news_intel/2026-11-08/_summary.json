@@ -1,0 +1,7 @@
+{
+  "date": "2026-11-08", "slateSize": 0, "attempted": 0, "written": 0,
+  "withNews": 0,
+  "sourcesUsed": {"rss": 0, "transfermarkt": 0, "perplexity": 0, "agentic": 0},
+  "startedAt": "2026-11-08T06:47:36Z", "finishedAt": "2026-11-08T06:47:36Z",
+  "note": "acquire_daily returned 0 fixtures (ESPN 0 events all leagues, LiveScore proxy 403, enrich 0 teams). WebSearch slate was inconsistent/unverifiable, so no per-fixture news written."
+}
