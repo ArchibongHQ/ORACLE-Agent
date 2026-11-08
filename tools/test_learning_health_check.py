@@ -399,3 +399,18 @@ def test_sidecar_archive_check(tmp_path):
     assert lh.check_sidecar_archive(root, DAY)["status"] == "OK"
     _w(root / ".tmp" / "oracle_engine" / f"inputs_{DAY}.json", json.dumps({"sidecarSha256": "zzz"}))
     assert lh.check_sidecar_archive(root, DAY)["status"] == "WARN"
+
+
+def test_rotated_worker_log_is_read(tmp_path):
+    """2026-11-08: Servy rotated the log one second before the 11-07 check, which then read 0 sweep lines (false FAIL)."""
+    import os
+    fresh = f"[worker] {NEXT}T09:35:30.000Z {lh.LEARNING_JOB}: ok in 900.0s\n"
+    root = build(tmp_path, log=fresh)
+    assert by_name(run(root))["closing_odds_sweep_log"]["status"] == "FAIL"          # only the fresh file: the old false FAIL
+    rotated = root / ".tmp" / "servy_worker_stdout.20261011_093527.log"
+    _w(rotated, "[worker] 2026-10-10T12:00:00.000Z closing-odds-sweep: start\n"
+                "[worker] 2026-10-10T12:00:20.000Z closing-odds-sweep: ok in 20.0s\n")
+    assert by_name(run(root))["closing_odds_sweep_log"]["status"] == "OK"
+    lo, _ = lh.wat_window(DAY)
+    os.utime(rotated, (lo.timestamp() - 3600, lo.timestamp() - 3600))              # written before the window: ignored
+    assert by_name(run(root))["closing_odds_sweep_log"]["status"] == "FAIL"

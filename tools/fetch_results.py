@@ -62,7 +62,9 @@ import argparse
 import json
 import os
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -262,8 +264,19 @@ def _kickoff_in_future(iso: Any, now: datetime) -> bool:
     return dt > now
 
 
+def results_workers() -> int:
+    """Parallel gismo fetches (ORACLE_RESULTS_WORKERS, default 8, 1-8). Plain HTTP, no browser pages (the 4-page cap is
+    for Playwright). Measured 2026-11-08 on the 895-fixture 11-07 slate: 1 worker 157 resolved in 480 s, 4 workers 420,
+    8 workers ~1.7 fixtures/s (467 in 279 s, 0 errors) - about 815 per 480 s run; the rest go first next run."""
+    try:
+        return min(8, max(1, int(os.environ.get("ORACLE_RESULTS_WORKERS") or 8)))
+    except ValueError:
+        return 8
+
+
 def fetch_results(
     method: dict, date: str, now: Optional[datetime] = None, prior: Optional[dict] = None,
+    workers: Optional[int] = None,
 ) -> tuple[dict, dict]:
     """`(recorded_blob, counts)` for every ANALYSED record in `method`.
 
@@ -282,53 +295,39 @@ def fetch_results(
     records.sort(key=lambda r: str(r["eventId"]) not in first)      # stable: deferred first
     deferred: list[str] = []
     cache: dict[Any, Optional[dict]] = {}
+    lock = threading.Lock()
 
     def team_doc(uid: Optional[int], tid: Optional[int]) -> Optional[dict]:
         key = uid if uid is not None else ("id", tid)
-        if key not in cache:
-            try:
-                cache[key] = _lastx(uid, tid)
-            except Exception as e:  # noqa: BLE001 (any fetch failure is an error count, never a crash)
-                print(f"[fetch_results] lastx {key} failed: {e}", file=sys.stderr)
-                cache[key] = None
-        return cache[key]
+        with lock:
+            if key in cache:
+                return cache[key]
+        try:
+            doc = _lastx(uid, tid)
+        except Exception as e:  # noqa: BLE001 (any fetch failure is an error count, never a crash)
+            print(f"[fetch_results] lastx {key} failed: {e}", file=sys.stderr)
+            doc = None
+        with lock:
+            cache.setdefault(key, doc)
+            return cache[key]
 
-    results: list[dict] = []
-    counts = {"fixtures": 0, "resolved": 0, "unplayed": 0, "errors": 0}
-    consecutive_errors = 0
-    deadline = time.monotonic() + DEADLINE_SEC
-    for rec in records:
-        counts["fixtures"] += 1
+    def one(rec: dict) -> tuple[str, Optional[dict], Optional[str]]:
+        """Fetch one fixture: (kind resolved|unplayed|error, result row, outage step '+' | '0' | None)."""
         eid = str(rec["eventId"])
-        if eid in have:                    # resolved by an earlier run: keep it, no fetch
-            results.append(have[eid])
-            counts["resolved"] += 1
-            continue
-        if consecutive_errors >= MAX_CONSECUTIVE_ERRORS or time.monotonic() > deadline:
-            counts["errors"] += 1          # gismo is down/slow: stop spending the worker's timeout
-            deferred.append(eid)           # not attempted: first in line next run
-            continue
         n = eid.rsplit(":", 1)[-1]
         if not n.isdigit():
-            counts["errors"] += 1
-            continue
+            return "error", None, None
         if _kickoff_in_future(rec.get("kickoff_utc"), now):
-            counts["unplayed"] += 1
-            continue
+            return "unplayed", None, None
         try:
             ids = _match_info_ids(n)
         except Exception as e:  # noqa: BLE001
             print(f"[fetch_results] match_info {n} failed: {e}", file=sys.stderr)
-            counts["errors"] += 1
-            consecutive_errors += 1
-            continue
+            return "error", None, "+"
         if not ids:
             # `_sb_get` swallows network errors, so an outage surfaces here as None, not as an
             # exception: count it toward the stop unless the id is synthetic (never a real match).
-            counts["errors"] += 1
-            if not _is_synthetic_id(n):
-                consecutive_errors += 1
-            continue
+            return "error", None, (None if _is_synthetic_id(n) else "+")
         match = None
         docs_ok = 0
         for side in ("home", "away"):
@@ -340,22 +339,64 @@ def fetch_results(
             if match is not None:
                 break
         if docs_ok == 0:
-            counts["errors"] += 1
-            consecutive_errors += 1
-            continue
-        consecutive_errors = 0
+            return "error", None, "+"
         res = _result_from_match(match) if match is not None else None
         if res is None:
-            counts["unplayed"] += 1
-            continue
-        results.append({
+            return "unplayed", None, "0"
+        return "resolved", {
             "event_id": eid, "home": rec.get("home"), "away": rec.get("away"), **res,
             "source": SOURCE, "matched_by": "match _id",
             # §23.13 WS9-E: cards/offsides/fouls/shots/SOT/1H corners. Absent
             # (never zero-filled) when the match_details fetch failed.
             **_specials_fields(n),
-        })
-        counts["resolved"] += 1
+        }, "0"
+
+    counts = {"fixtures": len(records), "resolved": 0, "unplayed": 0, "errors": 0}
+    state = {"consec": 0}
+    deadline = time.monotonic() + DEADLINE_SEC
+
+    def stopped() -> bool:             # gismo is down/slow: stop spending the worker's timeout
+        return state["consec"] >= MAX_CONSECUTIVE_ERRORS or time.monotonic() > deadline
+
+    def apply(out: tuple[str, Optional[dict], Optional[str]]) -> Optional[dict]:
+        kind, row, step = out
+        if step == "+":
+            state["consec"] += 1
+        elif step == "0":
+            state["consec"] = 0
+        counts["errors" if kind == "error" else kind] += 1
+        return row
+
+    def task(rec: dict) -> Optional[dict]:
+        with lock:
+            if stopped():
+                counts["errors"] += 1
+                deferred.append(str(rec["eventId"]))     # not attempted: first in line next run
+                return None
+        out = one(rec)
+        with lock:
+            return apply(out)
+
+    got: dict[str, Optional[dict]] = {}
+    todo = [r for r in records if str(r["eventId"]) not in have]
+    n_workers = results_workers() if workers is None else max(1, int(workers))
+    if n_workers <= 1:                 # one at a time, in order (the tests pin this path)
+        for rec in todo:
+            got[str(rec["eventId"])] = task(rec)
+    else:                              # 2026-11-08: an 895-fixture slate deferred 736 fixtures at 480 s one at a time
+        with ThreadPoolExecutor(max_workers=n_workers) as ex:
+            for rec, row in zip(todo, ex.map(task, todo)):
+                got[str(rec["eventId"])] = row
+        order = {str(r["eventId"]): i for i, r in enumerate(records)}
+        deferred.sort(key=lambda e: order.get(e, 0))
+    results: list[dict] = []
+    for rec in records:
+        eid = str(rec["eventId"])
+        if eid in have:                    # resolved by an earlier run: keep it, no fetch
+            results.append(have[eid])
+            counts["resolved"] += 1
+        elif got.get(eid) is not None:
+            results.append(got[eid])
     blob = {
         "header": {
             "source": SOURCE, "recorded": True, "synthetic": False, "date": date,
