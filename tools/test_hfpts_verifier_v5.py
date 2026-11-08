@@ -227,6 +227,26 @@ def test_adjudication_ignores_fixture_removals_under_swap_only(monkeypatch):
     assert len(H.parse_adjudication(text, idx, {}, set(), set(), 5)[1]) == 1
 
 
+def test_adjudication_never_re_adds_a_leg_the_review_vetoed():
+    """11-09 isolated run: the review REMOVEd 72053696|Goal Bounds - Away 1-3+ (ev_mm -5.4%), then adjudication, which never
+    sees review verdicts, added the same leg back to TOP39."""
+    lid = 'e9|Goal Bounds - Away 1-3+'
+    idx = {'candidates_to_add': [{'eventId': 'e9', 'best_gated': [{'type_key': 'Goal Bounds - Away 1-3+', 'ev': -0.01}]}], 'on_slip': []}
+    text = json.dumps({'adds': [{'eventId': 'e9', 'type_key': 'Goal Bounds - Away 1-3+', 'evidence': ['candidates_to_add.0.best_gated.0.ev'], 'note': 'x'}],
+                       'remove_fixtures': []})
+    pool = {lid: {'eventId': 'e9'}}
+    assert lid in H.parse_adjudication(text, idx, pool, set(), set(), 5)[0]                      # allowed when nobody vetoed it
+    assert H.parse_adjudication(text, idx, pool, set(), set(), 5, vetoed={lid})[0] == {}         # refused once the review vetoed it
+
+
+def test_envelope_names_the_cause_when_the_cli_leaves_result_empty():
+    out = json.dumps({'is_error': True, 'result': '', 'subtype': 'error_max_structured_output_retries', 'terminal_reason': 'max_turns'})
+    text, why = H._envelope(out)
+    assert text is None and 'error_max_structured_output_retries' in why and 'max_turns' in why
+    assert H._envelope(json.dumps({'is_error': True}))[1] == 'is_error: no message'
+    assert H._envelope(json.dumps({'is_error': True, 'result': 'Credit balance is too low'}))[1] == 'Credit balance is too low'
+
+
 def test_live_failure_swaps_to_bookable_sibling_but_kickoff_drops():
     d = H.live_hard_verdict(['MARKET_SUSPENDED'], {'market_suspended': True}, to='Over 1.5')
     assert d['verdict'] == 'MODIFY' and d['to'] == 'Over 1.5' and d['hard'] and d['action'] == 'SWITCH'

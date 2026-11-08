@@ -4146,7 +4146,14 @@ def _envelope(stdout):
     if not isinstance(env, dict):
         return None, 'reply was not an object'
     if env.get('is_error'):
-        return None, str(env.get('result') or 'is_error with no message')
+        why = str(env.get('result') or '').strip()
+        if not why:        # the CLI often leaves `result` empty and names the cause in subtype / errors / terminal_reason
+            bits = [str(env.get(k)) for k in ('subtype', 'terminal_reason', 'api_error_status') if env.get(k)]
+            errs = env.get('errors')
+            if errs:
+                bits.append(' | '.join(str(x) for x in (errs if isinstance(errs, list) else [errs]))[:150])
+            why = 'is_error: ' + (' / '.join(bits) or 'no message')
+        return None, why
     if isinstance(env.get('structured_output'), (dict, list)):     # v5 --json-schema: the schema-validated reply
         return json.dumps(env['structured_output'], ensure_ascii=False), None
     if not env.get('result'):
@@ -4309,8 +4316,9 @@ def build_adjudication_prompt(index, max_adds):
         "PICKS\n" + json.dumps(index, ensure_ascii=False, sort_keys=True))
 
 
-def parse_adjudication(text, index, pool_by_lid, on_slip_lids, hard_ids, max_adds):
-    """Model text -> ({lid: {...}} adds, [{eventId, ...}] removes), every item validated against the index and the pool."""
+def parse_adjudication(text, index, pool_by_lid, on_slip_lids, hard_ids, max_adds, vetoed=()):
+    """Model text -> ({lid: {...}} adds, [{eventId, ...}] removes), every item validated against the index and the pool.
+    `vetoed`: legs the leg review already REMOVEd / MODIFYed away - adjudication never sees those verdicts, so it must not re-add them."""
     if not isinstance(text, str):
         return {}, []
     try:
@@ -4327,7 +4335,7 @@ def parse_adjudication(text, index, pool_by_lid, on_slip_lids, hard_ids, max_add
         lid = f'{eid}|{tk}'
         ev = [k for k in (a.get('evidence') or []) if isinstance(k, str) and k in keys and k not in _NON_EVIDENCE]
         rep_ = a.get('replace')
-        if tk not in cand.get(eid, ()) or lid not in pool_by_lid or lid in hard_ids or not ev:
+        if tk not in cand.get(eid, ()) or lid not in pool_by_lid or lid in hard_ids or lid in vetoed or not ev:
             continue
         if rep_ is not None and (str(rep_) not in on_slip_lids or str(rep_) in hard_ids):
             rep_ = None                                          # an unknown / hard leg cannot be swapped out: keep it, still add
@@ -5196,7 +5204,8 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                 hard_ids = {l for l, v in list(det_all.items()) + list(det.items()) if v.get('hard')}
                 on_lids = {leg_id(r) for k in FILL_ORDER for r in slips[k]}
                 text = (call_fn or default_call_fn)(build_adjudication_prompt(index, verifier_add_max()), min(CALL_TIMEOUT_S, left_a))
-                adds, removes = parse_adjudication(text, index, pool_by_lid, on_lids, hard_ids, verifier_add_max())
+                vetoed = {l for l, v in final_v.items() if v.get('verdict') in ('REMOVE', 'MODIFY')}     # 2026-11-09: never re-add a vetoed leg
+                adds, removes = parse_adjudication(text, index, pool_by_lid, on_lids, hard_ids, verifier_add_max(), vetoed=vetoed)
                 for lid, a in adds.items():
                     pool_by_lid[lid]['pat_force'] = True
                     excluded.discard(lid)
