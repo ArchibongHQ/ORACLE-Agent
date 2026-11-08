@@ -410,7 +410,8 @@ def _picks_of(prompt):
     return json.loads(prompt.split('\nPICKS\n', 1)[1])
 
 
-def test_verifier_batching_cache_counts_and_mapping(tmp_path):
+def test_verifier_batching_cache_counts_and_mapping(tmp_path, monkeypatch):
+    monkeypatch.setenv('ORACLE_VERIFIER_SWAP_ONLY', 'off')     # this test covers the REMOVE path (swap-only: tools/test_hfpts_verifier_v5.py)
     ctx_by, rows_by, legs = _verifier_fixture()
     calls = []
     def fake(prompt, timeout):
@@ -618,7 +619,8 @@ def test_compare_mode(syn_run, capsys):
     assert 'BOARD new' in capsys.readouterr().out
 
 
-def test_analyst_on_with_fake_call_fn_in_pipeline(tmp_path):
+def test_analyst_on_with_fake_call_fn_in_pipeline(tmp_path, monkeypatch):
+    monkeypatch.setenv('ORACLE_VERIFIER_SWAP_ONLY', 'off')     # this test covers the REMOVE path (swap-only: tools/test_hfpts_verifier_v5.py)
     p = write_snap(tmp_path / 's.json.gz', synthetic_snapshot(10))
     def fake(prompt, timeout):
         pk = _picks_of(prompt)
@@ -1011,7 +1013,7 @@ def test_verifier_prompt_forbids_cross_slip_one_per_fixture_removals():
     assert 'ONE-PER-FIXTURE IS THE ENGINE' in p
     assert 'NEVER REMOVE or MODIFY a leg because another leg of the same fixture' in p
     assert 'EVERY slip' in p
-    assert H.PROMPT_VERSION == 'sfpt-verifier-v4'
+    assert H.PROMPT_VERSION == 'sfpt-verifier-v5'
 
 
 def test_parse_ts_naive_is_utc_and_comparable():

@@ -413,7 +413,14 @@ def check_worker_log(root: Path, day: str, now: datetime, fixtures: Optional[dic
         return [check("worker_log", "WARN", "No .tmp/servy_worker_stdout.log, so the worker log cannot be read.",
                       "Check that the OracleWorker service is running and logging to .tmp.")]
     lo, hi = wat_window(day)
-    sw = scan_worker_log([log, errlog], lo, hi)
+    # 2026-11-08: Servy rotates a full log to servy_worker_stdout.<YYYYMMDD_HHMMSS>.log. The 11-07 check ran one second
+    # after a rotation (the learning job's own output filled the log) and read 0 sweep lines from the fresh file:
+    # a false FAIL. Rotated copies written since the window opened are read too, oldest first.
+    rot = lambda stem: sorted(p for p in (root / ".tmp").glob(f"{stem}.*.log")    # noqa: E731
+                              if p.stat().st_mtime >= lo.timestamp())
+    log_set = rot("servy_worker_stdout") + [log]
+    err_set = rot("servy_worker_stderr") + [errlog]
+    sw = scan_worker_log(log_set + err_set, lo, hi)
     out = []
     # closing-odds-sweep
     if sw["sweep_start"] == 0 and fixtures:
@@ -434,8 +441,8 @@ def check_worker_log(root: Path, day: str, now: datetime, fixtures: Optional[dic
     # learning-loop
     due_at = learning_due_at(day)
     ls, le = lo + timedelta(days=1), hi + timedelta(days=1)       # the run that learns `day`: D+1 (D+2 re-settles it)
-    ev = scan_worker_log([log, errlog], ls, le + timedelta(days=1))["learning"]
-    lines = scan_worker_log([log], ls, le + timedelta(days=1))["learning_lines"]
+    ev = scan_worker_log(log_set + err_set, ls, le + timedelta(days=1))["learning"]
+    lines = scan_worker_log(log_set, ls, le + timedelta(days=1))["learning_lines"]
     if not ev:
         if now < due_at:
             out.append(check("learning_job_log", "OK",

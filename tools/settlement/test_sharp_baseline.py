@@ -167,3 +167,67 @@ def test_results_dir_regrades_sfpt_legs(tmp_path):
              "--results-dir", str(res)])
     rows = [json.loads(x) for x in (out / "sharp_baseline_rows.jsonl").read_text("utf-8").splitlines()]
     assert rows and all(r["hit"] == 1 and r["clv"] is None for r in rows)
+
+
+# ── calibration vs market (v5 workstream C) ──────────────────────────────────
+
+import random  # noqa: E402
+
+
+def _r(date="2026-11-05", fam="goals", hit=1, p_comb=0.6, p_stats=0.6, p_mkt=0.6, p_mm=None, W=5.0, i=0):
+    return {"date": date, "eventId": f"e{i}", "type_key": f"t{i}", "fam": fam, "hit": hit,
+            "p_model": p_comb, "p_stats": p_stats, "p_mkt": p_mkt, "p_mm": p_mm, "W": W}
+
+
+def test_score_block_hand_computed_and_missing_mm_counted():
+    rows = [_r(hit=1, p_comb=0.8, p_stats=0.7, p_mkt=0.5, p_mm=0.5, i=1),
+            _r(hit=0, p_comb=0.6, p_stats=0.6, p_mkt=0.5, p_mm=0.5, i=2),
+            _r(hit=1, p_comb=0.9, p_stats=0.9, p_mkt=0.9, p_mm=None, i=3),
+            _r(hit=None, p_comb=0.9, p_stats=0.9, p_mkt=0.9, p_mm=0.9, i=4)]  # push: excluded
+    g = sb.score_block(rows, 30, "2026-11-08")["overall"]
+    assert g["n_graded"] == 3 and g["n_missing_mm"] == 1
+    assert g["without_mm"]["n"] == 3 and g["with_mm"]["n"] == 2
+    c = g["with_mm"]["probs"]
+    assert c["p_comb"]["brier"] == pytest.approx(((0.2) ** 2 + (0.6) ** 2) / 2)
+    assert c["p_mkt"]["logloss"] == pytest.approx(-math.log(0.5))
+    assert c["p_mm"]["mean_p"] == pytest.approx(0.5) and c["p_mm"]["hit_rate"] == pytest.approx(0.5)
+    assert c["p_comb"]["thin"] is True
+
+
+def test_score_block_window_and_family_split():
+    rows = [_r(date="2026-11-05", fam="a", i=1), _r(date="2026-07-01", fam="b", i=2)]
+    blk = sb.score_block(rows, 30, "2026-11-08")
+    assert list(blk["by_family"]) == ["a"]
+    assert sb.score_block(rows, 200, "2026-11-08")["overall"]["n_graded"] == 2
+
+
+def test_logloss_clips_extremes():
+    assert sb._logloss([(0.0, 1)]) == pytest.approx(-math.log(1e-4))
+
+
+def test_uplift_alert_threshold():
+    ok = [_r(p_comb=0.62, p_mm=0.60, i=1)]
+    hi = [_r(p_comb=0.64, p_mm=0.60, i=1)]
+    assert sb.mean_uplift_vs_mm(ok)["alert"] is False
+    u = sb.mean_uplift_vs_mm(hi)
+    assert u["alert"] is True and u["mean_uplift_points"] == pytest.approx(4.0)
+    assert sb.mean_uplift_vs_mm([_r(i=1)])["n"] == 0
+
+
+def _synthetic(k_true, n, seed=1):
+    rnd = random.Random(seed)
+    rows = []
+    for i in range(n):
+        pm, ps, w = rnd.uniform(0.2, 0.8), rnd.uniform(0.2, 0.8), 5.0
+        p = (k_true * pm + w * ps) / (k_true + w)
+        rows.append(_r(hit=int(rnd.random() < p), p_comb=ps, p_stats=ps, p_mkt=pm, p_mm=pm, W=w, i=i))
+    return rows
+
+
+def test_propose_market_weight_recovers_k_and_refuses_when_thin():
+    rows = _synthetic(5.0, 20000)
+    out = sb.propose_market_weight(rows, min_n=300)["goals"]
+    assert out["n"] == 20000 and 3.0 < out["k"] < 8.0
+    assert out["beats_p_comb"] is True and "Proposal only" in out["proposal"]
+    thin = sb.propose_market_weight(rows[:100], min_n=300)["goals"]
+    assert thin["k"] is None and "no proposal" in thin["proposal"]

@@ -20,6 +20,15 @@ from tools import settle_daily as sd  # noqa: E402
 NOW = datetime(2026, 10, 16, 12, 0, tzinfo=timezone.utc)
 
 
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _one_at_a_time(monkeypatch):
+    """These tests pin the in-order path (fake clocks, exact stop counts). The parallel path has its own tests below."""
+    monkeypatch.setenv("ORACLE_RESULTS_WORKERS", "1")
+
+
 def _method(*eids: str) -> dict:
     return {"records": [
         {"eventId": e, "home": f"H{i}", "away": f"A{i}", "kickoff_utc": "2026-10-15T16:45:00Z",
@@ -322,3 +331,32 @@ def test_result_without_period_and_without_ft_is_not_used(monkeypatch):
     _patch(monkeypatch, {10: {"matches": [m]}})
     blob, c = fr.fetch_results(_method("sr:match:111"), "2026-10-15", NOW)
     assert blob["results"] == [] and c["unplayed"] == 1
+
+
+# ---- 2026-11-08: parallel fetch (an 895-fixture slate deferred 736 fixtures at 480 s one at a time)
+def test_parallel_fetch_resolves_every_fixture_in_record_order(monkeypatch):
+    monkeypatch.setenv("ORACLE_RESULTS_WORKERS", "4")
+    ids = [f"sr:match:{70000000 + i}" for i in range(40)]
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: {"home": {"uid": int(n), "id": 1}, "away": {"uid": None, "id": None}})
+    monkeypatch.setattr(fr, "_lastx", lambda uid, tid: {"matches": [_m(uid)]} if uid else None)
+    monkeypatch.setattr(fr, "_find_match", lambda doc, n: next((m for m in doc["matches"] if str(m["_id"]) == n), None))
+    monkeypatch.setattr(fr, "_match_details_counts", lambda n: None)
+    blob, counts = fr.fetch_results(_method(*ids), "2026-10-15", now=NOW)
+    assert counts["resolved"] == 40 and counts["errors"] == 0 and "deferred" not in blob["header"]
+    assert [r["event_id"] for r in blob["results"]] == ids
+
+
+def test_parallel_fetch_stops_on_outage_and_defers_in_record_order(monkeypatch):
+    monkeypatch.setenv("ORACLE_RESULTS_WORKERS", "4")
+    ids = [f"sr:match:{70000000 + i}" for i in range(60)]
+    monkeypatch.setattr(fr, "_match_info_ids", lambda n: None)          # gismo down: every lookup empty
+    blob, counts = fr.fetch_results(_method(*ids), "2026-10-15", now=NOW)
+    d = blob["header"]["deferred"]
+    assert counts["errors"] == 60 and d and len(d) <= 60 - fr.MAX_CONSECUTIVE_ERRORS
+    assert d == sorted(d, key=ids.index)
+
+
+def test_results_workers_env_is_clamped(monkeypatch):
+    for raw, want in (("0", 1), ("3", 3), ("99", 8), ("x", 8)):
+        monkeypatch.setenv("ORACLE_RESULTS_WORKERS", raw)
+        assert fr.results_workers() == want

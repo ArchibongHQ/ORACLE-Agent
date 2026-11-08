@@ -1351,7 +1351,7 @@ export async function runEngineSlate(opts: RunEngineSlateOpts): Promise<EngineSl
     );
   }
 
-  // ── 2. The Sonnet verifier checks it (OFF unless ORACLE_VERIFIER is on, D4) ─────
+  // ── 2. The old tools/oracle_verify cross-check (OFF unless ORACLE_VERIFIER is on, D4; the Sonnet review ran inside the engine) ─
   const verifierOn = verifierEnabled(opts.env ?? process.env);
   let run: VerifierRun;
   try {

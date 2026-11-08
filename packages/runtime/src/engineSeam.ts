@@ -51,7 +51,8 @@ export type EngineMode = "ts" | "shadow" | "python" | "hfpts";
 export const HFPTS_ENGINE_MODULE = "tools.hfpts_selection_engine";
 export const LEGACY_ENGINE_MODULE = "tools.oracle_engine";
 
-/** The Sonnet verifier (`tools.oracle_verify`) is OFF by default (D4): it runs only
+/** The old second-engine cross-check (`tools.oracle_verify`; NOT the Sonnet verifier,
+ *  which runs inside the engine and is switched by ORACLE_ANALYST) is OFF by default (D4): it runs only
  *  when `ORACLE_VERIFIER` is on|true|1|yes. Plain English: the second, independent
  *  re-check is opt-in; without it the board ships as the engine decided it. */
 export const VERIFIER_ENV = "ORACLE_VERIFIER";
