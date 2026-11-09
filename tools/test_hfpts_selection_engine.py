@@ -990,6 +990,9 @@ def test_data_ledger_covers_every_census_group():
 def test_frozen_run_analyst_off(tmp_path, monkeypatch):
     inp = FROZEN / 'inputs_2026-10-28.json'
     monkeypatch.setitem(H.CFG, 'max_odds', 3.0)          # the frozen baseline (4,559 gated legs) is the old 1.25-3.00 band
+    monkeypatch.setitem(H.CFG, 'min_odds', 1.25)         # ... and the policy before the owner's 2026-11-09 decisions
+    for k in ('HFPTS_FAV_MARKETS', 'HFPTS_UNDERDOG_GUARD', 'HFPTS_LOWCONF_NONSENIOR'):
+        monkeypatch.setenv(k, 'off')
     spath, slate, method = H.run_pipeline('2026-10-28', str(inp) if inp.is_file() else None, [str(FROZEN_SNAP)], NOW, tmp_path, 'off')
     assert H.validate_slate(slate) == []
     assert len(slate['top39']) == 40 and slate['boardCounts']['selectedRows'] == 40

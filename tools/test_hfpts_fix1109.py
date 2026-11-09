@@ -32,6 +32,13 @@ def _env(monkeypatch, _clean_state):
     H.ENRICH_STATE.clear(); H.ENRICH_STATE.update(saved)
 
 
+@pytest.fixture
+def old_floor(monkeypatch):
+    """The Lower confidence slate below was tuned on the 1.25 floor: at the 1.16 floor (owner 2026-11-09, HFPTS_MIN_ODDS) its last
+    fixture keeps a main-slip Double Chance 12 @1.22 and the LOWCONF code is empty, so these tests pin the old floor."""
+    monkeypatch.setitem(H.CFG, 'min_odds', 1.25)
+
+
 def _lowconf_snap():
     """The coverage-floor slate (tools/test_hfpts_coverage_floor.py): half the fixtures a little shorter, so they lose their
     main-slip pick and land in the Lower confidence code."""
@@ -65,6 +72,7 @@ def _lids(legs):
 
 
 # =====================================================================  2. Lower confidence legs are reviewed
+@pytest.mark.usefixtures('old_floor')
 def test_lowconf_keep_all_matches_the_unreviewed_code_and_every_leg_is_read(tmp_path, monkeypatch):
     monkeypatch.setenv('ORACLE_VERIFIER_LOWCONF', 'off')
     _s, _sl, base = _run(tmp_path, lambda p, t: json.dumps({'adds': []}) if _is_adj(p) else _keep_all(_picks_of(p)), name='off')
@@ -98,6 +106,7 @@ def test_lowconf_keep_all_matches_the_unreviewed_code_and_every_leg_is_read(tmp_
     assert a['status'] == 'on' and H.validate_slate(slate) == []
 
 
+@pytest.mark.usefixtures('old_floor')
 def test_lowconf_remove_swaps_or_drops_and_refills_and_every_shipped_leg_is_read(tmp_path):
     hit = set()                     # Sonnet REMOVEs the first Lower confidence leg it sees of each fixture, KEEPs the rest
 
@@ -206,6 +215,7 @@ def _syn_dc_event():
 
 
 def test_floor_candidate_prefers_a_bookable_market(monkeypatch):
+    monkeypatch.setenv('HFPTS_FAV_MARKETS', 'off')      # the 11-09 situation: 1X2 Home was not on the allow-list yet
     c = H.build_ctx(_syn_dc_event())
     rows = H.price_fixture(c, 1.0, 99.0)
     for r in rows:
@@ -219,6 +229,7 @@ def test_floor_candidate_prefers_a_bookable_market(monkeypatch):
 
 
 def test_pipeline_closest_candidate_is_bookable_when_one_exists(tmp_path, monkeypatch):
+    monkeypatch.setenv('HFPTS_FAV_MARKETS', 'off')      # the 11-09 situation: 1X2 Home was not on the allow-list yet
     snap = synthetic_snapshot(3, extra=[_syn_dc_event()])
     p = write_snap(tmp_path / 's.json.gz', snap)
     _s, slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'off')
@@ -288,6 +299,7 @@ def _fake_web(calls, with_stats=True):
     return types.SimpleNamespace(gather=gather)
 
 
+@pytest.mark.usefixtures('old_floor')
 @pytest.mark.parametrize('with_stats', [True, False])
 def test_web_gather_call_site_budget_timeout_stats_and_lowconf_extend(tmp_path, monkeypatch, with_stats):
     monkeypatch.setenv('ORACLE_VERIFIER_LIVE', 'off')
@@ -320,6 +332,7 @@ def test_web_gather_call_site_budget_timeout_stats_and_lowconf_extend(tmp_path, 
     assert calls[0]['budget'] == 100                           # 12 x 20 = 240, capped at ORACLE_VERIFIER_WEB_BUDGET_CAP_S
 
 
+@pytest.mark.usefixtures('old_floor')
 def test_slip_legs_and_closest_candidates_carry_p_mm_and_never_null(tmp_path):
     _s, slate, method = _run(tmp_path, lambda p, t: json.dumps({'adds': []}) if _is_adj(p) else _keep_all(_picks_of(p)))
     lc = method['slips']['LOWCONF']
