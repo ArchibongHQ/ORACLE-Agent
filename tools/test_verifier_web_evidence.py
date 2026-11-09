@@ -1,5 +1,6 @@
 """Tests for verifier_web_evidence - no network, no browser."""
 import json
+import threading
 import sys
 import time
 from datetime import datetime, timezone
@@ -123,3 +124,84 @@ def test_injection_text_is_capped_data(tmp_path):
     facts = {"injuries_home": [obs("https://a.com/1", names), obs("https://b.com/1", names)]}
     v = run([FX], facts, tmp_path)["sr:match:1"]["confirmed"]["injuries_home"]["value"]
     assert len(v) <= 10 and all(len(s) <= 120 and "\x00" not in s and "\x1b" not in s for s in v)
+
+
+# -- serialised-query regressions (2026-11-09: lock wait must not burn the timeout) ----
+
+def _serial_query(calls, sleep_s=0.3):
+    lock = threading.Lock()
+
+    def f(prompt, timeout_s):
+        with lock:
+            if not vw.query_started():
+                return None
+            calls.append(prompt)
+            time.sleep(sleep_s)
+        return answer({"gf_avg_home": [obs("https://a.com/1", 1.5)]})
+    f.reports_start = True
+    return f
+
+
+def _fxs(n):
+    return [dict(FX, eventId=f"e{i}") for i in range(n)]
+
+
+def test_lock_wait_not_charged_to_timeout(tmp_path):
+    calls, st = [], {}
+    out = vw.gather(_fxs(6), date="2026-11-08", now_utc=NOW, cache_dir=tmp_path,
+                    query_fn=_serial_query(calls), workers=4, per_fixture_timeout_s=1.0,
+                    total_budget_s=30, stats=st)
+    assert len(out) == 6 and len(calls) == 6
+    assert st["ok"] == 6 and st["timeout"] == 0 and st["skipped_budget"] == 0
+
+
+def test_slow_query_counts_timeout_and_never_reruns(tmp_path):
+    calls = []
+
+    def slow(prompt, t):
+        calls.append(1)
+        time.sleep(0.6)
+        return answer({"gf_avg_home": [obs("https://a.com/1", 1.5)]})
+    st = {}
+    out = vw.gather(_fxs(1), date="2026-11-08", now_utc=NOW, cache_dir=tmp_path, query_fn=slow,
+                    per_fixture_timeout_s=0.1, stats=st)
+    assert out == {} and st["timeout"] == 1 and st["ok"] == 0 and len(calls) == 1
+
+
+def test_budget_exhaustion_skips_without_zombie_calls(tmp_path):
+    calls, st = [], {}
+    out = vw.gather(_fxs(10), date="2026-11-08", now_utc=NOW, cache_dir=tmp_path,
+                    query_fn=_serial_query(calls, 0.2), workers=4, per_fixture_timeout_s=5.0,
+                    total_budget_s=0.5, stats=st)
+    time.sleep(0.8)  # any zombie thread would have queried by now
+    n = len(calls)
+    assert st["skipped_budget"] > 0 and n < 10
+    assert st["ok"] + st["timeout"] + st["skipped_budget"] + st["empty"] + st["error"] == 10
+    assert len(out) == st["ok"] and n <= st["ok"] + st["timeout"]
+    time.sleep(0.5)
+    assert len(calls) == n
+
+
+def test_stats_add_up(tmp_path):
+    facts = {"gf_avg_home": [obs("https://a.com/1", 1.5)]}
+    vw.gather([FX], date="2026-11-08", now_utc=NOW, cache_dir=tmp_path, query_fn=qfn(facts))  # warm cache
+    fxs = [FX, dict(FX, eventId="x1"), dict(FX, eventId="x2"), dict(FX, eventId="x3")]
+
+    def q(prompt, t):
+        if not hasattr(q, "n"):
+            q.n = 0
+        q.n += 1
+        if q.n == 1:
+            return answer({"last5_home": [obs("https://a.com/1", "WWDLW", season="2025/26")]})  # empty
+        if q.n == 2:
+            raise RuntimeError("boom")
+        return answer(facts)
+    st = {}
+    out = vw.gather(fxs, date="2026-11-08", now_utc=NOW, cache_dir=tmp_path, query_fn=q,
+                    max_fixtures=4, workers=1, stats=st)
+    assert st["cached"] == 1 and st["empty"] == 1 and st["error"] == 1 and st["ok"] == 1
+    assert len(out) == 2 and isinstance(st["elapsed_s"], float)
+    st2 = {}
+    vw.gather(fxs, date="2026-11-08", now_utc=NOW, cache_dir=tmp_path, query_fn=qfn(facts),
+              max_fixtures=2, stats=st2)
+    assert st2["skipped_max"] == 2
