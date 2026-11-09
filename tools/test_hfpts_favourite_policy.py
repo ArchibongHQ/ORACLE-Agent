@@ -30,6 +30,7 @@ def _env(monkeypatch, _clean_state):
     for k in ('HFPTS_ENRICH', 'HFPTS_ALLOWLIST', 'HFPTS_EDGE_CEIL', 'HFPTS_CLOSEST_BOOKABLE', 'HFPTS_COVERAGE_FLOOR') + NEW_FLAGS:
         monkeypatch.delenv(k, raising=False)
     saved = dict(H.ENRICH_STATE)
+    H.ENRICH_STATE.clear()          # drop keys other test files leave behind (e.g. slate_ppg from test_hfpts_directive)
     H.ENRICH_STATE.update(now=NOWT, slate_mu={}, gmu=None, lake={}, news={})
     yield
     H.ENRICH_STATE.clear(); H.ENRICH_STATE.update(saved)
