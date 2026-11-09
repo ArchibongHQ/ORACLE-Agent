@@ -17,7 +17,7 @@ from tools import hfpts_selection_engine as H  # noqa: E402
 from tools.test_hfpts_selection_engine import (NOW, NOWT, _clean_state, _mk, _picks_of, make_event,  # noqa: E402,F401
                                                synthetic_snapshot, write_snap)
 
-NEW_FLAGS = ('HFPTS_FAV_MARKETS', 'HFPTS_UNDERDOG_GUARD', 'HFPTS_LOWCONF_NONSENIOR')
+NEW_FLAGS = ('HFPTS_FAV_MARKETS', 'HFPTS_UNDERDOG_GUARD', 'HFPTS_LOWCONF_NONSENIOR', 'HFPTS_FAV_GATE')
 
 
 @pytest.fixture(autouse=True)
@@ -327,3 +327,116 @@ def test_all_flags_off_restores_the_old_board(tmp_path, monkeypatch):
         monkeypatch.delenv(k, raising=False)
     _s, slate_on, on = _run(tmp_path, copy.deepcopy(snap), 'on')
     assert H.validate_slate(slate_on) == []
+
+
+# =====================================================================  6. favourite market-model gate (HFPTS_FAV_GATE)
+def fav_event():
+    """A clear home favourite (1X2 1.55 / 4.60 / 7.00, a near-margin-free book) whose venue-aware models back its win while its
+    venue-blind recent form does not: the stats do not beat the price, the market model and the venue-aware median do."""
+    e = fratria_event('sr:match:6001', 'Kings FC', 'Pawns FC', '2026-10-28T16:00:00Z')
+    st = e['stats']
+    st['recentMatchDetails']['home'] = [{'venue': 'away' if i % 2 else 'home', 'gf': float(gf), 'ga': float(ga), 'htGf': 0, 'htGa': 0,
+                                         'date': f'{20 - i}/10/26'} for i, (gf, ga) in enumerate([(1, 1), (0, 1), (2, 2), (1, 1), (3, 0)])]
+    st['recentMatchDetails']['away'] = [{'venue': 'home' if i % 2 else 'away', 'gf': float(gf), 'ga': float(ga), 'htGf': 0, 'htGa': 0,
+                                         'date': f'{20 - i}/10/26'} for i, (gf, ga) in enumerate([(2, 1), (1, 0), (2, 2), (1, 1), (0, 0)])]
+    st['recentGoals'] = {'home': {'scored_avg': 1.4, 'conceded_avg': 1.0, 'n': 5}, 'away': {'scored_avg': 1.2, 'conceded_avg': 0.8, 'n': 5}}
+    e['odds']['allMarkets'] = [
+        _mk('1', '1X2', [('Home', 1.55), ('Draw', 4.60), ('Away', 7.00)]),
+        _mk('11', 'Draw No Bet', [('Home', 1.12), ('Away', 6.00)]),
+        _mk('10', 'Double Chance', [('Home or Draw', 1.10), ('Home or Away', 1.20), ('Draw or Away', 2.70)]),
+        _mk('18', 'Over/Under', [('Over 2.5', 1.85), ('Under 2.5', 2.00)], 'total=2.5'),
+        _mk('19', 'Home O/U', [('Over 1.5', 1.80), ('Under 1.5', 2.05)], 'total=1.5', 'Kings FC Over/Under'),
+        _mk('20', 'Away O/U', [('Over 0.5', 1.80), ('Under 0.5', 2.00)], 'total=0.5', 'Pawns FC Over/Under'),
+        _mk('29', 'GG/NG', [('Yes', 2.10), ('No', 1.70)]),
+        _mk('450003', 'Goal Bounds - Away', [('0', 2.00), ('1-3+', 1.80)]),
+    ]
+    return e
+
+
+def _snap1(e):
+    return {'date': '2026-10-28', 'scraped_at': '2026-10-28T05:14:28Z', 'events': [e]}
+
+
+def test_fav_gate_admits_a_favourite_win_the_stats_do_not_back(tmp_path, monkeypatch):
+    # pinned to the original -3% EV floor: at the owner's -8% default the synthetic fixture also admits its DC 12 /
+    # team Over 1.5, and the one-leg-per-fixture slot then goes to one of those instead of the 1X2 win this test tracks
+    monkeypatch.setitem(H.CFG, 'fav_ev_min', -0.03)
+    c, rows = _rows(fav_event())
+    r = rows['1|1']
+    gb = r['fav_gate']
+    assert gb['passed'] is True and gb['reason'] == 'FAV_GATE' and 'fails' not in gb
+    assert gb['p_mm'] >= 0.60 and gb['src_median'] >= 0.60 and gb['ev_mm'] >= -0.03
+    assert set(gb['src']) <= set(H.UD_VENUE_MODELS) | {'xG model'} and 'form-goals model' not in gb['src']
+    assert not H.gap_ok(r) and H.passes(r, H.CFG['min_odds'], H.CFG['max_odds'])        # admitted although stats < price + 2
+    assert 'STATS_NOT_ABOVE_PRICE' not in H.why_rejected(r)
+    assert H.cal_p(r) == pytest.approx(r['p_mkt'] + H.CFG['calib_lambda'] * (gb['p_mm'] - r['p_mkt']))   # ranks on p_mm
+    d = H.det_verdict(r, list(rows.values()), H.CFG['min_odds'], H.CFG['max_odds'])
+    assert d['verdict'] == 'KEEP' and not d['hard'] and d['note'].startswith('favourite gate')
+    _s, slate, m = _run(tmp_path, _snap1(fav_event()), 'on')
+    legs = [l for k, v in m['slips'].items() if not k.startswith('LOWCONF') for l in v if l['sfpt']['key'] == '1|1']
+    assert legs and all(l['sfpt']['fav_gate']['reason'] == 'FAV_GATE' for l in legs)
+    assert len({(k, l['eventId']) for k, v in m['slips'].items() for l in v}) == sum(len(v) for v in m['slips'].values())   # one per fixture
+    assert H.validate_slate(slate) == []
+
+
+@pytest.mark.parametrize('cfg,val,fail', [('fav_mm_min', 0.95, 'p_mm'), ('fav_src_min', 0.95, 'src_median'), ('fav_ev_min', 0.20, 'ev_mm'),
+                                          ('max_odds', 1.50, 'odds_band')])
+def test_each_fav_gate_test_can_fail_and_is_named(monkeypatch, cfg, val, fail):
+    monkeypatch.setitem(H.CFG, cfg, val)
+    _c, rows = _rows(fav_event())
+    r = rows.get('1|1')
+    if fail == 'odds_band':               # 1.55 is outside a 1.50 ceiling: the row is not even priced, so test the gate itself
+        c = H.build_ctx(fav_event())
+        sels = H.build_selections(c)
+        r = dict(rows.get('10|12') or {}, key='1|1', odds=1.55, book_as={'market_name': '1X2', 'selection_desc': 'Home'})
+        gb = H.fav_gate_of(c, r, next(s for s in sels if s['key'] == '1|1'), H.favourite_of(c), lambda: H._fixture_fit(c, sels))
+        assert gb['passed'] is False and gb['fails'] == ['odds_band']
+        return
+    gb = r['fav_gate']
+    assert gb['passed'] is False and gb['fails'] == [fail] and 'reason' not in gb
+    assert not H.passes(r, H.CFG['min_odds'], H.CFG['max_odds'])
+    why = H.why_rejected(r)
+    assert 'STATS_NOT_ABOVE_PRICE' in why and f'FAV_GATE_FAIL({fail})' in why            # the original reason stays
+    st = dict(H.floor_stages(r, H.load_slip_params(None)))
+    assert 'favourite gate failed' in st['STATS_NOT_ABOVE_PRICE']
+
+
+def test_fav_gate_off_is_identical(tmp_path, monkeypatch):
+    monkeypatch.setenv('HFPTS_FAV_GATE', 'off')
+    _c, rows = _rows(fav_event())
+    assert not any('fav_gate' in r for r in rows.values())
+    assert not H.passes(rows['1|1'], H.CFG['min_odds'], H.CFG['max_odds'])
+    snap = _snap1(fav_event())
+    snap['events'] += [fratria_event(), fratria_event('sr:match:5002', 'Alpha Home', 'Beta Away', '2026-10-28T18:00:00Z', support=True)]
+    _s, _sl, off = _run(tmp_path, copy.deepcopy(snap), 'off')
+    assert not any('fav_gate' in l['sfpt'] for v in off['slips'].values() for l in v)
+    # gate on but unable to admit anything (impossible EV floor) = the same board as gate off
+    monkeypatch.delenv('HFPTS_FAV_GATE')
+    monkeypatch.setitem(H.CFG, 'fav_ev_min', 9.0)
+    _s, _sl, on = _run(tmp_path, copy.deepcopy(snap), 'on')
+    sig = lambda m: {k: [(l['eventId'], l['type_key'], l['odds']) for l in v] for k, v in m['slips'].items()}   # noqa: E731
+    assert sig(on) == sig(off)
+
+
+def test_underdog_legs_are_untouched_by_the_fav_gate(monkeypatch):
+    on = _rows(fratria_event())[1]
+    monkeypatch.setenv('HFPTS_FAV_GATE', 'off')
+    off = _rows(fratria_event())[1]
+    for k in ('450003|1-3+', '29|Yes'):
+        assert 'fav_gate' not in on[k] and on[k]['ud_guard'] == off[k]['ud_guard'] and on[k].get('ud_block') == off[k].get('ud_block')
+        assert H.passes(on[k], H.CFG['min_odds'], H.CFG['max_odds']) == H.passes(off[k], H.CFG['min_odds'], H.CFG['max_odds'])
+    assert all(H._fav_question(k, 'home') is None for k in ('450003|1-3+', '29|Yes', '10|X2', '11|away', '16|away|0.5'))
+
+
+def test_favourite_asian_handicap_minus_half_and_one(monkeypatch):
+    """Owner 2026-11-09: when the favourite's 1X2 win price is too low, its AH -0.5 / -1.0 can be backed instead."""
+    monkeypatch.delenv('HFPTS_FAV_MARKETS', raising=False)
+    for k in ('16|home|-0.5', '16|away|-0.5', '16|home|-1', '16|away|-1'):
+        assert H.is_allowed(k), k
+    assert not H.is_allowed('16|home|-1.5') and not H.is_allowed('16|away|-1.5')
+    assert {'16|home|-0.5', '16|home|-1'} <= set(H.fav_side_keys('home'))
+    assert {'16|away|-0.5', '16|away|-1'} <= set(H.fav_side_keys('away'))
+    assert H._ud_question('16|away|-0.5', 'away') is not None          # an underdog's negative line is an underdog result
+    assert H._ud_question('16|home|-0.5', 'away') is None             # the favourite's own line is not
+    monkeypatch.setenv('HFPTS_FAV_MARKETS', 'off')
+    assert not H.is_allowed('16|home|-0.5') and not H.is_allowed('16|away|-1') and H.is_allowed('16|home|-1')

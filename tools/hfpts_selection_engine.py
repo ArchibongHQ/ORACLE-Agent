@@ -105,6 +105,10 @@ CFG = {
     # owner 2026-11-09 underdog guard (HFPTS_UNDERDOG_GUARD): applies when the favourite's de-vigged 1X2 win chance is >=
     # ud_fav_min; an underdog-side leg then needs EVERY venue-aware source at >= ud_src_min (see ud_guard_of)
     'ud_fav_min': 0.55, 'ud_src_min': 0.60,
+    # owner 2026-11-09 favourite market-model gate (HFPTS_FAV_GATE, see fav_gate_of): p_mm, venue-aware median, EV at p_mm
+    # fav_ev_min -0.08 (owner 2026-11-09): EV at the margin-free p_mm is ~ minus the market's margin (5-10% on SportyBet
+    # favourites), so -0.03 admitted 0 of 40 favourite legs on 11-09; -0.08 admits markets with a margin up to ~8%.
+    'fav_mm_min': 0.60, 'fav_src_min': 0.60, 'fav_ev_min': -0.08,
     'hard_remove_ev': -0.08, 'hard_remove_gap': -0.03,   # deterministic hard REMOVE (Sonnet cannot overturn)
     # verifier v5 (2026-11-08) soft signals: stats beat the market model by more than mm_gap_max with no confirmed web fact,
     # or the leg's EV at the market-model probability is below mm_ev_floor. Owner accepted 2026-11-08 after the backtest
@@ -976,7 +980,10 @@ def fav_markets_on():
 def is_allowed(key):
     p = str(key).split('|')
     if p[0] == '16':                                                  # AH: away +0.5, home +1.0, home -1.0
-        return (p[1], p[2]) in (('away', '0.5'), ('home', '1'), ('home', '-1'))
+        # owner 2026-11-09 (HFPTS_FAV_MARKETS): either side's -0.5 / -1.0, so a favourite whose 1X2 win price is too low can
+        # be backed on the handicap; an underdog's negative line is an underdog-result leg for the underdog guard
+        fav_ah = (('home', '-0.5'), ('away', '-0.5'), ('away', '-1')) if fav_markets_on() else ()
+        return (p[1], p[2]) in (('away', '0.5'), ('home', '1'), ('home', '-1')) + fav_ah
     rule = ALLOWED_RULES.get(p[0]) or (FAV_RULES.get(p[0]) if fav_markets_on() else None)
     try:
         return bool(rule and rule(p))
@@ -1415,6 +1422,8 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
                  tier=c['tier'], volatile=c['volatile'], women=c['women'], thin=thin_fixture(c))
     if enrich and ud_guard_on():
         apply_ud_guard(c, res)
+    if enrich and fav_gate_on():
+        apply_fav_gate(c, sels, res)
     return res
 
 
@@ -1520,7 +1529,7 @@ def passes(r, min_odds, max_odds, relaxed=False):
     if relaxed:                                               # used for MODIFY suggestions within the same family
         return n_src >= CFG['min_src'] and W >= w_floor(r) and r['p_stats'] >= r['p_mkt'] and not any(t(r) for t in TRIVIAL)
     if n_src < CFG['min_src'] or W < w_floor(r): return False
-    if not gap_ok(r): return False
+    if not gap_ok(r) and not fav_admitted(r): return False   # owner 2026-11-09: the favourite gate (fav_gate_of) waives the gap
     if r.get('push', 0) > 0 and r['ev'] < (CFG['pat_ev_min'] if allowlist_on() and rank_mode() == 'pattern' else -0.02): return False   # DNB / AH / whole lines carry a refund: pattern mode lets them in down to the pattern EV floor
     if any(t(r) for t in TRIVIAL): return False
     return True
@@ -1536,9 +1545,10 @@ def cal_p(r):
     """Hit probability with the stats-vs-market edge shrunk toward the de-vigged price. On 921 graded
     legs (10-28..10-30) the stats edge had no positive predictive value (best shrink lambda <= 0), so
     only a quarter of it is believed; p_comb itself was 12 points above the realised hit rate."""
+    p = r['fav_gate']['p_mm'] if fav_admitted(r) else r['p_comb']     # a favourite-gate leg ranks on the market model, not its stats
     if not calib_on():
-        return r['p_comb']
-    return r['p_mkt'] + CFG['calib_lambda'] * (r['p_comb'] - r['p_mkt'])
+        return p
+    return r['p_mkt'] + CFG['calib_lambda'] * (p - r['p_mkt'])
 
 
 def calib_penalty(r):
@@ -1557,6 +1567,8 @@ def score(r, mode):
     if calib_on():
         bon = 0.0           # the gap is exactly what the backtest found anti-predictive (winner's curse)
         base = cal_p(r)
+    elif fav_admitted(r):
+        base = r['fav_gate']['p_mm']
     else:
         base = r['p_win'] / (1 - r['push']) if r.get('push') else r['p_comb']
     s = base - pen * r['sd'] + bon * (r['p_stats'] - r['p_mkt']) - (0.03 if r['tier'] == 'C' else 0) - calib_penalty(r)
@@ -2403,8 +2415,10 @@ def favourite_of(ctx):
 
 
 def fav_side_keys(fav):
-    """Selection keys of the favourite's own markets: its 1X2 win, its Draw No Bet, Double Chance 12, its team Over 1.5."""
-    return (f"1|{'1' if fav == 'home' else '2'}", f'11|{fav}', '10|12', f"{'19' if fav == 'home' else '20'}|O|1.5")
+    """Selection keys of the favourite's own markets: its 1X2 win, its Draw No Bet, Double Chance 12, its team Over 1.5, and
+    its Asian Handicap -0.5 / -1.0 (owner 2026-11-09: the handicap when the 1X2 win price is too low)."""
+    return (f"1|{'1' if fav == 'home' else '2'}", f'11|{fav}', '10|12', f"{'19' if fav == 'home' else '20'}|O|1.5",
+            f'16|{fav}|-0.5', f'16|{fav}|-1')
 
 
 def fav_packet_block(ctx, r):
@@ -2432,6 +2446,8 @@ def fav_packet_block(ctx, r):
                             **{f'p_{k}': round(fr[k], 4) for k in ('home', 'draw', 'away') if fr.get(k) is not None}}
     if r.get('ud_guard'):
         out['ud_guard'] = {k: v for k, v in r['ud_guard'].items() if v is not None}
+    if r.get('fav_gate'):
+        out['fav_gate'] = {k: v for k, v in r['fav_gate'].items() if v is not None}
     return out
 
 
@@ -2452,7 +2468,7 @@ def _ud_question(key, ud):
         return ('result', lambda H, A, a, b, want=want: W_(res_of(H, A) in want))
     if mid == '11' and len(p) > 1 and p[1] == ud:
         return ('result', ah_pred(ud, 0))
-    if mid == '16' and len(p) > 2 and p[1] == ud and (fl(p[2]) or 0) > 0:
+    if mid == '16' and len(p) > 2 and p[1] == ud and fl(p[2]) is not None:     # any underdog line, + or - (an underdog -0.5 is its win)
         return ('result', ah_pred(ud, fl(p[2])))
     if mid == '1' and len(p) > 1 and p[1] == U:
         return ('result', lambda H, A, a, b: W_(res_of(H, A) == U))
@@ -2463,25 +2479,17 @@ def _ud_question(key, ud):
     return None
 
 
-def ud_guard_of(ctx, key, fav=None):
-    """The guard block of one leg, or None (no clear favourite, or not an underdog-side leg). passed = at least one venue-aware
-    source exists and EVERY one gives the leg >= CFG ud_src_min. 'Underdog scores' reads each venue-aware model's
-    P(underdog >= k goals) from its own lambda (k = 1: 1 - exp(-lambda)), the favourite's own home / away clean-sheet rate (3+
-    games) and the xG model when the xG is real; an underdog result reads the same models' outcome probability."""
-    fv = fav or favourite_of(ctx)
-    if not fv or fv[2] < CFG['ud_fav_min']:
-        return None
-    fav_side, ud, fav_p = fv
-    q = _ud_question(key, ud)
-    if q is None:
-        return None
+def _venue_srcs(ctx, side, q):
+    """{source: p} of the venue-aware sources for one question about ``side``: each venue-aware model's P(side >= k goals) from
+    its own lambda (('scores', k)) or its outcome probability (('result', pred), push-conditional), the xG model only when the xG
+    is real, and for 'scores 1+' the OTHER side's own home / away clean-sheet rate (3+ games)."""
     names = UD_VENUE_MODELS + (('xG model',) if ctx.get('xg_real') else ())
     src = {}
     for m in list(ctx.get('models') or []) + list(ctx.get('enrich_models') or []):
         if m.name not in names:
             continue
         if q[0] == 'scores':
-            lam = m.lh if ud == 'home' else m.la
+            lam = m.lh if side == 'home' else m.la
             p = 1 - sum(pois_pmf(lam, q[1])[:q[1]])
         else:
             w, pu = m.prob(q[1], False)
@@ -2490,9 +2498,26 @@ def ud_guard_of(ctx, key, fav=None):
             p = w / (1 - pu)
         src[m.name] = round(p, 4)
     if q == ('scores', 1):
-        cs, n = fl(g(ctx.get('sc'), fav_side, fav_side, 'clean_sheet_rate')), fl(g(ctx.get('sc'), fav_side, fav_side, 'matches'))
+        opp = 'away' if side == 'home' else 'home'
+        cs, n = fl(g(ctx.get('sc'), opp, opp, 'clean_sheet_rate')), fl(g(ctx.get('sc'), opp, opp, 'matches'))
         if cs is not None and n is not None and n >= 3:
-            src[f'{fav_side} team {fav_side} clean-sheet rate'] = round(1 - cs, 4)
+            src[f'{opp} team {opp} clean-sheet rate'] = round(1 - cs, 4)
+    return src
+
+
+def ud_guard_of(ctx, key, fav=None):
+    """The guard block of one leg, or None (no clear favourite, or not an underdog-side leg). passed = at least one venue-aware
+    source exists and EVERY one gives the leg >= CFG ud_src_min. 'Underdog scores' reads each venue-aware model's
+    P(underdog >= k goals) from its own lambda (k = 1: 1 - exp(-lambda)), the favourite's own home / away clean-sheet rate (3+
+    games) and the xG model when the xG is real; an underdog result reads the same models' outcome probability."""
+    fv = fav or favourite_of(ctx)
+    if not fv or fv[2] < CFG['ud_fav_min']:
+        return None
+    _fav_side, ud, fav_p = fv
+    q = _ud_question(key, ud)
+    if q is None:
+        return None
+    src = _venue_srcs(ctx, ud, q)
     return {'underdog': ud, 'fav_p': round(fav_p, 4), 'question': f'underdog scores {q[1]}+' if q[0] == 'scores' else 'underdog result',
             'src': src, 'min': CFG['ud_src_min'],
             'passed': bool(src) and all(p >= CFG['ud_src_min'] - 1e-12 for p in src.values())}
@@ -2512,6 +2537,125 @@ def apply_ud_guard(ctx, rows):
             r['ud_guard'] = gb
             if not gb['passed']:
                 r['ud_block'] = True
+
+
+# ---- owner 2026-11-09 (second decision): favourite market-model gate (HFPTS_FAV_GATE, default on; off = no gate, the old board)
+def fav_gate_on():
+    """HFPTS_FAV_GATE (default on). Never on for the pure skill (HFPTS_ENRICH=off)."""
+    return enrich_on() and (os.environ.get('HFPTS_FAV_GATE') or 'on').strip().lower() not in ('off', '0', 'false', 'no')
+
+
+def _fav_question(key, fav):
+    """What a favourite-side leg needs, in _ud_question's shape: its 1X2 win, its DNB, a Double Chance holding its win (12, 1X / X2),
+    its AH lines, its team Over lines, its Goal Bounds 1-3+. None = not a favourite-side leg."""
+    p = str(key).split('|')
+    mid, F = p[0], ('1' if fav == 'home' else '2')
+    if mid in ('450002', '450003') and (mid == '450002') == (fav == 'home') and len(p) > 1 and p[1] == '1-3+':
+        return ('scores', 1)
+    if mid in ('19', '20') and (mid == '19') == (fav == 'home') and len(p) > 2 and p[1] == 'O' and fl(p[2]) is not None:
+        return ('scores', int(math.floor(fl(p[2]))) + 1)
+    if mid == '10' and len(p) > 1 and p[1] in ('12', '1X', 'X2') and F in p[1]:
+        want = set(p[1])
+        return ('result', lambda H, A, a, b, want=want: W_(res_of(H, A) in want))
+    if mid == '11' and len(p) > 1 and p[1] == fav:
+        return ('result', ah_pred(fav, 0))
+    if mid == '16' and len(p) > 2 and p[1] == fav and fl(p[2]) is not None:
+        return ('result', ah_pred(fav, fl(p[2])))
+    if mid == '1' and len(p) > 1 and p[1] == F:
+        return ('result', lambda H, A, a, b: W_(res_of(H, A) == F))
+    return None
+
+
+def _median(v):
+    v = sorted(v)
+    n = len(v)
+    return None if not n else (v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2)
+
+
+def _fixture_fit(ctx, sels):
+    """The bookmaker-fitted goals model of one fixture (tools/hfpts_market_model.py, the v5 market-model fit on the snapshot
+    prices), cached on the ctx; None when the module or the fit is unavailable."""
+    if '_mm_fit' not in ctx:
+        fit, mm = None, _tool_mod('hfpts_market_model')
+        if mm is not None:
+            try:
+                e = ctx['e']
+                fit = mm.fit_fixture(sels, rho=mm.rho_for_league(e.get('leagueId'), e.get('league')), h1_share=ctx.get('s1'))
+            except Exception:
+                fit = None
+        ctx['_mm_fit'] = (mm, fit)
+    return ctx['_mm_fit']
+
+
+def fav_gate_of(ctx, r, sel, fv, fit_of):
+    """The gate block of one favourite-side row of a clear-favourite fixture, or None. passed = ALL of: market-model p_mm >=
+    fav_mm_min; the MEDIAN of the venue-aware sources for the same question (_venue_srcs) >= fav_src_min; EV at p_mm >= fav_ev_min;
+    odds in the band, allow-listed, bookable, not synthetic / gate-excluded / trivial. ``fails`` names each failed test."""
+    q = _fav_question(r['key'], fv[0])
+    if q is None:
+        return None
+    p_mm = ev_mm = None
+    mm, fit = fit_of()
+    if mm is not None and fit is not None and sel is not None:
+        try:
+            pr = mm.price(fit, sel)
+        except Exception:
+            pr = None
+        if pr is not None and pr[1] < 1 - 1e-12:
+            p_mm, ev_mm = pr[0] / (1 - pr[1]), r['odds'] * pr[0] + pr[1] - 1
+    src = _venue_srcs(ctx, fv[0], q)
+    med = _median(list(src.values()))
+    fails = []
+    if p_mm is None or p_mm < CFG['fav_mm_min'] - 1e-12: fails.append('p_mm')
+    if med is None or med < CFG['fav_src_min'] - 1e-12: fails.append('src_median')
+    if ev_mm is None or ev_mm < CFG['fav_ev_min'] - 1e-12: fails.append('ev_mm')
+    if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']): fails.append('odds_band')
+    if allowlist_on() and not is_allowed(r['key']): fails.append('allow_list')
+    if not bookable(r): fails.append('bookable')
+    if r.get('synthetic') or r.get('gate_exclude') or r.get('ud_block') or any(t(r) for t in TRIVIAL): fails.append('hard_rule')
+    gb = {'p_mm': None if p_mm is None else round(p_mm, 4), 'src_median': None if med is None else round(med, 4),
+          'ev_mm': None if ev_mm is None else round(ev_mm, 4), 'src': src, 'passed': not fails, 'fails': fails or None}
+    return {k: v for k, v in gb.items() if v is not None}
+
+
+def apply_fav_gate(ctx, sels, rows):
+    """Marks each favourite-side row of a clear-favourite fixture with ``fav_gate``. A passed row whose stats do not beat the
+    price or that fails the pattern test is admitted by the gate (reason FAV_GATE): passes() skips gap_ok for it, the slips skip the
+    pattern qualifier, and it ranks on p_mm (fav_admitted). The market model is fitted only when such a row exists."""
+    fv = favourite_of(ctx)
+    if not fv or fv[2] < CFG['ud_fav_min']:
+        return
+    by_key = {s['key']: s for s in sels}
+    fit_of = lambda: _fixture_fit(ctx, sels)       # noqa: E731
+    for r in rows:
+        gb = fav_gate_of(ctx, r, by_key.get(r['key']), fv, fit_of)
+        if gb is None:
+            continue
+        if gb['passed'] and not (gap_ok(r) and pat_ok(r)):
+            gb['reason'] = 'FAV_GATE'
+        r['fav_gate'] = gb
+
+
+def fav_admitted(r):
+    """True when the favourite gate is what lets this row in (it passed while the stats-over-price or pattern test failed)."""
+    return (r.get('fav_gate') or {}).get('reason') == 'FAV_GATE'
+
+
+def fav_gate_fail_plain(r):
+    """'; favourite gate failed: ...' with the numbers, or '' (no failed gate on this row)."""
+    gb = r.get('fav_gate') or {}
+    if not gb or gb.get('passed'):
+        return ''
+    pc = lambda k: f"{gb[k]:.0%}" if gb.get(k) is not None else 'n/a'      # noqa: E731
+    return (f"; favourite gate failed ({', '.join(gb.get('fails') or [])}): market model {pc('p_mm')} (needs "
+            f"{CFG['fav_mm_min']:.0%}), venue-aware median {pc('src_median')} (needs {CFG['fav_src_min']:.0%}), EV at the market "
+            f"model {gb['ev_mm']:+.1%} (needs {CFG['fav_ev_min']:+.0%})" if gb.get('ev_mm') is not None else
+            f"; favourite gate failed ({', '.join(gb.get('fails') or [])}): market model {pc('p_mm')}, venue-aware median {pc('src_median')}")
+
+
+def fav_gate_fail_code(r):
+    gb = r.get('fav_gate') or {}
+    return f"FAV_GATE_FAIL({','.join(gb['fails'])})" if gb and not gb.get('passed') and gb.get('fails') else None
 
 
 def ud_block_plain(r):
@@ -2967,6 +3111,7 @@ def sfpt_obj(r):
             # owner 2026-11-09: the underdog guard's numbers (HFPTS_UNDERDOG_GUARD) and the youth / reserve label of a leg that
             # may only ship on Lower confidence (HFPTS_LOWCONF_NONSENIOR); absent when off / not applicable
             **({'ud_guard': {k: v for k, v in r['ud_guard'].items() if v is not None}} if r.get('ud_guard') else {}),
+            **({'fav_gate': {k: v for k, v in r['fav_gate'].items() if v is not None}} if r.get('fav_gate') else {}),
             **({'non_senior': True} if r.get('volatile') and lowconf_nonsenior_on() else {})}
 
 
@@ -3229,7 +3374,8 @@ def pat_ok_cov(r):
 def pat_score(r):
     """Pattern strength: how often the pick has landed in the teams' games (50%), source agreement, the stats
     probability, minus the source split. Price is not in it."""
-    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * r.get('p_stats_raw', r['p_stats']) - 0.5 * pat_sd(r)
+    ps = r['fav_gate']['p_mm'] if fav_admitted(r) else r.get('p_stats_raw', r['p_stats'])   # favourite gate: p_mm for p_stats
+    return 0.5 * pat_F(r) + 0.2 * pat_agree(r) + 0.3 * ps - 0.5 * pat_sd(r)
 
 
 def annotate_pattern_z(pool):
@@ -3582,7 +3728,7 @@ def build_slips(pool, P, excluded=frozenset(), inherit=None):
             if 'pat_z' not in pool[0] if pool else False:
                 annotate_pattern_z(pool)
             extra = [r for r in cand if not pat_ok(r) and pat_ok_cov(r)] if coverage_slots(kind, mx) else []
-            cand = [r for r in cand if pat_ok(r) or r.get('pat_force')]          # a leg Sonnet ADDed (ORACLE_VERIFIER_ADD) skips only the pattern qualifier
+            cand = [r for r in cand if pat_ok(r) or r.get('pat_force') or fav_admitted(r)]   # a leg Sonnet ADDed (ORACLE_VERIFIER_ADD) or the favourite gate admitted skips only the pattern qualifier
             ref = set()
 
             def accept(r):
@@ -3713,6 +3859,12 @@ def flatten_keys(packet, prefix=''):
 
 def det_verdict(r, fixture_rows, min_odds, max_odds):
     """Deterministic skill section-8 verdict for one gated leg (the fallback and the floor)."""
+    if fav_admitted(r):        # owner 2026-11-09: the favourite gate already judged it on p_mm / venue stats / EV at p_mm
+        gb = r['fav_gate']
+        return {'verdict': 'KEEP', 'action': LEGACY_ACTION['KEEP'], 'source': 'deterministic', 'reason': None, 'evidence': [],
+                'note': (f"favourite gate: market model {gb['p_mm'] * 100:.0f}%, venue-aware median {gb['src_median'] * 100:.0f}%, "
+                         f"EV at the market model {gb['ev_mm'] * 100:+.1f}% (stats {r['p_stats'] * 100:.0f}% v odds "
+                         f"{r['p_mkt'] * 100:.0f}%)")[:NOTE_MAX], 'to': None, 'hard': False}
     me = dict(r)
     priced = [dict(x) for x in fixture_rows]
     verdict, alt, nums = adjudicate_leg(me, priced, r['odds'], min_odds, max_odds)
@@ -4288,8 +4440,9 @@ def underdog_rule_text():
             "failed-to-score rates); `ud_guard` is present on an underdog-side leg (the underdog scores, BTTS Yes, or an underdog "
             "result) with each venue-aware source's chance for it. Before you KEEP an underdog-side leg, check the venue-aware "
             "`lambda` values and scoring chances, the favourite's clean-sheet rate, the xG model and the `web` facts; when they do not "
-            "support the underdog, MODIFY to the best favourite-side alternative (its win, its Draw No Bet, Double Chance 12 or its "
-            "team Over 1.5, when listed in `alternatives`). Every MODIFY or REMOVE must cite packet keys from at least two different "
+            "support the underdog, MODIFY to the best favourite-side alternative (its win, its Draw No Bet, Double Chance 12, its "
+            "team Over 1.5, or its Asian Handicap -0.5 / -1.0 when the 1X2 win price is below the band, when listed in "
+            "`alternatives`). Every MODIFY or REMOVE must cite packet keys from at least two different "
             "data families (for example `lambda.*`, `ud_guard.*`, `venue_split.*`, `market_model.*`, `web.*`, `model.*`).\n")
 
 
@@ -5002,9 +5155,10 @@ def why_rejected(r):
     if er is not None and r.get('p_stats_raw', r['p_stats']) - r['p_mkt'] > er: out.append(f"DATA_REVIEW(stats edge over {er * 100:.0f} points)")
     if eff_n_src(r, r.get('core_n_src', r['n_src'])) < CFG['min_src']: out.append(f"SOURCES(<{CFG['min_src']})")
     if r.get('core_W', r['W']) < w_floor(r): out.append(f"RELIABILITY(W<{w_floor(r):g})")   # 2026-11-04: the market's own floor
-    if not gap_ok(r): out.append('STATS_NOT_ABOVE_PRICE')
+    if not gap_ok(r) and not fav_admitted(r): out.append('STATS_NOT_ABOVE_PRICE')
     if r.get('push', 0) > 0 and r['ev'] < -0.02: out.append('PUSH_EV')
     if any(t(r) for t in TRIVIAL): out.append('TRIVIAL_LINE')
+    if fav_gate_fail_code(r): out.append(fav_gate_fail_code(r))       # owner 2026-11-09: which favourite-gate test failed
     return out or ['NOT_SELECTED']
 
 
@@ -5063,11 +5217,11 @@ def floor_stages(r, P, c=None, verdict=None, in_slip=False):
         if c is not None:
             rows = f"; {len(c['rows_home'])} / {len(c['rows_away'])} recent games per team, {len(c['h2h'])} head-to-head"
         out.append(('RELIABILITY', f"too little stats data: reliability weight {W:.2f}, {wf:g} needed{rows}"))
-    if not gap_ok(r):
+    if not gap_ok(r) and not fav_admitted(r):
         need = r['p_mkt'] if (allowlist_on() and r['fam'] == 'Corners Total' and (os.environ.get('HFPTS_CORNER_GAP') or 'waive').strip().lower() != 'on') \
             else r['p_mkt'] + CFG['min_gap']
         out.append(('STATS_NOT_ABOVE_PRICE', f"stats give {r['p_stats']:.0%}, the price's fair chance is {r['p_mkt']:.0%}: "
-                                             f"the stats need {need:.0%} or more"))
+                                             f"the stats need {need:.0%} or more" + fav_gate_fail_plain(r)))
     pe = CFG['pat_ev_min'] if allowlist_on() and rank_mode() == 'pattern' else -0.02
     if r.get('push', 0) > 0 and r['ev'] < pe:
         out.append(('PUSH_EV', f"refund line with expected value {r['ev']:+.1%} (floor {pe:+.0%})"))
@@ -5083,7 +5237,7 @@ def floor_stages(r, P, c=None, verdict=None, in_slip=False):
         out.append(('THIN_FIXTURE', f"a side has under {THIN_GAMES} games of data (home {gd[0]}, away {gd[1]})"))
     if not bookable(r):
         out.append(('NOT_BOOKABLE', 'no SportyBet market / outcome label to book it'))
-    if rank_mode() == 'pattern' and not pat_ok(r):
+    if rank_mode() == 'pattern' and not pat_ok(r) and not fav_admitted(r):
         pf = _pat_fails(r)
         if not (pat_ok_cov(r) and r['fam'] in COVERAGE_ONLY_FAMS):
             out.append(('PATTERN', 'pattern test: ' + '; '.join(pf) if pf else 'pattern test failed'))
