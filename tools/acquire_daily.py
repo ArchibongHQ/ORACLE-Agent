@@ -136,6 +136,38 @@ def _maybe_fetch_aimode_gaps(quiet: bool = False, date_str: Optional[str] = None
                 print(f"[acquire_daily] {name} skipped: {exc}", flush=True)
 
 
+# [2026-11-09] Recent-results fallback for events with NO stats block (synthetic sr:match:1111111... ids,
+# INSUFFICIENT_DATA in the engine). Runs BEFORE _maybe_fetch_aimode_gaps so that hook's remerge (its last
+# step) merges the cache into the sidecar. Own small slot, outside the 300 s injuries/referee budget (the
+# 30-min acquire kill timer has ~10 min headroom over the scraper's 20-min budget): the tool stops starting
+# queries once its --budget-s cannot fit another --timeout-s query, so the subprocess timeout is a backstop.
+STATS_AIMODE_HOOK_BUDGET_S = 120
+STATS_AIMODE_HOOK_TIMEOUT_S = 150.0
+
+
+def _maybe_fetch_stats_aimode(quiet: bool = False, date_str: Optional[str] = None) -> None:
+    """Default ON (ORACLE_STATS_AIMODE=off disables): tools/fetch_stats_aimode.py for today's events with
+    no stats. ONE browser page at a time; cached per event, so reruns re-ask nothing. When the injuries/
+    referee hook is switched off its remerge does not run, so this hook runs the remerge itself.
+    Best-effort: never fatal to daily acquisition."""
+    if os.environ.get("ORACLE_STATS_AIMODE", "on").strip().lower() in ("off", "0", "false", "no"):
+        return
+    tools = Path(__file__).resolve().parent
+    extra = ["--budget-s", str(STATS_AIMODE_HOOK_BUDGET_S)] + (["--date", date_str] if date_str else [])
+    steps = [("fetch_stats_aimode.py", extra, STATS_AIMODE_HOOK_TIMEOUT_S)]
+    if os.environ.get("ORACLE_ACQUIRE_AIMODE_GAPS", "on").strip().lower() in ("off", "0", "false", "no"):
+        steps.append(("remerge_sidecar_gaps.py", [], AIMODE_HOOK_TIMEOUTS["remerge_sidecar_gaps.py"]))
+    for name, args, timeout in steps:
+        try:
+            proc = subprocess.run([sys.executable, str(tools / name), *args],
+                                  capture_output=True, text=True, timeout=timeout, check=False)
+            if not quiet:
+                print(f"[acquire_daily] {name} {'ok' if proc.returncode == 0 else f'exit={proc.returncode}'}", flush=True)
+        except Exception as exc:  # noqa: BLE001 - best-effort, never fatal
+            if not quiet:
+                print(f"[acquire_daily] {name} skipped: {exc}", flush=True)
+
+
 def _maybe_fetch_squad_availability(quiet: bool = False) -> None:
     """Refresh the match-day squad availability feature CSV (fetch_squad_
     availability.py) when ORACLE_FETCH_SQUAD_AVAILABILITY=on. This is a Kaggle
@@ -649,6 +681,7 @@ def acquire(date_str: str, quiet: bool = False, no_playwright: bool = False) -> 
     ds.write_table("stats", date_str, rows["stats"])
     _maybe_fetch_injuries(quiet=quiet)
     _maybe_fetch_squad_availability(quiet=quiet)
+    _maybe_fetch_stats_aimode(quiet=quiet, date_str=date_str)   # before the remerge inside the next hook
     _maybe_fetch_aimode_gaps(quiet=quiet, date_str=date_str)
     # Live-xG refresh is NOT called here (PR-7 decoupling) — see
     # run_live_xg_refresh()'s docstring for why it now runs from its own
