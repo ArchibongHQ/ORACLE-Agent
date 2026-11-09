@@ -189,6 +189,7 @@ def _ascii(s: str) -> str:
 
 
 _AFFIX = {"fc", "sc", "cf", "fk", "sk", "ac", "cd", "ca", "afc", "club", "the", "de", "football", "team"}
+_GENERIC = {"real", "fc", "sc", "club", "united", "city", "cd", "ac", "as", "sporting", "athletic", "deportivo"}
 _LEVEL_RE = re.compile(r"\b(?:u-?\d{2}|under[- ]?\d{2}|reserves?|reservas?|youth|b|ii)\b")
 
 
@@ -208,8 +209,14 @@ def same_team(listed: str, answered: Optional[str], answer_text: str = "") -> bo
         return False
     lt = [t for t in _tokens(listed) if len(t) >= 3 and not _LEVEL_RE.fullmatch(t)]
     rt = set(_tokens(ref))
-    joined_l, joined_r = "".join(lt), "".join(_tokens(ref))
-    hit = bool({t for t in lt if len(t) >= 3} & rt) or bool(joined_l and joined_l in joined_r)
+    joined_r = "".join(_tokens(ref))
+    # 2026-11-09 review P2-9: generic club words ("Real", "City", "United", "Sporting" ...) never make a match on their own:
+    # every distinctive token of the listed name must be in the answer ("Real Madrid" is not "Real Sociedad")
+    dist = [t for t in lt if t not in _GENERIC]
+    if dist:
+        hit = all(t in rt for t in dist) or "".join(dist) in joined_r
+    else:                       # an all-generic name ("Sporting CP"): the answer may not add a distinctive word ("Sporting Gijon")
+        hit = bool(lt) and set(lt) <= rt and not [t for t in rt if len(t) >= 3 and t not in _GENERIC and not _LEVEL_RE.fullmatch(t)]
     if not hit:
         return False
     if _level(listed):

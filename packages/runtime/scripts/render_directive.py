@@ -419,11 +419,18 @@ def hfpts_agree_min(src: dict | None = None) -> float:
     return float(v) if _is_num(v) and 0 < v <= 1 else HFPTS_AGREE_MIN
 
 
-def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree_min: float | None = None) -> dict:
+def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree_min: float | None = None,
+                     cfg: dict | None = None) -> dict:
     """[HFPTS 2026-11-02] One plain line for each of the ten slips of the HFPTS engine. The limit of
     each slip is read from `slips_meta.<KIND>.max_legs`, so the line cannot drift from the engine.
-    The Bankers line keeps the verifier sentence of the base note."""
+    The Bankers line keeps the verifier sentence of the base note. [2026-11-09 review P1-4] The Lower
+    confidence odds band and its youth / reserve rule are read from the engine's `method.cfg`."""
     meta = meta if isinstance(meta, dict) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    lo = cfg.get("min_odds") if _is_num(cfg.get("min_odds")) else 1.25
+    hi = cfg.get("max_odds") if _is_num(cfg.get("max_odds")) else 2.5
+    youth = ("no women's matches; youth and reserve matches only here, labelled" if cfg.get("lowconf_nonsenior") is True
+             else "no women's or youth matches")
 
     def mx(k, d):
         v = (meta.get(k) or {}).get("max_legs") if isinstance(meta.get(k), dict) else None
@@ -461,7 +468,7 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree
         "LOWCONF": (
             "LOWER CONFIDENCE. Every leg here failed one or more of the selection rules (too little data, stats not above the price, "
             "or the pattern test); the model's own value is about zero or negative. One market for each analysed match that no other "
-            f"slip took, odds 1.25 to 2.50, no women's or youth matches, no Core code. The slip has {mx('LOWCONF', 40)} legs at most."
+            f"slip took, odds {lo:g} to {hi:.2f}, {youth}, no Core code. The slip has {mx('LOWCONF', 40)} legs at most."
         ),
     }
     return out
@@ -1404,7 +1411,8 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     if seven and is_ten_slip(method):
         # [HFPTS 2026-11-02] ten slips: the engine's labels and one plain note per slip
         labels.update({k: SLIP_LABELS_HFPTS[k] for k in kinds if k in SLIP_LABELS_HFPTS})
-        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method)))
+        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method),
+                                      ((method.get("method") or {}) if isinstance(method.get("method"), dict) else {}).get("cfg")))
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
     top40 = seven and "TOP39" in labels and (
         hfpts or len(slips.get("TOP39") or []) > 39
@@ -3771,6 +3779,9 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
             # A rule verdict is not a Sonnet review: a rule REMOVE is a real removal, anything else is "not reviewed".
             if word == "REMOVE":
                 text = "Rules: REMOVE" + (f" — {reason.replace('the analyst', 'the rules')}" if reason else "")
+            elif v.get("read_by_sonnet"):
+                # [2026-11-09 review P2-7] a hard rule verdict (a live swap) on a leg Sonnet did read: a rule decided it, not "unread"
+                text = f"Rules: {word} (read by {VERIFIER_NAME})"
             else:
                 text, kind = "Not reviewed by Sonnet", "warn"
         else:

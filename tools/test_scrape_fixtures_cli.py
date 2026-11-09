@@ -50,3 +50,13 @@ def test_today_sweep_gap_warns_after_utc_rollover():
     assert msg and "today-1.4" in msg and "upcoming-1d=6/6" in msg
     ps[0]["totalNum"] = 75
     assert sf.sportybet_today_sweep_gap(ps, "2026-11-09", 12) is None
+
+
+def test_today_sweep_gap_lists_each_sweep_once():
+    """per_sweep holds one cumulative entry per page: the WARN line names each sweep once, with its final count."""
+    ps = [{"sweep": "today-1.4", "pages": 1, "events": 0, "totalNum": 0},
+          {"sweep": "upcoming-1d", "pages": 1, "events": 50, "totalNum": 120},
+          {"sweep": "upcoming-1d", "pages": 2, "events": 100, "totalNum": 120},
+          {"sweep": "upcoming-1d", "pages": 3, "events": 120, "totalNum": 120}]
+    msg = sf.sportybet_today_sweep_gap(ps, "2026-11-09", 120)
+    assert msg.count("upcoming-1d=") == 1 and "upcoming-1d=120/120" in msg

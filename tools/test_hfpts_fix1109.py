@@ -225,7 +225,9 @@ def test_floor_candidate_prefers_a_bookable_market(monkeypatch):
     assert 'bookable' not in H.floor_record(best, st)
     monkeypatch.setenv('HFPTS_CLOSEST_BOOKABLE', 'off')
     best, st = H.floor_candidate(rows, H.load_slip_params(), c)
-    assert best['synthetic'] and H.floor_record(best, st)['bookable'] is False
+    assert best['synthetic'] and 'bookable' not in H.floor_record(best, st)     # review P2-1: off = the old record, no new key
+    monkeypatch.delenv('HFPTS_CLOSEST_BOOKABLE')
+    assert H.floor_record(best, st)['bookable'] is False                            # on: an unbookable record says so
 
 
 def test_pipeline_closest_candidate_is_bookable_when_one_exists(tmp_path, monkeypatch):
@@ -238,7 +240,7 @@ def test_pipeline_closest_candidate_is_bookable_when_one_exists(tmp_path, monkey
     monkeypatch.setenv('HFPTS_CLOSEST_BOOKABLE', 'off')
     _s, slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o2', 'off')
     cc = next(r for r in method['records'] if r['eventId'] == 'sr:match:777')['no_bet']['closest_candidate']
-    assert 'derived from 1X2' in cc['type_key'] and cc['bookable'] is False
+    assert 'derived from 1X2' in cc['type_key'] and 'bookable' not in cc           # review P2-1: off = the old record
     assert H.validate_slate(slate) == []
 
 

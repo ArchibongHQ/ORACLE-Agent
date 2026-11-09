@@ -440,3 +440,180 @@ def test_favourite_asian_handicap_minus_half_and_one(monkeypatch):
     assert H._ud_question('16|home|-0.5', 'away') is None             # the favourite's own line is not
     monkeypatch.setenv('HFPTS_FAV_MARKETS', 'off')
     assert not H.is_allowed('16|home|-0.5') and not H.is_allowed('16|away|-1') and H.is_allowed('16|home|-1')
+
+
+# =====================================================================  7. review fixes 2026-11-09 (owner decisions A / B, P1-2, P2-1/3/6/8)
+def test_fav_gate_leg_has_a_wide_hard_floor():
+    """Owner A: a favourite-gate leg stays admitted, but stats more than 20 points under the price (or EV at p_mm under
+    fav_ev_min) is a deterministic HARD remove; otherwise the soft rule KEEP stands."""
+    _c, rows = _rows(fav_event())
+    r = rows['1|1']
+    assert H.fav_admitted(r)
+    d = H.det_verdict(r, list(rows.values()), H.CFG['min_odds'], H.CFG['max_odds'])
+    assert d['verdict'] == 'KEEP' and d['hard'] is False
+    far = dict(r, p_stats=r['p_mkt'] - 0.25)
+    d = H.det_verdict(far, list(rows.values()), H.CFG['min_odds'], H.CFG['max_odds'])
+    assert d['verdict'] == 'REMOVE' and d['hard'] is True and d['note'].startswith('favourite gate hard floor')
+    low_ev = dict(r, fav_gate=dict(r['fav_gate'], ev_mm=H.CFG['fav_ev_min'] - 0.01))
+    assert H.det_verdict(low_ev, list(rows.values()), H.CFG['min_odds'], H.CFG['max_odds'])['hard'] is True
+
+
+def _ah_event(home_fav=True):
+    e = fratria_event('sr:match:7001', 'Lions FC', 'Tigers FC', '2026-10-28T17:00:00Z')
+    one = [('Home', 2.10), ('Draw', 3.40), ('Away', 2.20)] if home_fav else [('Home', 2.20), ('Draw', 3.40), ('Away', 2.10)]
+    e['odds']['allMarkets'] = [
+        _mk('1', '1X2', one),
+        _mk('16', 'Handicap', [('Home (-0.5)', 2.10), ('Away (+0.5)', 1.75)], 'hcp=-0.5', 'Asian Handicap -0.5'),
+        _mk('16', 'Handicap', [('Home (+0.5)', 1.70), ('Away (-0.5)', 2.15)], 'hcp=0.5', 'Asian Handicap 0.5'),
+        _mk('16', 'Handicap', [('Home (-1)', 2.45), ('Away (+1)', 1.55)], 'hcp=-1', 'Asian Handicap -1'),
+        _mk('16', 'Handicap', [('Home (+1)', 1.50), ('Away (-1)', 2.45)], 'hcp=1', 'Asian Handicap 1'),
+        _mk('18', 'Over/Under', [('Over 2.5', 1.90), ('Under 2.5', 1.90)], 'total=2.5'),
+    ]
+    return e
+
+
+@pytest.mark.parametrize('home_fav', [True, False])
+def test_win_and_minus_handicaps_book_only_for_the_favourite(home_fav):
+    """Owner B: 1X2 win and AH -0.5 / -1.0 are bookable only for the side the book makes favourite (any favourite, even a
+    narrow one); 16|home|-1 is on the original list and stays allowed for home; team Over 1.5 stays allowed for both sides."""
+    c, rows = _rows(_ah_event(home_fav))
+    fav = H.favourite_of(c)[0]
+    assert fav == ('home' if home_fav else 'away') and H.favourite_of(c)[2] < H.CFG['ud_fav_min']
+    for key, side in H.FAV_SIDE_ONLY.items():
+        if key in rows:
+            assert bool(rows[key].get('not_fav_side')) is (side != fav), key
+            if side != fav:
+                assert not H.passes(rows[key], H.CFG['min_odds'], H.CFG['max_odds']) and not H.lowconf_ok(rows[key])
+                assert 'NOT_FAVOURITE_SIDE' in H.why_rejected(rows[key])
+                assert H.floor_stages(rows[key], H.load_slip_params(None), c)[0][0] in ('NOT_FAVOURITE_SIDE', 'ODDS_BAND')
+    assert ('1|2' if home_fav else '1|1') in rows and rows['1|2' if home_fav else '1|1']['not_fav_side'] is True
+    assert '16|home|-1' in rows and not rows['16|home|-1'].get('not_fav_side')          # original 11-02 key, either favourite
+    assert H.is_allowed('19|O|1.5') and H.is_allowed('20|O|1.5')
+
+
+def test_fav_side_only_is_off_with_the_favourite_markets_flag(monkeypatch):
+    monkeypatch.setenv('HFPTS_FAV_MARKETS', 'off')
+    _c, rows = _rows(_ah_event(True))
+    assert not any(r.get('not_fav_side') for r in rows.values())
+
+
+def test_lowconf_gather_cap_reserves_the_review_time():
+    """P1-2: the extra Lower confidence gather keeps CALL_TIMEOUT_S + 30 s for the review and takes at most a third of the clock."""
+    assert H.lowconf_gather_cap(750) == pytest.approx(250)
+    assert H.lowconf_gather_cap(200) == pytest.approx(200 - H.CALL_TIMEOUT_S - 30)
+    assert H.lowconf_gather_cap(H.CALL_TIMEOUT_S + 30 + 4) is None and H.lowconf_gather_cap(60) is None
+
+
+def test_extend_gather_shares_one_cap_and_keeps_the_main_gather_facts(tmp_path, monkeypatch):
+    """P1-2 / P2-8 with a fake clock: live + web share budget_cap_s; an extend gather never replaces the live prices or the
+    market fit of a fixture the main gather already asked."""
+    from tools.test_hfpts_selection_engine import patrow
+    import types
+    t = {'now': 0.0}
+    clock = lambda: t['now']                 # noqa: E731
+    seen = {}
+
+    def live_recheck(items, now, max_events, total_timeout_s):
+        seen['live_budget'] = total_timeout_s
+        t['now'] += 40.0                     # the live re-check took 40 s
+        return {'by_leg': {i['legId']: {'odds_now': i['odds']} for i in items},
+                'events_now': {'eA': [{'id': '1'}], 'eB': [{'id': '1'}]}}
+
+    def web_gather(fx, *, total_budget_s, **kw):
+        seen['web_budget'] = total_budget_s
+        return {}
+    mods = {'verifier_snapshot': types.SimpleNamespace(live_recheck=live_recheck),
+            'verifier_web_evidence': types.SimpleNamespace(gather=web_gather)}
+    monkeypatch.setattr(H, '_tool_mod', lambda name: mods.get(name))
+    v5 = H.V5Inputs({}, NOWT, '2026-10-28', 'on', tmp_path / 'g')
+    v5.live_tried = {'eA|Over 2.5'}
+    v5.fits = {'eA': 'main fit'}
+    legs = [dict(patrow(e), eventId=e, ko='2026-10-28T20:00:00Z') for e in ('eA', 'eB')]
+    v5.gather(legs, 1.16, 2.5, extend=True, budget_cap_s=50, clock=clock)
+    assert seen['live_budget'] == 45 and seen['web_budget'] == pytest.approx(10)    # 50 - the 40 s the live check used
+    assert 'eA' not in v5.live_markets and 'eB' in v5.live_markets and v5.fits.get('eA') == 'main fit'
+
+
+def test_bad_min_odds_env_falls_back_with_a_warning(monkeypatch, capsys):
+    monkeypatch.setenv('HFPTS_MIN_ODDS', 'abc')
+    assert H._env_min_odds() == 1.16 and 'HFPTS_MIN_ODDS' in capsys.readouterr().err
+    monkeypatch.setenv('HFPTS_MIN_ODDS', '1.20')
+    assert H._env_min_odds() == 1.20
+    monkeypatch.setenv('HFPTS_MIN_ODDS', '0.5')
+    assert H._env_min_odds() == 1.16
+
+
+def test_youth_lowconf_legs_rank_after_senior_ones():
+    from tools.test_hfpts_selection_engine import patrow
+    youth = dict(patrow('y1', odds=1.6, freq=0.95), core_n_src=5, women=False, volatile=True, ko='2026-10-28T20:00:00Z')
+    senior = dict(patrow('s1', odds=1.6, freq=0.70), core_n_src=5, women=False, volatile=False, ko='2026-10-28T20:00:00Z')
+    assert H.pat_score(youth) > H.pat_score(senior)
+    P = H.load_slip_params(None)
+    got = H.lowconf_legs({}, {'y1': [youth], 's1': [senior]}, {'y1': ('ANALYZED',), 's1': ('ANALYZED',)}, P, None, NOWT)
+    assert [r['eventId'] for r in got] == ['s1', 'y1']
+
+
+def test_reask_turns_an_unavailable_first_review_into_on(tmp_path):
+    """P2-6: the first review got no verdict at all (status unavailable); the re-ask reads the shipped legs -> not 'unavailable'."""
+    asked = {}
+
+    def fake(prompt, timeout):
+        if 'FIXTURE ADJUDICATION' in prompt:
+            return json.dumps({'adds': [], 'remove_fixtures': []})
+        pk = _picks_of(prompt)
+        first = any(asked.get(pid, 0) < 2 for pid in pk)
+        for pid in pk:
+            asked[pid] = asked.get(pid, 0) + 1
+        if first:
+            return 'not json'
+        return json.dumps({'verdicts': [{'pickId': pid, 'verdict': 'KEEP', 'evidence': [], 'note': 'ok'} for pid in pk]})
+    _s, _sl, m = _run(tmp_path, synthetic_snapshot(6), 'ra', analyst='on', fake=fake)
+    a = m['analyst']
+    assert a['passes'] >= 2 and a['status'] in ('on', 'partial')
+    assert a['status'] == ('on' if not a['unreviewed'] else 'partial')
+
+
+def test_market_fit_is_cached_across_fresh_contexts(monkeypatch):
+    """P1-3: re-pricing a fixture with a fresh ctx (the main process's wide closest-candidate re-price) fits the book once."""
+    mm = H._tool_mod('hfpts_market_model')
+    n = {'fits': 0}
+    real = mm.fit_fixture
+
+    def counting(*a, **k):
+        n['fits'] += 1
+        return real(*a, **k)
+    monkeypatch.setattr(mm, 'fit_fixture', counting)
+    H._FIT_CACHE.clear()
+    e = fav_event()
+    H.price_fixture(H.build_ctx(e), H.CFG['min_odds'], H.CFG['max_odds'])
+    H.price_fixture(H.build_ctx(e), 1.0, 99.0)
+    assert n['fits'] == 1
+
+
+def test_last_lowconf_pass_never_ships_an_unread_swap_target(tmp_path, monkeypatch):
+    """P2-5: with one Lower confidence pass (the first pass is the last), Sonnet MODIFYs one leg to a lowconf_ok sibling. No
+    pass would read that target, so it is not shipped: the slot is dropped and every shipped LOWCONF leg carries a Sonnet verdict."""
+    from tools.test_hfpts_fix1109 import _lowconf_snap
+    monkeypatch.setitem(H.CFG, 'min_odds', 1.25)          # the slate is tuned on the 1.25 floor (see test_hfpts_fix1109.old_floor)
+    monkeypatch.setattr(H, 'LOWCONF_PASSES', 1)
+    hit = []
+
+    def fake(prompt, timeout):
+        if 'FIXTURE ADJUDICATION' in prompt:
+            return json.dumps({'adds': [], 'remove_fixtures': []})
+        out = []
+        for pid, p in _picks_of(prompt).items():
+            alt = next((a['type_key'] for a in p.get('alternatives') or [] if a.get('lowconf_ok')), None)
+            if (p.get('leg') or {}).get('slip') == 'LOWCONF' and alt and not hit:
+                hit.append(pid)
+                out.append({'pickId': pid, 'verdict': 'MODIFY', 'to': alt, 'evidence': ['model.sd'], 'note': 'swap'})
+            else:
+                out.append({'pickId': pid, 'verdict': 'KEEP', 'evidence': [], 'note': 'ok'})
+        return json.dumps({'verdicts': out})
+    _s, _sl, m = _run(tmp_path, _lowconf_snap(), 'lc', analyst='on', fake=fake)
+    info = m['analyst'].get('lowconf') or {}
+    assert hit and info['passes'] == 1 and info['swaps'] == 0 and info['removed'] == 1 and not info['unreviewed']
+    assert hit[0].split('|')[0] not in {l['eventId'] for l in m['slips']['LOWCONF']}
+    vs = m['analyst']['verdicts']
+    for l in m['slips']['LOWCONF']:
+        assert vs[f"{l['eventId']}|{l['type_key']}"]['source'] == 'llm'

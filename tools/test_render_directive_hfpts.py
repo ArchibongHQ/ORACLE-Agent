@@ -346,3 +346,29 @@ def test_lowconf_note_and_absent_fields_print_nothing():
     assert "2 of 10 legs not read" in base._text(rd.render_verifier(m))
     m["analyst"]["reason"] = "rate limit"
     assert "the review reached its limit" in base._text(rd.render_verifier(m))
+
+
+# ── 2026-11-09 review fixes: LOWCONF band / youth from method.cfg (P1-4), a hard live swap Sonnet read (P2-7) ──
+
+def test_lowconf_note_reads_the_engine_band_and_youth_rule():
+    old = rd.slip_notes_hfpts({}, {}, None, None)["LOWCONF"]
+    assert "odds 1.25 to 2.50, no women's or youth matches" in old                 # no cfg recorded: the old text
+    new = rd.slip_notes_hfpts({}, {}, None, None, {"min_odds": 1.16, "max_odds": 2.5, "lowconf_nonsenior": True})["LOWCONF"]
+    assert "odds 1.16 to 2.50" in new and "youth and reserve matches only here, labelled" in new and "1.25" not in new
+    off = rd.slip_notes_hfpts({}, {}, None, None, {"min_odds": 1.25, "max_odds": 2.5, "lowconf_nonsenior": False})["LOWCONF"]
+    assert off == old
+
+
+def _hard_swap(m):
+    _hfpts(m)
+    top = m["slips"]["TOP39"]
+    k = f'{top[1]["eventId"]}|{top[1]["type_key"]}'
+    m["analyst"]["verdicts"][k] = {"verdict": "MODIFY", "action": "SWITCH", "source": "deterministic", "hard": True,
+                                   "read_by_sonnet": True, "to": "Over/Under Over 1.5", "evidence": ["live.odds_now"],
+                                   "note": "live re-check: odds now 2.71 outside 1.16-2.5; swapped"}
+
+
+def test_hard_live_swap_read_by_sonnet_is_not_called_unreviewed():
+    model, _ = base._model(_hard_swap, booking=_booking)
+    t = base._text(rd.render_page(model))
+    assert "Rules: MODIFY (read by Sonnet verifier)" in t

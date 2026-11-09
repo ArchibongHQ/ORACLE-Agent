@@ -6545,7 +6545,11 @@ def sportybet_today_sweep_gap(per_sweep: list, date_str: str, n_records: int) ->
     today = [s for s in per_sweep if s.get("sweep") == "today-1.4"]
     if not today or today[0].get("totalNum") or today[0].get("events"):
         return None
-    others = [s for s in per_sweep if s.get("sweep") != "today-1.4"]
+    # one entry per sweep (2026-11-09 review P2-10): per_sweep holds a cumulative entry per PAGE, so a sweep's last entry is its total
+    last = {}
+    for s in per_sweep:
+        last[s.get("sweep")] = s
+    others = [s for k, s in last.items() if k != "today-1.4"]
     return (
         f"SportyBet today-1.4 sweep returned 0 events (UTC-day window ended) - "
         f"{n_records} events for {date_str} come from "

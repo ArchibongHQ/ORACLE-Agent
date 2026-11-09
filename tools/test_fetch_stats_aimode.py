@@ -119,6 +119,12 @@ def test_too_few_rows_is_insufficient():
     ("Al Nasr U23", "Al Nasr U21", False),          # another age group
     ("Bengaluru B", "Bengaluru FC B", True),
     ("Bengaluru B", "Bengaluru FC", False),
+    # 2026-11-09 review P2-9: generic club words never match on their own
+    ("Real Madrid", "Real Sociedad", False),
+    ("Real Madrid", "Real Madrid CF", True),
+    ("Manchester City", "Leicester City", False),
+    ("Sporting CP", "Sporting Gijon", False),
+    ("Atletico Madrid", "Real Madrid", False),
 ])
 def test_team_name_sanity(listed, named, ok):
     assert fs.same_team(listed, named) is ok

@@ -70,6 +70,22 @@ VERIFIER_MODEL = 'claude-sonnet-5-5'
 VERIFIER_NAME = 'Sonnet verifier'
 
 # =====================================================================  CONFIG
+def _env_min_odds(default=1.16):
+    """HFPTS_MIN_ODDS (owner 2026-11-09, default 1.16). A non-numeric or out-of-range value falls back to the default with a
+    warning on stderr instead of failing the import."""
+    raw = (os.environ.get('HFPTS_MIN_ODDS') or '').strip()
+    if not raw:
+        return default
+    try:
+        v = float(raw)
+        if 1.0 < v < 2.5:
+            return v
+    except ValueError:
+        pass
+    print(f'[hfpts] warning: HFPTS_MIN_ODDS={raw!r} is not a usable odds floor; using {default}', file=sys.stderr, flush=True)
+    return default
+
+
 # Reference CFG verbatim (sfpt_reference.py), then HFPTS additions below the marker.
 CFG = {
     'A_market': 3.0,        # weight of the de-vigged market probability in the blend
@@ -101,7 +117,7 @@ CFG = {
      'pat_short_odds': 1.30, 'pat_short_share': 0.40,
     # ---- HFPTS additions (not in the reference)
     # owner 2026-11-09: odds floor 1.25 -> 1.16 inclusive (HFPTS_MIN_ODDS; 1.25 = the old floor). Read once at import.
-    'min_odds': float(os.environ.get('HFPTS_MIN_ODDS') or 1.16), 'max_odds': 2.5, 'buffer_min': 25.0,
+    'min_odds': _env_min_odds(), 'max_odds': 2.5, 'buffer_min': 25.0,
     # owner 2026-11-09 underdog guard (HFPTS_UNDERDOG_GUARD): applies when the favourite's de-vigged 1X2 win chance is >=
     # ud_fav_min; an underdog-side leg then needs EVERY venue-aware source at >= ud_src_min (see ud_guard_of)
     'ud_fav_min': 0.55, 'ud_src_min': 0.60,
@@ -109,6 +125,9 @@ CFG = {
     # fav_ev_min -0.08 (owner 2026-11-09): EV at the margin-free p_mm is ~ minus the market's margin (5-10% on SportyBet
     # favourites), so -0.03 admitted 0 of 40 favourite legs on 11-09; -0.08 admits markets with a margin up to ~8%.
     'fav_mm_min': 0.60, 'fav_src_min': 0.60, 'fav_ev_min': -0.08,
+    # owner 2026-11-09 "wide hard floor": a favourite-gate leg is still a deterministic HARD remove when its stats sit more than
+    # 20 points below the price, or its EV at p_mm is below fav_ev_min (det_verdict)
+    'fav_hard_gap': -0.20,
     'hard_remove_ev': -0.08, 'hard_remove_gap': -0.03,   # deterministic hard REMOVE (Sonnet cannot overturn)
     # verifier v5 (2026-11-08) soft signals: stats beat the market model by more than mm_gap_max with no confirmed web fact,
     # or the leg's EV at the market-model probability is below mm_ev_floor. Owner accepted 2026-11-08 after the backtest
@@ -977,6 +996,25 @@ def fav_markets_on():
     return (os.environ.get('HFPTS_FAV_MARKETS') or 'on').strip().lower() not in ('off', '0', 'false', 'no')
 
 
+#: Owner 2026-11-09 (review P2-2): these favourite markets are bookable ONLY for the side the book makes favourite (any
+#: favourite, de-vigged 1X2, favourite_of). 16|home|-1 is on the original 11-02 list and stays allowed for home either way.
+FAV_SIDE_ONLY = {'1|1': 'home', '1|2': 'away', '16|home|-0.5': 'home', '16|away|-0.5': 'away', '16|away|-1': 'away'}
+
+
+def mark_fav_side_only(ctx, rows):
+    """Marks a FAV_SIDE_ONLY row of the side the book does not make favourite (or of a fixture with no full 1X2 market) with
+    ``not_fav_side``: never gated, never Lower confidence; reason NOT_FAVOURITE_SIDE."""
+    fv = None
+    for r in rows:
+        side = FAV_SIDE_ONLY.get(r['key'])
+        if side is None:
+            continue
+        if fv is None:
+            fv = favourite_of(ctx) or ('?',)
+        if fv[0] != side:
+            r['not_fav_side'] = True
+
+
 def is_allowed(key):
     p = str(key).split('|')
     if p[0] == '16':                                                  # AH: away +0.5, home +1.0, home -1.0
@@ -1420,6 +1458,8 @@ def price_fixture(c, min_odds=1.0, max_odds=99.0):
     for r in res:
         r.update(eventId=e.get('eventId'), home=e['home'], away=e['away'], league=e.get('league'), ko=e['kickoff_utc'],
                  tier=c['tier'], volatile=c['volatile'], women=c['women'], thin=thin_fixture(c))
+    if allow and fav_markets_on():
+        mark_fav_side_only(c, res)
     if enrich and ud_guard_on():
         apply_ud_guard(c, res)
     if enrich and fav_gate_on():
@@ -1522,6 +1562,7 @@ def passes(r, min_odds, max_odds, relaxed=False):
     n_src, W = eff_n_src(r, r.get('core_n_src', r['n_src'])), r.get('core_W', r['W'])
     if r.get('gate_exclude'): return False
     if r.get('ud_block'): return False                         # owner 2026-11-09 underdog guard (ud_guard_of): never gated
+    if r.get('not_fav_side'): return False                     # owner 2026-11-09 (P2-2): favourite-side-only market, other side
     er = edge_reject()
     if er is not None and r.get('p_stats_raw', r['p_stats']) - r['p_mkt'] > er: return False       # data review, not the board
     if r.get('synthetic'): return False                       # no bettable price in the feed
@@ -2574,17 +2615,27 @@ def _median(v):
 
 def _fixture_fit(ctx, sels):
     """The bookmaker-fitted goals model of one fixture (tools/hfpts_market_model.py, the v5 market-model fit on the snapshot
-    prices), cached on the ctx; None when the module or the fit is unavailable."""
+    prices), cached on the ctx and (review fix P1-3) in a module-level cache keyed by eventId + a hash of its prices, so the
+    main process's wide re-price of a closest-candidate fixture (or a fresh ctx) does not fit the same book twice."""
     if '_mm_fit' not in ctx:
-        fit, mm = None, _tool_mod('hfpts_market_model')
-        if mm is not None:
-            try:
-                e = ctx['e']
-                fit = mm.fit_fixture(sels, rho=mm.rho_for_league(e.get('leagueId'), e.get('league')), h1_share=ctx.get('s1'))
-            except Exception:
-                fit = None
-        ctx['_mm_fit'] = (mm, fit)
+        e = ctx['e']
+        ck = (str(e.get('eventId')), e.get('leagueId'), ctx.get('s1'),
+              hash(tuple(sorted((str(s.get('key')), s.get('odds')) for s in sels))))
+        if ck not in _FIT_CACHE:
+            fit, mm = None, _tool_mod('hfpts_market_model')
+            if mm is not None:
+                try:
+                    fit = mm.fit_fixture(sels, rho=mm.rho_for_league(e.get('leagueId'), e.get('league')), h1_share=ctx.get('s1'))
+                except Exception:
+                    fit = None
+            if len(_FIT_CACHE) >= 4096:
+                _FIT_CACHE.clear()
+            _FIT_CACHE[ck] = (mm, fit)
+        ctx['_mm_fit'] = _FIT_CACHE[ck]
     return ctx['_mm_fit']
+
+
+_FIT_CACHE = {}
 
 
 def fav_gate_of(ctx, r, sel, fv, fit_of):
@@ -2612,7 +2663,7 @@ def fav_gate_of(ctx, r, sel, fv, fit_of):
     if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']): fails.append('odds_band')
     if allowlist_on() and not is_allowed(r['key']): fails.append('allow_list')
     if not bookable(r): fails.append('bookable')
-    if r.get('synthetic') or r.get('gate_exclude') or r.get('ud_block') or any(t(r) for t in TRIVIAL): fails.append('hard_rule')
+    if r.get('synthetic') or r.get('gate_exclude') or r.get('ud_block') or r.get('not_fav_side') or any(t(r) for t in TRIVIAL): fails.append('hard_rule')
     gb = {'p_mm': None if p_mm is None else round(p_mm, 4), 'src_median': None if med is None else round(med, 4),
           'ev_mm': None if ev_mm is None else round(ev_mm, 4), 'src': src, 'passed': not fails, 'fails': fails or None}
     return {k: v for k, v in gb.items() if v is not None}
@@ -3838,7 +3889,13 @@ REFILL_PASSES = 4          # 2026-11-06: 2 left the last refill unreviewed (7 le
 LOWCONF_PASSES = 3         # 2026-11-09: Lower confidence review passes (first read + the swap targets / refills it caused)
 REFILL_BUDGET_S = 150.0    # each refill pass is small (a few legs); keeps the whole run inside the TS spawn timeout
 CALL_TIMEOUT_S = 150.0
-TOTAL_BUDGET_S = 600.0       # pricing ~60 s + this + kill overhead must stay well inside the TS spawn timeout floor (900 s)
+TOTAL_BUDGET_S = 600.0
+# Review fix P1-3: the real verification clock is TOTAL_BUDGET_S + REFILL_BUDGET_S (750 s): every pass after the first review (refills,
+# adjudication, Lower confidence) measures what is left of that sum from t_ver0. Worst case of one run = pricing + live 45 + web cap
+# + asker close 30 + 750 + one call-close overshoot 30; it must stay >= 300 s under the TS engine kill (1500 s).
+# Measured 2026-11-09 (fresh sidecar, analyst off, all new flags on): 5.9 s engine time for 63 analysed fixtures = 0.094 s each,
+# 75 s for an 800-fixture card. 75 + 45 + web + 30 + 750 + 30 <= 1500 - 300 gives web <= 270 (was 420: margin only 150 s).
+WEB_BUDGET_CAP_DEFAULT = 270.0
 MAX_ALTERNATIVES = 5          # 8 in pattern mode (see alternatives_of)
 _NON_EVIDENCE = frozenset({'leg', 'model', 'stats', 'context', 'alternatives', 'deterministic', 'pickId',
                            'leg.legId', 'leg.eventId', 'leg.type_key', 'leg.fixture', 'model.srcs',
@@ -3861,10 +3918,14 @@ def det_verdict(r, fixture_rows, min_odds, max_odds):
     """Deterministic skill section-8 verdict for one gated leg (the fallback and the floor)."""
     if fav_admitted(r):        # owner 2026-11-09: the favourite gate already judged it on p_mm / venue stats / EV at p_mm
         gb = r['fav_gate']
+        nums = (f"market model {gb['p_mm'] * 100:.0f}%, venue-aware median {gb['src_median'] * 100:.0f}%, EV at the market model "
+                f"{gb['ev_mm'] * 100:+.1f}% (stats {r['p_stats'] * 100:.0f}% v odds {r['p_mkt'] * 100:.0f}%)")
+        # owner 2026-11-09 "wide hard floor": still a HARD remove when the stats sit > 20 points under the price or EV at p_mm is too low
+        if r['p_stats'] - r['p_mkt'] < CFG['fav_hard_gap'] or gb['ev_mm'] < CFG['fav_ev_min']:
+            return {'verdict': 'REMOVE', 'action': LEGACY_ACTION['REMOVE'], 'source': 'deterministic', 'reason': 'STAT_CONTRADICTION',
+                    'evidence': [], 'note': ('favourite gate hard floor: ' + nums)[:NOTE_MAX], 'to': None, 'hard': True}
         return {'verdict': 'KEEP', 'action': LEGACY_ACTION['KEEP'], 'source': 'deterministic', 'reason': None, 'evidence': [],
-                'note': (f"favourite gate: market model {gb['p_mm'] * 100:.0f}%, venue-aware median {gb['src_median'] * 100:.0f}%, "
-                         f"EV at the market model {gb['ev_mm'] * 100:+.1f}% (stats {r['p_stats'] * 100:.0f}% v odds "
-                         f"{r['p_mkt'] * 100:.0f}%)")[:NOTE_MAX], 'to': None, 'hard': False}
+                'note': ('favourite gate: ' + nums)[:NOTE_MAX], 'to': None, 'hard': False}
     me = dict(r)
     priced = [dict(x) for x in fixture_rows]
     verdict, alt, nums = adjudicate_leg(me, priced, r['odds'], min_odds, max_odds)
@@ -4007,6 +4068,19 @@ def _env_num(name, default):
         return float(default)
 
 
+def web_budget_cap():
+    """ORACLE_VERIFIER_WEB_BUDGET_CAP_S: the most time the web evidence gather may take (see WEB_BUDGET_CAP_DEFAULT)."""
+    return _env_num('ORACLE_VERIFIER_WEB_BUDGET_CAP_S', WEB_BUDGET_CAP_DEFAULT)
+
+
+def lowconf_gather_cap(left):
+    """Review fix P1-2: the time the Lower confidence review's extra live + web gather may take out of ``left`` seconds of
+    verification clock. The review keeps CALL_TIMEOUT_S + 30 s for itself and the gather never takes more than a third of what
+    is left; None = no gather (under 5 s would be useless)."""
+    cap = min(left - (CALL_TIMEOUT_S + 30), left / 3)
+    return cap if cap >= 5 else None
+
+
 def _tool_mod(name):
     """tools.<name> when run as a package (python -m tools....), <name> when run from tools/; None when it cannot load."""
     import importlib
@@ -4121,12 +4195,16 @@ class V5Inputs:
         except Exception:
             return None
 
-    def gather(self, legs, min_odds, max_odds, extend=False, budget_cap_s=None):
+    def gather(self, legs, min_odds, max_odds, extend=False, budget_cap_s=None, clock=time.monotonic):
         """Live re-check + web evidence for ``legs``. ``extend`` (2026-11-09, the Lower confidence review): a second, small
         gather that asks only the legs / fixtures no earlier gather asked and merges into the facts already held;
-        ``budget_cap_s`` caps both budgets so it fits the time the review has left."""
+        ``budget_cap_s`` caps live + web TOGETHER (review fix P1-2: the web budget is what the live re-check left of it), so it
+        fits the time the review has left. An extend gather never replaces the live prices / market fits of a fixture the
+        main gather already asked (review fix P2-8: a resumed run's packets and cache keys stay stable)."""
         if self.mode != 'on' or not legs:
             return
+        t_g0 = clock()
+        main_eids = {lid.split('|', 1)[0] for lid in self.live_tried} | set(self.live_markets)
         prev = None if extend else self._resumed_state()
         if prev is not None:          # a resumed run re-uses the first run's facts, so its packets (and cache keys) are unchanged
             self.live, self.web = prev.get('live') or {}, prev.get('web') or {}
@@ -4154,7 +4232,7 @@ class V5Inputs:
                                             max_events=int(_env_num('ORACLE_VERIFIER_LIVE_MAX', 120)),
                                             total_timeout_s=cap(_env_num('ORACLE_VERIFIER_LIVE_BUDGET_S', 45)))
                     self.live.update(res.get('by_leg') or {})
-                    new_mk = {k: v for k, v in (res.get('events_now') or {}).items() if v}
+                    new_mk = {k: v for k, v in (res.get('events_now') or {}).items() if v and not (extend and str(k) in main_eids)}
                     if extend:            # a fixture first given live prices now is re-fitted on them
                         for k in new_mk:
                             self.fits.pop(k, None); self.sels.pop(k, None)
@@ -4169,8 +4247,10 @@ class V5Inputs:
                                               if not extend or (r['eventId'] not in self.web_tried and r['eventId'] not in self.web)).values())
             # 2026-11-09: queries are serial (5-13 s each, measured), so the total budget grows with the fixture count
             # (12 s each, at least ORACLE_VERIFIER_WEB_BUDGET_S, at most ORACLE_VERIFIER_WEB_BUDGET_CAP_S); each query has its own timeout.
-            # Cap 420 s: pricing ~60 + live 45 + web 420 + review TOTAL_BUDGET_S 600 stays inside the 25-min TS engine timeout.
-            budget = cap(min(max(_env_num('ORACLE_VERIFIER_WEB_BUDGET_S', 120), 12 * len(fx)), _env_num('ORACLE_VERIFIER_WEB_BUDGET_CAP_S', 420)))
+            # Cap WEB_BUDGET_CAP_DEFAULT: see the budget note at TOTAL_BUDGET_S (pricing + live + web + the 750 s verification clock).
+            budget = cap(min(max(_env_num('ORACLE_VERIFIER_WEB_BUDGET_S', 120), 12 * len(fx)), web_budget_cap()))
+            if budget_cap_s is not None:      # live + web share the cap
+                budget = min(budget, max(0.0, budget_cap_s - (clock() - t_g0)))
             if wmod is None:
                 self.notes.append('web evidence: module unavailable')
             elif fx and (not extend or budget >= 5):
@@ -5067,7 +5147,8 @@ def run_verifier(legs, ctx_by_eid, rows_by_eid, mode, out_dir, call_fn=None, min
         if d['hard'] or v is None:
             fv = dict(d)
             if d['hard'] and v is not None:
-                fv['note'] = (d['note'] + f" (Sonnet said {v['verdict']}; a hard REMOVE stands)")[:NOTE_MAX]
+                fv['note'] = (d['note'] + f" (Sonnet said {v['verdict']}; the hard rule {d['verdict']} stands)")[:NOTE_MAX]
+                fv['read_by_sonnet'] = True          # review fix P2-7: the report must not call this leg unreviewed
         else:
             fv = {'verdict': v['verdict'], 'action': LEGACY_ACTION[v['verdict']], 'source': 'llm', 'reason': v.get('reason'),
                   'evidence': v.get('evidence') or [], 'note': v.get('note') or '', 'to': v.get('to'), 'hard': False}
@@ -5124,6 +5205,8 @@ def public_verdict(v):
         out['to'] = v['to']
     if v.get('hard'):
         out['hard'] = True
+    if v.get('read_by_sonnet'):
+        out['read_by_sonnet'] = True
     return out
 
 
@@ -5149,6 +5232,7 @@ def why_rejected(r):
     out = []
     if r.get('gate_exclude'): out.append('GATE:' + ','.join(x['gate'] for x in r.get('gates') or []))
     if r.get('ud_block'): out.append('UNDERDOG_GUARD')
+    if r.get('not_fav_side'): out.append('NOT_FAVOURITE_SIDE')
     if r.get('synthetic'): out.append('SYNTHETIC_PRICE')
     if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']): out.append('ODDS_BAND')
     er = edge_reject()
@@ -5165,11 +5249,12 @@ def why_rejected(r):
 # =====================================================================  coverage floor (2026-11-04 no-selection audit)
 #: The waterfall a priced, allowed row goes through, in order. A row's STAGE is the first step it fails; the furthest-reaching
 #: row of a fixture is its "best considered" market. Plain English: the report says exactly where and why each match stopped.
-FLOOR_STAGES = ('ODDS_BAND', 'SYNTHETIC_PRICE', 'GATE', 'UNDERDOG_GUARD', 'SOURCES', 'RELIABILITY', 'STATS_NOT_ABOVE_PRICE', 'PUSH_EV',
+FLOOR_STAGES = ('ODDS_BAND', 'SYNTHETIC_PRICE', 'GATE', 'NOT_FAVOURITE_SIDE', 'UNDERDOG_GUARD', 'SOURCES', 'RELIABILITY', 'STATS_NOT_ABOVE_PRICE', 'PUSH_EV',
                 'TRIVIAL_LINE', 'NON_SENIOR', 'WOMEN', 'THIN_FIXTURE', 'NOT_BOOKABLE', 'PATTERN', 'VERIFIER', 'SLIP_CAPS')
 STAGE_PLAIN = {
     'ODDS_BAND': f"odds outside {CFG['min_odds']:g}-{CFG['max_odds']:.2f}", 'SYNTHETIC_PRICE': 'no bookable price', 'GATE': 'data-quality gate',
     'UNDERDOG_GUARD': 'underdog leg the venue-aware stats do not back (clear favourite)',
+    'NOT_FAVOURITE_SIDE': "match-winner / handicap line of the side the book does not make favourite",
     'SOURCES': 'fewer than 4 stats sources', 'RELIABILITY': 'too little stats data (reliability weight)',
     'STATS_NOT_ABOVE_PRICE': 'stats do not beat the price', 'PUSH_EV': 'refund line with poor value', 'TRIVIAL_LINE': 'trivial line',
     'NON_SENIOR': 'youth / reserve match', 'WOMEN': "women's match", 'THIN_FIXTURE': 'a side with under 6 games of data',
@@ -5208,6 +5293,8 @@ def floor_stages(r, P, c=None, verdict=None, in_slip=False):
         out.append(('SYNTHETIC_PRICE', 'the price is derived, SportyBet sells no such outcome'))
     if r.get('gate_exclude'):
         out.append(('GATE', 'a data-quality gate excludes it: ' + ','.join(x['gate'] for x in r.get('gates') or [])))
+    if r.get('not_fav_side'):
+        out.append(('NOT_FAVOURITE_SIDE', 'this match-winner / handicap line is booked only for the favourite (the shorter 1X2 price)'))
     if r.get('ud_block'):
         out.append(('UNDERDOG_GUARD', ud_block_plain(r)))
     if n_src < CFG['min_src']:
@@ -5279,7 +5366,7 @@ def floor_record(r, stages):
             'W': round(r.get('core_W', r['W']), 3), 'W_floor': w_floor(r), 'stage': stages[0][0] if stages else 'SLIP_CAPS',
             'stage_plain': STAGE_PLAIN.get(stages[0][0] if stages else 'SLIP_CAPS'),
             'reason_plain': stages[0][1] if stages else STAGE_PLAIN['SLIP_CAPS'], 'reasons_plain': [s[1] for s in stages],
-            **({} if bookable(r) else {'bookable': False})}      # 2026-11-09: only when nothing bookable existed (floor_candidate)
+            **({} if bookable(r) or not closest_bookable_on() else {'bookable': False})}   # 2026-11-09: only when nothing bookable existed (floor_candidate); off = the old record
 
 
 #: Stages a lower-confidence tier may never skip: no price / no booking label / data-quality gate / youth / women /
@@ -5311,7 +5398,7 @@ def lowconf_ok(r, verdict=None):
     the verifier."""
     if not (CFG['min_odds'] <= r['odds'] <= CFG['max_odds']) or r.get('synthetic') or r.get('gate_exclude') or not bookable(r):
         return False
-    if r.get('ud_block'):
+    if r.get('ud_block') or r.get('not_fav_side'):
         return False
     if allowlist_on() and not is_allowed(r['key']):
         return False
@@ -5339,7 +5426,8 @@ def lowconf_legs(slips, rows_by_eid, status, P, verdict_of, cut, removed=()):
         ok = [r for r in rows if parse_ts(r['ko']) > cut and lowconf_ok(r, verdict_of(leg_id(r)) if verdict_of else None)]
         if ok:
             best.append(max(ok, key=lambda r: (pat_score(r), r['p_comb'], r['key'])))
-    best.sort(key=lambda r: (-pat_score(r), -r['p_comb'], str(r['eventId']), r['key']))
+    # review fix P2-3: youth / reserve fixtures (HFPTS_LOWCONF_NONSENIOR) rank after every senior one
+    best.sort(key=lambda r: (bool(r.get('volatile')), -pat_score(r), -r['p_comb'], str(r['eventId']), r['key']))
     return best[:int(P['max_legs'].get(LOWCONF, 40))]
 
 
@@ -5692,6 +5780,9 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
             analyst['passes'] = (analyst.get('passes') or 1) + 1
             if an2.get('status') != 'on' and analyst.get('status') == 'on':
                 analyst['status'] = 'partial'
+            elif analyst.get('status') == 'unavailable' and (an2.get('reviewed') or 0) > 0:
+                # review fix P2-6: a re-ask that got verdicts after a first pass with none: 'on' when no shipped leg is left unread
+                analyst['status'] = 'on' if not analyst['unreviewed'] else 'partial'
             analyst['deterministic_counts'] = dict(collections.Counter(d['verdict'] for d in det.values()))
             analyst['final_counts'] = dict(collections.Counter(v['verdict'] for v in final_v.values()))
             apply_and_build()
@@ -5793,13 +5884,18 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         ok = lambda x: parse_ts(x['ko']) > cut and lowconf_ok(x, verdict_of(leg_id(x)))   # noqa: E731
         cur, pending, dropped, asked, why = list(legs), {}, set(), collections.Counter(), []
         info = {'passes': 0, 'swaps': 0, 'removed': 0, 'refills': 0, 'batches': 0, 'failed_batches': 0, 'cache_hits': 0}
-        for _ in range(LOWCONF_PASSES):
+        for pass_i in range(LOWCONF_PASSES):
+            last = pass_i == LOWCONF_PASSES - 1
+            # review fix P2-4: the kickoff cut moves with the clock each pass; a leg that reached it leaves the code
+            cut = max(cut, now + dt.timedelta(seconds=clock() - t_start) + buf)
+            cur = [r for r in cur if parse_ts(r['ko']) > cut]
             todo = [r for r in cur if (low_final.get(leg_id(r)) or {}).get('source') != 'llm' and asked[leg_id(r)] < 2]
             if not todo:
                 break
             left = TOTAL_BUDGET_S + REFILL_BUDGET_S - (clock() - t_ver0)
-            if left >= 90 and v5 is not None and call_fn is None:      # their live / web facts: a second, small gather
-                v5.gather(todo, CFG['min_odds'], CFG['max_odds'], extend=True, budget_cap_s=left - 60)
+            gcap = lowconf_gather_cap(left)
+            if gcap is not None and v5 is not None and call_fn is None:      # their live / web facts: a second, small gather
+                v5.gather(todo, CFG['min_odds'], CFG['max_odds'], extend=True, budget_cap_s=gcap, clock=clock)
                 left = TOTAL_BUDGET_S + REFILL_BUDGET_S - (clock() - t_ver0)
             if left < 30:
                 why.append('the verifier time budget ran out')
@@ -5829,8 +5925,10 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                 if v['verdict'] == 'KEEP':
                     nxt.append(r)
                     continue
+                # review fix P2-5: no pass reads a swap target found in the LAST pass, so it is not shipped unread; the leg Sonnet
+                # rejected is not kept either - the slot is dropped (Lower confidence is never padded)
                 sib = next((x for x in rows_by_eid.get(r['eventId'], []) if market_names(x)[2] == v.get('to') and ok(x)), None) \
-                    if v['verdict'] == 'MODIFY' and v.get('to') else None
+                    if v['verdict'] == 'MODIFY' and v.get('to') and not last else None
                 if sib is not None:
                     pending[leg_id(sib)] = {'verdict': 'KEEP', 'action': 'KEEP', 'source': 'deterministic', 'reason': None, 'evidence': [],
                                             'note': f"MODIFY target of {market_names(r)[2]}", 'to': None, 'hard': False}
@@ -5838,11 +5936,12 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
                     info['swaps'] += 1
                 else:
                     if v['verdict'] == 'MODIFY':
-                        v['note'] = (v.get('note', '') + '; target not safe to book in Lower confidence, leg dropped')[:NOTE_MAX]
+                        v['note'] = (v.get('note', '') + ('; last review pass: the swap target could not be read, leg dropped' if last
+                                                          else '; target not safe to book in Lower confidence, leg dropped'))[:NOTE_MAX]
                     dropped.add(str(r['eventId']))
                     info['removed'] += 1
             cur = nxt
-            if len(cur) < mx:                  # refill from the next-ranked fixtures (never a dropped one); never padded
+            if len(cur) < mx and not last:     # refill from the next-ranked fixtures (never a dropped one); never padded; never unread
                 have = {str(x['eventId']) for x in cur}
                 more = lowconf_legs(slips, rows_by_eid, status, P, verdict_of, cut, set(removed_eids) | dropped | have)[:mx - len(cur)]
                 cur += more
@@ -6091,7 +6190,8 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         'profile': 'hfpts', 'seven': True, 'calibration': calib,
         'method': {'seven': True, 'engine': ENGINE_ID, 'selection': 'sfpt', 'min_odds': CFG['min_odds'], 'max_odds': CFG['max_odds'],
                    'buffer_min': CFG['buffer_min'], 'fixes': dict(FIXES), 'enrich': enrich_on(),
-                   'cfg': {**{k: v for k, v in CFG.items() if k != 'quota'}, 'min_W': min_w(), 'pat_agree_min': pat_agree_min()}},   # effective values (env overrides)
+                   'cfg': {**{k: v for k, v in CFG.items() if k != 'quota'}, 'min_W': min_w(), 'pat_agree_min': pat_agree_min(),
+                           'lowconf_nonsenior': lowconf_nonsenior_on()}},   # effective values (env overrides); the renderer reads them
         'census': census, 'slips': m_slips, 'slips_meta': slips_meta, 'coverage_floor': coverage_floor,
         'slip_policy': {'fill_order': FILL_ORDER, 'cap_exempt': list(CAP_EXEMPT), 'display_only': list(DISPLAY_ONLY),
                         'family_cap_exempt': list(FAMILY_CAP_EXEMPT), **P['hfpts']},
