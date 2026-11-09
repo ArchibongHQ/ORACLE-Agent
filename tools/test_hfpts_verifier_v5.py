@@ -77,12 +77,13 @@ def test_batch_key_ignores_live_and_web_clock_fields_but_not_prices():
 
 def test_cli_args_chat_only():
     args = H.cli_args('claude-sonnet-5-5', Path('C:/x/sys.txt'), H.VERDICT_SCHEMA)
-    assert args[:1] == ['-p'] and args[args.index('--tools') + 1] == '' and args[args.index('--max-turns') + 1] == '1'
+    assert args[:1] == ['-p'] and args[args.index('--tools') + 1] == '' and args[args.index('--max-turns') + 1] == '2'
     assert args[args.index('--system-prompt-file') + 1] == str(Path('C:/x/sys.txt'))
     assert json.loads(args[args.index('--json-schema') + 1]) == H.VERDICT_SCHEMA
     assert '--dangerously-skip-permissions' not in args and '--exclude-dynamic-system-prompt-sections' not in args
     bare = H.cli_args('m')
     assert '--exclude-dynamic-system-prompt-sections' in bare and '--json-schema' not in bare
+    assert bare[bare.index('--max-turns') + 1] == '1'
     web = H.cli_args('m', None, None, web_tool=True)
     assert web[web.index('--tools') + 1] == 'WebSearch,WebFetch' and web[web.index('--max-turns') + 1] == '4'
 

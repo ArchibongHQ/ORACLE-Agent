@@ -12,6 +12,14 @@ except ImportError:  # repo root on sys.path instead of tools/
 sf = rm.sf
 
 
+@pytest.fixture(autouse=True)
+def _stats_dir(tmp_path, monkeypatch):
+    """Every test reads the AI-Mode stats cache from tmp_path, never the repo's .tmp/."""
+    d = tmp_path / "stats_aimode"
+    monkeypatch.setattr(rm, "STATS_AIMODE_DIR", d)
+    return d
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     inj = tmp_path / "injuries.json"
@@ -158,3 +166,117 @@ def test_temp_file_name_is_unique_per_run(env, monkeypatch):
         _write_side(env, [{"home": "Alpha FC", "away": "Beta FC", "league": "L"}])
         rm.remerge_sidecar(env)
     assert len(names) == 2 and names[0] != names[1] and all(n.endswith(".remerge.tmp") for n in names)
+
+
+# -- AI-Mode stats fallback (fetch_stats_aimode cache -> minimal stats block) -------------
+
+def _cache_rows(n, start_day=30):
+    return [{"date": f"2026-10-{start_day - i:02d}", "opponent": f"Opp {i}", "venue": "home" if i % 2 else "away",
+             "gf": i % 3, "ga": 1, "htGf": 0 if i < 2 else None, "htGa": 0 if i < 2 else None,
+             "url": "https://x.example"} for i in range(n)]
+
+
+def _write_cache(stats_dir, eid="sr:match:9", n_home=10, n_away=7, status="ok"):
+    day = stats_dir / "2026-10-12"
+    day.mkdir(parents=True, exist_ok=True)
+    entry = {"eventId": eid, "home": "Alpha FC", "away": "Beta FC", "status": status, "source": "aimode",
+             "fetchedAt": "2026-10-12T05:00:00Z",
+             "sides": {"home": {"status": "ok" if n_home >= 5 else "insufficient", "team_named": "Alpha FC",
+                                "rows": _cache_rows(n_home)},
+                       "away": {"status": "ok" if n_away >= 5 else "insufficient", "team_named": "Beta FC",
+                                "rows": _cache_rows(n_away, 29)}}}
+    (day / (eid.replace(":", "_") + ".json")).write_text(json.dumps(entry), encoding="utf-8")
+    return entry
+
+
+def _ev(eid="sr:match:9", stats=None):
+    return {"eventId": eid, "home": "Alpha FC", "away": "Beta FC", "league": "L", "stats": stats,
+            "liveInjuries": {"home": {"count": 1, "players": [{"name": "X"}]}, "away": None},
+            "referee": {"name": "Some Ref"}}
+
+
+def test_stats_block_shape_and_provenance(env, _stats_dir):
+    _write_cache(_stats_dir)
+    _write_side(env, [_ev()])
+    r = rm.remerge_sidecar(env)
+    assert r["status"] == "ok:updated" and r["stats_filled"] == 1
+    st = _read(env)["events"][0]["stats"]
+    assert st["source"] == "aimode" and st["aimode"]["rows"] == {"home": 10, "away": 7}
+    assert set(st) == {"source", "aimode", "recentMatchDetails", "recentMatchDetails_goals_long", "recentGoals", "form"}
+    for banned in ("xg", "h2h", "standings", "overunder", "scoringConceding", "recentMatchDetails_long", "league"):
+        assert banned not in st                                   # nothing the engine reads as another source
+    rmd, gl = st["recentMatchDetails"], st["recentMatchDetails_goals_long"]
+    assert [len(rmd["home"]), len(rmd["away"]), len(gl["home"]), len(gl["away"])] == [5, 5, 5, 2]
+    assert rmd["home"][0] == {"venue": "away", "gf": 0.0, "ga": 1.0, "htGf": 0, "htGa": 0, "date": "30/10/26",
+                              "opponent": "Opp 0", "url": "https://x.example", "src": "aimode"}
+    assert gl["home"][0]["date"] == "25/10/26" and all(m["src"] == "aimode" for m in gl["home"] + gl["away"])
+    assert st["recentGoals"]["home"] == {"scored_avg": 0.8, "conceded_avg": 1.0, "n": 5}   # gf 0,1,2,0,1
+    assert st["form"]["home"] == {"name": "Alpha FC", "last5": "LDWLD", "w": 1, "d": 2, "l": 2, "src": "aimode"}
+
+
+def test_stats_block_is_read_by_the_engine_build_ctx(env, _stats_dir):
+    """The produced block feeds build_ctx's team-form goal rows (5 recent + goals_long up to 10)."""
+    try:
+        import hfpts_selection_engine as eng
+    except ImportError:
+        from tools import hfpts_selection_engine as eng
+    _write_cache(_stats_dir)
+    _write_side(env, [_ev()])
+    rm.remerge_sidecar(env)
+    ev = dict(_read(env)["events"][0], kickoff_utc="2026-10-12T15:00:00Z")
+    c = eng.build_ctx(ev)
+    assert len(c["rows_home"]) == 10 and len(c["rows_away"]) == 7
+    assert c["rows_home"][0] == (0.0, 1.0, 0, 0)
+    assert any(m.name == "form-goals model" for m in c["models"])
+
+
+def test_stats_merge_idempotent_and_refreshes_only_aimode_blocks(env, _stats_dir):
+    _write_cache(_stats_dir)
+    _write_side(env, [_ev(), _ev("sr:match:10", stats={})])
+    assert rm.remerge_sidecar(env)["stats_filled"] == 1           # sr:match:10 has no cache entry -> untouched
+    before = env.read_bytes()
+    r = rm.remerge_sidecar(env)
+    assert r["status"] == "ok:no changes" and r["stats_filled"] == 0 and env.read_bytes() == before
+    assert _read(env)["events"][1]["stats"] == {}
+    _write_cache(_stats_dir, n_home=6)                            # the cache improved -> the aimode block is refreshed
+    assert rm.remerge_sidecar(env)["stats_filled"] == 1
+    assert _read(env)["events"][0]["stats"]["aimode"]["rows"]["home"] == 6
+
+
+def test_stats_never_overwrites_a_real_stats_block(env, _stats_dir):
+    _write_cache(_stats_dir)
+    real = {"form": {"home": {"name": "Alpha"}}, "recentMatchDetails": {"home": [], "away": []}}
+    _write_side(env, [_ev(stats=real)])
+    before = env.read_bytes()
+    r = rm.remerge_sidecar(env)
+    assert r["status"] == "ok:no changes" and env.read_bytes() == before
+
+
+@pytest.mark.parametrize("kw", [{"status": "insufficient"}, {"n_away": 4}, {"eid": "sr:match:other"}])
+def test_stats_not_merged_without_an_ok_cache_entry(env, _stats_dir, kw):
+    entry = _write_cache(_stats_dir, **kw)
+    if kw.get("eid"):   # a cache file under the right name but for another event is ignored
+        (_stats_dir / "2026-10-12" / "sr_match_9.json").write_text(json.dumps(entry), encoding="utf-8")
+    _write_side(env, [_ev()])
+    r = rm.remerge_sidecar(env)
+    assert r["stats_filled"] == 0 and _read(env)["events"][0]["stats"] is None
+
+
+def test_stats_bad_rows_and_malformed_cache_are_tolerated(env, _stats_dir):
+    entry = _write_cache(_stats_dir)
+    entry["sides"]["away"]["rows"] = _cache_rows(4) + [{"date": "bad"}, {"date": "2026-10-01", "gf": 99, "ga": 0,
+                                                                         "venue": "home"}, "junk"]
+    (_stats_dir / "2026-10-12" / "sr_match_9.json").write_text(json.dumps(entry), encoding="utf-8")
+    _write_side(env, [_ev()])
+    assert rm.remerge_sidecar(env)["stats_filled"] == 0           # 4 good rows < 5
+    (_stats_dir / "2026-10-12" / "sr_match_9.json").write_text("{broken", encoding="utf-8")
+    assert rm.remerge_sidecar(env)["status"] == "ok:no changes"
+    assert not list(env.parent.glob("*.tmp"))
+
+
+def test_cli_stats_dir_flag(env, tmp_path, capsys):
+    other = tmp_path / "elsewhere"
+    _write_cache(other)
+    _write_side(env, [_ev()])
+    assert rm.main(["--sidecar", str(env), "--stats-dir", str(other)]) == 0
+    assert "stats_filled=1" in capsys.readouterr().out

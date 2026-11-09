@@ -500,8 +500,25 @@ class LiveAsker:
                 await self._browser.close()
             if self._pw:
                 await self._pw.stop()
+        async def _drain() -> None:
+            # Let the driver subprocess transport/pipes finish closing and cancel any
+            # leftover task (playwright Connection.run) BEFORE the loop is discarded;
+            # otherwise exit prints "closed pipe" / "Task was destroyed" noise.
+            await asyncio.sleep(0.25)
+            me = asyncio.current_task()
+            rest = [t for t in asyncio.all_tasks() if t is not me and not t.done()]
+            for t in rest:
+                t.cancel()
+            if rest:
+                await asyncio.gather(*rest, return_exceptions=True)
+            await self._loop.shutdown_asyncgens()
+            await asyncio.sleep(0.1)
         try:
             self._loop.run_until_complete(_close())
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self._loop.run_until_complete(_drain())
         except Exception:  # noqa: BLE001
             pass
         self._loop.close()

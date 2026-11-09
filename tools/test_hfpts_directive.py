@@ -13,10 +13,11 @@ from tools.test_hfpts_selection_engine import _clean_state, params, patrow  # no
 OK_KEYS = ['11|home', '11|away', '60200|Home', '8|1|Away', '854|2.5|Yes', '858|2.5|Yes', '68|O|0.5', '90|O|1.5', '18|O|1.5',
            '18|O|2', '18|O|2.5', '18|O|3', '450001|3-5+', '450001|2-5+', '450002|1-3+', '450003|1-3+', '50|Yes', '51|Yes',
            '29|Yes', '166|O|6.5', '166|O|9.5', '900300|O|2.5', '900301|O|7.5', '59|1.5|No', '16|away|0.5', '16|home|1',
-           '16|home|-1', '10|12', '10|1X', '10|X2', '450004|0', '450004|1']
+           '16|home|-1', '10|12', '10|1X', '10|X2', '450004|0', '450004|1',
+           '1|1', '1|2', '19|O|1.5', '20|O|1.5']                       # owner 2026-11-09 (HFPTS_FAV_MARKETS): favourite markets
 BAD_KEYS = ['18|U|2.5', '18|O|3.5', '29|No', '59|1.5|Yes', '166|U|8.5', '166|O|10.5', '900300|O|8.5', '16|home|0.5',
             '16|home|-1.5', '10|1', '450004|2', '450004|5+', '450001|0-1', '450002|2-3+', '60200|Draw', '8|1|None', '12|Home',
-            '548|2-3', '810002|0', '854|3.5|Yes', '854|2.5|No', '68|U|0.5', '1|1', '19|O|0.5']
+            '548|2-3', '810002|0', '854|3.5|Yes', '854|2.5|No', '68|U|0.5', '1|X', '19|O|0.5', '20|O|2.5', '19|U|1.5']
 
 
 def _mk(mid, name, outs, sp=None):
@@ -75,7 +76,7 @@ def test_goals_first_and_the_ten_slips(monkeypatch):
     assert len(H.SLIP_KINDS) == 11 and H.SLIP_KINDS[-1] == 'LOWCONF'       # 2026-11-04 Q5: + the Lower confidence code
     assert P['max_legs']['GOALS_ONLY'] == 50 and P['max_legs']['RANDOM_25'] == 25 and P['max_legs']['TOP39'] == 40
     assert P['labels']['RESULTS'] == 'Defence & Results' and P['labels']['RANDOM_25'] == 'Random 25'
-    assert H.CFG['buffer_min'] == 25.0 and H.CFG['max_odds'] == 2.5 and H.CFG['min_odds'] == 1.25
+    assert H.CFG['buffer_min'] == 25.0 and H.CFG['max_odds'] == 2.5 and H.CFG['min_odds'] == 1.16   # owner 2026-11-09: 1.25 -> 1.16
     goal = patrow('g1', ps=0.80, pm=0.70, xg=True)
     corner = patrow('g2', key='166|O|8.5', fam='Corners Total', ps=0.80, pm=0.70)
     assert H.goals_first(goal) and not H.goals_first(corner)

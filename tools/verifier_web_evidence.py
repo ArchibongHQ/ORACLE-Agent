@@ -199,6 +199,15 @@ def _aimode_cache_obs(fx: dict, day: str) -> dict:
 
 _ASKER = None
 _ASKER_LOCK = threading.Lock()
+_TLS = threading.local()  # per worker thread: the fixture's cancel/start hook
+
+
+def query_started() -> bool:
+    """Called by a query function the moment its real work begins (e.g. right after it
+    won a lock). Starts the fixture's own clock, so queue/lock wait is never charged to
+    it. Returns False if the fixture was abandoned or the run stopped: do NOT query."""
+    hook = getattr(_TLS, "hook", None)
+    return hook() if hook else True
 
 
 def _default_query(prompt: str, timeout_s: float):
@@ -208,6 +217,8 @@ def _default_query(prompt: str, timeout_s: float):
     import urllib.parse
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     with _ASKER_LOCK:
+        if not query_started():  # cancelled while waiting for the lock: no zombie query
+            return None
         if _ASKER is None:
             from fetch_injuries_aimode import LiveAsker
             _ASKER = LiveAsker()
@@ -219,14 +230,26 @@ def _default_query(prompt: str, timeout_s: float):
     return {"text": res.get("text") or "", "source_urls": links[:20]}
 
 
+_default_query.reports_start = True
+
+
 def _close_asker() -> None:
     global _ASKER
-    if _ASKER is not None:
+    if _ASKER is None:
+        return
+    # An abandoned in-flight query may still hold the lock; closing the loop under it
+    # would break it, so wait briefly and otherwise leave the browser to process exit.
+    if not _ASKER_LOCK.acquire(timeout=30):
+        _warn("browser still busy at shutdown - not closing it")
+        return
+    try:
         try:
             _ASKER.close()
         except Exception:  # noqa: BLE001
             pass
         _ASKER = None
+    finally:
+        _ASKER_LOCK.release()
 
 
 # -- cache -------------------------------------------------------------------------
@@ -255,32 +278,38 @@ def _cache_write(p: Path, block: dict) -> None:
 
 # -- public API --------------------------------------------------------------------
 
-def _fixture_block(fx, day, now_utc, query_fn, timeout_s, deadline):
-    if time.monotonic() >= deadline:
-        return None
-    kick = _parse_day(fx.get("kickoff")) or _parse_day(day)
-    obs = _aimode_cache_obs(fx, day)
-    prompt = PROMPT.format(home=_clean(fx["home"]), away=_clean(fx["away"]),
-                           league=_clean(fx.get("league") or "football"), kickoff=fx.get("kickoff"))
-    res = query_fn(prompt, timeout_s)
-    if res:
-        for fact, lst in _parse_answer(res.get("text", "")).items():
-            obs.setdefault(fact, []).extend(lst)
-    return _build_block(obs, kick, kick, now_utc)
+_STAT_KEYS = ("cached", "ok", "empty", "timeout", "error", "skipped_budget", "skipped_max")
 
 
-def gather(fixtures, *, date, now_utc, max_fixtures=60, per_fixture_timeout_s=20.0,
-           total_budget_s=120.0, cache_dir=None, query_fn=None, workers=4) -> dict:
-    """Return {eventId: web_block}; failed/timed-out/empty fixtures are absent. Never raises."""
+def gather(fixtures, *, date, now_utc, max_fixtures=60, per_fixture_timeout_s=45.0,
+           total_budget_s=120.0, cache_dir=None, query_fn=None, workers=4, stats=None) -> dict:
+    """Return {eventId: web_block}; failed/timed-out/empty fixtures are absent. Never raises.
+    stats (optional dict) is filled with counts: cached ok empty timeout error
+    skipped_budget skipped_max, plus elapsed_s."""
+    st = {k: 0 for k in _STAT_KEYS}
+    st["elapsed_s"] = 0.0
+    t0 = time.monotonic()
+    out = {}
     try:
-        return _gather(fixtures, date, now_utc, max_fixtures, per_fixture_timeout_s,
-                       total_budget_s, cache_dir, query_fn, workers)
+        out = _gather(fixtures, date, now_utc, max_fixtures, per_fixture_timeout_s,
+                      total_budget_s, cache_dir, query_fn, workers, st)
     except Exception as exc:  # noqa: BLE001
         _warn(f"gather failed: {exc}")
-        return {}
+        out = {}
+    st["elapsed_s"] = round(time.monotonic() - t0, 1)
+    if isinstance(stats, dict):
+        stats.update(st)
+    try:
+        line = (f"{len(out)} blocks: " + " ".join(f"{k}={st[k]}" for k in _STAT_KEYS)
+                + f" elapsed={st['elapsed_s']}s")
+        bad = st["timeout"] + st["error"] + st["skipped_budget"]
+        print(f"[web-evidence] {'WARN: ' if bad else ''}{line}", file=sys.stderr)
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
-def _gather(fixtures, date, now_utc, max_fixtures, per_timeout, budget, cache_dir, query_fn, workers):
+def _gather(fixtures, date, now_utc, max_fixtures, per_timeout, budget, cache_dir, query_fn, workers, st):
     if os.environ.get("ORACLE_VERIFIER_WEB", "on").strip().lower() == "off":
         return {}
     try:
@@ -292,10 +321,14 @@ def _gather(fixtures, date, now_utc, max_fixtures, per_timeout, budget, cache_di
     cdir = Path(cache_dir) if cache_dir else ROOT / ".tmp" / "web_evidence"
     deadline = time.monotonic() + budget
     out, todo = {}, []
-    for fx in list(fixtures)[:max(0, max_fixtures)]:
+    fixtures = list(fixtures)
+    cap = max(0, max_fixtures)
+    st["skipped_max"] = max(0, len(fixtures) - cap)
+    for fx in fixtures[:cap]:
         cached = _cache_read(_cache_file(cdir, day, fx["eventId"]))
         if cached:
             out[fx["eventId"]] = cached  # cache hit: no query, no budget
+            st["cached"] += 1
         else:
             todo.append(fx)
     if not todo:
@@ -306,37 +339,84 @@ def _gather(fixtures, date, now_utc, max_fixtures, per_timeout, budget, cache_di
             import playwright  # noqa: F401
         except ImportError:
             _warn("Playwright unavailable - web evidence skipped")
+            st["skipped_budget"] = len(todo)
             return out
         query_fn = _default_query
+        workers = 1  # one shared Chromium page: queries are serial anyway
+    reports_start = bool(getattr(query_fn, "reports_start", False))
     pool = ThreadPoolExecutor(max_workers=workers)
-    started: dict = {}
+    stop = threading.Event()  # set on budget exhaustion / shutdown
+    started: dict = {}   # eid -> monotonic time the fixture's own query began
+    cancels: dict = {}   # eid -> Event set when the fixture is abandoned
 
     def run(fx):
-        started[fx["eventId"]] = time.monotonic()
-        return _fixture_block(fx, day, now_utc, query_fn, per_timeout, deadline)
+        eid = fx["eventId"]
+        cancel = cancels[eid]
+
+        def hook() -> bool:
+            if stop.is_set() or cancel.is_set():
+                return False
+            started[eid] = time.monotonic()
+            return True
+        _TLS.hook = hook
+        try:
+            # clock starts now unless query_fn starts it itself after its own lock wait
+            if not reports_start and not hook():
+                return "skipped", None
+            if time.monotonic() >= deadline:
+                return "skipped", None
+            kick = _parse_day(fx.get("kickoff")) or _parse_day(day)
+            obs = _aimode_cache_obs(fx, day)
+            prompt = PROMPT.format(home=_clean(fx["home"]), away=_clean(fx["away"]),
+                                   league=_clean(fx.get("league") or "football"), kickoff=fx.get("kickoff"))
+            res = query_fn(prompt, per_timeout)
+            if eid not in started:  # query_fn declined (cancelled) without querying
+                return "skipped", None
+            if res:
+                for fact, lst in _parse_answer(res.get("text", "")).items():
+                    obs.setdefault(fact, []).extend(lst)
+            return "done", _build_block(obs, kick, kick, now_utc)
+        finally:
+            _TLS.hook = None
 
     pending, queue = {}, list(todo)
     try:
         while (queue or pending) and time.monotonic() < deadline:
             while queue and len(pending) < workers:  # lazy submit: budget stops new fixtures
                 fx = queue.pop(0)
+                cancels[fx["eventId"]] = threading.Event()
                 pending[fx["eventId"]] = pool.submit(run, fx)
             for eid, fut in list(pending.items()):
                 t0 = started.get(eid)
                 if fut.done():
                     del pending[eid]
                     try:
-                        block = fut.result()
+                        kind, block = fut.result()
                     except Exception as exc:  # noqa: BLE001
                         _warn(f"{eid}: {exc}")
-                        block = None
-                    if block:
+                        st["error"] += 1
+                        continue
+                    if kind == "skipped":
+                        st["skipped_budget"] += 1
+                    elif block:
                         out[eid] = block
+                        st["ok"] += 1
                         _cache_write(_cache_file(cdir, day, eid), block)
+                    else:
+                        st["empty"] += 1
                 elif t0 is not None and time.monotonic() - t0 > per_timeout:
                     del pending[eid]  # abandoned: fixture absent
+                    cancels[eid].set()
+                    st["timeout"] += 1
             time.sleep(0.01)
     finally:
+        stop.set()
+        for eid in pending:  # budget ran out mid-flight
+            if started.get(eid) is None:
+                st["skipped_budget"] += 1
+            else:
+                st["timeout"] += 1
+        st["skipped_budget"] += len(queue)
         pool.shutdown(wait=False, cancel_futures=True)
         if using_default:
             _close_asker()

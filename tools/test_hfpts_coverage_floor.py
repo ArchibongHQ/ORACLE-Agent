@@ -229,10 +229,11 @@ def test_pipeline_every_no_pick_fixture_has_a_numbered_closest_market(tmp_path, 
     assert len(cf['tier']) == len(method['slips']['LOWCONF'])
 
 
-def test_lowconf_slip_is_booked_lower_confidence_and_safe(tmp_path, directive):
+def test_lowconf_slip_is_booked_lower_confidence_and_safe(tmp_path, directive, monkeypatch):
     """[2026-11-04 owner decision Q5] The tier is the LOWCONF slip (default HFPTS_COVERAGE_FLOOR=slip): one leg per fixture, only
     fixtures with no leg in any other slip, inside 1.25-2.50, allowed markets, >= 4 sources, EV >= -6%, no women / youth; ranked by
     pattern score; never padded; no Core; never a PICK record; flagged lower confidence in slips_meta."""
+    monkeypatch.setitem(H.CFG, 'min_odds', 1.25)     # this slate was tuned on the 1.25 floor (at 1.16 every fixture keeps a main leg)
     snap = synthetic_snapshot(8)
     for e in snap['events'][:4]:                        # half the slate a little shorter: some fixtures lose their pick, EV stays above -6%
         for m in e['odds']['allMarkets']:
@@ -260,14 +261,18 @@ def test_lowconf_slip_is_booked_lower_confidence_and_safe(tmp_path, directive):
     assert sc == sorted(sc, reverse=True)
 
 
-def test_lowconf_ok_refuses_the_booking_safety_failures(directive):
+def test_lowconf_ok_refuses_the_booking_safety_failures(directive, monkeypatch):
     base = patrow('e1', key='18|O|2.5', odds=1.6)
     base.update(core_n_src=5, women=False, volatile=False)
     assert H.lowconf_ok(base)
-    for bad in (dict(base, odds=1.20), dict(base, odds=2.6), dict(base, women=True), dict(base, volatile=True),
+    # owner 2026-11-09: the floor is 1.16 (was 1.25: odds 1.20 used to fail here); an underdog-guard block always fails
+    for bad in (dict(base, odds=1.15), dict(base, odds=2.6), dict(base, women=True), dict(base, ud_block=True),
                 dict(base, core_n_src=3), dict(base, ev=-0.07), dict(base, synthetic=True), dict(base, key='18|O|4')):
         assert not H.lowconf_ok(bad)
     assert not H.lowconf_ok(base, {'verdict': 'REMOVE'})
+    assert H.lowconf_ok(dict(base, odds=1.16)) and H.lowconf_ok(dict(base, volatile=True))   # youth / reserve: Lower confidence only
+    monkeypatch.setenv('HFPTS_LOWCONF_NONSENIOR', 'off')
+    assert not H.lowconf_ok(dict(base, volatile=True))
 
 
 def test_lowconf_empty_when_the_floor_is_report_only(tmp_path, directive, monkeypatch):

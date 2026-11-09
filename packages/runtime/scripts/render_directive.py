@@ -419,11 +419,18 @@ def hfpts_agree_min(src: dict | None = None) -> float:
     return float(v) if _is_num(v) and 0 < v <= 1 else HFPTS_AGREE_MIN
 
 
-def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree_min: float | None = None) -> dict:
+def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree_min: float | None = None,
+                     cfg: dict | None = None) -> dict:
     """[HFPTS 2026-11-02] One plain line for each of the ten slips of the HFPTS engine. The limit of
     each slip is read from `slips_meta.<KIND>.max_legs`, so the line cannot drift from the engine.
-    The Bankers line keeps the verifier sentence of the base note."""
+    The Bankers line keeps the verifier sentence of the base note. [2026-11-09 review P1-4] The Lower
+    confidence odds band and its youth / reserve rule are read from the engine's `method.cfg`."""
     meta = meta if isinstance(meta, dict) else {}
+    cfg = cfg if isinstance(cfg, dict) else {}
+    lo = cfg.get("min_odds") if _is_num(cfg.get("min_odds")) else 1.25
+    hi = cfg.get("max_odds") if _is_num(cfg.get("max_odds")) else 2.5
+    youth = ("no women's matches; youth and reserve matches only here, labelled" if cfg.get("lowconf_nonsenior") is True
+             else "no women's or youth matches")
 
     def mx(k, d):
         v = (meta.get(k) or {}).get("max_legs") if isinstance(meta.get(k), dict) else None
@@ -461,7 +468,7 @@ def slip_notes_hfpts(base: dict, meta: dict | None, P: dict | None = None, agree
         "LOWCONF": (
             "LOWER CONFIDENCE. Every leg here failed one or more of the selection rules (too little data, stats not above the price, "
             "or the pattern test); the model's own value is about zero or negative. One market for each analysed match that no other "
-            f"slip took, odds 1.25 to 2.50, no women's or youth matches, no Core code. The slip has {mx('LOWCONF', 40)} legs at most."
+            f"slip took, odds {lo:g} to {hi:.2f}, {youth}, no Core code. The slip has {mx('LOWCONF', 40)} legs at most."
         ),
     }
     return out
@@ -1054,8 +1061,15 @@ def sfpt_chip(*rows) -> str:
     for r in rows:
         f = (r or {}).get("sfpt") if isinstance(r, dict) else None
         if isinstance(f, dict) and _is_num(f.get("p_stats")) and _is_num(f.get("p_mkt")):
-            return f'<span class="mut cell sfpt">stats {pct(f["p_stats"], 0)} vs odds {pct(f["p_mkt"], 0)}</span>'
+            return f'<span class="mut cell sfpt">stats {pct(f["p_stats"], 0)} vs odds {pct(f["p_mkt"], 0)}{esc(book_model_text(f))}</span>'
     return ""
+
+
+def book_model_text(f) -> str:
+    """`, book model Z% (EV +E%)` from an object carrying `p_mm` (and `ev_mm`); "" when `p_mm` is absent."""
+    if not isinstance(f, dict) or not _is_num(f.get("p_mm")):
+        return ""
+    return f", book model {pct(f['p_mm'], 0)}" + (f" (EV {spct(f['ev_mm'])})" if _is_num(f.get("ev_mm")) else "")
 
 
 def sfpt_gap(*rows):
@@ -1397,7 +1411,8 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     if seven and is_ten_slip(method):
         # [HFPTS 2026-11-02] ten slips: the engine's labels and one plain note per slip
         labels.update({k: SLIP_LABELS_HFPTS[k] for k in kinds if k in SLIP_LABELS_HFPTS})
-        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method)))
+        notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method),
+                                      ((method.get("method") or {}) if isinstance(method.get("method"), dict) else {}).get("cfg")))
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
     top40 = seven and "TOP39" in labels and (
         hfpts or len(slips.get("TOP39") or []) > 39
@@ -3350,8 +3365,11 @@ def render_slip_legs(m: dict) -> str:
             + "</tr>"
         )
         extra = ""
+        lu = (m.get("analyst") or {}).get("lowconf_unreviewed") if isinstance(m.get("analyst"), dict) else None
+        if k == "LOWCONF" and _is_num(lu) and lu > 0:
+            extra += f"<p>{esc(plural(int(lu), 'leg'))} on this code {'was' if int(lu) == 1 else 'were'} not read by Sonnet.</p>"
         if dc:
-            extra = (
+            extra += (
                 "<p>Each leg has a draw-risk screen of 9 checks. Pass means the check is good. "
                 "Fail means a risk of a draw. Na means the data is not there.</p>"
                 '<div class="tblwrap"><table><thead><tr><th>Check</th><th>What it tests</th></tr></thead><tbody>'
@@ -3757,8 +3775,17 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
     cited = v.get("evidence") if isinstance(v.get("evidence"), list) else []
     reason = _reason_plain(v.get("reason")) if cited else ""
     if verifier_mode(m):
-        who_ = "Rules only" if v.get("source") == "deterministic" else VERIFIER_NAME      # review 2026-11-04: a rule verdict is not a Sonnet review
-        text = f"{who_}: {word}" + (f" — {reason.replace('the analyst', 'the verifier')}" if reason else "")
+        if v.get("source") == "deterministic":
+            # A rule verdict is not a Sonnet review: a rule REMOVE is a real removal, anything else is "not reviewed".
+            if word == "REMOVE":
+                text = "Rules: REMOVE" + (f" — {reason.replace('the analyst', 'the rules')}" if reason else "")
+            elif v.get("read_by_sonnet"):
+                # [2026-11-09 review P2-7] a hard rule verdict (a live swap) on a leg Sonnet did read: a rule decided it, not "unread"
+                text = f"Rules: {word} (read by {VERIFIER_NAME})"
+            else:
+                text, kind = "Not reviewed by Sonnet", "warn"
+        else:
+            text = f"{VERIFIER_NAME}: {word}" + (f" — {reason.replace('the analyst', 'the verifier')}" if reason else "")
     else:
         text = f"Opus {verb}" + (f" — {reason}" if reason else "")
     if action == "SWITCH" and v.get("to"):
@@ -4840,6 +4867,11 @@ def _closest_allowed(m: dict, rec: dict, cc: dict) -> bool:
     return False
 
 
+def _unbookable(cc: dict) -> str:
+    """` (not bookable on SportyBet)` when the engine says the closest candidate cannot be booked."""
+    return " (not bookable on SportyBet)" if cc.get("bookable") is False else ""
+
+
 def _floor_cell(cc: dict) -> str:
     """[2026-11-04 coverage floor] The HFPTS engine's best considered market with every number (no dash placeholders)."""
     bits = [f"chance {pct(cc.get('p'))}", f"stats {pct(cc.get('p_stats'))} vs the price's fair {pct(cc.get('fair'))}"]
@@ -4852,8 +4884,11 @@ def _floor_cell(cc: dict) -> str:
         bits.append(f"reliability {num(cc.get('W'))} (needs {num(cc.get('W_floor'))})")
     if _is_num(cc.get("ev")):
         bits.append(f"value {spct(cc.get('ev'))}")
+    bm = book_model_text(cc).lstrip(", ")
+    if bm:
+        bits.append(bm)
     return (
-        f'{esc(cc.get("label") or cc.get("type_key"))} @ {num(cc.get("odds"))}'
+        f'{esc(cc.get("label") or cc.get("type_key"))} @ {num(cc.get("odds"))}{_unbookable(cc)}'
         f'<div class="mut cell">{esc(", ".join(bits))}</div>'
         f'<div class="mut cell">Stopped at: {esc(cc.get("stage_plain") or "")}</div>'
     )
@@ -4880,8 +4915,8 @@ def _closest_cell(cc: dict, m: dict | None = None, rec: dict | None = None) -> s
         if codes:
             sop = '<div class="mut cell">Rule checks failed: ' + esc("; ".join(why_plain(w, m["P"], True) for w in codes)) + "</div>"
     return (
-        f'{esc(market_label(cc.get("type_key"), True) if seven else cc.get("type_key"))} @ {num(cc.get("odds"))}'
-        f'<div class="mut cell">p {pct(cc.get("p"))}, fair {pct(cc.get("fair"))}, edge {pts(cc.get("edge"))} pts, {g}/{a} {unit}, {o} against</div>'
+        f'{esc(market_label(cc.get("type_key"), True) if seven else cc.get("type_key"))} @ {num(cc.get("odds"))}{_unbookable(cc)}'
+        f'<div class="mut cell">p {pct(cc.get("p"))}, fair {pct(cc.get("fair"))}, edge {pts(cc.get("edge"))} pts, {g}/{a} {unit}, {o} against{esc(book_model_text(cc))}</div>'
         + sop
     )
 
@@ -5005,6 +5040,21 @@ def render_audit(m: dict) -> str:
     )
 
 
+def _web_stats_line(ws) -> str:
+    """One plain line on the web evidence pass from `analyst.web_stats`; "" when absent or empty."""
+    if not isinstance(ws, dict) or not ws:
+        return ""
+    g = lambda k: int(ws[k]) if _is_num(ws.get(k)) else 0  # noqa: E731
+    not_reached = g("skipped_budget") + g("skipped_max")
+    n = sum(g(k) for k in ("ok", "cached", "empty", "timeout", "error")) + not_reached
+    of = f" of {n} fixtures"
+    secs = f" ({ws['elapsed_s']:.0f}s)" if _is_num(ws.get("elapsed_s")) else ""
+    return (
+        f"<p>Web evidence: ok {g('ok')}, cached {g('cached')}, empty {g('empty')}, "
+        f"timed out {g('timeout')}, not reached {not_reached}{of}{secs}.</p>"
+    )
+
+
 def render_verifier(m: dict) -> str:
     v = m["verify"]
     if not v:
@@ -5018,11 +5068,19 @@ def render_verifier(m: dict) -> str:
                 left = len(a.get("unreviewed") or []) or refills
                 warn = (f'<div class="banner warn"><p>Not every leg was reviewed by Sonnet: {esc(str(left))} shipped on the rule verdict alone'
                         + (f' ({esc(str(refills))} of them refilled after the last review pass)' if refills else "") + ".</p></div>")
+            status_line = ""
+            if a.get("status") == "partial":
+                why = _analyst_reason_words(str(a.get("reason") or ""))
+                if not why and _is_num(n) and _is_num(tot) and tot > n:
+                    why = f"{int(tot - n)} of {int(tot)} legs not read"
+                if why:
+                    status_line = f"<p>Why the review is partial: {esc(why)}.</p>"
             return (
                 '<section class="panel" id="verifier"><h2>Verifier</h2>' + warn +
                 f'<p>Sonnet verifier: reviewed {esc(str(n))} of {esc(str(tot))} legs. '
                 "The older second-engine cross-check is switched off for this board.</p>"
-                "</section>"
+                + status_line + _web_stats_line(a.get("web_stats"))
+                + "</section>"
             )
         return (
             '<section class="panel" id="verifier"><h2>Verifier</h2>'
