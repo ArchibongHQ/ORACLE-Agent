@@ -74,6 +74,12 @@ try:
 except ImportError:
     HAS_PLAYWRIGHT = False
 
+# [2026-11-09] Sibling tools are top-level modules; make them importable under
+# `python -m tools.scrape_fixtures` as well as `python tools/scrape_fixtures.py`.
+_TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+
 import dns_bootstrap  # local-resolver outage heal — see tools/dns_bootstrap.py docstring
 from atomic_io import atomic_replace_with_retry  # WinError 32 lock-resilient os.replace
 
@@ -84,6 +90,28 @@ FIXTURE_CACHE = ROOT / ".tmp" / "fixtures" / "today.txt"
 # SportyBet sidecar — consumed by packages/runtime/src/selectFixtures.ts to gate
 # the pre-analysis fixture selection (membership + market depth).
 SPORTYBET_SIDECAR = ROOT / ".tmp" / "fixtures" / "sportybet_today.json"
+# [2026-11-09] Test/staging override so a scrape run outside production never
+# overwrites the live sidecar. `--out` and ORACLE_SIDECAR_PATH are equivalent;
+# today.txt is written next to the sidecar when overridden. Default unchanged.
+SIDECAR_ENV = "ORACLE_SIDECAR_PATH"
+
+
+def apply_sidecar_override(path: "str | Path | None") -> None:
+    """Point SPORTYBET_SIDECAR (+ FIXTURE_CACHE beside it) at `path`. No-op if falsy.
+
+    Also exported via the env var so any other copy of this module imported in
+    the same process (e.g. `import scrape_fixtures as sf` from tools/) agrees.
+    """
+    global SPORTYBET_SIDECAR, FIXTURE_CACHE
+    if not path or not str(path).strip():
+        return
+    p = Path(str(path).strip()).expanduser().resolve()
+    SPORTYBET_SIDECAR = p
+    FIXTURE_CACHE = p.parent / "today.txt"
+    os.environ[SIDECAR_ENV] = str(p)
+
+
+apply_sidecar_override(os.environ.get(SIDECAR_ENV))
 
 ESPN_LEAGUE_MAP: dict[str, str] = {
     # [2026-09-19] Seven slugs were REMOVED here because they do not exist in
@@ -6507,6 +6535,31 @@ def sportybet_coverage(telemetry: dict, api_total: int) -> dict:
     }
 
 
+def sportybet_today_sweep_gap(per_sweep: list, date_str: str, n_records: int) -> Optional[str]:
+    """Warning text when the `today` sweep came back empty but the date card is thin.
+
+    SportyBet's todayGames=true window is cut at the UTC day boundary, so in the
+    first hour after WAT midnight it legitimately returns 0. The 24h sweep covers
+    the gap; this line makes any remaining thin card explicit instead of silent.
+    """
+    today = [s for s in per_sweep if s.get("sweep") == "today-1.4"]
+    if not today or today[0].get("totalNum") or today[0].get("events"):
+        return None
+    others = [s for s in per_sweep if s.get("sweep") != "today-1.4"]
+    return (
+        f"SportyBet today-1.4 sweep returned 0 events (UTC-day window ended) - "
+        f"{n_records} events for {date_str} come from "
+        + ", ".join(f"{s.get('sweep')}={s.get('events')}/{s.get('totalNum')}" for s in others)
+        + "; card may be thin until the UTC day rolls over"
+    )
+
+
+def _today_sweep_warn(per_sweep: list, date_str: str, n_records: int) -> None:
+    msg = sportybet_today_sweep_gap(per_sweep, date_str, n_records)
+    if msg:
+        _warn(msg)
+
+
 class SportyBetScraper:
     PAGE_URL = "https://www.sportybet.com/ng/sport/football/today"
     API_BASE = (
@@ -6518,7 +6571,15 @@ class SportyBetScraper:
         "&todayGames=true"
         "&timeline=1.4"
     )
-    # Secondary sweep: todayGames=false with timeline=1 captures fixtures SportyBet
+    # [2026-11-09] `timeline` is HOURS FROM NOW, not days (live probe 08:04 UTC:
+    # timeline=1 -> 7 events all starting inside the next hour; 3 -> 11; 24 -> 80;
+    # 48 -> 142). timeline=1 made the "upcoming-1d" sweep a 1-HOUR window, and
+    # `todayGames=true` ends at the UTC day boundary, so just after WAT midnight
+    # (23:40 UTC) the today sweep returned 0 and this sweep only the next hour:
+    # 12 fixtures for a whole WAT day at 00:40 WAT. timeline=24 makes it the
+    # rolling next-24h window it was always labelled as, which covers the rest
+    # of the current WAT day from any hour.
+    # Secondary sweep: todayGames=false with timeline=24 captures fixtures SportyBet
     # serves under tournament/cup headers that the todayGames=true sweep misses
     # (e.g. World Cup group games that appear on separate tournament pages).
     API_BASE_UPCOMING = (
@@ -6528,7 +6589,7 @@ class SportyBetScraper:
         "&pageSize=100"
         "&pageNum={page}"
         "&todayGames=false"
-        "&timeline=1"
+        "&timeline=24"
     )
     # Tertiary sweep: 3-day window catches WC/tournament legs punters book ahead.
     API_BASE_3DAY = (
@@ -6669,9 +6730,14 @@ class SportyBetScraper:
             records, listing_telemetry = sportybet_parse_listing_pages(
                 sweep_pages + spa_pages, date_str
             )
+            # Ground truth = the primary (today) sweep's own total. Only when it
+            # is 0 (just after midnight UTC, see API_BASE_UPCOMING) fall back to
+            # the largest sweep total so coverage is not reported against nothing.
             api_total = max(
-                (sportybet_listing_total(p) for p in sweep_pages), default=0
-            )
+                (s_["totalNum"] for s_ in per_sweep if s_["sweep"] == "today-1.4"),
+                default=0,
+            ) or max((sportybet_listing_total(p) for p in sweep_pages), default=0)
+            _today_sweep_warn(per_sweep, date_str, len(records))
             self.captured_events = records
             self.coverage = {
                 **sportybet_coverage(listing_telemetry, api_total),
@@ -7529,7 +7595,12 @@ def main() -> None:
     parser.add_argument("--enrich-missing", action="store_true",
                         help="Top-up pass: enrich only the un-enriched events already in the "
                              "live sidecar and merge them back (never shrinks the file)")
+    parser.add_argument("--out", default=None,
+                        help="Sidecar JSON path (default .tmp/fixtures/sportybet_today.json; "
+                             "env ORACLE_SIDECAR_PATH is equivalent). today.txt is written "
+                             "next to it.")
     args = parser.parse_args()
+    apply_sidecar_override(args.out)
 
     # [2026-10-22] The WAT business day, not the UTC day: at 00:05 WAT the UTC
     # date is still yesterday, and keying the scrape off UTC made the 00:05 chain
