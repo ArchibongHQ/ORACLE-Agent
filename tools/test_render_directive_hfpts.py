@@ -300,3 +300,49 @@ def test_self_audit_exempts_corner_totals_from_the_gap_and_coverage_legs_from_th
     model2, _ = base._model(cov, booking=_ten_booking)
     assert "PSV" not in _audit(model2)["flags"]["detail"] or _audit(model2)["flags"]["violations"] == 1      # only leg 0 (25% agree) fails; the 67% 1UP leg passes
     assert _audit(model2)["flags"]["violations"] == 1
+
+
+# ── 2026-11-09 renderer fixes: LOWCONF wording, book model, partial reason, web evidence, unbookable ──
+
+def _lowconf_fix(m):
+    _hfpts(m)
+    top = m["slips"]["TOP39"]
+    top[0]["sfpt"].update(p_mm=0.58, ev_mm=-0.031)
+    vs = m["analyst"]["verdicts"]
+    k1, k2, k3 = (f'{l["eventId"]}|{l["type_key"]}' for l in top[1:4])
+    vs[k1] = {"verdict": "KEEP", "action": "KEEP", "source": "deterministic"}
+    vs[k2] = {"verdict": "KEEP", "action": "KEEP", "source": "llm"}
+    vs[k3] = {"verdict": "REMOVE", "action": "VETO", "source": "deterministic"}
+    m["analyst"].update(status="partial", reason="session limit hit", lowconf_unreviewed=3,
+                        web_stats={"cached": 2, "ok": 5, "empty": 1, "timeout": 1, "error": 0,
+                                   "skipped_budget": 1, "skipped_max": 0, "elapsed_s": 41.6})
+
+
+def test_lowconf_wording_book_model_partial_reason_web_stats():
+    model, _ = base._model(_lowconf_fix, booking=_booking)
+    t = base._text(rd.render_page(model))
+    assert "Not reviewed by Sonnet" in t and "Rules only" not in t
+    assert "Rules: REMOVE" in t and "Sonnet verifier: KEEP" in t
+    assert "stats 62% vs odds 55%, book model 58% (EV -3.1%)" in t
+    model["verify"] = None
+    v = base._text(rd.render_verifier(model))
+    assert "Web evidence: ok 5, cached 2, empty 1, timed out 1, not reached 1 of 10 fixtures (42s)" in v
+    assert "Why the review is partial: the review reached its limit" in v
+    assert not rd._PLACEHOLDERS.search(t)
+
+
+def test_lowconf_note_and_absent_fields_print_nothing():
+    legs = [{"eventId": "e1", "type_key": "k"}]
+    assert rd.book_model_text({"p_mm": 0.6}) == ", book model 60%"
+    assert rd.book_model_text({}) == "" and rd.book_model_text({"ev_mm": 0.1}) == ""
+    assert rd._web_stats_line(None) == "" and rd._web_stats_line({}) == ""
+    cc = {"label": "X", "type_key": "x", "odds": 1.5, "p": 0.6, "fair": 0.5, "edge": 0.1, "bookable": False,
+          "p_mm": 0.55, "ev_mm": 0.02, "reason_plain": "r", "stage_plain": "s"}
+    cell = base._text(rd._closest_cell(cc))
+    assert "(not bookable on SportyBet)" in cell and "book model 55% (EV +2.0%)" in cell
+    assert "not bookable" not in base._text(rd._closest_cell(dict(cc, bookable=True)))
+    assert "not bookable" not in base._text(rd._closest_cell({k: v for k, v in cc.items() if k != "bookable"}))
+    m = {"hfpts": True, "verify": None, "seven": True, "analyst": {"status": "partial", "reviewed": 8, "shortlisted": 10}}
+    assert "2 of 10 legs not read" in base._text(rd.render_verifier(m))
+    m["analyst"]["reason"] = "rate limit"
+    assert "the review reached its limit" in base._text(rd.render_verifier(m))
