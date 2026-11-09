@@ -4311,7 +4311,10 @@ def schema_for(system_text):
 
 def cli_args(model, system_prompt_path=None, schema=None, web_tool=False):
     """The `claude` argument list (pure, unit-tested). One chat turn: no tools, no skills, no MCP, no session file."""
-    args = ['-p', '--model', model, '--output-format', 'json', '--max-turns', '4' if web_tool else '1',
+    # 2026-11-09 replay: a --json-schema call failed with error_max_turns at 1 turn (a reply that is not schema-valid
+    # needs one corrective turn); with --tools "" the second turn can do nothing else, so a schema call gets 2.
+    turns = '4' if web_tool else ('2' if schema else '1')
+    args = ['-p', '--model', model, '--output-format', 'json', '--max-turns', turns,
             '--disable-slash-commands', '--tools', 'WebSearch,WebFetch' if web_tool else '', '--strict-mcp-config',
             '--no-session-persistence', '--setting-sources', 'user']
     args += ['--system-prompt-file', str(system_prompt_path)] if system_prompt_path else ['--exclude-dynamic-system-prompt-sections']
