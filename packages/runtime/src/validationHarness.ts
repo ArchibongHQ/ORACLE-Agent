@@ -563,6 +563,60 @@ export interface HarnessSample {
 export const HFPTS_BLEND_TOL = 0.005;
 export const HFPTS_GATE_MARGIN = 0.02;
 
+/** [2026-11-10] The engine's FAVOURITE-GATE thresholds, verbatim from CFG in
+ *  `tools/hfpts_selection_engine.py` (`fav_mm_min` / `fav_src_min` / `fav_ev_min`).
+ *  Mirrored here so the waiver below is re-derived, never taken on trust. */
+export const HFPTS_FAV_MM_MIN = 0.6;
+export const HFPTS_FAV_SRC_MEDIAN_MIN = 0.6;
+export const HFPTS_FAV_EV_MIN = -0.08;
+
+/** Re-derive a row's favourite-gate claim, or name the defect.
+ *
+ *  Owner 2026-11-09 put the favourite gate into `passes()`:
+ *  `if not gap_ok(r) and not fav_admitted(r): return False` — i.e. a clear
+ *  favourite's row is admitted on the MARKET MODEL (`p_mm`), not on a
+ *  stats-over-price edge it may not have. `rederiveHfptsBlend` applied the
+ *  2-point rule to every `gated` row, so every favourite-gate leg sitting at or
+ *  below the price read as a BOARD-scope V-1-HFPTS failure and withheld the
+ *  whole card (2026-11-10: 5 rows, `V1-TALLY 35/40`, no card delivered).
+ *
+ *  The waiver is not a blank cheque: the claimed gate must clear the engine's
+ *  own thresholds and must not record `passed: false`, so a row that merely
+ *  SAYS "FAV_GATE" fails closed instead of buying a free pass.
+ *  `waived: false, defect: null` ⇒ ordinary row: the gap rule applies. */
+export function rederiveFavouriteGate(g: Record<string, unknown>): {
+  waived: boolean;
+  defect: string | null;
+} {
+  if (typeof g !== "object" || g === null || Array.isArray(g)) {
+    return { waived: false, defect: null };
+  }
+  if (g.reason !== "FAV_GATE") return { waived: false, defect: null };
+  const n = (k: string): number | null =>
+    typeof g[k] === "number" && Number.isFinite(g[k] as number) ? (g[k] as number) : null;
+  const pMm = n("p_mm");
+  const med = n("src_median");
+  const ev = n("ev_mm");
+  const fails: string[] = [];
+  if (pMm == null || pMm < HFPTS_FAV_MM_MIN - 1e-12) {
+    fails.push(`p_mm ${pMm ?? "missing"} < ${HFPTS_FAV_MM_MIN}`);
+  }
+  if (med == null || med < HFPTS_FAV_SRC_MEDIAN_MIN - 1e-12) {
+    fails.push(`src_median ${med ?? "missing"} < ${HFPTS_FAV_SRC_MEDIAN_MIN}`);
+  }
+  if (ev == null || ev < HFPTS_FAV_EV_MIN - 1e-12) {
+    fails.push(`ev_mm ${ev ?? "missing"} < ${HFPTS_FAV_EV_MIN}`);
+  }
+  if (g.passed === false) fails.push("gate records passed=false");
+  if (fails.length > 0) {
+    return {
+      waived: false,
+      defect: `favourite gate claimed (FAV_GATE) but ${fails.join(", ")} — the waiver does not hold`,
+    };
+  }
+  return { waived: true, defect: null };
+}
+
 /** Independent recomputation of `p_comb = (3·p_mkt + W·p_stats) / (3 + W)` from an
  *  `sfpt` object. Plain English: the engine says how it blended the market's and the
  *  statistics' probabilities; this redoes the sum from the same two inputs and checks
@@ -583,6 +637,13 @@ export function rederiveHfptsBlend(sfpt: Record<string, unknown>, gated: boolean
   if (Math.abs(pComb - recomputed) > HFPTS_BLEND_TOL) {
     return `p_comb ${pComb} ≠ recomputed ${recomputed.toFixed(4)} (tolerance ${HFPTS_BLEND_TOL})`;
   }
+  // [2026-11-10] Owner 2026-11-09 (`passes()`: `if not gap_ok(r) and not fav_admitted(r)`):
+  // a favourite-gate row is admitted on the market model, so the stats-over-price gap
+  // was never the rule that let it in — checking it here withheld the whole card on
+  // 2026-11-10 (5 rows). The gate's own numbers are re-derived before the waiver stands.
+  const fav = rederiveFavouriteGate((sfpt.fav_gate ?? {}) as Record<string, unknown>);
+  if (fav.defect != null) return fav.defect;
+  if (fav.waived) return null;
   // [2026-11-06] Owner 11-04: corner totals skip the 2-point gap (stats must still not sit BELOW the price),
   // exactly as the engine's `passes` does; HFPTS_CORNER_GAP=on restores the rule. Without this mirror the
   // harness BLOCKED the whole board on a Corners Total leg with a 1.98-point gap.

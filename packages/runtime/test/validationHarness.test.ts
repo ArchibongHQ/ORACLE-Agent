@@ -310,6 +310,65 @@ describe("validationHarness — E10 v3 G-10", () => {
     );
   });
 
+  it("V-1-HFPTS: a favourite-gate row skips the 2-point gap (owner 2026-11-09 waiver)", () => {
+    // The 2026-11-10 JS Djidjel leg verbatim: stats sit 9.5 points BELOW the price
+    // and the favourite gate is what admitted it. The harness had no waiver, so this
+    // row (plus 4 siblings) failed V-1-HFPTS board-scope and withheld the whole card.
+    const pMkt = 0.7649344281493038;
+    const pStats = 0.6703376626131686;
+    const W = 2.8243589743589745;
+    const blend = (3 * pMkt + W * pStats) / (3 + W);
+    const fav = {
+      p_mm: 0.792,
+      src_median: 0.7113,
+      ev_mm: -0.0496,
+      passed: true,
+      reason: "FAV_GATE",
+    };
+    const row = (over: Record<string, unknown> = {}) =>
+      sfpt({ p_mkt: pMkt, p_stats: pStats, p_comb: blend, W, ...over });
+    // Without the gate the 2-point rule bites (this is the FAIL the card died on).
+    expect(hfptsRun(hfptsRow(row(), { gated: true })).verdict).toBe("FAIL");
+    // With it, the row is admitted on the market model and passes.
+    const res = hfptsRun(hfptsRow(row({ fav_gate: fav }), { gated: true }));
+    expect(res.verdict).toBe("PASS");
+    expect(res.v1).toEqual({ sampled: 1, matched: 1, skipped: 0, mismatches: [] });
+    // The blend is still checked on a favourite-gate row.
+    expect(hfptsRun(hfptsRow(row({ fav_gate: fav, p_comb: 0.9 }), { gated: true })).verdict).toBe(
+      "FAIL"
+    );
+    // A non-gated row is unaffected either way.
+    expect(hfptsRun(hfptsRow(row({ fav_gate: fav }))).verdict).toBe("PASS");
+  });
+
+  it("V-1-HFPTS: a claimed favourite gate with failing numbers still FAILs closed", () => {
+    const gatedFav = (gate: Record<string, unknown>) =>
+      hfptsRun(
+        hfptsRow(
+          sfpt({ p_mkt: 0.7, p_stats: 0.6, W: 3, p_comb: (3 * 0.7 + 3 * 0.6) / 6, fav_gate: gate }),
+          { gated: true }
+        )
+      );
+    const ok = { p_mm: 0.79, src_median: 0.71, ev_mm: -0.05, passed: true, reason: "FAV_GATE" };
+    expect(gatedFav(ok).verdict).toBe("PASS");
+    // Each threshold is the engine's own (fav_mm_min / fav_src_min / fav_ev_min).
+    for (const bad of [
+      { ...ok, p_mm: 0.5 },
+      { ...ok, src_median: 0.5 },
+      { ...ok, ev_mm: -0.2 },
+      { ...ok, p_mm: undefined },
+      { ...ok, passed: false },
+    ]) {
+      const res = gatedFav(bad as Record<string, unknown>);
+      expect(res.verdict).toBe("FAIL");
+      expect(res.v1.mismatches[0]).toContain("favourite gate claimed");
+    }
+    // A gate that did NOT admit the row (no FAV_GATE reason) buys no waiver.
+    const notAdmitted = gatedFav({ p_mm: 0.79, src_median: 0.71, ev_mm: -0.05, passed: true });
+    expect(notAdmitted.verdict).toBe("FAIL");
+    expect(notAdmitted.v1.mismatches[0]).toContain("gated row");
+  });
+
   it("V-1-HFPTS: a malformed sfpt FAILs; a row with no sfpt SKIPs", () => {
     expect(hfptsRun(hfptsRow(sfpt({ W: "x" }))).verdict).toBe("FAIL");
     const none = hfptsRun({ home: "Alpha", away: "Beta" });
