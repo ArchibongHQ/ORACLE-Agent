@@ -1467,16 +1467,20 @@ def _run_learning(args: Any, method: dict, date: str, srcs: dict) -> int:
         legacy_snapshots=srcs["closing_snapshots"],
     )
     dest = Path(args.outcomes_out) if args.outcomes_out else learning.OUTCOMES_PATH
+    prob_differs = 0
     if args.dry_run:
         print(f"[settle] dry-run: would upsert {len(rows)} outcome rows -> {dest}")
     else:
-        ins, rep = learning.upsert_rows(rows, dest)
+        st = learning.upsert_rows_stats(rows, dest)
+        ins, rep, prob_differs = st["inserted"], st["replaced"], st["prob_differs"]
         if not args.quiet:
-            print(f"[settle] learning -> {dest} (+{ins} new, {rep} replaced)")
+            print(f"[settle] learning -> {dest} (+{ins} new, {rep} replaced, "
+                  f"prob_differs={prob_differs})")
     if args.quiet:
         # [WS2b] One line per run, so a silently empty result source is visible to the worker.
         print(f"[settle] {date} graded={summ['rows']} candidates={summ['candidates']} "
-              f"no_result={summ['fixtures_no_result']} usable={summ['graded']}")
+              f"no_result={summ['fixtures_no_result']} usable={summ['graded']} "
+              f"prob_differs={prob_differs}")
     else:
         print(f"[settle] learning {date}: {summ['fixtures']} fixtures, {summ['candidates']} candidates, "
               f"{summ['rows']} rows ({summ['graded']} graded 1/0), no-result skipped "
