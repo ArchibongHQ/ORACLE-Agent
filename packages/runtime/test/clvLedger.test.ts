@@ -6,9 +6,18 @@
  * bearing assertions for the F1 Benter CLV KPI.
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ClosingOddsSnapshot } from "@oracle/engine";
 import { describe, expect, it } from "vitest";
-import { buildClvLedger, type ClvPickInput } from "../src/clvLedger.js";
+import {
+  buildClvLedger,
+  type ClosingIndex,
+  type ClosingSighting,
+  type ClvPickInput,
+  loadClosingIndex,
+} from "../src/clvLedger.js";
 
 function snap(
   fixtureId: string,
@@ -236,5 +245,153 @@ describe("buildClvLedger — Goal Bounds bands ([2026-10-03])", () => {
     );
     expect(ledger.matchedCount).toBe(0);
     expect(ledger.entries[0]?.unmatchedReason).toBe("unresolvable_market:Goal Bounds - Away 1-3");
+  });
+});
+
+describe("buildClvLedger — exact-key closing_odds JSONL (v6 0.3)", () => {
+  const KO = "2026-11-08T14:00:00Z";
+  const pick = (market: string, eventId = "sr:match:1"): ClvPickInput => ({
+    home: "A",
+    away: "B",
+    kickoffUtc: KO,
+    market,
+    bookOdds: 1.5,
+    eventId,
+  });
+  const row = (price: number, seenAt: string, kickoff = KO): ClosingSighting => ({
+    price,
+    seenAt,
+    kickoffUtc: kickoff,
+  });
+  const idx = (
+    labels: Record<string, ClosingSighting[]>,
+    eventId = "sr:match:1"
+  ): ClosingIndex => ({
+    fileFound: true,
+    byEvent: new Map([[eventId, new Map(Object.entries(labels))]]),
+  });
+
+  it("matches the exact label and takes the latest sighting strictly before kickoff", () => {
+    const i = idx({
+      "Goal Bounds - Away 1-3+": [
+        row(1.6, "2026-11-08T13:00:00Z"),
+        row(1.5, "2026-11-08T13:50:00Z"),
+        row(1.2, "2026-11-08T14:00:00Z"), // at kickoff: ignored
+        row(1.1, "2026-11-08T14:05:00Z"), // after kickoff: ignored
+      ],
+    });
+    const e = buildClvLedger([pick("Goal Bounds - Away 1-3+")], [], i).entries[0];
+    expect(e?.matched).toBe(true);
+    expect(e?.closingOdds).toBe(1.5);
+    expect(e?.closingSource).toBe("jsonl");
+  });
+
+  it("falls back to the legacy snapshot when the JSONL file is missing", () => {
+    const missing: ClosingIndex = { fileFound: false, byEvent: new Map() };
+    const snaps = [snap("A|B", "sr:match:1", KO, { ou15: { over: 1.4, under: 3 } })];
+    const e = buildClvLedger([pick("Over 1.5 Goals")], snaps, missing).entries[0];
+    expect(e?.closingOdds).toBe(1.4);
+    expect(e?.closingSource).toBe("legacy");
+  });
+
+  it("falls back to legacy when the JSONL has no row for the key", () => {
+    const snaps = [snap("A|B", "sr:match:1", KO, { ou15: { over: 1.4, under: 3 } })];
+    const e = buildClvLedger([pick("Over 1.5 Goals")], snaps, idx({ Other: [] })).entries[0];
+    expect(e?.closingSource).toBe("legacy");
+  });
+
+  it("jsonl wins over legacy", () => {
+    const snaps = [snap("A|B", "sr:match:1", KO, { ou15: { over: 1.4, under: 3 } })];
+    const i = idx({ "Over 1.5 Goals": [row(1.3, "2026-11-08T13:50:00Z")] });
+    expect(buildClvLedger([pick("Over 1.5 Goals")], snaps, i).entries[0]?.closingOdds).toBe(1.3);
+  });
+
+  it("stamps each unmatched reason precisely (JSONL reason; legacy reason)", () => {
+    const none: ClosingIndex = { fileFound: false, byEvent: new Map() };
+    expect(buildClvLedger([pick("X")], [], none).entries[0]?.unmatchedReason).toBe(
+      "no_closing_file; no_snapshot"
+    );
+    expect(
+      buildClvLedger([pick("X", "sr:match:9")], [], idx({ X: [] })).entries[0]?.unmatchedReason
+    ).toBe("event_absent_from_closing_file; no_snapshot");
+    expect(buildClvLedger([pick("X")], [], idx({ Y: [] })).entries[0]?.unmatchedReason).toBe(
+      "label_absent_for_event:X; no_snapshot"
+    );
+    const late = idx({ X: [row(1.2, "2026-11-08T14:00:00Z")] });
+    expect(buildClvLedger([pick("X")], [], late).entries[0]?.unmatchedReason).toBe(
+      "only_post_kickoff_sightings; no_snapshot"
+    );
+  });
+
+  it("combines the JSONL reason with the legacy reason when both fail", () => {
+    const snaps = [snap("A|B", "sr:match:1", KO, { "1x2": { home: 2, draw: 3, away: 4 } })];
+    const e = buildClvLedger([pick("FH Over 0.5")], snaps, idx({ Y: [] })).entries[0];
+    expect(e?.matched).toBe(false);
+    expect(e?.unmatchedReason).toBe(
+      "label_absent_for_event:FH Over 0.5; unresolvable_market:FH Over 0.5"
+    );
+  });
+
+  it("reads zone-less kickoff and sighting strings as UTC", () => {
+    // 13:50 and 14:00 zone-less == UTC; a local-time read would shift both equally,
+    // so pair a zone-less sighting with a Z kickoff to expose the difference.
+    const i = idx({
+      X: [
+        row(1.4, "2026-11-08T13:30:00", "2026-11-08T14:00:00"),
+        row(1.3, "2026-11-08T13:59:00", "2026-11-08T14:00:00Z"),
+        row(1.2, "2026-11-08T14:00:00", "2026-11-08T14:00:00Z"), // at kickoff in UTC: ignored
+      ],
+    });
+    const e = buildClvLedger([pick("X")], [], i).entries[0];
+    expect(e?.closingOdds).toBe(1.3);
+  });
+
+  it("falls back to the pick's kickoff when the sighting has an empty kickoff_utc", () => {
+    const i = idx({
+      X: [row(1.4, "2026-11-08T13:00:00Z", ""), row(1.2, "2026-11-08T14:30:00Z", "")],
+    });
+    const e = buildClvLedger([pick("X")], [], i).entries[0];
+    expect(e?.closingOdds).toBe(1.4);
+  });
+
+  it("ignores null-price sightings and names them when they are the only ones before kickoff", () => {
+    const mixed = idx({
+      X: [row(1.4, "2026-11-08T13:00:00Z"), row(Number.NaN, "2026-11-08T13:50:00Z")],
+    });
+    expect(buildClvLedger([pick("X")], [], mixed).entries[0]?.closingOdds).toBe(1.4);
+    const onlyNull = idx({ X: [row(Number.NaN, "2026-11-08T13:50:00Z")] });
+    expect(buildClvLedger([pick("X")], [], onlyNull).entries[0]?.unmatchedReason).toBe(
+      "odds_null_at_close; no_snapshot"
+    );
+  });
+});
+
+describe("loadClosingIndex", () => {
+  it("streams the file, keeps only wanted events, and reports a missing file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "clv-"));
+    try {
+      const mk = (eventId: string, k: string, p: number, s: string): string =>
+        JSON.stringify({
+          eventId,
+          type_key: k,
+          odds_closing: p,
+          seen_at: s,
+          kickoff_utc: "2026-11-08T14:00:00Z",
+        });
+      writeFileSync(
+        join(dir, "2026-11-08.jsonl"),
+        [
+          mk("sr:match:1", "K", 1.5, "2026-11-08T13:00:00Z"),
+          "not json",
+          mk("sr:match:2", "K", 2, "2026-11-08T13:00:00Z"),
+        ].join("\n")
+      );
+      const got = await loadClosingIndex(dir, "2026-11-08", ["sr:match:1"]);
+      expect(got.fileFound).toBe(true);
+      expect([...got.byEvent.keys()]).toEqual(["sr:match:1"]);
+      expect((await loadClosingIndex(dir, "2026-01-01", ["sr:match:1"])).fileFound).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
