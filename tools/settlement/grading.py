@@ -128,6 +128,9 @@ class MatchResult:
     fouls: Optional[tuple[int, int]] = None
     shots: Optional[tuple[int, int]] = None           # all shots (on + off + blocked)
     sot: Optional[tuple[int, int]] = None             # shots on target, match_details (read via _sot_counts)
+    # Goal-order hook (no results feed carries goal minutes/order yet): (home_ever_led, away_ever_led) from a goal
+    # timeline. Only "1X2 - 1UP" reads it; None = goal order unknown.
+    ever_led: Optional[tuple[bool, bool]] = None
     source: str = "unknown"
 
     @property
@@ -483,6 +486,38 @@ def grade_side_or_total(
     side_won = {"home": home > away, "away": away > home, "draw": home == away}[side]
     total_over = (home + away) > line
     return "win" if (side_won or total_over) else "loss"
+
+
+_MS_SCORE = re.compile(r"(\d+)\s*:\s*(\d+)")
+#: SportyBet "Multiscores" (market 551): 11 mutually exclusive outcomes covering every regular-time score.
+MULTISCORE_LABELS: tuple[str, ...] = (
+    "1:0, 2:0 or 3:0", "0:1, 0:2 or 0:3", "4:0, 5:0 or 6:0", "0:4, 0:5 or 0:6",
+    "2:1, 3:1 or 4:1", "1:2, 1:3 or 1:4", "3:2, 4:2, 4:3 or 5:1", "2:3, 2:4, 3:4 or 1:5",
+    "Other Homewin", "Other Awaywin", "Draw",
+)
+
+
+def _multiscore_named() -> set[tuple[int, int]]:
+    return {(int(x), int(y)) for lab in MULTISCORE_LABELS for x, y in _MS_SCORE.findall(lab)}
+
+
+def grade_multiscore(home: int, away: int, label: str) -> Optional[Outcome]:
+    """`win`/`loss` for a Multiscores outcome label (scores are home:away), None for an unreadable label.
+
+    The score list is parsed from the label; `Other Homewin` / `Other Awaywin` are any home / away win not
+    named in another group, `Draw` any draw. Exactly one of the 11 labels wins for every score.
+    """
+    lab = " ".join(str(label or "").split())
+    low = lab.lower()
+    if low == "draw":
+        return "win" if home == away else "loss"
+    if low in ("other homewin", "other awaywin"):
+        side_won = home > away if low == "other homewin" else away > home
+        return "win" if side_won and (home, away) not in _multiscore_named() else "loss"
+    pairs = {(int(x), int(y)) for x, y in _MS_SCORE.findall(lab)}
+    if not pairs:
+        return None
+    return "win" if (home, away) in pairs else "loss"
 
 
 # ── market-type parsing ──────────────────────────────────────────────────────
