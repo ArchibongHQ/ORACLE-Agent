@@ -1,0 +1,148 @@
+"""Tests for tools.scoreboard using small synthetic inputs (plus one optional real-data gate check)."""
+import json
+from pathlib import Path
+
+import pytest
+
+from tools import scoreboard as sb
+
+
+def row(date, eid, tk, outcome, odds=2.0, **kw):
+    r = {"date": date, "eventId": eid, "type_key": tk, "market_type": "m", "method_version": "2026-10-20.1",
+         "is_pick": False, "p": 0.5, "fair": 0.5, "odds": odds, "push": 0, "closing_odds": None, "outcome": outcome}
+    r.update(kw)
+    return r
+
+
+def write_store(tmp_path, rows):
+    p = tmp_path / "learning" / "outcomes.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    return p
+
+
+def test_conditional_normalisation():
+    h = row("2026-11-01", "a", "t", 1, method_version=sb.HFPTS1, p=0.4, fair=0.3, push=0.5)
+    assert sb.cond(h, "p") == pytest.approx(0.8)
+    assert sb.cond(h, "fair") == pytest.approx(0.6)
+    o = dict(h, method_version="2026-10-20.1")
+    assert sb.cond(o, "p") == 0.4
+
+
+def test_stats_flat_profit_and_push():
+    rs = [row("d", "a", "t", 1, odds=2.0), row("d", "b", "t", 0), row("d", "c", "t", "push"), row("d", "d", "t", None)]
+    s = sb.stats(rs)
+    assert s["n"] == 3 and s["hit"] == 0.5 and s["return"] == 0.0
+    assert len(s["return_ci95"]) == 2
+
+
+def test_dedup_keeps_later_date():
+    rs = [row("2026-11-01", "a", "t", 0), row("2026-11-02", "a", "t", 1), row("2026-11-02", "b", "t", 1)]
+    assert sorted((r["date"], r["eventId"]) for r in sb.dedup(rs)) == [("2026-11-02", "a"), ("2026-11-02", "b")]
+
+
+def test_end_to_end(tmp_path):
+    d = "2026-11-01"
+    rows = [row(d, "a", "T1", 1, is_pick=True, method_version=sb.HFPTS1, odds=1.5, closing_odds=1.4),
+            row(d, "b", "T1", 0, is_pick=True, method_version=sb.HFPTS1, odds=1.5, closing_odds=1.5),
+            row(d, "b", "T2", 1, odds=1.8),
+            row(d, "c", "T1", 0, market_type="sfpt_1up", method_version=sb.HFPTS1),
+            row(d, "z", "T1", None, method_version=sb.HFPTS1),
+            row("2026-11-02", "a", "T1", 0, is_pick=True, method_version=sb.HFPTS1)]
+    store = write_store(tmp_path, rows)
+    eng = tmp_path / "oracle_engine"
+    eng.mkdir()
+    leg = lambda e, t: {"eventId": e, "type_key": t, "odds": 1.5, "p": 0.6}
+    (eng / f"method_{d}.json").write_text(json.dumps({
+        "METHOD_VERSION": sb.HFPTS1,
+        "slips": {"TOP39": [leg("a", "T1"), leg("b", "T1")], "X": [leg("a", "T1"), leg("z", "T1")]},
+        "slips_meta": {"TOP39": {"p_joint": 0.36, "total_odds": 2.25}},
+        "analyst": {"verdicts": {"a|T1": {"verdict": "KEEP", "source": "llm"},
+                                 "b|T1": {"verdict": "MODIFY", "source": "llm", "to": "T2"},
+                                 "z|T1": {"verdict": "REMOVE", "source": "llm"}}}}), encoding="utf-8")
+    (eng / "method_2026-11-02.json").write_text(json.dumps({"METHOD_VERSION": "old", "slips": {"TOP39": []}}), encoding="utf-8")
+    res = sb.build(tmp_path, store, None, None)
+    assert res["meta"]["duplicates_dropped"] == 1
+    assert res["flat"]["all"]["all"]["n"] == 4  # a(11-01) dropped, a(11-02), b T1, b T2, c
+    assert res["flat"]["all"]["excluding_1up"]["n"] == 3
+    v = res["verifier"]["all"]
+    assert v["KEEP/llm"]["n"] == 1 and v["KEEP/llm"]["hit"] == 1.0
+    assert v["REMOVE/llm"]["n"] == 0 and v["REMOVE/llm"]["n_ungraded"] == 1
+    assert v["modify_replacements"]["n"] == 1 and v["modify_replacements"]["return"] == 0.8
+    t = res["slips"]["by_date"][d]
+    assert t["TOP39"]["all_won"] is False and t["X"]["all_won"] is None
+    assert res["slips"]["totals"]["TOP39"]["lost_slips"] == 1
+    assert res["price_vs_close"]["all"]["picks"]["n"] == 1
+    assert "2026-11-02" not in res["slips"]["by_date"]
+    out = tmp_path / "o.json"
+    sb.main(["--data-root", str(tmp_path), "--out", str(out)])
+    assert json.loads(out.read_text(encoding="utf-8"))["meta"]["rows_read"] == 6
+
+
+def test_refunded_hfpts_row_is_normalised_in_calibration_and_by_market():
+    # unconditional 0.63 with a 0.25 refund chance -> conditional 0.63 / 0.75 = 0.84; row was graded 1
+    h = row("2026-11-01", "a", "t", 1, method_version=sb.HFPTS1, p=0.63, fair=0.45, push=0.25)
+    b = sb.calib([h])["hfpts"]
+    assert b["[0.8,0.9)"]["n"] == 1 and b["[0.8,0.9)"]["mean_engine_p"] == pytest.approx(0.84)
+    assert b["[0.8,0.9)"]["mean_market_p"] == pytest.approx(0.6)
+    assert b["[0.6,0.7)"]["n"] == 0  # not binned on the unnormalised 0.63
+    rows = [dict(h, eventId=f"e{i}") for i in range(400)]
+    m = sb.by_market(rows)["m"]
+    assert m["mean_engine_p"] == pytest.approx(0.84) and m["mean_market_p"] == pytest.approx(0.6)
+
+
+def test_power_formula_hand_computed():
+    # profits +1, -1, -1: mean -1/3, sample sd = 2/sqrt(3) = 1.1547, se = 0.6667,
+    # n = ceil(((1.96 + 0.8416) * 1.1547 / 0.05) ** 2) = ceil(4186.4) = 4187
+    rows = [row("d", "a", "t", 1, is_pick=True, method_version=sb.HFPTS1),
+            row("d", "b", "t", 0, is_pick=True, method_version=sb.HFPTS1),
+            row("d", "c", "t", 0, is_pick=True, method_version=sb.HFPTS1)]
+    p = sb.power(rows)
+    assert p == {"n": 3, "sd": 1.1547, "se": 0.6667, "n_needed_80pct_power_5pt": 4187}
+
+
+def test_bootstrap_deterministic_and_resamples_by_fixture():
+    # two fixtures of 50 identical rows each (+1 / -1). Resampling whole fixtures gives
+    # means of exactly -1, 0 or 1 (interval [-1, 1]); resampling rows would give ~[-0.2, 0.2].
+    pairs = [("a", 1.0)] * 50 + [("b", -1.0)] * 50
+    assert sb.boot_ci(pairs) == sb.boot_ci(pairs)
+    assert sb.boot_ci(pairs) == [-1.0, 1.0]
+
+
+def _method_file(tmp_path, d, verdicts):
+    eng = tmp_path / "oracle_engine"
+    eng.mkdir(exist_ok=True)
+    (eng / f"method_{d}.json").write_text(json.dumps(
+        {"METHOD_VERSION": sb.HFPTS1, "slips": {}, "analyst": {"verdicts": verdicts}}), encoding="utf-8")
+
+
+def test_1up_verdict_excluded_from_excluding_1up_table(tmp_path):
+    d = "2026-11-01"
+    store = write_store(tmp_path, [row(d, "a", "T1", 1, market_type="sfpt_1up", method_version=sb.HFPTS1),
+                                   row(d, "b", "T1", 0, method_version=sb.HFPTS1)])
+    _method_file(tmp_path, d, {"a|T1": {"verdict": "KEEP", "source": "llm"},
+                               "b|T1": {"verdict": "KEEP", "source": "llm"}})
+    v = sb.build(tmp_path, store, None, None)["verifier"]
+    assert v["all"]["KEEP/llm"]["n"] == 2
+    assert v["excluding_1up"]["KEEP/llm"]["n"] == 1 and v["excluding_1up"]["KEEP/llm"]["hit"] == 0.0
+
+
+def test_malformed_store_line_is_skipped_and_counted(tmp_path):
+    store = write_store(tmp_path, [row("2026-11-01", "a", "t", 1), row("2026-11-01", "b", "t", 0)])
+    with open(store, "a", encoding="utf-8") as f:
+        f.write('\n{"date": "2026-11-01", "eventId": \n')
+    res = sb.build(tmp_path, store, None, None)
+    assert res["meta"]["rows_read"] == 2 and res["meta"]["malformed_lines_skipped"] == 1
+
+
+REAL = Path(__file__).resolve().parent.parent / ".tmp" / "frozen" / "outcomes_2026-11-10.jsonl"
+
+
+def test_gate_numbers_flat():
+    if not REAL.exists():
+        pytest.skip("frozen store not present")
+    rows = sb.read_store(REAL, None, "2026-11-08")
+    gr = sb.groups(rows)
+    assert sb.stats(gr["all"], boot=False)["return"] == pytest.approx(-0.0826, abs=0.005)
+    assert sb.stats(gr["picks"], boot=False)["return"] == pytest.approx(-0.0565, abs=0.005)
+    assert sb.stats(gr["hfpts_picks"], boot=False)["return"] == pytest.approx(-0.0425, abs=0.005)

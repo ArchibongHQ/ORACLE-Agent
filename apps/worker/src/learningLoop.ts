@@ -23,7 +23,7 @@
  *  testable; the real `runPython`, ROOT and PYTHON_BIN are injected by the caller. Every function
  *  here fails soft: a missing file or a Python failure is logged and returns a status, it never
  *  throws into the cron daemon. */
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 /** Env flag names. */
@@ -80,6 +80,8 @@ export interface LoopDeps {
     opts: { cwd: string; timeoutMs?: number }
   ) => Promise<PythonResult>;
   exists?: (path: string) => boolean;
+  /** Test seam for creating the scoreboard folder (default: recursive mkdirSync). */
+  mkdir?: (path: string) => void;
   log?: (line: string) => void;
 }
 
@@ -117,6 +119,50 @@ export async function runMethodClosingCapture(
   }
   if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
   return "ok";
+}
+
+const SCOREBOARD_TIMEOUT_MS = 5 * 60_000;
+
+/** `date` (YYYY-MM-DD) shifted by `days` calendar days, in UTC. */
+function shiftDate(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Scoreboard over the 30 days ending `yesterday` (today minus 30 .. yesterday). Fail-open:
+ *  any failure or timeout is logged as a warning and never changes the loop's status. */
+async function runScoreboardStep(
+  yesterday: string | undefined,
+  deps: LoopDeps,
+  log: (line: string) => void
+): Promise<void> {
+  if (!yesterday) return;
+  try {
+    const outDir = join(deps.root, ".tmp", "scoreboard");
+    (deps.mkdir ?? ((p: string) => void mkdirSync(p, { recursive: true })))(outDir);
+    const r = await deps.runPython(
+      deps.python,
+      "-m",
+      [
+        "tools.scoreboard",
+        "--data-root",
+        join(deps.root, ".tmp"),
+        "--from",
+        shiftDate(yesterday, -29),
+        "--to",
+        yesterday,
+        "--out",
+        join(outDir, `scoreboard_${yesterday}.json`),
+      ],
+      { cwd: deps.root, timeoutMs: SCOREBOARD_TIMEOUT_MS }
+    );
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) log(`[learning] WARN scoreboard FAILED — ${r.err.message}\n`);
+    else if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
+  } catch (e) {
+    log(`[learning] WARN scoreboard FAILED — ${e instanceof Error ? e.message : String(e)}\n`);
+  }
 }
 
 export type LearningStatus = "disabled" | "ok" | "partial" | "failed";
@@ -181,6 +227,7 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
       }
     }
   }
+  await runScoreboardStep(dates[0], deps, log);
   // Fit even when only some days settled: it reads the whole dataset, not the new rows.
   const fit = await deps.runPython(
     deps.python,
