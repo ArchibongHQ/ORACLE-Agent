@@ -43,19 +43,25 @@ import {
 import {
   ALL_SLIP_KINDS,
   BOOKING_CODE_MAX_LEGS,
+  baseKindOf,
   buildMethodSlipCodes,
   buildSlipTicketPicks,
   CONTRACT_SLIP_KINDS,
+  derivedBaseOf,
+  isCoreKind,
+  isDerivedKind,
   isSevenKind,
   isTypeCapExempt,
   legBookingRules,
   type MethodFileLike,
   methodLegIndex,
+  methodSlipMetaOf,
   methodSlipsOf,
   SLIP_KINDS,
   SLIP_KINDS_ELEVEN,
   SLIP_KINDS_LEGACY,
   SLIP_KINDS_SEVEN,
+  SLIP_KINDS_THEMED,
   SLIP_MAX_LEGS,
   SLIP_NAMES,
   slipCeiling,
@@ -996,6 +1002,236 @@ describe("D6 Core codes: <KIND>_CORE books next to <KIND> (Full), deduped by leg
   });
 });
 
+/* ═══════════════ v6 phase 1: slip_order, derived keys, slip_layout ═════════════ */
+
+describe("v6 phase 1: slip_order and derived slip keys", () => {
+  const specs: Spec[] = Array.from({ length: 14 }, (_, i) => ({
+    n: i + 1,
+    kind: "btts" as const,
+    slips: ["TOP39", "BTTS_GG"],
+    odds: 1.5,
+  }));
+  const entries = (m: Json, ns: number[]): Json[] =>
+    ns.map((n) => (m.slips.TOP39 as Json[]).find((e) => e.eventId === `sr:match:${n}`) as Json);
+  const range = (a: number, b: number): number[] =>
+    Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  /** Today's walk over the keys the method file actually holds. */
+  const todayOrder = (m: Json): string[] =>
+    SLIP_KINDS.flatMap((k) => [k, `${k}_CORE`]).filter((k) => k in m.slips);
+  const withCore = (m: Json): Json => {
+    m.slips.TOP39_CORE = entries(m, [1, 2]);
+    m.slips_meta.TOP39_CORE = { legs: 2, core_of: "TOP39", book_by_default: true };
+    return m;
+  };
+  const withLadder = (m: Json, key: string, ns: number[]): Json => {
+    m.slips[key] = entries(m, ns);
+    m.slips_meta[key] = {
+      legs: ns.length,
+      derived_of: "TOP39",
+      derived_rule: { first: ns.length },
+      label: `Top best 40 (Top ${ns.length})`,
+      book_by_default: true,
+    };
+    m.slip_order = [...todayOrder(m), key];
+    return m;
+  };
+  const kindsOf = async (m: Json, verify: unknown = null): Promise<string[]> =>
+    (
+      await bookDirectiveSlips({ method: m, verify, params: PARAMS, deps: harness(m).deps })
+    ).tickets.map((t) => t.kind);
+
+  it("key order is unchanged for today's files, with and without a slip_order equal to today's order", async () => {
+    for (const make of [() => sevenMethod(SPECS), () => withCore(sevenMethod(specs))]) {
+      const plain = make();
+      const ordered = { ...make(), slip_order: todayOrder(make()) };
+      expect(slipKeysOf(ordered)).toEqual(slipKeysOf(plain));
+      expect(Object.keys(methodSlipsOf(ordered))).toEqual(Object.keys(methodSlipsOf(plain)));
+      expect(Object.keys(methodSlipMetaOf(ordered))).toEqual(Object.keys(methodSlipMetaOf(plain)));
+      expect(await kindsOf(ordered)).toEqual(await kindsOf(plain));
+    }
+    expect(
+      slipKeysOf({ ...sevenMethod(SPECS), slip_order: todayOrder(sevenMethod(SPECS)) })
+    ).toEqual([...SLIP_KINDS]);
+  });
+
+  it("derivedBaseOf / isCoreKind: today's keys unchanged; TOP<N> resolves; meta derived_of wins", () => {
+    expect(isCoreKind("TOP39_CORE")).toBe(true);
+    expect(isCoreKind("BANKERS_CORE")).toBe(false);
+    expect(isCoreKind("TOP39_TOP3")).toBe(false);
+    expect(derivedBaseOf("TOP39_TOP3")).toBe("TOP39");
+    expect(derivedBaseOf("EVENING_KO_CORE")).toBe("EVENING_KO");
+    expect(derivedBaseOf("ELITE_BANKERS")).toBeNull();
+    expect(derivedBaseOf("RANDOM_25")).toBeNull();
+    expect(derivedBaseOf("MULTISCORE_TOP2")).toBeNull();
+    expect(
+      derivedBaseOf("MULTISCORE_TOP2", {
+        MULTISCORE: {},
+        MULTISCORE_TOP2: { derived_of: "MULTISCORE" },
+      })
+    ).toBe("MULTISCORE");
+    expect(isDerivedKind("TOP39_TOP3")).toBe(true);
+    expect(baseKindOf("TOP39_TOP3")).toBe("TOP39");
+    expect(baseKindOf("TOP39")).toBe("TOP39");
+  });
+
+  it("TOP39_TOP3 in slip_order books under TOP39's ceiling, verifier drops and booking rules", async () => {
+    const m = withLadder(sevenMethod(specs), "TOP39_TOP13", range(1, 13));
+    m.slips_meta.TOP39.max_legs = 39;
+    expect(slipKeysOf(m)).toEqual([...todayOrder(m), "TOP39_TOP13", ...SLIP_KINDS_THEMED]);
+    // booking rules: TOP39 is cap-exempt, so 13 legs of one cap_type all stay (12 otherwise)
+    const codes = buildMethodSlipCodes({
+      slips: methodSlipsOf(m),
+      slipMeta: methodSlipMetaOf(m),
+      legs: methodLegIndex(m),
+      kinds: ["TOP39_TOP13"],
+    }).codes;
+    expect(codes[0]?.legs).toHaveLength(13);
+    expect(codes[0]?.label).toBe("Top best 40 (Top 13) (13)");
+    // ceiling: TOP39's own meta max_legs applies to the rung
+    m.slips_meta.TOP39.max_legs = 3;
+    const capped = buildMethodSlipCodes({
+      slips: methodSlipsOf(m),
+      slipMeta: methodSlipMetaOf(m),
+      legs: methodLegIndex(m),
+      kinds: ["TOP39_TOP13"],
+    }).codes[0];
+    expect(capped?.legs).toHaveLength(3);
+    expect(capped?.dropped?.[0]?.reason).toBe("over the 3-leg ceiling for TOP39");
+    // verifier: a TOP39 slip-leg DROP also leaves the rung
+    const t = withLadder(sevenMethod(specs), "TOP39_TOP3", [1, 2, 3]);
+    const verify = {
+      slip_legs: [
+        {
+          slip: "TOP39",
+          eventId: "sr:match:1",
+          type_key: "GG/NG Yes",
+          verdict: "DROP",
+          reasons: ["x"],
+        },
+      ],
+    };
+    const out = await bookDirectiveSlips({
+      method: t,
+      verify,
+      params: PARAMS,
+      deps: harness(t).deps,
+    });
+    const rung = out.tickets.find((x) => x.kind === "TOP39_TOP3");
+    expect(rung?.legCount).toBe(2);
+    expect(rung?.label).toBe("Top best 40 (Top 3) (2)");
+    expect(rung?.verifierDropped.map((d) => d.reason)).toEqual(["verifier DROP (slip leg): x"]);
+  });
+
+  it("a rung equal to the Full or to an earlier rung is booked once; an empty rung is skipped", () => {
+    const m = withLadder(sevenMethod(specs), "TOP39_TOP3", [1, 2, 3]);
+    m.slips.TOP39_TOP5 = entries(m, [3, 2, 1]); // same leg set as TOP39_TOP3
+    m.slips.TOP39_TOP20 = entries(m, range(1, 14)); // same as the Full
+    m.slips.TOP39_TOP10 = [];
+    m.slip_order = [...todayOrder(m), "TOP39_TOP3", "TOP39_TOP5", "TOP39_TOP10", "TOP39_TOP20"];
+    expect(slipKeysOf(m).filter((k) => k.startsWith("TOP39"))).toEqual(["TOP39", "TOP39_TOP3"]);
+  });
+
+  it("MULTISCORE_TOP2 is accepted when slip_order lists it and its meta names the base", () => {
+    const m = sevenMethod(specs);
+    m.slips.MULTISCORE = entries(m, [1, 2, 3]);
+    m.slips.MULTISCORE_TOP2 = entries(m, [1, 2]);
+    m.slips_meta.MULTISCORE = { label: "Multiscore", max_legs: 5, book_by_default: true };
+    m.slips_meta.MULTISCORE_TOP2 = {
+      derived_of: "MULTISCORE",
+      derived_rule: { first: 2 },
+      label: "Multiscore (Top 2)",
+      max_legs: 2,
+    };
+    m.slips.FOO_TOP3 = entries(m, [1]); // unknown base, no meta: ignored
+    m.slip_order = [...todayOrder(m), "MULTISCORE", "MULTISCORE_TOP2", "FOO_TOP3"];
+    expect(slipKeysOf(m).slice(-6)).toEqual([
+      "MULTISCORE",
+      "MULTISCORE_TOP2",
+      ...SLIP_KINDS_THEMED,
+    ]);
+    expect(Object.keys(methodSlipsOf(m))).toEqual([
+      ...todayOrder(m),
+      "MULTISCORE",
+      "MULTISCORE_TOP2",
+    ]);
+    const codes = buildMethodSlipCodes({
+      slips: methodSlipsOf(m),
+      slipMeta: methodSlipMetaOf(m),
+      legs: methodLegIndex(m),
+      kinds: ["MULTISCORE", "MULTISCORE_TOP2"],
+    }).codes;
+    expect(codes.map((c) => c.label)).toEqual(["Multiscore (3)", "Multiscore (Top 2) (2)"]);
+    expect(slipCeiling("MULTISCORE" as never, m.slips_meta.MULTISCORE)).toBe(5);
+    expect(slipCeiling("MULTISCORE" as never, undefined)).toBe(BOOKING_CODE_MAX_LEGS);
+  });
+
+  it("ORACLE_SLIP_ORDER=off restores today's walk", () => {
+    const m = withLadder(withCore(sevenMethod(specs)), "TOP39_TOP3", [1, 2, 3]);
+    const prior = process.env.ORACLE_SLIP_ORDER;
+    process.env.ORACLE_SLIP_ORDER = "off";
+    try {
+      expect(slipKeysOf(m)).toEqual(slipKeysOf({ ...m, slip_order: undefined }));
+      expect(slipKeysOf(m)).not.toContain("TOP39_TOP3");
+      expect(Object.keys(methodSlipsOf(m))).not.toContain("TOP39_TOP3");
+    } finally {
+      if (prior === undefined) delete process.env.ORACLE_SLIP_ORDER;
+      else process.env.ORACLE_SLIP_ORDER = prior;
+    }
+    expect(slipKeysOf(m)).toContain("TOP39_TOP3");
+  });
+
+  it("a slip_order missing a key today's walk would build is ignored (no silent drop)", () => {
+    const m = withCore(sevenMethod(specs));
+    const today = slipKeysOf(m);
+    expect(today).toContain("TOP39_CORE");
+    for (const order of [[], ["BTTS_GG", "TOP39"], ["TOP39", "TOP39_TOP3"]]) {
+      const o = { ...m, slip_order: order };
+      expect(slipKeysOf(o)).toEqual(today);
+      expect(Object.keys(methodSlipsOf(o))).toEqual(Object.keys(methodSlipsOf(m)));
+      expect(Object.keys(methodSlipMetaOf(o))).toEqual(Object.keys(methodSlipMetaOf(m)));
+    }
+  });
+
+  it("engine slip maths are used only from slip_layout ladder-v1 on", async () => {
+    const hit = async (layout: string | undefined, verify: unknown = null) => {
+      const m = sevenMethod(specs);
+      m.slips_meta.TOP39.p_joint = 0.0123;
+      m.slips_meta.TOP39.fair_joint = 0.0045;
+      if (layout) m.slip_layout = layout;
+      const out = await bookDirectiveSlips({
+        method: m,
+        verify,
+        params: PARAMS,
+        deps: harness(m).deps,
+      });
+      return out.tickets.find((t) => t.kind === "TOP39");
+    };
+    const core = await hit("core-v1");
+    expect(core?.hitProbModel).toBe((await hit(undefined))?.hitProbModel);
+    expect(core?.hitProbModel).not.toBe(0.0123);
+    const ladder = await hit("ladder-v1");
+    expect(ladder?.hitProbModel).toBe(0.0123);
+    expect(ladder?.hitProbFair).toBe(0.0045);
+    // a verifier DROP changes the ticket: its own maths, not the planned slip's
+    const drop = {
+      slip_legs: [
+        {
+          slip: "TOP39",
+          eventId: "sr:match:1",
+          type_key: "GG/NG Yes",
+          verdict: "DROP",
+          reasons: ["x"],
+        },
+      ],
+    };
+    const dropped = await hit("ladder-v1", drop);
+    expect(dropped?.legCount).toBe(13);
+    expect(dropped?.hitProbModel).not.toBe(0.0123);
+    expect(dropped?.hitProbModel).toBe((await hit("core-v1", drop))?.hitProbModel);
+    expect(dropped?.hitProbFair).not.toBe(0.0045);
+  });
+});
+
 /* ═══════════════════ delivery caption with seven codes ═════════════════════════ */
 
 describe("§23 caption with the seven slips", () => {
@@ -1048,6 +1284,29 @@ describe("§23 caption with the seven slips", () => {
 
   it("has a short name for every seven kind", () => {
     for (const k of SLIP_KINDS_SEVEN) expect(CAPTION_SHORT_NAMES[k]).toBeTruthy();
+  });
+
+  it("[v6 phase 1] a TOP39_TOP5 line takes TOP39's emoji and its meta label; a Core line is unchanged", () => {
+    const rung = {
+      ...slip("TOP39", 0),
+      kind: "TOP39_TOP5" as CaptionSlip["kind"],
+      label: "Top best 40 (Top 5)",
+      legs: 5,
+      code: "RUNG5X",
+    };
+    const core = {
+      ...slip("TOP39", 1),
+      kind: "TOP39_CORE" as CaptionSlip["kind"],
+      label: "Top best 40 (Core)",
+    };
+    const lines = formatDeliveryCaption(base([rung, core]) as never).split("\n");
+    expect(lines).toContain("🎟 Top best 40 (Top 5) (5) — RUNG5X · @12.34");
+    expect(lines).toContain("• Top best 40 (Core) (4) — CODE1XYZ · @13.34");
+    // an omission row labelled with the raw key is named from the suffix
+    const omitted = { ...rung, label: "TOP39_TOP5", code: null, omitted: "no qualifying legs" };
+    expect(formatDeliveryCaption(base([omitted]) as never)).toContain(
+      "🎟 Top best 40 (Top 5) (5) — no qualifying legs today"
+    );
   });
 });
 

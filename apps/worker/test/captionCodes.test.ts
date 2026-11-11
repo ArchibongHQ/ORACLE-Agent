@@ -800,3 +800,46 @@ describe("withBookingCodes — the categories that used to vanish", () => {
     }
   });
 });
+
+describe("[v6 phase 1] a derived TOP39_TOP5 ticket", () => {
+  const TICKETS = [
+    { kind: "TOP39", label: "Top best 40 (40)", code: "FULL40", booked: 40 },
+    // the label is the method's meta label plus the booked leg count
+    { kind: "TOP39_TOP5", label: "Top best 40 (Top 5) (5)", code: "TOP5CD", booked: 5 },
+  ];
+
+  it("keeps its own line, named from the meta label, right after its base kind", () => {
+    const lines = slipKindLines({ tickets: TICKETS });
+    expect(lines.map((l) => l.kind).slice(1, 3)).toEqual(["TOP39", "TOP39_TOP5"]);
+    expect(lines.find((l) => l.kind === "TOP39_TOP5")?.line).toBe(
+      "Top best 40 (Top 5) — booked · TOP5CD · 5 legs"
+    );
+    // an omission of the rung alone is still named, from the suffix
+    const omitted = slipKindLines({
+      omissions: ["TOP39_TOP5: the method listed no qualifying legs today"],
+    });
+    expect(omitted.find((l) => l.kind === "TOP39_TOP5")?.line).toBe(
+      "Top best 40 (Top 5) — not booked: no qualifying legs today"
+    );
+  });
+
+  it("takes its booked code into the caption line, and is never repeated as a note", () => {
+    writeBookingFor({ tickets: TICKETS }, "2026-11-11");
+    const cap = [
+      "ORACLE · Wed 11 Nov 2026 · 40 picks (max 40)",
+      "🎟 Top best 40 (40) — not booked (not booked yet)",
+      "🎟 Top best 40 (Top 5) (5) — not booked (not booked yet)",
+      "Verifier: ALL CHECKS PASS",
+    ].join("\n");
+    const lines = withBookingCodes(cap, "2026-11-11", root).split("\n");
+    expect(lines[1]).toBe("🎟 Top best 40 (40) — FULL40");
+    expect(lines[2]).toBe("🎟 Top best 40 (Top 5) (5) — TOP5CD");
+    expect(lines.filter((l) => l.includes("Top best 40 (Top 5)"))).toHaveLength(1);
+  });
+
+  it("gets a note line when the caption has none for it", () => {
+    const notes = slipKindLines({ tickets: TICKETS });
+    const out = withSlipKindNotes("ORACLE · Wed 11 Nov 2026", notes);
+    expect(out).toContain("Top best 40 (Top 5) — booked · TOP5CD · 5 legs");
+  });
+});

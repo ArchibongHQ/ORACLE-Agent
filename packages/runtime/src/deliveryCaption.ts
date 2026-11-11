@@ -16,7 +16,13 @@
  *  Pure, synchronous, no I/O, deterministic: same input ⇒ same caption.
  */
 
-import { type BookingCodeKind, SLIP_NAMES } from "./slipPolicy.js";
+import {
+  type BookingCodeKind,
+  derivedBaseOf,
+  derivedNameOf,
+  isCoreKind,
+  SLIP_NAMES,
+} from "./slipPolicy.js";
 
 /** The booking codes, in delivery order. [§18, METHOD_VERSION 2026-10-12.2] The
  *  eleven: ELITE, GOALS_RICH, OVER15, AH, INSURANCE, MORNING, EVENING, LONGSHOTS,
@@ -187,14 +193,20 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
 };
 
 function _slipLine(s: CaptionSlip, short = false): string {
-  const full = CAPTION_SLIP_NAMES[s.kind] ?? s.label;
+  // [v6 phase 1] A derived non-Core key (`TOP39_TOP5`) takes its base kind's emoji, and its
+  // name from the label (the method's meta label) or "<base name> (Top N)". A Core key
+  // keeps today's output exactly.
+  const base = isCoreKind(s.kind) ? null : derivedBaseOf(s.kind);
+  const full =
+    CAPTION_SLIP_NAMES[s.kind] ??
+    (base && (!s.label || s.label === s.kind) ? derivedNameOf(s.kind) : s.label);
   // [WP1] Thirteen slips must still fit Telegram's 1024 characters: when the
   // full caption overflows, the long slip names are swapped for these short
   // ones (booking ticket labels are unchanged — this is caption-only).
   const name = short ? (CAPTION_SHORT_NAMES[s.kind] ?? full) : full;
   // "<name> (<legs>)" is the same text as the booking ticket label ("Bankers (5)"), which
   // is what the worker's captionCodes merge keys on.
-  const head = `${EMOJI[s.kind] ?? "•"} ${name} (${s.legs})`;
+  const head = `${EMOJI[s.kind] ?? (base ? EMOJI[base as CaptionSlipKind] : undefined) ?? "•"} ${name} (${s.legs})`;
   // A slip with no legs: no code, said in plain words (the method listed nothing).
   if (s.omitted) {
     return /no qualifying legs/i.test(s.omitted)
