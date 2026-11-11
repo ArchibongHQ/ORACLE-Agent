@@ -161,11 +161,18 @@ SLIP_DEFAULTS = {
     'xg_backed': {'odds_min': 1.5, 'odds_max': 6.0, 'ev_min': 0.0},
     'hfpts': {'core_p_floor': 0.05, 'core_max': 15, 'core_min': 2, 'family_cap_share': 0.20,
               'family_cap_max': 5, 'exposure_cap': 3, 'exposure_exempt': [], 'top_best': 40},
+    # [v6 phase 1] slip-key grammar: slips.layout names the slips.derived table in force (core-v1 = today's <KIND>_CORE codes)
+    'layout': 'core-v1',
+    'derived': {'core-v1': {'default': {'CORE': {'rule': 'core_of'}}}},
+    'extra_kinds': [],          # base kinds beyond SLIP_KINDS whose labels / max_legs are read (none in phase 1)
 }
 FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'MORNING_KO', 'EVENING_KO', 'RANDOM_25']
 SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'RANDOM_25', 'MORNING_KO', 'EVENING_KO', 'LOWCONF']
+#: [v6 phase 1] the owner delivery (booking / caption) order of the base kinds: contract slips.kinds and slipPolicy.ts SLIP_KINDS.
+DELIVERY_ORDER = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO',
+                  'HALVES', 'RESULTS', 'RANDOM_25', 'LOWCONF']
 #: [2026-11-04 owner decision Q5] Lower confidence: the coverage floor's tier, BOOKED as its own code. Built last (lowconf_legs),
 #: from analysed fixtures that got no leg in any other slip; every leg failed one or more selection rules. Not in FILL_ORDER.
 LOWCONF = 'LOWCONF'
@@ -3233,9 +3240,13 @@ def load_slip_params(path=None):
             sl = (json.load(f) or {}).get('slips') or {}
     except Exception:
         sl = {}
+    if isinstance(sl.get('layout'), str):
+        P['layout'] = sl['layout']
+    if isinstance(sl.get('derived'), dict):
+        P['derived'] = sl['derived']
     for k in ('labels', 'max_legs'):
         if isinstance(sl.get(k), dict):
-            P[k].update({kk: vv for kk, vv in sl[k].items() if kk in SLIP_KINDS})
+            P[k].update({kk: vv for kk, vv in sl[k].items() if kk in SLIP_KINDS + P['extra_kinds']})
     for k in ('morning', 'evening', 'elite', 'xg_backed', 'hfpts'):
         if isinstance(sl.get(k), dict):
             P[k].update({kk: vv for kk, vv in sl[k].items() if not kk.startswith('_')})
@@ -3714,11 +3725,32 @@ def core_hybrid(legs, P, ev_min=None):
 
 def slip_maths(legs):
     if not legs:
-        return {'p_joint': None, 'fair_joint': None, 'total_odds': None}
+        return {'p_joint': None, 'fair_joint': None, 'total_odds': None, 'avg_return': None, 'maths_source': 'engine'}
     pj = fj = to = 1.0
     for r in legs:
         pj *= cal_p(r) * (1 - r['push']); fj *= r['p_mkt'] * (1 - r['push']); to *= r['odds']
-    return {'p_joint': pj, 'fair_joint': fj, 'total_odds': to}
+    return {'p_joint': pj, 'fair_joint': fj, 'total_odds': to, 'avg_return': pj * to, 'maths_source': 'engine'}
+
+
+def derived_keys(kind, P):
+    """[v6 phase 1] The derived codes of a base kind, in declared order: [(suffix, rule)], rule 'core_of' or {'first': N}.
+    Read from slips.derived[slips.layout]: per_kind[kind] wins over default. An unknown layout falls back to core-v1."""
+    tab = (P.get('derived') or {}).get(P.get('layout')) or SLIP_DEFAULTS['derived']['core-v1']
+    rungs = (tab.get('per_kind') or {}).get(kind) or tab.get('default') or {}
+    return [(sfx, 'core_of' if spec.get('rule') == 'core_of' else {'first': int(spec['first'])})
+            for sfx, spec in rungs.items() if not sfx.startswith('_')]
+
+
+def derived_legs(kind, rule, slips, cores):
+    """The legs of a derived code: the base kind's Core, or the first N legs of its Full slip (a rank-order prefix)."""
+    return (cores.get(kind) or []) if rule == 'core_of' else (slips.get(kind) or [])[:rule['first']]
+
+
+def slip_order_of(m_slips, P):
+    """[v6 phase 1] Booking / caption order of every key in ``m_slips``: each base kind in DELIVERY_ORDER, then its derived
+    codes in declared order."""
+    return [key for kind in DELIVERY_ORDER for key in [kind] + [f'{kind}_{sfx}' for sfx, _ in derived_keys(kind, P)]
+            if key in m_slips]
 
 
 SLIP_DESC = {
@@ -3863,15 +3895,26 @@ def slips_meta_of(slips, cores, reasons, P):
         if disp:
             continue
         hp = P['hfpts']
-        meta[kind + '_CORE'] = dict(max_legs=int(hp.get('core_max', 15)), label=f"{P['labels'].get(kind, kind)} (Core)",
-                                    legs=len(core), n_legs=len(core), **cm, core_of=kind,
-                                    description=(f"Core of {P['labels'].get(kind, kind)}: top legs by acca score, no push lines, "
-                                                 f"stopping before P(all win) < {float(hp.get('core_p_floor', .05)):.0%} or at "
-                                                 f"{int(hp.get('core_max', 15))} legs (min {int(hp.get('core_min', 2))})"),
-                                    reason=None if core else 'fewer than 2 clean (non-push) legs',
-                                    book_by_default=True, booked=True, cap_exempt=kind in CAP_EXEMPT, display_only=False)
-        if kind in PATTERN_KINDS and rank_mode() == 'pattern':
-            meta[kind + '_CORE']['ev_shadow'] = core_ev_shadow(legs, core, P)
+        lab = P['labels'].get(kind, kind)
+        for sfx, rule in derived_keys(kind, P):
+            if rule == 'core_of':
+                d = dict(max_legs=int(hp.get('core_max', 15)), label=f"{lab} (Core)",
+                         legs=len(core), n_legs=len(core), **cm, core_of=kind,
+                         description=(f"Core of {lab}: top legs by acca score, no push lines, "
+                                      f"stopping before P(all win) < {float(hp.get('core_p_floor', .05)):.0%} or at "
+                                      f"{int(hp.get('core_max', 15))} legs (min {int(hp.get('core_min', 2))})"),
+                         reason=None if core else 'fewer than 2 clean (non-push) legs',
+                         book_by_default=True, booked=True, cap_exempt=kind in CAP_EXEMPT, display_only=False)
+                if kind in PATTERN_KINDS and rank_mode() == 'pattern':
+                    d['ev_shadow'] = core_ev_shadow(legs, core, P)
+            else:
+                n, dl = rule['first'], derived_legs(kind, rule, slips, cores)
+                d = dict(max_legs=n, label=f'{lab} (Top {n})', legs=len(dl), n_legs=len(dl), **slip_maths(dl),
+                         description=f'Top {n} of {lab}: the first {n} legs of the full slip, in its rank order',
+                         reason=None if dl else 'the full slip is empty',
+                         book_by_default=True, booked=True, cap_exempt=kind in CAP_EXEMPT, display_only=False)
+            d.update(derived_of=kind, derived_rule=rule)
+            meta[f'{kind}_{sfx}'] = d
     return meta
 
 
@@ -6005,7 +6048,9 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     for kind in SLIP_KINDS:
         if kind in DISPLAY_ONLY:
             continue
-        m_slips[kind + '_CORE'] = [leg_of(r, public_verdict(verdict_of(leg_id(r))) if verdict_of(leg_id(r)) else {}) for r in cores[kind]]
+        for sfx, rule in derived_keys(kind, P):
+            m_slips[f'{kind}_{sfx}'] = [leg_of(r, public_verdict(verdict_of(leg_id(r))) if verdict_of(leg_id(r)) else {})
+                                        for r in derived_legs(kind, rule, slips, cores)]
     slips_meta = slips_meta_of(slips, cores, reasons, P)
     verdicts = {}
     for lid in list(final_v) + [l for l in low_final if l not in final_v] + [l for l in shipped if l not in final_v and l not in low_final]:
@@ -6199,10 +6244,12 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
         'method': {'seven': True, 'engine': ENGINE_ID, 'selection': 'sfpt', 'min_odds': CFG['min_odds'], 'max_odds': CFG['max_odds'],
                    'buffer_min': CFG['buffer_min'], 'fixes': dict(FIXES), 'enrich': enrich_on(),
                    'cfg': {**{k: v for k, v in CFG.items() if k != 'quota'}, 'min_W': min_w(), 'pat_agree_min': pat_agree_min(),
-                           'lowconf_nonsenior': lowconf_nonsenior_on()}},   # effective values (env overrides); the renderer reads them
+                           'lowconf_nonsenior': lowconf_nonsenior_on()},   # effective values (env overrides); the renderer reads them
+                   'slip_layout': P['layout']},
         'census': census, 'slips': m_slips, 'slips_meta': slips_meta, 'coverage_floor': coverage_floor,
+        'slip_layout': P['layout'], 'slip_order': slip_order_of(m_slips, P),
         'slip_policy': {'fill_order': FILL_ORDER, 'cap_exempt': list(CAP_EXEMPT), 'display_only': list(DISPLAY_ONLY),
-                        'family_cap_exempt': list(FAMILY_CAP_EXEMPT), **P['hfpts']},
+                        'family_cap_exempt': list(FAMILY_CAP_EXEMPT), 'derived': copy.deepcopy(P['derived']), **P['hfpts']},
         'records': records, 'analyst': analyst, 'board': m_slips['TOP39'],
         **({'audit': v5_audit} if v5_audit is not None else {}),
     }
