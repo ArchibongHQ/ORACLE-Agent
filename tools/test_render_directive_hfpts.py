@@ -372,3 +372,56 @@ def test_hard_live_swap_read_by_sonnet_is_not_called_unreviewed():
     model, _ = base._model(_hard_swap, booking=_booking)
     t = base._text(rd.render_page(model))
     assert "Rules: MODIFY (read by Sonnet verifier)" in t
+
+
+# ── v6 phase 1: slip_layout marker and derived keys ──────────────────────────
+
+
+def test_slip_layout_marker_wins_and_the_sniff_is_the_fallback():
+    assert rd._slip_layout({"slip_layout": "ladder-v1", "slips": {"RANDOM_25": []}}) == "ladder-v1"
+    assert rd._slip_layout({"method": {"slip_layout": "core-v1"}, "slips": {}}) == "core-v1"
+    assert rd._slip_layout({"slips": {"RANDOM_25": []}}) == "core-v1"
+    assert rd._slip_layout({"slips": {"TOP39": []}}) == ""
+    assert rd._meta_maths({"slip_layout": "ladder-v1"}) and not rd._meta_maths({"slip_layout": "core-v1"})
+
+
+def test_core_v1_marker_without_random_25_keeps_the_current_layout():
+    def no_random(m):
+        _ten(m)
+        for k in ("RANDOM_25", "RANDOM_25_CORE"):
+            m["slips"].pop(k, None)
+            m["slips_meta"].pop(k, None)
+        m["slip_layout"] = "core-v1"
+    model, _ = base._model(no_random, booking=_ten_booking)
+    assert "RANDOM_25" not in model["slip_order"]
+    assert model["slip_labels"]["TOP39"] == "Top best 40" and model["slip_labels"]["ELITE_BANKERS"] == "Bankers Core"
+    assert not any(k.endswith("_CORE") for k in model["slip_order"])
+
+
+def test_unknown_derived_key_is_named_by_its_meta_label():
+    def rung(m):
+        _ten(m)
+        m["slip_layout"] = "ladder-v1"
+        m["slips"]["TOP39_TOP3"] = list(m["slips"]["TOP39"][:3])
+        m["slips_meta"]["TOP39_TOP3"] = {"derived_of": "TOP39", "derived_rule": {"first": 3}, "n_legs": 3,
+                                         "label": "Top best 40 (Top 3)", "p_joint": 0.2, "total_odds": 3.0}
+    model, _ = base._model(rung, booking=_ten_booking)
+    t = base._text(rd.render_page(model))
+    assert model["slip_labels"]["TOP39_TOP3"] == "Top best 40 (Top 3)" and "Top best 40 (Top 3)" in t
+    assert "TOP39_TOP3" not in t and "undefined" not in t
+
+
+def test_derived_key_without_meta_label_falls_back_to_its_base_name():
+    assert rd._derived_base("TOP39_TOP5", {}, ("TOP39",)) == "TOP39"
+    assert rd._derived_base("NOPE_TOP5", {}, ("TOP39",)) is None
+    assert rd._derived_base("X", {"X": {"derived_of": "TOP39"}}, ("TOP39",)) == "TOP39"
+
+
+def test_derived_key_without_meta_label_is_named_like_settlement():
+    def rung(m):
+        _ten(m)
+        m["slip_layout"] = "ladder-v1"
+        m["slips"]["TOP39_TOP3"] = list(m["slips"]["TOP39"][:3])
+        m["slips_meta"].pop("TOP39_TOP3", None)
+    model, _ = base._model(rung, booking=_ten_booking)
+    assert model["slip_labels"]["TOP39_TOP3"] == "Top best 40 (Top 3)"
