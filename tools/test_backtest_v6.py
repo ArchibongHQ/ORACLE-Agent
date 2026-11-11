@@ -140,6 +140,7 @@ def test_first_file_per_date(tmp_path):
 def test_run_top_n_deterministic(tmp_path):
     evs = [_event(f"e{i:02d}") for i in range(60)]
     for d in ("2026-01-01", "2026-01-02"):
+        evs = [_event(f"{d}-e{i:02d}") for i in range(60)]  # distinct fixtures per day
         _write(str(tmp_path), d, evs, [_res(e["eventId"]) for e in evs])
     r1 = bt.run(str(tmp_path), sizes=(5, 40, 100), floors=(1.0, 1.5))
     r2 = bt.run(str(tmp_path), sizes=(5, 40, 100), floors=(1.0, 1.5))
@@ -159,6 +160,39 @@ def test_run_top_n_deterministic(tmp_path):
     assert set(r1["calibration"]["by_market"]) >= {"1", "10", "18", "29"}
 
 
+def _ko(ev, ko):
+    return dict(ev, kickoff_utc=ko)
+
+
+def _write_snap(root, date, events, results, scraped):
+    _write(root, date, events, results)
+    path = os.path.join(root, "fixtures", "archive", f"sportybet_{date}.json.gz")
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        json.dump({"date": date, "scraped_at": scraped, "events": events}, f)
+
+
+def test_load_days_skips_other_date_and_already_started_kickoffs(tmp_path):
+    evs = [_ko(_event(f"e{i}"), "2026-01-01T15:00:00Z") for i in range(60)]
+    bad = [_ko(_event("moved"), "2026-01-02T15:00:00Z"), _ko(_event("live"), "2026-01-01T05:00:00Z"),
+           _ko(_event("at"), "2026-01-01T08:00:00Z")]
+    allev = evs + bad
+    _write_snap(str(tmp_path), "2026-01-01", allev, [_res(e["eventId"]) for e in allev], "2026-01-01T08:00:00Z")
+    days, counts = bt.load_days(str(tmp_path))
+    assert counts["2026-01-01"] == 60
+    assert not {g["eid"] for g in days["2026-01-01"]} & {"moved", "live", "at"}
+
+
+def test_load_days_counts_a_fixture_on_its_first_date_only(tmp_path):
+    base = [_event(f"e{i}") for i in range(60)]
+    dup = _event("resched")
+    _write(str(tmp_path), "2026-01-01", base + [dup], [_res(e["eventId"]) for e in base + [dup]])
+    day2 = [_event(f"g{i}") for i in range(60)] + [dup]
+    _write(str(tmp_path), "2026-01-02", day2, [_res(e["eventId"]) for e in day2])
+    days, counts = bt.load_days(str(tmp_path))
+    assert "resched" in {g["eid"] for g in days["2026-01-01"]}
+    assert "resched" not in {g["eid"] for g in days["2026-01-02"]}
+
+
 def test_cli_writes_json(tmp_path):
     evs = [_event(f"e{i}") for i in range(60)]
     _write(str(tmp_path), "2026-01-01", evs, [_res(e["eventId"]) for e in evs])
@@ -167,9 +201,92 @@ def test_cli_writes_json(tmp_path):
     assert json.loads(out.read_text(encoding="utf-8"))["meta"]["days"] == 1
 
 
+def test_legs_carry_group_and_family_and_devig_prob_fns():
+    legs = {(g["mid"], g["spec"], g["desc"]): g for g in bt.event_legs(_event("e1"), _res("e1"))}
+    home = legs[("1", None, "Home")]
+    assert home["grp"] == (1.5, 4.0, 7.0) and home["i"] == 0 and home["k"] == 1
+    assert home["fam"] == "1x2" and legs[("10", None, "Home or Draw")]["k"] == 2
+    assert bt.PROB_FNS["power"](home) > home["p"] and bt.PROB_FNS["shin"](home) > home["p"]
+    dc = legs[("10", None, "Home or Draw")]
+    assert bt.PROB_FNS["shin"](dc) == dc["p"]  # Shin undefined for k=2 -> proportional
+    assert bt.PROB_FNS["power"](dc) != dc["p"]
+
+
+def _sym_days():
+    evs = [_event(f"e{i:02d}") for i in range(30)]
+    days = {}
+    for d in ("2026-01-01", "2026-01-02"):
+        legs = []
+        for j, e in enumerate(evs):
+            legs += [g for g in bt.event_legs(e, _res(e["eventId"], hg=j % 3, ag=1))
+                     if g["mid"] in ("18", "29", "1")]
+        days[d] = legs
+    return days
+
+
+def test_compare_devig_deterministic_and_selects_proportional_when_equal():
+    days = _sym_days()
+    r1 = bt.compare_devig(days, n_boot=300, seed=3)
+    assert json.dumps(r1, sort_keys=True) == json.dumps(bt.compare_devig(days, n_boot=300, seed=3),
+                                                        sort_keys=True)
+    tot = r1["totals"]  # symmetric 1.9/1.9 market: every method gives 0.5
+    assert tot["n_fixtures"] == 30 and tot["power"]["diff"] == pytest.approx(0, abs=1e-12)
+    assert tot["shin"]["ci95"] == pytest.approx([0, 0], abs=1e-12)
+    assert tot["selected"] == "proportional"
+    assert r1["overall"]["n_legs"] == sum(len(v) for v in days.values())
+    assert set(r1) == {"1x2", "totals", "btts", "overall"}
+
+
+def _power_days(n_fix=4000, seed=11):
+    """Outcomes drawn from the power-devigged probabilities of a skewed 3-way market."""
+    import random
+    rng = random.Random(seed)
+    grp = (1.15, 6.0, 12.0)
+    pw = bt.devig(grp, "power")
+    s = sum(1 / x for x in grp)
+    legs = []
+    for j in range(n_fix):
+        win = rng.choices(range(3), weights=pw)[0]
+        for i, x in enumerate(grp):
+            legs.append({"eid": f"f{j}", "mid": "1", "spec": None, "desc": "x", "odds": x,
+                         "p": (1 / x) / s, "won": i == win, "grp": grp, "i": i, "k": 1, "fam": "1x2"})
+    return {"2026-01-01": legs}
+
+
+def test_compare_devig_selects_power_when_outcomes_follow_power():
+    r = bt.compare_devig(_power_days(), n_boot=500, seed=5)["1x2"]
+    assert r["power"]["diff"] < 0 and r["power"]["ci95"][1] < 0
+    assert r["selected"] == "power"
+
+
+def test_compare_devig_bootstrap_resamples_fixtures():
+    days = _power_days(n_fix=60, seed=2)
+    one = bt.compare_devig(days, n_boot=800, seed=5)["1x2"]
+    legs = days["2026-01-01"]
+    # tripling every leg of one fixture must not behave like 3 independent fixtures' worth of data
+    first = [g for g in legs if g["eid"] == "f0"]
+    tripled = bt.compare_devig({"d": legs + [dict(g) for g in first] * 2}, n_boot=800, seed=5)["1x2"]
+    assert tripled["n_fixtures"] == one["n_fixtures"] == 60
+    # per-fixture resampling: widths stay comparable (an iid-leg bootstrap would shrink them ~ by n_legs)
+    w1 = one["power"]["ci95"][1] - one["power"]["ci95"][0]
+    w2 = tripled["power"]["ci95"][1] - tripled["power"]["ci95"][0]
+    assert w2 > 0.8 * w1
+
+
+def test_cli_compare_devig_writes_json(tmp_path):
+    evs = [_event(f"e{i}") for i in range(60)]
+    _write(str(tmp_path), "2026-01-01", evs, [_res(e["eventId"]) for e in evs])
+    out = tmp_path / "c.json"
+    bt.main(["--data-root", str(tmp_path), "--compare-devig", "--out", str(out)])
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert rep["overall"]["n_fixtures"] == 60 and "selected" in rep["1x2"]
+
+
 def test_real_gate_numbers():
     if not os.path.isdir(os.path.join(REAL_ROOT, "fixtures", "archive")):
         pytest.skip("real data folder not present")
     r = bt.run(REAL_ROOT, "2026-10-19", "2026-11-08", floors=(1.0,), sizes=(10,))
     assert r["meta"]["days"] == 19
-    assert r["meta"]["candidates"] == 163514
+    # 163514 before load_days skipped fixtures already counted on an earlier date
+    # (sr:match:73215802 on 10-22/10-23, sr:match:74735324 on 11-07/11-08): -88 legs
+    assert r["meta"]["candidates"] == 163426
