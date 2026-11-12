@@ -50,6 +50,9 @@ import {
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
 } from "./dailyAcquisition.js";
+// [2026-11-11] `--recodes`: re-issue a delivered day's missing booking codes from
+// the artifacts on disk (never re-runs the engine, never mints a second code).
+import { recodesDateArg, runRecodesCli, runResendCli } from "./recodes.js";
 import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
@@ -111,6 +114,14 @@ const ONE_SHOT_FLAGS = [
   // is always traceable back to a stated cause.
   "--force-redeliver",
   "--redeliver-reason",
+  // [2026-11-11] Re-code a delivered day's missing booking codes and re-send the
+  // card. One-shot by nature: it rewrites `.tmp/booking_{date}.json` and delivers
+  // a second document for that date, so it must never be part of a cron.
+  "--recodes",
+  // [2026-11-11] Re-send a delivered day's card with the current caption logic —
+  // no booking, no engine. Same one-shot rule (a second document needs a reason).
+  "--resend",
+  "--date",
 ] as const;
 const IS_ONE_SHOT = process.argv.some((a) => ONE_SHOT_FLAGS.includes(a as never));
 
@@ -1576,6 +1587,41 @@ if (process.argv.includes("--force-redeliver")) {
       redeliveryReason: redeliverReasonArg(),
     })
   );
+}
+
+// [2026-11-11] `--recodes --date=YYYY-MM-DD --redeliver-reason "..."`: re-issue
+// the booking codes a delivered day is missing. On 2026-11-11 a 4.5-min DNS outage
+// during the board re-price left 13 of 14 slips without codes; re-running the whole
+// engine would have changed nothing about the board, so this re-books ONLY the
+// kinds with no code from the day's method file, keeps every code that exists
+// (`GU5252`), re-renders the card from the day's JSON artifact and re-sends it with
+// the reason in the ledger. Refuses to run without a stated reason.
+if (process.argv.includes("--recodes")) {
+  void runOnce("--recodes", async () => {
+    const date = recodesDateArg(process.argv);
+    await runRecodesCli({
+      ...(date ? { date } : {}),
+      reason: String(redeliverReasonArg() ?? ""),
+      dryRun: process.argv.includes("--dry-run"),
+    });
+  });
+}
+
+// [2026-11-11] `--resend --date=YYYY-MM-DD --redeliver-reason "..."`: deliver the
+// day's card again with the CURRENT caption logic. Added the same evening as
+// `--recodes` because that recovery was itself lossy: the artifact held eight codes
+// and the 1,024-character caption cut two of them. The artifact was right, the card
+// was wrong, and the owner still needed the codes — the same board, one more
+// reasoned delivery. Never books, never rebuilds the board.
+if (process.argv.includes("--resend")) {
+  void runOnce("--resend", async () => {
+    const date = recodesDateArg(process.argv);
+    await runResendCli({
+      ...(date ? { date } : {}),
+      reason: String(redeliverReasonArg() ?? ""),
+      dryRun: process.argv.includes("--dry-run"),
+    });
+  });
 }
 
 // [2026-10-21 nightly-chain smoke test; slot moved 2026-10-22] Runs exactly

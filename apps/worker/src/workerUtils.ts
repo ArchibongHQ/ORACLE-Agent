@@ -151,6 +151,21 @@ export function readLastBatch(): { at?: string } | undefined {
   }
 }
 
+/** [2026-11-11] One heartbeat event by key, for the guards that need to know
+ *  whether a one-time notice already went out for this date. Total: a missing or
+ *  corrupt file reads as "no event". */
+export function readHeartbeatEntry<T extends Record<string, unknown> = Record<string, unknown>>(
+  event: string
+): (T & { at?: string }) | undefined {
+  try {
+    const current = JSON.parse(readFileSync(HEARTBEAT_FILE, "utf8")) as Record<string, unknown>;
+    const entry = current[event];
+    return entry && typeof entry === "object" ? (entry as T & { at?: string }) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // Fixture-report follow-up state: when sendDailyFixtureReport() blocks — either
 // on no fixtures at all, or on marketsEmpty — it stamps fixtureReportPlaceholder
 // (with a `reason` so the two distinct blocked states don't suppress each

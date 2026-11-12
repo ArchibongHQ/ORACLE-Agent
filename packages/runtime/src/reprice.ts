@@ -1486,11 +1486,19 @@ type FetchResult = { data: unknown | null; reason: string | null };
  *  booking safety (and the booker), so an outage costs each event's retries ONCE
  *  per run instead of once per slip, plus a wall-clock budget on the time spent
  *  fetching.
- *   - A failed fetch (after the fetcher's own retries) is remembered for the run:
- *     no later caller re-spends the backoff on it.
- *   - A successful fetch is reused for `LIVE_CACHE_SUCCESS_TTL_MS` (2 min): the
- *     twelve slips share each event's book instead of re-fetching it per slip,
- *     while a later booking step still sees a fresh price.
+ *   - A failed fetch (after the fetcher's own retries) is remembered for
+ *     `failureTtlMs` (90 s), NOT forever: a resolver blip must not poison a step
+ *     that runs minutes later. [2026-11-11] On 2026-11-11 a 4.5-min DNS outage
+ *     during the re-price memoised all 32 board events for the whole run; the
+ *     booking step then served those failures from memory and 13 slips that draw
+ *     from those 32 events booked nothing, while the one slip made of non-board
+ *     events booked 18 legs fine. Failures now expire.
+ *   - A successful fetch is reused for `LIVE_CACHE_SUCCESS_TTL_MS` (2 min).
+ *   - An outage breaker: after `LIVE_OUTAGE_STRIKES` consecutive transport
+ *     failures every further event answers `network_down` immediately (no dead
+ *     backoff) until `LIVE_OUTAGE_COOLDOWN_MS` passes, then one real attempt
+ *     decides whether the wire is back. `clearFailures()` is called at the
+ *     re-price → booking boundary so booking always gets an honest attempt.
  *   - Once the time spent inside fetches reaches the budget
  *     (`ORACLE_REPRICE_BUDGET_MS`, default 600000 = 10 min) no new fetch starts:
  *     the caller gets `reprice_budget_exhausted` and applies its own fetch-failure
@@ -1501,11 +1509,48 @@ export interface LiveFetchCache {
   /** Milliseconds spent inside real fetches so far. */
   spentMs: () => number;
   budgetMs: number;
+  /** [2026-11-11] Forget every remembered failure (and close the breaker), so the
+   *  next caller re-attempts the wire. Called between run phases: a failure
+   *  recorded by the re-price must never be the answer the booking step gets. */
+  clearFailures: () => void;
+  /** [2026-11-11] True while the breaker believes the live book is unreachable. */
+  isDown: () => boolean;
 }
 
 export const LIVE_CACHE_SUCCESS_TTL_MS = 120_000;
+/** [2026-11-11] How long a fetch FAILURE stays memoised. Long enough to stop a
+ *  slip re-spending the backoff, short enough that a recovered resolver is felt
+ *  by the next phase. */
+export const LIVE_CACHE_FAILURE_TTL_MS = 90_000;
+/** [2026-11-11] Consecutive transport failures before the breaker opens. */
+export const LIVE_OUTAGE_STRIKES = 3;
+/** [2026-11-11] How long the breaker stays open before one probe attempt. */
+export const LIVE_OUTAGE_COOLDOWN_MS = 30_000;
+/** [2026-11-11] The breaker's answer to every event while the wire is down. */
+export const NETWORK_DOWN = "network_down";
 export const REPRICE_BUDGET_DEFAULT_MS = 600_000;
 export const REPRICE_BUDGET_EXHAUSTED = "reprice_budget_exhausted";
+
+/** [2026-11-11] True when the reason is the WIRE, not the book (DNS/resolver,
+ *  dropped socket, timeout, or a 5xx/429 window). Mirrors
+ *  `isTransportFailure` in `apps/booking/src/index.ts`; kept local because a
+ *  static import of `@oracle/booking` here would pull Playwright into every
+ *  runtime consumer (booking's index re-exports `loadCode`). Both lists are
+ *  pinned by `packages/runtime/test/liveCacheOutage.test.ts`. */
+export function isTransportFetchReason(reason: string | null | undefined): boolean {
+  const r = String(reason ?? "").trim();
+  if (!r) return false;
+  if (r.startsWith("bizCode_") || r === "no_data") return false;
+  const http = /^http_(\d{3})$/.exec(r);
+  if (http) {
+    const code = Number(http[1]);
+    return code === 408 || code === 425 || code === 429 || code >= 500;
+  }
+  if (r === NETWORK_DOWN || r === "fetch_threw") return true;
+  return /ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|UND_ERR_|fetch failed|socket hang up|TypeError:/i.test(
+    r
+  );
+}
 
 /** `ORACLE_REPRICE_BUDGET_MS` (a positive number of ms), else the 10-min default. */
 export function resolveRepriceBudgetMs(raw?: string): number {
@@ -1513,20 +1558,51 @@ export function resolveRepriceBudgetMs(raw?: string): number {
   return Number.isFinite(v) && v > 0 ? v : REPRICE_BUDGET_DEFAULT_MS;
 }
 
+/** `ORACLE_BOOKING_OUTAGE_WAIT_MS` (a positive number of ms), else 5 minutes. How
+ *  long one booking call may wait for the live book to come back before it gives
+ *  up on a slip and says so. */
+export const BOOKING_OUTAGE_WAIT_DEFAULT_MS = 300_000;
+export function resolveOutageWaitMs(raw?: string): number {
+  const v = Number((raw ?? process.env.ORACLE_BOOKING_OUTAGE_WAIT_MS ?? "").trim());
+  return Number.isFinite(v) && v > 0 ? v : BOOKING_OUTAGE_WAIT_DEFAULT_MS;
+}
+
 export function createLiveFetchCache(
   fetchEventData: (eventId: string) => Promise<FetchResult>,
-  opts: { budgetMs?: number; clock?: () => number; successTtlMs?: number } = {}
+  opts: {
+    budgetMs?: number;
+    clock?: () => number;
+    successTtlMs?: number;
+    /** [2026-11-11] Failure memo TTL (default 90 s). */
+    failureTtlMs?: number;
+    /** [2026-11-11] Consecutive transport failures before the breaker opens. */
+    outageStrikes?: number;
+    /** [2026-11-11] Breaker cooldown before one probe attempt (default 30 s). */
+    outageCooldownMs?: number;
+  } = {}
 ): LiveFetchCache {
   const clock = opts.clock ?? (() => Date.now());
   const budgetMs = opts.budgetMs ?? resolveRepriceBudgetMs();
   const ttl = opts.successTtlMs ?? LIVE_CACHE_SUCCESS_TTL_MS;
-  const failed = new Map<string, FetchResult>();
+  const failureTtl = opts.failureTtlMs ?? LIVE_CACHE_FAILURE_TTL_MS;
+  const strikesToOpen = Math.max(1, opts.outageStrikes ?? LIVE_OUTAGE_STRIKES);
+  const cooldown = opts.outageCooldownMs ?? LIVE_OUTAGE_COOLDOWN_MS;
+  const failed = new Map<string, { at: number; res: FetchResult }>();
   const ok = new Map<string, { at: number; res: FetchResult }>();
   const inflight = new Map<string, Promise<FetchResult>>();
   let spent = 0;
+  let strikes = 0;
+  let outageUntil = 0;
+  const isDown = (): boolean => outageUntil > clock();
+  const clearFailures = (): void => {
+    failed.clear();
+    strikes = 0;
+    outageUntil = 0;
+  };
   const fetch = (eventId: string): Promise<FetchResult> => {
     const f = failed.get(eventId);
-    if (f) return Promise.resolve(f);
+    if (f && clock() - f.at < failureTtl) return Promise.resolve(f.res);
+    if (f) failed.delete(eventId);
     const hit = ok.get(eventId);
     if (hit && clock() - hit.at < ttl) return Promise.resolve(hit.res);
     const pending = inflight.get(eventId);
@@ -1534,6 +1610,10 @@ export function createLiveFetchCache(
     if (spent >= budgetMs) {
       return Promise.resolve({ data: null, reason: REPRICE_BUDGET_EXHAUSTED });
     }
+    // [2026-11-11] The wire is known to be down: answer immediately instead of
+    // spending another backoff ladder per event. Nothing is memoised, so the
+    // event is retried for real once the cooldown lapses.
+    if (isDown()) return Promise.resolve({ data: null, reason: NETWORK_DOWN });
     const p = (async (): Promise<FetchResult> => {
       const t0 = clock();
       let res: FetchResult;
@@ -1543,15 +1623,27 @@ export function createLiveFetchCache(
         res = { data: null, reason: err instanceof Error ? err.message : "fetch_threw" };
       }
       spent += Math.max(0, clock() - t0);
-      if (res.data) ok.set(eventId, { at: clock(), res });
-      else failed.set(eventId, res);
+      if (res.data) {
+        ok.set(eventId, { at: clock(), res });
+        strikes = 0;
+        outageUntil = 0;
+      } else {
+        failed.set(eventId, { at: clock(), res });
+        if (isTransportFetchReason(res.reason)) {
+          strikes += 1;
+          if (strikes >= strikesToOpen) outageUntil = clock() + cooldown;
+        } else {
+          // A deterministic verdict on this event says nothing about the wire.
+          strikes = 0;
+        }
+      }
       inflight.delete(eventId);
       return res;
     })();
     inflight.set(eventId, p);
     return p;
   };
-  return { fetch, spentMs: () => spent, budgetMs };
+  return { fetch, spentMs: () => spent, budgetMs, clearFailures, isDown };
 }
 
 type LegCheck =

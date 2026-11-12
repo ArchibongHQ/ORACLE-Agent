@@ -86,9 +86,14 @@ describe("fetchEventData retry policy", () => {
     expect(t.sleeps).toHaveLength(3); // no sleep after the final attempt
   });
 
-  it("persistent transport failure reports the resolver code", async () => {
-    const t = run([dns, dns, dns, dns]);
+  it("a resolver failure gets the LONGER ladder (6 attempts) and reports the resolver code", async () => {
+    // [2026-11-11] A DNS window rides out on 6 spaced attempts instead of 4: on
+    // 2026-11-11 the 4.5-minute outage outlived the old ladder and every board slip
+    // lost its code. An HTTP 5xx keeps the 4-attempt policy (pinned above).
+    const t = run([dns, dns, dns, dns, dns, dns, OK]);
     expect(await t.p).toEqual({ data: null, reason: "TypeError:ENOTFOUND" });
+    expect(t.fetchImpl).toHaveBeenCalledTimes(6);
+    expect(t.sleeps).toHaveLength(5); // no sleep after the final attempt
   });
 
   it("maxAttempts: 1 never sleeps", async () => {

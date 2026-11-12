@@ -55,7 +55,7 @@ import { awaitAcquireOrTimeout, trackAcquireJob } from "./acquireChain.js";
 // and must stay dependency-free.
 import type { AcquisitionStatus } from "./acquisitionStatus.js";
 import { alertAnalystOutage, alertEngineFallback } from "./analystAlert.js";
-import { withBookingCodes } from "./captionCodes.js";
+import { NETWORK_OUTAGE_PLAIN, readBookingCodeCensus, withBookingCodes } from "./captionCodes.js";
 import {
   minutesToKickoff,
   type SharpSweepCandidate,
@@ -87,6 +87,7 @@ import {
 import {
   isLakeFreshForToday,
   readFixtureReportState,
+  readHeartbeatEntry,
   readLastBatch,
   runPythonScript,
   watDateString,
@@ -1198,6 +1199,38 @@ export async function sendDailyFixtureReport(
         // hand-written caption ("Low-Variance Top-50 ... ") carried NO codes at
         // all, which is the defect R3 fixes.
         const caption = withBookingCodes(pipeline.caption, today, ROOT);
+        // [2026-11-11] Silence was the other half of the defect. On 2026-11-11 a
+        // 4.5-min DNS outage during the board re-price left EVERY slip that draws
+        // from the board unbooked: the card said "not booked (reason)" thirteen
+        // times and nothing raised its voice, so a day with zero booking codes
+        // shipped looking like an ordinary no-bet day. Now: a day with at least one
+        // ELIGIBLE slip and zero codes gets its own stderr WARN, a heartbeat record
+        // and one Telegram notice, and the notice names the cause (a wire problem is
+        // not a mapping problem). Delivered board is NOT withheld — the picks and the
+        // HTML are still worth having; the codes can be re-issued with `--recodes`.
+        const census = readBookingCodeCensus(today, ROOT);
+        if (census?.allMissing) {
+          const cause = census.networkDown
+            ? NETWORK_OUTAGE_PLAIN
+            : "the booking step returned no code";
+          process.stderr.write(
+            `[fixture-report] WARN no booking code issued for ${today} — ${census.eligible} slip(s) were eligible (${census.missingKinds.join(", ")}) and zero booked: ${cause}\n`
+          );
+          const alreadyAlerted = readHeartbeatEntry<{ date?: string }>("bookingCodesAlert")?.date;
+          if (hasCreds && alreadyAlerted !== today) {
+            await sendTelegramText(
+              env.TELEGRAM_BOT_TOKEN as string,
+              env.TELEGRAM_CHAT_ID as string,
+              `ORACLE — ${today}: no booking code could be issued. ${census.eligible} slip(s) were due a code (${census.missingKinds.join(", ")}) and none booked — ${cause}. The board is still being delivered; the codes can be re-issued without rebuilding it.`
+            );
+            writeHeartbeat("bookingCodesAlert", {
+              date: today,
+              eligible: census.eligible,
+              missing: census.missingKinds,
+              networkDown: census.networkDown,
+            });
+          }
+        }
         // [2026-10-05] The empty-slate guard kept an earlier good board (PR #153):
         // the HTML, slip codes, counts and `caption` all describe THAT board and the
         // caption leads with an explicit "Board preserved" note, so delivering it is

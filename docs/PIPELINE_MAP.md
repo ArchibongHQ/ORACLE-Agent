@@ -180,6 +180,41 @@ ignores.
 Measured with `pnpm replay:golden` against the frozen 2026-10-02 sidecar; scored
 by `tools/test_golden_acceptance.py`.
 
+**R2 outage exception (2026-11-11) — the one way R2 is allowed to be unmet, and
+how it is repaired.** On 2026-11-11 a ~4.5-minute DNS window
+(`TypeError:ENOTFOUND`) hit the board re-price. `createLiveFetchCache` memoised
+every failed fetch **forever**, so the booking step that runs minutes later served
+those 32 board events from memory with **zero network calls**: 13 of 14 slips
+booked nothing (`[pipeline] SLIP-BOOKED … code=none booked=0`) while `LOWCONF`, the
+one slip built from non-board events, fetched fresh and booked `GU5252` (18 legs /
+756.48). The card still shipped, and every lost slip read "no picks could be mapped
+to SportyBet selections" — a mapping bug that did not exist. R2 was reported as
+satisfied-with-reasons instead of as an outage.
+
+The rule that came out of it:
+
+1. **A failure is not a fact about the event.** Cached fetch failures expire
+   (`LIVE_CACHE_FAILURE_TTL_MS` = 90 s) and are cleared at the re-price → booking
+   boundary (`liveCache.clearFailures()`), so booking always gets an honest attempt.
+2. **An outage must cost one call, not one per event.** After
+   `LIVE_OUTAGE_STRIKES` (3) consecutive transport failures the cache's breaker
+   answers `network_down` immediately until a 30 s cooldown, then one probe decides.
+3. **A slip whose every failed leg failed on the wire is retried ONCE**, out of one
+   shared `ORACLE_BOOKING_OUTAGE_WAIT_MS` budget (default 300 s), once the book
+   answers again.
+4. **Say the wire.** The booking result carries `networkDown: true` and the reason
+   `booking unavailable - SportyBet unreachable (<cause>)`; the caption's
+   `plainReason` prints "network outage — SportyBet unreachable"; the pipeline
+   logs `[pipeline] WARN REPRICE outage:` when every re-price failure is transport.
+5. **A day with zero codes while slips were due one is never silent**: a stderr
+   WARN, a `bookingCodesAlert` heartbeat and one Telegram notice naming the cause.
+6. **Recovery does not re-run the engine.** `node apps/worker/dist/index.js
+   --recodes --date=YYYY-MM-DD --redeliver-reason "…"` re-books **only** the kinds
+   with no code from the day's method file (`onlyKinds`), keeps every code that
+   already exists (no second code for a slip the owner holds), merges the artifact,
+   re-renders the card from `top39_final_{date}.json` and re-sends it through the
+   normal ledger + `forceRedelivery` + reason path. See the DNS/outage runbook.
+
 **Engine selection (P8, 2026-10-04; default `python` since #161, 2026-10-05) — `ORACLE_ENGINE=ts|shadow|python` like so.**
 [Corrected 2026-10-21: **`ts` and `shadow` are retired** (D20a). The code is explicit —
 `packages/runtime/src/engineSlate.ts:42-45`: "`python` The only deciding engine. `ts, shadow`

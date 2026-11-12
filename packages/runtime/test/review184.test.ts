@@ -544,7 +544,14 @@ describe("[F4] the booked price is checked against the floor and the drift rule"
 /* ═══ F5 — shared cache + budget ═════════════════════════════════════════════════ */
 
 describe("[F5] one live cache for the board and every slip, with a fetch-time budget", () => {
-  it("a failed event is fetched ONCE across the board re-price, the safety loop and the booker", async () => {
+  it("a failed event costs ONE fetch per phase, never one per slip", async () => {
+    // [2026-11-11] The failure memo now expires (90 s TTL) and, more importantly,
+    // `bookDirectiveSlips` CLEARS remembered failures at the re-price → booking
+    // boundary: a 4.5-min DNS outage during the re-price used to be served from
+    // memory to every slip made of those events, and 13 slips booked nothing
+    // although the wire was back by booking time. So the event is fetched once by
+    // the re-price and once by booking — and then NEVER again per slip: the two
+    // slips below share the second attempt.
     const calls: string[] = [];
     const cache = createLiveFetchCache(async (id) => {
       calls.push(id);
@@ -554,6 +561,7 @@ describe("[F5] one live cache for the board and every slip, with a fetch-time bu
       ...repriceDeps({}),
       fetchEventData: cache.fetch,
     });
+    const afterReprice = calls.filter((id) => id === "sr:match:71945304").length;
     const deps = bookingDeps({});
     await bookDirectiveSlips({
       method: {
@@ -568,9 +576,17 @@ describe("[F5] one live cache for the board and every slip, with a fetch-time bu
       },
       verify: null,
       params: PARAMS,
-      deps: { ...deps, liveCache: cache },
+      // [2026-11-11] The bounded outage retry is pinned in
+      // `bookingOutageRetry.test.ts`; here it is switched off so this test measures
+      // exactly one thing — how many FETCHES a failed event costs per phase.
+      deps: { ...deps, liveCache: cache, outageWaitMs: 0 },
     });
-    expect(calls.filter((id) => id === "sr:match:71945304")).toHaveLength(1);
+    const total = calls.filter((id) => id === "sr:match:71945304").length;
+    expect(afterReprice).toBe(1);
+    // one fresh attempt for the whole booking call (two slips read the same event),
+    // not two: the phase boundary clears the memory once, the slips share what
+    // follows.
+    expect(total).toBe(2);
   });
 
   it("successes are reused for 2 minutes, then refetched", async () => {

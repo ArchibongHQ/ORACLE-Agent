@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bookAccumulator } from "../src/index.js";
+import { bookAccumulator, isTransportFailure, transportCauseOf } from "../src/index.js";
 
 /** Minimal ActionablePick for one 1X2 Home leg. */
 function pick() {
@@ -209,5 +209,71 @@ describe("bookAccumulator — event-fetch resilience [2026-09-19]", () => {
     const res = await bookAccumulator([{ ...pick(), odds: 2.0, confidence: 0 }]);
     expect(res.code).toBe("D2");
     expect(res.bookedLegs[0]?.odds).toBe("1.9");
+  });
+
+  it("[2026-11-11] an outage is reported as the wire, not as a failed mapping", async () => {
+    // The 2026-11-11 defect: every event read failed with ENOTFOUND and each of the
+    // 13 board slips came back as "no picks could be mapped to SportyBet selections"
+    // — a mapping bug the owner could only chase, although the slip had never been
+    // compared to the live book. The result now names the outage AND flags itself.
+    const cached = async () => ({ data: null, reason: "TypeError:ENOTFOUND" });
+    const res = await bookAccumulator([pick()], { fetchEventData: cached });
+    expect(res.code).toBeNull();
+    expect(res.networkDown).toBe(true);
+    expect(res.error).toBe("booking unavailable - SportyBet unreachable (TypeError:ENOTFOUND)");
+  });
+
+  it("[2026-11-11] a mixed failure set is NOT an outage: one market-level reason wins", async () => {
+    const cached = async (id: string) =>
+      id === "sr:match:71945280"
+        ? { data: null, reason: "TypeError:ENOTFOUND" }
+        : { data: null, reason: "bizCode_5001" };
+    const res = await bookAccumulator([pick(), { ...pick(), eventId: "sr:match:2" }], {
+      fetchEventData: cached,
+    });
+    expect(res.code).toBeNull();
+    expect(res.networkDown).toBeUndefined();
+    expect(res.error).toBe("no picks could be mapped to SportyBet selections");
+  });
+});
+
+describe("[2026-11-11] the transport-reason list is pinned", () => {
+  it("classifies wire failures and server verdicts", () => {
+    const wire = [
+      "TypeError:ENOTFOUND",
+      "EAI_AGAIN",
+      "TypeError:fetch failed",
+      "UND_ERR_CONNECT_TIMEOUT",
+      "ECONNRESET",
+      "ECONNREFUSED",
+      "ETIMEDOUT",
+      "socket hang up",
+      "http_500",
+      "http_503",
+      "http_429",
+      "http_408",
+      "http_425",
+      "network_down",
+      "fetch_threw",
+    ];
+    const book = ["bizCode_5001", "no_data", "http_400", "http_404", "unmappable", ""];
+    for (const r of wire) expect(isTransportFailure(r), r).toBe(true);
+    for (const r of book) expect(isTransportFailure(r), r).toBe(false);
+    // The runtime keeps a deliberate copy (`isTransportFetchReason`) because
+    // importing this module there would pull Playwright into every consumer; the
+    // two lists' parity is pinned in packages/runtime/test/liveCacheOutage.test.ts.
+  });
+
+  it("transportCauseOf returns a cause only when EVERY failed leg failed on the wire", () => {
+    expect(
+      transportCauseOf([
+        { unmatchedReason: "fetch_failed:TypeError:ENOTFOUND" },
+        { unmatchedReason: "fetch_failed:EAI_AGAIN" },
+      ])
+    ).toBe("TypeError:ENOTFOUND");
+    expect(
+      transportCauseOf([{ unmatchedReason: "fetch_failed:TypeError:ENOTFOUND" }, {}])
+    ).toBeNull();
+    expect(transportCauseOf([])).toBeNull();
   });
 });

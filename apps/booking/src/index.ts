@@ -134,6 +134,14 @@ export interface BookingResult {
   unmatched: UnmatchedPick[];
   bookedAt: string;
   error?: string;
+  /** [2026-11-11] True when the failure was the NETWORK, not the market map: every
+   *  leg that failed did so on a transport/DNS/resolver error (ENOTFOUND,
+   *  ECONNRESET, UND_ERR_*, 5xx/429), so the slip was never actually compared to
+   *  the live book. The caption and the report say "network outage" instead of
+   *  "no picks could be mapped", and the caller may retry once the wire is back.
+   *  This is the 2026-11-11 defect: a 4.5-min DNS outage at booking time was
+   *  reported as a mapping failure on 13 slips that had nothing wrong with them. */
+  networkDown?: boolean;
   /** [2026-10-03] Every leg whose live price differed from the analysed price:
    *  analysed/live odds, EV at the live price, and whether it was booked. */
   priceDrift?: Array<PriceDrift & { home: string; away: string; market: string }>;
@@ -205,6 +213,58 @@ export function isRetryableFetchReason(reason: string): boolean {
   return !(reason.startsWith("bizCode_") || reason === "no_data");
 }
 
+/** [2026-11-11] True when the reason is the WIRE, not the book: DNS/resolver
+ *  (`TypeError:ENOTFOUND`, `EAI_AGAIN`), a dropped/timed-out socket
+ *  (`ECONNRESET`, `UND_ERR_CONNECT_TIMEOUT`, `fetch failed`), or a server-side
+ *  5xx/429 window. A slip that failed ONLY for these reasons was never compared
+ *  to the live market — calling that "no picks could be mapped" is a lie, and on
+ *  2026-11-11 it cost 13 bookable slips their codes.
+ *
+ *  Mirrored by `isTransportFetchReason` in `packages/runtime/src/reprice.ts`
+ *  (which cannot import this module without pulling Playwright into every
+ *  runtime consumer); `bookingResilience.test.ts` pins both to one list. */
+export function isTransportFailure(reason: string | null | undefined): boolean {
+  const r = String(reason ?? "").trim();
+  if (!r) return false;
+  // Deterministic server verdicts on THIS event — not the wire.
+  if (r.startsWith("bizCode_") || r === "no_data") return false;
+  const http = /^http_(\d{3})$/.exec(r);
+  if (http) {
+    const code = Number(http[1]);
+    return code === 408 || code === 425 || code === 429 || code >= 500;
+  }
+  if (r === "network_down" || r === "fetch_threw") return true;
+  return /ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|UND_ERR_|fetch failed|socket hang up|TypeError:/i.test(
+    r
+  );
+}
+
+/** [2026-11-11] True when the failure is the RESOLVER/SOCKET itself rather than an
+ *  HTTP status the server chose: those get the longer retry ladder (the wire comes
+ *  back, a 503 window does not linger for the same reason and keeps the 4-attempt
+ *  policy). `isTransportFailure` is wider on purpose — the outage breaker counts a
+ *  5xx window too — so the distinction is made here, once. */
+function isNetworkLevelFailure(reason: string): boolean {
+  return isTransportFailure(reason) && !/^http_\d{3}$/.test(reason);
+}
+
+/** The transport cause shared by EVERY failed leg, or null when at least one leg
+ *  failed for a market reason (in which case the book was reachable and the
+ *  mapping/selection is the story, not the wire). */
+export function transportCauseOf(
+  unmatched: ReadonlyArray<{ unmatchedReason?: string }>
+): string | null {
+  if (!unmatched.length) return null;
+  let first: string | null = null;
+  for (const u of unmatched) {
+    const raw = String(u.unmatchedReason ?? "");
+    const inner = raw.startsWith("fetch_failed:") ? raw.slice("fetch_failed:".length) : raw;
+    if (!isTransportFailure(inner)) return null;
+    first ??= inner;
+  }
+  return first;
+}
+
 /** Retry policy of `fetchEventData`. Defaults: 4 attempts, exponential backoff
  *  from 1.2s (1.2 / 2.4 / 4.8s) with +-25% jitter, capped at 10s, a server
  *  `Retry-After` honoured up to 30s. Injectable so tests need no real waiting. */
@@ -224,6 +284,11 @@ const EVENT_FETCH_MAX_ATTEMPTS = 4;
 const EVENT_FETCH_RETRY_DELAY_MS = 1_200;
 const EVENT_FETCH_MAX_DELAY_MS = 10_000;
 const EVENT_FETCH_MAX_RETRY_AFTER_MS = 30_000;
+/** [2026-11-11] A DNS/resolver/transport failure gets a longer ladder than an
+ *  HTTP one: the wire comes back, a 404 does not. Six spaced attempts ride out a
+ *  ~25 s blip per event, and the run-wide cache's outage breaker
+ *  (`createLiveFetchCache`) stops the run paying that cost 32 times over. */
+const EVENT_FETCH_TRANSPORT_ATTEMPTS = 6;
 
 /** Backoff before attempt `attempt + 1` (attempt is 1-based, the one that just failed). */
 export function eventFetchDelayMs(
@@ -259,11 +324,17 @@ export async function fetchEventData(
   const sleep = policy.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const random = policy.random ?? Math.random;
   let last: Extract<EventFetchOnce, { ok: false }> = { ok: false, reason: "unknown" };
-  for (let attempt = 1; attempt <= attempts; attempt++) {
+  let limit = attempts;
+  for (let attempt = 1; attempt <= limit; attempt++) {
     const r = await fetchEventDataOnce(eventId, policy.fetchImpl);
     if (r.ok) return { data: r.data, reason: null };
     last = r;
-    if (!isRetryableFetchReason(r.reason) || attempt === attempts) break;
+    // [2026-11-11] A resolver/socket failure is retried on the longer ladder (the
+    // wire comes back); an HTTP 4xx/5xx keeps the 4-attempt policy.
+    if (policy.maxAttempts === undefined && isNetworkLevelFailure(r.reason)) {
+      limit = Math.max(limit, EVENT_FETCH_TRANSPORT_ATTEMPTS);
+    }
+    if (!isRetryableFetchReason(r.reason) || attempt >= limit) break;
     await sleep(eventFetchDelayMs(attempt, base, max, random, r.retryAfterMs));
   }
   return { data: null, reason: last.reason };
@@ -432,11 +503,19 @@ export async function bookAccumulator(
     });
   }
   if (!bookedLegs.length) {
+    // [2026-11-11] Say what actually happened. When every failed leg failed on
+    // the WIRE, the slip was never compared to the live book: reporting that as
+    // "no picks could be mapped to SportyBet selections" sent the owner hunting
+    // a mapping bug through 13 slips that were fine (`.tmp/booking_2026-11-11.json`).
+    const wire = transportCauseOf(unmatched);
     return {
       ...empty,
       unmatched,
       ...(priceDrift.length ? { priceDrift } : {}),
-      error: "no picks could be mapped to SportyBet selections",
+      ...(wire ? { networkDown: true } : {}),
+      error: wire
+        ? `booking unavailable - SportyBet unreachable (${wire})`
+        : "no picks could be mapped to SportyBet selections",
     };
   }
 
@@ -479,11 +558,15 @@ export async function bookAccumulator(
       ...(priceDrift.length ? { priceDrift } : {}),
     };
   } catch (err) {
+    // [2026-11-11] A transport failure on the share POST is the same story as a
+    // transport failure on the event reads: the wire, not the slip.
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       ...empty,
       bookedLegs,
       unmatched,
-      error: err instanceof Error ? err.message : String(err),
+      ...(isTransportFailure(msg) ? { networkDown: true } : {}),
+      error: isTransportFailure(msg) ? `booking unavailable - SportyBet unreachable (${msg})` : msg,
     };
   }
 }

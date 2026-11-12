@@ -82,11 +82,13 @@ import {
   bookSlipWithSafety,
   createLiveFetchCache,
   directiveWinOrPushProb,
+  isTransportFetchReason,
   type LiveFetchCache,
   type LiveUnverified,
   loadBookingSafetyParams,
   type RepriceRow,
   repriceBoardRows,
+  resolveOutageWaitMs,
   resolveRepriceMode,
   type SafetyDrop,
   type SafetyLeg,
@@ -873,6 +875,13 @@ export interface DirectiveBookingDeps {
    *  reuse, fetch-time budget). Absent = one is created for this booking call, so
    *  the twelve slips still share it. */
   liveCache?: LiveFetchCache;
+  /** [2026-11-11] Outage wait seam (tests). Default: a real timer. */
+  sleep?: (ms: number) => Promise<void>;
+  /** [2026-11-11] How long this booking call may wait for the live book to come
+   *  back before it gives up on a slip (default `ORACLE_BOOKING_OUTAGE_WAIT_MS`,
+   *  else 5 min). One shared budget across all slips: a stuck wire must delay the
+   *  report by minutes, never by the sum of every slip's ladder. */
+  outageWaitMs?: number;
 }
 
 /** True when the slate was written by the directive (green-flag-first) method.
@@ -1073,6 +1082,63 @@ export function loadDirectiveInputs(
   return { method, verify };
 }
 
+/** [2026-11-11] The single transport cause behind a slip that booked NOTHING, or
+ *  null when the book was reachable (then the story is a mapping/price/selection
+ *  drop, and the slip must not be retried).
+ *
+ *  Reads the booker's own unmatched reasons first; falls back to the booking
+ *  safety's drop details when the safety loop never got as far as the booker.
+ *  A single non-transport reason anywhere = the wire was up. */
+export function outageCauseOf(
+  unmatched: ReadonlyArray<{ unmatchedReason?: string }> = [],
+  drops: ReadonlyArray<{ detail?: string | null }> = []
+): string | null {
+  const strip = (raw: string): string =>
+    raw.startsWith("fetch_failed:") ? raw.slice("fetch_failed:".length) : raw;
+  const reasons = unmatched.map((u) => strip(String(u.unmatchedReason ?? "")));
+  if (reasons.length > 0) {
+    if (!reasons.every((r) => isTransportFetchReason(r))) return null;
+    return reasons[0] ?? null;
+  }
+  const inner = drops
+    .map((d) => {
+      const detail = String(d.detail ?? "");
+      // Two shapes carry the transport reason: the re-price/booking census writes
+      // `fetch_failed:<reason>`, and the LIVE_UNVERIFIED policy writes
+      // `live book unavailable (<reason>)`.
+      const m =
+        /fetch_failed:([^\s);]+)/.exec(detail) ?? /live book unavailable \(([^)]+)\)/.exec(detail);
+      return m?.[1] ?? null;
+    })
+    .filter((x): x is string => typeof x === "string" && x.length > 0);
+  if (inner.length === 0 || inner.length !== drops.length) return null;
+  if (!inner.every((r) => isTransportFetchReason(r))) return null;
+  return inner[0] ?? null;
+}
+
+/** [2026-11-11] Wait for the live book to answer again, probing on a fixed step.
+ *  Returns whether it came back within the budget. The caller clears the failure
+ *  cache and retries the slip only when this says `recovered`. */
+export async function waitForLiveBook(opts: {
+  probe: () => Promise<boolean>;
+  budgetMs: number;
+  stepMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  log?: (line: string) => void;
+}): Promise<{ sleptMs: number; recovered: boolean }> {
+  const step = Math.max(1, opts.stepMs ?? 20_000);
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let slept = 0;
+  while (slept < opts.budgetMs) {
+    const ms = Math.min(step, opts.budgetMs - slept);
+    await sleep(ms);
+    slept += ms;
+    if (await opts.probe()) return { sleptMs: slept, recovered: true };
+    opts.log?.(`[booking] OUTAGE-WAIT still unreachable after ${Math.round(slept / 1000)}s\n`);
+  }
+  return { sleptMs: slept, recovered: false };
+}
+
 /** Book the five method slips (spec §10 + §10.7). Never throws on a booking
  *  failure: a slip that cannot be booked comes back with `code: null` and the
  *  reason. */
@@ -1086,9 +1152,17 @@ export async function bookDirectiveSlips(input: {
   bookLongShots?: boolean;
   /** [2026-10-28 D5] hfpts method: the slip builder's "no Under leg" drop is off. */
   allowUnder?: boolean;
+  /** [2026-11-11] Re-code ONLY these slip keys (the `--recodes` tool): a kind
+   *  that already carries a code is never re-booked, so re-issuing tomorrow's
+   *  missing codes cannot mint a second code for a slip the owner already holds.
+   *  Absent = every kind is built and booked (the normal pipeline). */
+  onlyKinds?: readonly string[];
 }): Promise<DirectiveBookingOutcome> {
   const { method, verify, params, deps } = input;
   const bookLongShots = input.bookLongShots ?? bookLongShotsEnabled();
+  // [2026-11-11] `--recodes`: only the kinds named, and a skipped kind leaves NO
+  // omission behind (it already has a code; the caller merges the old ticket).
+  const onlyKinds = input.onlyKinds ? [...input.onlyKinds] : null;
   const slips = methodSlipsOf(method);
   const slipMeta = methodSlipMetaOf(method);
   const legIndex = methodLegIndex(method);
@@ -1100,6 +1174,10 @@ export async function bookDirectiveSlips(input: {
   const omissions: string[] = [];
   const safetySlips: NonNullable<Top39PipelineResult["bookingSafety"]>["slips"] = [];
   const log = deps.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  // [2026-11-11] ONE outage-wait budget for this booking call, and a hard cap so a
+  // dead wire can never hold the report hostage.
+  let outageWaitedMs = 0;
+  const outageBudgetMs = Math.max(0, deps.outageWaitMs ?? resolveOutageWaitMs());
 
   // The membership the method wrote, minus what must not be booked: verifier
   // DROP fixtures, banned events, entries with no usable `book_as`, and whatever
@@ -1169,7 +1247,17 @@ export async function bookDirectiveSlips(input: {
     return { code, legs, omission: built.omissions[0] ?? null };
   };
 
+  // [2026-11-11] The board re-price and this booking step share one cache. A
+  // failure the re-price recorded must NOT be the answer booking gets: on
+  // 2026-11-11 a 4.5-min DNS outage during the re-price memoised all 32 board
+  // events and every slip that draws from them booked nothing, while the one slip
+  // made of non-board events (LOWCONF) fetched fresh minutes later and booked 18
+  // legs. Failures now also expire on their own (`LIVE_CACHE_FAILURE_TTL_MS`);
+  // this clears them at the phase boundary as well.
+  liveCache.clearFailures();
+
   for (const kind of slipKeysOf(method)) {
+    if (onlyKinds && !onlyKinds.includes(kind)) continue;
     const first = buildSlip(kind, new Set());
     if (!first.code || first.legs.length === 0) {
       omissions.push(first.omission ?? `${kind}: no bookable legs`);
@@ -1262,37 +1350,87 @@ export async function bookDirectiveSlips(input: {
       };
     };
 
-    const safety = await bookSlipWithSafety(
-      first.legs,
-      {
-        fetchEventData: liveCache.fetch,
-        // Every directive leg carries `bookAs`, so the safety loop resolves and
-        // verifies that exact outcome and never consults a label mapping.
-        mapMarket: (market, selection) => deps.mapMarket(market, selection),
-        // `target.bookAs` rides through: resolveSelection's exact-bind path.
-        resolveLive: (liveData, target) => {
-          const res = deps.resolveSelection(
-            liveData as Parameters<BookingModule["resolveSelection"]>[0],
-            target as unknown as Parameters<BookingModule["resolveSelection"]>[1]
-          );
-          if (!res.matched) {
-            return {
-              matched: false,
-              liveOdds: null,
-              suspended: res.unmatched?.reason === "suspended",
-            };
-          }
-          return { matched: true, liveOdds: res.selection.odds, suspended: false };
+    const runSafety = () =>
+      bookSlipWithSafety(
+        first.legs,
+        {
+          fetchEventData: liveCache.fetch,
+          // Every directive leg carries `bookAs`, so the safety loop resolves and
+          // verifies that exact outcome and never consults a label mapping.
+          mapMarket: (market, selection) => deps.mapMarket(market, selection),
+          // `target.bookAs` rides through: resolveSelection's exact-bind path.
+          resolveLive: (liveData, target) => {
+            const res = deps.resolveSelection(
+              liveData as Parameters<BookingModule["resolveSelection"]>[0],
+              target as unknown as Parameters<BookingModule["resolveSelection"]>[1]
+            );
+            if (!res.matched) {
+              return {
+                matched: false,
+                liveOdds: null,
+                suspended: res.unmatched?.reason === "suspended",
+              };
+            }
+            return { matched: true, liveOdds: res.selection.odds, suspended: false };
+          },
+          book: bookLegs,
+          rebuild: (blacklist) => buildSlip(kind, blacklist).legs,
+          ...(deps.now ? { now: deps.now } : {}),
+          log,
         },
-        book: bookLegs,
-        rebuild: (blacklist) => buildSlip(kind, blacklist).legs,
-        ...(deps.now ? { now: deps.now } : {}),
-        log,
-      },
-      // [2026-10-29 D11] 'Top best 40' is the one slip allowed past the contract's caps.max_picks (39):
-      // without this the booking cap trims its 40th leg (SLIP_CAP) and the ticket books 39.
-      { ...params, maxPicks: bookingMaxPicks(kind, params.maxPicks) }
-    );
+        // [2026-10-29 D11] 'Top best 40' is the one slip allowed past the contract's caps.max_picks (39):
+        // without this the booking cap trims its 40th leg (SLIP_CAP) and the ticket books 39.
+        { ...params, maxPicks: bookingMaxPicks(kind, params.maxPicks) }
+      );
+
+    let safety = await runSafety();
+
+    // [2026-11-11] OUTAGE RETRY. A slip that booked NOTHING and whose every
+    // failed leg failed on the wire was never compared to the live book: the
+    // resolver was down, and dropping 32 legs is not a decision about them. Wait
+    // (bounded, and out of one run-wide budget) for the book to answer, forget the
+    // cached failures, and retry the slip ONCE. Never retried: a slip with any
+    // market-level failure, or one that already has a code.
+    if (!safety.outcome?.raw?.code && outageBudgetMs > 0) {
+      const cause = outageCauseOf(
+        safety.outcome?.raw?.unmatched ?? [],
+        safety.drops.map((d) => ({ detail: d.detail }))
+      );
+      if (cause) {
+        const remaining = outageBudgetMs - outageWaitedMs;
+        if (remaining <= 0) {
+          log(
+            `[booking] OUTAGE-BUDGET spent (${Math.round(outageWaitedMs / 1000)}s) — ${kind} left unbooked (${cause})\n`
+          );
+        } else {
+          log(
+            `[booking] OUTAGE-RETRY ${kind}: ${cause} — waiting up to ${Math.round(remaining / 1000)}s for the live book\n`
+          );
+          const probeEvent = (safety.legs.find((l) => !!l.eventId)?.eventId ??
+            first.legs.find((l) => !!l.eventId)?.eventId) as string | undefined;
+          const waited = await waitForLiveBook({
+            budgetMs: remaining,
+            ...(deps.sleep ? { sleep: deps.sleep } : {}),
+            log,
+            probe: async () => {
+              if (!probeEvent) return false;
+              // Bypass the cache: the probe must see the wire, not a memory of it.
+              const res = await deps.fetchEventData(probeEvent, { maxAttempts: 1 });
+              return !!res.data;
+            },
+          });
+          outageWaitedMs += waited.sleptMs;
+          if (waited.recovered) {
+            liveCache.clearFailures();
+            safety = await runSafety();
+            log(
+              `[booking] OUTAGE-RETRY ${kind}: wire back after ${Math.round(waited.sleptMs / 1000)}s — retried, code=${safety.outcome?.raw?.code ?? "none"}\n`
+            );
+          }
+        }
+      }
+    }
+
     // Only a slip that actually got a code carries LIVE_UNVERIFIED legs.
     const liveUnverified = safety.outcome?.raw?.code ? safety.unverified : [];
     if (safety.drops.length > 0 || safety.exhausted || liveUnverified.length > 0) {
@@ -1347,11 +1485,22 @@ export async function bookDirectiveSlips(input: {
     };
     const booking = safety.outcome?.raw ?? null;
     if (!booking?.code) {
-      const why = safety.exhausted
-        ? `booking safety: ${safety.drops.length} leg(s) dropped, max_rounds (${params.maxRounds}) exhausted - no code shipped`
-        : safety.legs.length === 0
-          ? `no bookable legs left (${safety.drops.length} dropped by booking safety)`
-          : (booking?.error ?? "no bookable legs (all unmatched)");
+      // [2026-11-11] A slip that lost every leg to the WIRE was never compared to
+      // the live book. Saying "booking safety: N leg(s) dropped, max_rounds
+      // exhausted" sent the owner hunting a mapping bug through 13 slips that were
+      // fine, while the resolver was down. Name the outage instead; the caption's
+      // `plainReason` maps this sentence to "network outage — SportyBet unreachable".
+      const wire = outageCauseOf(
+        booking?.unmatched ?? [],
+        safety.drops.map((d) => ({ detail: d.detail }))
+      );
+      const why = wire
+        ? `booking unavailable - SportyBet unreachable (${wire})`
+        : safety.exhausted
+          ? `booking safety: ${safety.drops.length} leg(s) dropped, max_rounds (${params.maxRounds}) exhausted - no code shipped`
+          : safety.legs.length === 0
+            ? `no bookable legs left (${safety.drops.length} dropped by booking safety)`
+            : (booking?.error ?? "no bookable legs (all unmatched)");
       tickets.push({
         ...base,
         code: null,
@@ -1744,6 +1893,173 @@ export function gzipOversizePart(partPath: string): string {
     process.stderr.write(`[pipeline] gzip fallback failed for ${partPath}: ${String(err)}\n`);
     return partPath;
   }
+}
+
+export interface RenderTop39Input {
+  date: string;
+  /** The board payload JSON the renderer reads (normally `.tmp/top39_final_{date}.json`). */
+  jsonPath: string;
+  root: string;
+  /** `.tmp` for this run (`opts.outDir` on a replay). */
+  tmpDir: string;
+  pythonBin?: string;
+  /** Refresh the engine-stats manifest and write the staking plan first — what a
+   *  full pipeline run does so the card's audit + stake blocks are current.
+   *  Default true; `--recodes` keeps it (the page is re-sent, so it must look
+   *  exactly like a fresh render). */
+  prepare?: boolean;
+  log?: (line: string) => void;
+}
+
+export interface RenderTop39Result {
+  htmlPath: string | null;
+  /** Deliverable part paths (gzipped when over the send cap). Empty when no page
+   *  was produced. */
+  htmlPartPaths: string[];
+  /** Why no page was produced (renderer missing is NOT an error: JSON-only runs). */
+  error: string | null;
+}
+
+/** Render the board JSON into the Telegram HTML report and split it under the
+ *  per-file budget. Extracted from `runTop39Pipeline` (2026-11-11) so the
+ *  `--recodes` recovery tool re-renders a delivered day's card from the artifact
+ *  on disk without re-running the engine, the board build or the re-price.
+ *
+ *  Never throws: a missing renderer, a failed spawn and a nonzero exit all come
+ *  back as `htmlPath: null` + `error`, and a crashed render never leaves the
+ *  previous run's page to be published (that was the 2026-10-04 stale-page bug). */
+export async function renderTop39Html(input: RenderTop39Input): Promise<RenderTop39Result> {
+  const log = input.log ?? ((line: string) => process.stdout.write(line));
+  const { date, jsonPath, root, tmpDir } = input;
+  const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
+  if (!existsSync(script)) {
+    return { htmlPath: null, htmlPartPaths: [], error: "renderer script not found" };
+  }
+  const py = input.pythonBin ?? process.env.PYTHON_BIN ?? "python";
+  const settle = (child: ReturnType<typeof spawn>): Promise<void> =>
+    new Promise<void>((done) => {
+      // [2026-10-09 — renderer ENOENT] An `'error'` event with NO listener is an
+      // uncaught exception in Node, and `close` is not guaranteed after a failed
+      // spawn — so settle on either event.
+      let settled = false;
+      const finish = () => {
+        if (!settled) {
+          settled = true;
+          done();
+        }
+      };
+      child.on("error", finish);
+      child.on("close", finish);
+    });
+
+  if (input.prepare !== false) {
+    // [2026-09-06 — C10b/D16 parity lock] Refresh the engine's
+    // engine_stats_consumption.json manifest export from the freshly built engine
+    // dist BEFORE rendering, so the card's Data-Consumption Audit always mirrors
+    // the current ENGINE_STATS_CONSUMPTION (the old hand-maintained AUDIT_ROWS
+    // mirror rotted; the renderer now reads only this JSON). Also guarded
+    // in-reverse by statsConsumption.test.ts.
+    const exportScript = join(root, "packages", "runtime", "scripts", "export_engine_stats.mjs");
+    if (existsSync(exportScript)) {
+      await settle(spawn(process.execPath, [exportScript], { cwd: root, stdio: "ignore" }));
+    }
+    // [2026-10-11 staking plan] Single-bet stake plan from the engine's method
+    // file, written where the renderer looks for it. Fail-soft: a missing method
+    // file or a Python error only means the report says "not generated".
+    const stakesMethod = methodFilePath(engineOutDir(tmpDir), date);
+    if (existsSync(stakesMethod)) {
+      await settle(
+        spawn(
+          py,
+          [
+            "-m",
+            "tools.staking.plan",
+            "--method",
+            stakesMethod,
+            "--out",
+            join(tmpDir, "staking", `stakes_${date}.json`),
+          ],
+          { cwd: root, stdio: "ignore" }
+        )
+      );
+    }
+  }
+
+  // [2026-09-14 E8 — render robustness] stdio "ignore" made render crashes
+  // SILENT (09-14: the pipeline logged "no HTML" with zero explanation). Capture
+  // stderr + log a line on nonzero exit so the next failure is diagnosable from
+  // the log without a manual re-run.
+  let renderErr = "";
+  const res = spawn(
+    py,
+    [script, date, jsonPath, join(tmpDir, "reports", `oracle-top39-bets-${date}.html`)],
+    { cwd: root, stdio: ["ignore", "ignore", "pipe"] }
+  );
+  res.stderr.on("data", (d: Buffer) => {
+    renderErr += d.toString();
+  });
+  let spawnError: string | null = null;
+  res.on("error", (err: Error) => {
+    spawnError = err.message;
+    renderErr += `spawn error: ${err.message}\n`;
+  });
+  await settle(res);
+  if (spawnError != null) {
+    log(`[pipeline] renderer spawn FAILED (${spawnError}) — publishing no HTML from this run\n`);
+  }
+  if ((res.exitCode !== 0 && res.exitCode != null) || spawnError != null) {
+    log(
+      `[pipeline] render_exit=${res.exitCode ?? "spawn-error"} ${renderErr.slice(0, 2000).trim()}\n`
+    );
+  }
+  const candidate = join(tmpDir, "reports", `oracle-top39-bets-${date}.html`);
+  if (res.exitCode !== 0 || spawnError != null) {
+    // [2026-10-04] A crashed render must NOT leave a previous run's HTML in place
+    // and let `existsSync` publish it. A golden replay that "passes" against last
+    // week's artifact is worse than one that fails, so the stale file is removed
+    // and htmlPath stays null.
+    log(`[pipeline] render FAILED - not publishing a stale HTML: ${candidate}\n`);
+    try {
+      rmSync(candidate, { force: true });
+    } catch {
+      /* already gone, or locked; the null htmlPath is the outcome either way */
+    }
+    return {
+      htmlPath: null,
+      htmlPartPaths: [],
+      error: spawnError ?? `renderer exit ${res.exitCode ?? "?"}`,
+    };
+  }
+  if (!existsSync(candidate)) {
+    return { htmlPath: null, htmlPartPaths: [], error: "renderer produced no file" };
+  }
+  // [2026-09-12 — 413 delivery fix] A fully-enriched top-50 page with the complete
+  // raw payload can approach Telegram's 50MB sendDocument limit (09-12: 81.6MB →
+  // 413 → workbook fallback → "HTML never sent"). Split the rendered page at
+  // <details> fixture boundaries into self-contained part files under
+  // TELEGRAM_HTML_BUDGET_BYTES; the sender delivers the parts.
+  // NOTE: the split runs fresh on every invocation (no on-disk reuse — a
+  // re-rendered page is byte-different from older part files), and Node's
+  // writeFileSync(string, "utf8") writes exact bytes (no CRLF translation).
+  const htmlPartPaths: string[] = [];
+  const byteSize = statSync(candidate).size;
+  if (byteSize > TELEGRAM_HTML_BUDGET_BYTES) {
+    const html = readFileSync(candidate, "utf8");
+    const parts = splitHtmlIntoParts(html, TELEGRAM_HTML_BUDGET_BYTES);
+    const base = candidate.replace(/\.html$/i, "");
+    const n = parts.length;
+    log(
+      `[pipeline] report ${Math.round(byteSize / 1024 / 1024)}MB exceeds the Telegram budget — splitting into ${n} parts\n`
+    );
+    for (let i = 0; i < n; i++) {
+      const p = `${base}-part${i + 1}of${n}.html`;
+      writeFileSync(p, parts[i]!, "utf8");
+      htmlPartPaths.push(gzipOversizePart(p));
+    }
+  } else {
+    htmlPartPaths.push(gzipOversizePart(candidate));
+  }
+  return { htmlPath: candidate, htmlPartPaths, error: null };
 }
 
 export interface Top39PipelineOpts {
@@ -2580,6 +2896,20 @@ export async function runTop39Pipeline(
         })() +
         "\n"
     );
+    // [2026-11-11] A re-price where the fetch failures are ALL transport errors is
+    // an OUTAGE, not a data verdict — and the booking step downstream draws from
+    // the same events. Say it in one loud line: on 2026-11-11 this line read
+    // "checked 32, kept 32, dropped 0, fetch-failed 32" and looked routine, while
+    // 13 slips then booked nothing from those same 32 events.
+    if (repriceCensus.fetchFailed.length > 0) {
+      const reasons = repriceCensus.fetchFailed.map((f) => f.reason);
+      const wire = reasons.filter((r) => isTransportFetchReason(r)).length;
+      if (wire === reasons.length) {
+        process.stderr.write(
+          `[pipeline] WARN REPRICE outage: every one of the ${reasons.length} fetch failures is a transport/DNS error (${reasons[0]}) — SportyBet was unreachable, no row was compared to the live book. Booking gets a fresh attempt (failures expire; the outage breaker caps the cost).\n`
+        );
+      }
+    }
     // [Review fix] The join must be LOSSLESS except for measured drops. A row
     // that vanishes here without a census drop reason is a key mismatch, which
     // is how the `undefined`/`null` bug above deleted the whole board with an
@@ -3518,167 +3848,23 @@ export async function runTop39Pipeline(
   }
   const htmlPartPaths: string[] = [];
   if (!opts.skipRender) {
-    const script = join(root, "packages", "runtime", "scripts", "render_top39_html.py");
-    if (existsSync(script)) {
-      // [2026-09-06 — C10b/D16 parity lock] Refresh the engine's
-      // engine_stats_consumption.json manifest export from the freshly built
-      // engine dist BEFORE rendering, so the card's Data-Consumption Audit
-      // always mirrors the current ENGINE_STATS_CONSUMPTION (the old
-      // hand-maintained AUDIT_ROWS mirror rotted; the renderer now reads only
-      // this JSON). Also guarded in-reverse by statsConsumption.test.ts.
-      const exportScript = join(root, "packages", "runtime", "scripts", "export_engine_stats.mjs");
-      if (existsSync(exportScript)) {
-        const exRes = spawn(process.execPath, [exportScript], { cwd: root, stdio: "ignore" });
-        // No-listener 'error' ⇒ uncaught exception, and the close-await below
-        // would never settle. Same 2026-10-09 fix as the renderer spawn.
-        await new Promise<void>((done) => {
-          let settled = false;
-          const finish = () => {
-            if (!settled) {
-              settled = true;
-              done();
-            }
-          };
-          exRes.on("error", finish);
-          exRes.on("close", finish);
-        });
-      }
-      const py = opts.pythonBin ?? process.env.PYTHON_BIN ?? "python";
-      // [2026-10-11 staking plan] Single-bet stake plan from the engine's method
-      // file, written where the renderer looks for it. Fail-soft: a missing
-      // method file or a Python error only means the report says "not generated".
-      const stakesMethod = methodFilePath(engineOutDir(TMP), date);
-      if (existsSync(stakesMethod)) {
-        const stakeRes = spawn(
-          py,
-          [
-            "-m",
-            "tools.staking.plan",
-            "--method",
-            stakesMethod,
-            "--out",
-            join(TMP, "staking", `stakes_${date}.json`),
-          ],
-          { cwd: root, stdio: "ignore" }
-        );
-        await new Promise<void>((done) => {
-          let settled = false;
-          const finish = () => {
-            if (!settled) {
-              settled = true;
-              done();
-            }
-          };
-          stakeRes.on("error", finish);
-          stakeRes.on("close", finish);
-        });
-      }
-      // [2026-09-14 E8 — render robustness] stdio "ignore" made render crashes
-      // SILENT (09-14: the pipeline logged "no HTML" with zero explanation).
-      // Capture stderr + log a line on nonzero exit — the next failure is
-      // diagnosable from the worker log without a manual re-run.
-      let renderErr = "";
-      // [2026-10-02 — overhaul P0/G1] src/out passed explicitly so a replay
-      // (outDir set) renders from its own directory instead of the live one.
-      const res = spawn(
-        py,
-        // [2026-10-25] `renderSrc` is `jsonPath` normally, and the withheld view
-        // when the harness refused the board — see the render gate above.
-        [script, date, renderSrc, join(TMP, "reports", `oracle-top39-bets-${date}.html`)],
-        {
-          cwd: root,
-          stdio: ["ignore", "ignore", "pipe"],
-        }
+    // [2026-11-11] Renderer block extracted to `renderTop39Html` so the `--recodes`
+    // recovery tool re-renders a delivered day from the artifact on disk with the
+    // EXACT same prep (stats manifest + staking plan), split and gzip policy.
+    const rendered = await renderTop39Html({
+      date,
+      jsonPath: renderSrc,
+      root,
+      tmpDir: TMP,
+      ...(opts.pythonBin ? { pythonBin: opts.pythonBin } : {}),
+    });
+    if (rendered.error && rendered.htmlPath == null) {
+      process.stderr.write(
+        `[pipeline] no HTML from this run (${rendered.error}) — the JSON artifact stands\n`
       );
-      res.stderr.on("data", (d: Buffer) => {
-        renderErr += d.toString();
-      });
-      // [2026-10-09 — renderer ENOENT] `spawn()` emits `'error'` when the
-      // binary cannot be resolved, and an `'error'` event with NO listener is
-      // an uncaught exception in Node: the whole run died before it could log
-      // a line. That is the chronic `CATCHUP FAILED (exit 1)` whose watchdog
-      // tail was `spawnargs: [..., '…oracle-top39-bets-{date}.html']` — a
-      // `python`-less environment (the SYSTEM watchdog task) killed the run
-      // instead of degrading to "no HTML" + the workbook fallback. Listen, and
-      // settle the await on EITHER event (`close` is not guaranteed to follow
-      // a failed spawn).
-      let spawnError: string | null = null;
-      res.on("error", (err: Error) => {
-        spawnError = err.message;
-        renderErr += `spawn error: ${err.message}\n`;
-      });
-      await new Promise<void>((done) => {
-        let settled = false;
-        const finish = () => {
-          if (!settled) {
-            settled = true;
-            done();
-          }
-        };
-        res.on("close", finish);
-        res.on("error", finish);
-      });
-      if (spawnError != null) {
-        process.stdout.write(
-          `[pipeline] renderer spawn FAILED (${spawnError}) — publishing no HTML from this run\n`
-        );
-      }
-      if ((res.exitCode !== 0 && res.exitCode != null) || spawnError != null) {
-        process.stdout.write(
-          `[pipeline] render_exit=${res.exitCode ?? "spawn-error"} ${renderErr.slice(0, 2000).trim()}\n`
-        );
-      }
-      const candidate = join(TMP, "reports", `oracle-top39-bets-${date}.html`);
-      if (res.exitCode !== 0) {
-        // [2026-10-04] A crashed render must NOT leave a previous run's HTML in
-        // place and let `existsSync` publish it. That is what happened here: an
-        // IndentationError in the renderer exited nonzero, the log carried one
-        // `render_exit=` line, and the run then went on to report a stale page as
-        // freshly rendered. A golden replay that "passes" against last week's
-        // artifact is worse than one that fails, so the stale file is removed and
-        // htmlPath stays null.
-        process.stdout.write(
-          `[pipeline] render FAILED - not publishing a stale HTML: ${candidate}\n`
-        );
-        try {
-          rmSync(candidate, { force: true });
-        } catch {
-          /* already gone, or locked; the null htmlPath is the outcome either way */
-        }
-      } else if (existsSync(candidate)) {
-        htmlPath = candidate;
-      }
     }
-  }
-
-  // [2026-09-12 — 413 delivery fix] A fully-enriched Top-50 page with the
-  // complete raw payload can approach Telegram's 50MB sendDocument limit
-  // (09-12: 81.6MB → 413 → workbook fallback → "HTML never sent"). Split the
-  // rendered page at <details> fixture boundaries into self-contained part
-  // files under TELEGRAM_HTML_BUDGET_BYTES (50MB per [2026-10-03] owner
-  // ruling); the sender delivers the parts.
-  // NOTE: the split runs fresh on every invocation (no on-disk reuse — a
-  // re-rendered page is byte-different from older part files), and Node's
-  // writeFileSync(string, "utf8") writes exact bytes (no CRLF translation —
-  // that drift mode is Python text-mode only, fixed renderer-side).
-  if (htmlPath) {
-    const byteSize = statSync(htmlPath).size;
-    if (byteSize > TELEGRAM_HTML_BUDGET_BYTES) {
-      const html = readFileSync(htmlPath, "utf8");
-      const parts = splitHtmlIntoParts(html, TELEGRAM_HTML_BUDGET_BYTES);
-      const base = htmlPath.replace(/\.html$/i, "");
-      const n = parts.length;
-      process.stdout.write(
-        `[pipeline] report ${Math.round(byteSize / 1024 / 1024)}MB exceeds the Telegram budget — splitting into ${n} parts\n`
-      );
-      for (let i = 0; i < n; i++) {
-        const p = `${base}-part${i + 1}of${n}.html`;
-        writeFileSync(p, parts[i]!, "utf8");
-        htmlPartPaths.push(gzipOversizePart(p));
-      }
-    } else {
-      htmlPartPaths.push(gzipOversizePart(htmlPath));
-    }
+    if (rendered.htmlPath) htmlPath = rendered.htmlPath;
+    htmlPartPaths.push(...rendered.htmlPartPaths);
   }
 
   // [Phase 3.4-A] Python-engine shadow run — best-effort, never blocks

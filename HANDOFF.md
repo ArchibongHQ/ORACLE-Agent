@@ -1,3 +1,50 @@
+# SESSION — 2026-11-11: A 4.5-MINUTE DNS WINDOW COST 13 SLIPS THEIR CODES — THE CACHE WAS THE DEFECT
+
+Owner report: today's card shipped with one booking code instead of fourteen. Root cause was proved from the
+artifacts, not guessed: `.tmp/servy_worker_stderr.log` shows `[pipeline] REPRICE (on): checked 32, kept 32,
+dropped 0, fetch-failed 32` with every reason `TypeError:ENOTFOUND` (+1 `UND_ERR_CONNECT_TIMEOUT`), then
+thirteen `[pipeline] SLIP-BOOKED … code=none booked=0`, then `[booking] code=GU5252 legs=18 odds=756.48` for
+`LOWCONF` — the only slip built from events the board never touched, so the only one that fetched fresh.
+`createLiveFetchCache` memoised **failures forever**, so the 32 board events were answered from memory with
+zero network calls minutes later, after the wire was back. Repair: `docs/RUNBOOK_NETWORK_OUTAGE.md`. Policy
+change: `docs/PIPELINE_MAP.md` §"R2 outage exception (2026-11-11)".
+
+| Item | State | Evidence |
+|---|---|---|
+| Root cause | **proved, one cache entry deep** | 160 failed legs across 13 slips resolve to exactly **32 distinct events** — the board. All 13 failed with `code=none booked=0`; `LOWCONF`'s 18 booked events were fetched fresh at 06:35:00Z and got `GU5252` at 756.48. A failure remembered for the life of the process made a transient resolver window permanent for every slip that draws from the board |
+| Honest reason | **the card no longer blames the slip** | `apps/booking/src/index.ts`: `BookingResult.networkDown?: boolean`; a slip whose **every** failed leg failed on the wire returns `booking unavailable - SportyBet unreachable (<cause>)` instead of "no picks could be mapped to SportyBet selections". 13 lines the owner could only chase as a mapping bug now name the wire. `apps/worker/src/captionCodes.ts`: `plainReason` maps it to "network outage — SportyBet unreachable" |
+| Failure cache | **expires, and cannot poison a phase** | `packages/runtime/src/reprice.ts`: `LIVE_CACHE_FAILURE_TTL_MS` 90 s (successes stay 2 min), `LIVE_OUTAGE_STRIKES` 3 consecutive transport failures ⇒ breaker answers `network_down` for `LIVE_OUTAGE_COOLDOWN_MS` 30 s, then one probe decides; `liveCache.clearFailures()` runs at the re-price → booking boundary, so booking always gets an honest attempt |
+| Slip retry | **once, bounded, only for the wire** | `bookDirectiveSlips`: a slip whose every failure was transport is retried once out of one shared `ORACLE_BOOKING_OUTAGE_WAIT_MS` budget (default 300 s), probing with `maxAttempts: 1`. A market verdict (`bizCode_*`, `no_data`, `no_market`) is never retried — a 404 does not heal. `[pipeline] WARN REPRICE outage:` is emitted when every re-price failure is transport |
+| Retry ladder | **6 for the resolver, 4 for HTTP** | `isNetworkLevelFailure` = transport **and not** `http_\d{3}`, so a DNS window rides out 6 spaced attempts while a 429/503 window keeps the 4-attempt policy. Caught by an existing test (`[429,503,503,502,OK]` broke when the wider matcher was used) |
+| Silence | **closed on three axes** | A day with ≥1 **eligible** slip and zero codes now writes a stderr WARN, a `bookingCodesAlert` heartbeat entry and one Telegram notice naming the cause (`bookingCodeCensus` / `readBookingCodeCensus` / `readHeartbeatEntry`). Delivered board is not withheld — the picks are still worth having |
+| Recovery | **`--recodes`, no engine re-run** | `packages/runtime/src/recodes.ts` + `apps/worker/src/recodes.ts`. Re-books **only** the kinds with no code (`onlyKinds`), keeps `GU5252` byte-for-byte, derives `codes`/`code`/`error` from the merged ticket list, drops the re-coded kinds' omissions, records `{ at, reason, rebooked, issued }`, re-renders from `top39_final_{date}.json` and re-sends through the normal ledger + `forceRedelivery` + reason (≥ 12 chars) path. `--date` / `--dry-run` supported; one-shot flag, never a cron |
+| Renderer | **extracted, not copied** | `renderTop39Html()` (+ `RenderTop39Input`/`RenderTop39Result`) lifted out of `runTop39Pipeline` so `--recodes` re-renders with the *same* prep (stats manifest + staking plan), split and gzip policy. The pipeline now calls it; no second renderer to drift |
+| Recovery ran | **8 codes, `GU5252` preserved** | `--recodes --dry-run` (artifact untouched) then the real run: `TOP39 HUU386` (32 legs, 3053.87), `CORNERS_OVER VM79SM`, `MORNING_KO UBK5HY`, `EVENING_KO JHFTYT`, `HALVES K63JYC`, `RESULTS VZFDHR`, `RANDOM_25 YLSZY8`, `LOWCONF GU5252` (756.48, same slot). The six `*_CORE` slips are honestly unbookable on this day (`no bookable legs left (N dropped by booking safety)`) — a verdict, not an outage |
+| Second defect, found by the fix | **the recovery's own caption lost two codes** | The re-coded artifact held eight codes; the merged caption was **1,226 chars** and `truncateCaption` cut `VZFDHR` and `YLSZY8` away. Two causes, both silent: the cap shed by prefix instead of by value, and `CAPTION_SHORT_NAMES.RESULTS` (`"Def & Results"`) had no entry in `SHORT_NAME_ALIAS`, so the merge could not even find that line. Fix: `fitCodesUnderCap` (drops code-less lines, then notes, one trailer — never a code while prose remains) + the missing alias. Caption is now **992 chars, 8/8 codes** |
+| `--resend` | **same board, one more reasoned delivery** | `runResendCli` (`apps/worker/src/recodes.ts`): re-renders from `top39_final_{date}.json` and re-sends through the normal ledger + `forceRedelivery` + reason path. Never books, never touches `.tmp/booking_{date}.json`, never rebuilds the board. Shared `deliverParts` with `--recodes`, so both obey one delivery rule. `--dry-run` prints the caption length and sends nothing |
+| Two matchers, on purpose | **parity pinned by a test** | `isTransportFailure` (booking) and `isTransportFetchReason` (reprice) are deliberate copies — importing `@oracle/booking`'s index into the runtime pulls Playwright into every consumer. `packages/runtime/test/liveCacheOutage.test.ts` imports **both** and asserts they answer identically on 23 reasons, so the copies cannot drift |
+
+Gate (final, `pnpm turbo run typecheck test`): **30/30 tasks green** — every package's typecheck exit 0 and
+`apps/booking` **258/258** (7 files), `packages/runtime` **100 files / 1760**, `apps/worker` **31 files / 361**,
+`@oracle/engine` 2077 (+4 skipped), `@oracle/llm` 173, `@oracle/notify` 128 — nothing else moved.
+The new pins: `packages/runtime` `liveCacheOutage` **9**, `bookingOutageRetry` **7**, `recodes` **11**;
+`apps/worker` `captionCodes` **43**, `recodes` **9**; `review184` **25** green after the F5 test was retitled and
+re-based (per-phase fetch counts: 1 by the re-price, 1 shared by both slips at booking — the new contract).
+The three new runtime files cover: failure TTL, `clearFailures`, breaker open/close/probe, `network_down` not
+opened by a deterministic verdict, matcher parity, the bounded outage wait, one retry for a wire slip and none
+for a market verdict, only-missing-kinds booking, `GU5252` preserved in place, derived fields, the no-op day,
+and the two refusals (no method file, non-directive board). The worker files cover `fitCodesUnderCap` (code
+lines survive, one trailer), all eight 11-11 codes inside 1,024 characters, the short-name alias, and both CLIs
+(`--recodes`, `--resend`: one delivery per run, reason required, dry run sends nothing, resend never books and
+never rebuilds the board).
+
+**Not done, deliberately:** no push and no PR (the work is one local commit); the engine was never re-run for a
+booking-only problem, so the board the owner holds is the board that was analysed. The day's final state:
+`.tmp/booking_2026-11-11.json` = 8 codes + `recodes` block + `error: undefined` (132 legs);
+`.tmp/delivery_ledger.json` = 2 records for 2026-11-11 (original, then the reasoned re-send).
+
+---
+
 # SESSION — 2026-10-24 (evening): THE CI VERDICT IS INSTRUMENTED — A VANISHED RUNNER LEAVES A MARKER
 
 Follows the same day's §2.1a correction (`cf5b59fc`): that pass established *what* the 10-24 CI verdict

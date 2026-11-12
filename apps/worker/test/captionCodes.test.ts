@@ -10,12 +10,16 @@
  *  acca-builder, supported, lean) and their emoji are retired; the same behaviours
  *  are asserted on BANKERS / GOALS / GOALRICH / ACCA39 / FULL.
  */
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  bookingCodeCensus,
   CAPTION_MAX_CHARS,
+  fitCodesUnderCap,
   plainReason,
+  readBookingCodeCensus,
   SLIP_LINE_MAX_CHARS,
   slipKindLines,
   withBookingCodes,
@@ -690,6 +694,91 @@ describe("plainReason", () => {
     expect(plainReason("")).toBe("no reason was recorded");
     expect(plainReason(null)).toBe("no reason was recorded");
   });
+
+  it("[2026-11-11] a wire failure is never reported as a mapping failure", () => {
+    // The caption is what the owner acts on. On 2026-11-11 it said "not booked
+    // (no picks could be mapped to SportyBet selections)" thirteen times while the
+    // truth was a 4.5-minute DNS outage — a mapping bug hunt that could not succeed.
+    for (const raw of [
+      "booking unavailable - SportyBet unreachable (TypeError:ENOTFOUND)",
+      "booking unavailable - SportyBet unreachable (EAI_AGAIN)",
+      "fetch_failed:TypeError:UND_ERR_CONNECT_TIMEOUT",
+      "network_down",
+    ]) {
+      expect(plainReason(raw), raw).toBe("network outage — SportyBet unreachable");
+    }
+    // A market verdict is still a market verdict.
+    expect(plainReason("no picks could be mapped to SportyBet selections")).toBe(
+      "no picks could be mapped to SportyBet selections"
+    );
+  });
+});
+
+describe("[2026-11-11] bookingCodeCensus — did the day ship any codes at all?", () => {
+  const ticket = (kind: string, code: string | null, extra: Record<string, unknown> = {}) => ({
+    kind,
+    label: `${kind} (3)`,
+    code,
+    totalOdds: code ? 5 : 0,
+    booked: code ? 3 : 0,
+    unmatched: code ? 0 : 3,
+    ...extra,
+  });
+  /** Exactly the 2026-11-11 artifact: one code, thirteen slips the DNS outage lost. */
+  const outageDay = {
+    tickets: [
+      ticket("LOWCONF", "GU5252"),
+      ticket("TOP39", null, {
+        error: "booking unavailable - SportyBet unreachable (TypeError:ENOTFOUND)",
+      }),
+      ticket("BTTS_GG", null, {
+        error: "booking unavailable - SportyBet unreachable (TypeError:ENOTFOUND)",
+      }),
+      ticket("HALVES", null, { error: "the method sets book_by_default to false" }),
+      ticket("ACCA39", null, { optionalLongShot: true }),
+    ],
+  };
+
+  it("counts the codes, the eligible slips and the held-back ones", () => {
+    const c = bookingCodeCensus(outageDay);
+    expect(c.issued).toBe(1);
+    expect(c.issuedKinds).toEqual(["LOWCONF"]);
+    expect(c.eligible).toBe(2); // TOP39 + BTTS_GG: HALVES is held back, ACCA39 optional
+    expect(c.missingKinds).toEqual(["TOP39", "BTTS_GG"]);
+    expect(c.networkDown).toBe(true);
+    expect(c.allMissing).toBe(false);
+  });
+
+  it("flags the day that shipped NO codes while slips were due one", () => {
+    const c = bookingCodeCensus({
+      tickets: [ticket("TOP39", null, { error: "no picks could be mapped" })],
+    });
+    expect(c.allMissing).toBe(true);
+    expect(c.networkDown).toBe(false);
+  });
+
+  it("never cries wolf on an empty artifact or a day of held-back slips", () => {
+    expect(bookingCodeCensus({}).allMissing).toBe(false);
+    expect(bookingCodeCensus({ tickets: [] }).allMissing).toBe(false);
+    expect(
+      bookingCodeCensus({ tickets: [ticket("HALVES", null, { error: "book_by_default false" })] })
+        .allMissing
+    ).toBe(false);
+  });
+
+  it("reads the day's artifact from disk and stays quiet when there is none", () => {
+    const root = mkdtempSync(join(tmpdir(), "oracle-census-"));
+    try {
+      expect(readBookingCodeCensus("2026-11-11", root)).toBeNull();
+      mkdirSync(join(root, ".tmp"), { recursive: true });
+      writeFileSync(join(root, ".tmp", "booking_2026-11-11.json"), JSON.stringify(outageDay));
+      expect(readBookingCodeCensus("2026-11-11", root)?.issued).toBe(1);
+      writeFileSync(join(root, ".tmp", "booking_2026-11-11.json"), "{ not json");
+      expect(readBookingCodeCensus("2026-11-11", root)).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 const HEAD_1021 = "ORACLE · Wed 21 Oct 2026 · 39 picks (max 39) · 20 value · 5 banker selection";
@@ -798,5 +887,160 @@ describe("withBookingCodes — the categories that used to vanish", () => {
     for (const code of ["UJN9TD", "RU8P9N", "G0SA5E", "SASEHN", "MN9T6F", "JZQV45"]) {
       expect(out).toContain(code);
     }
+  });
+});
+
+/* ══ [2026-11-11] the cap is a promise about the CODES ═════════════════════════ */
+
+describe("[2026-11-11] fitCodesUnderCap: shed prose, never a code", () => {
+  const line = (name: string, rest: string): string => `X ${name} — ${rest}`;
+
+  it("drops code-less slip lines and prints ONE trailer", () => {
+    const codes = [
+      line("Top 40 (32)", "HUU386 · @3053.87"),
+      line("Halves (7)", "K63JYC · @7.75"),
+      line("Def & Results (16)", "VZFDHR · @29.02"),
+    ];
+    const blanks = Array.from({ length: 14 }, (_, i) =>
+      line(`Core ${i} (10)`, "not booked (no bookable legs left (10 dropped by booking safety))")
+    );
+    const text = [...codes, ...blanks].join("\n");
+    expect(text.length).toBeGreaterThan(CAPTION_MAX_CHARS);
+    const out = fitCodesUnderCap(text);
+    expect(out.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
+    for (const code of ["HUU386", "K63JYC", "VZFDHR"]) expect(out).toContain(code);
+    expect(out.match(/more categor/gi) ?? []).toHaveLength(1);
+  });
+
+  it("returns the caption untouched when there is nothing to shed", () => {
+    const codesOnly = Array.from({ length: 60 }, (_, i) =>
+      line(`Slip ${i} (9)`, `CODE${i} · @9.99`)
+    ).join("\n");
+    expect(codesOnly.length).toBeGreaterThan(CAPTION_MAX_CHARS);
+    expect(fitCodesUnderCap(codesOnly)).toBe(codesOnly);
+  });
+
+  it("never grows a caption that already fits", () => {
+    const short = line("Top 40 (32)", "HUU386 · @3053.87");
+    expect(fitCodesUnderCap(short)).toBe(short);
+  });
+});
+
+describe("[2026-11-11] every booked code reaches the caption (the 11-11 card)", () => {
+  const TICKET = (
+    kind: string,
+    label: string,
+    code: string | null,
+    legs: number,
+    extra: Record<string, unknown> = {}
+  ) => ({
+    kind,
+    label,
+    code,
+    loadUrl: code ? `https://www.sportybet.com/ng/?shareCode=${code}` : null,
+    totalOdds: code ? 12.5 : 0,
+    legCount: legs,
+    booked: code ? legs : 0,
+    unmatched: code ? 0 : legs,
+    legs: [],
+    ...extra,
+  });
+
+  /** The day as it shipped: 8 codes, and six Core slips whose legs all failed
+   *  booking safety (they are "not booked", not "network outage"). */
+  const ARTIFACT = {
+    date: "2026-11-11",
+    tickets: [
+      TICKET("TOP39", "Top best 40 (Full) (32)", "HUU386", 32),
+      TICKET("TOP39_CORE", "Top best 40 (Core) (10)", null, 10, {
+        error: "no bookable legs left (10 dropped by booking safety)",
+      }),
+      TICKET("CORNERS_OVER", "Corners (2)", "VM79SM", 2),
+      TICKET("MORNING_KO", "Morning kickoffs (Full) (16)", "UBK5HY", 16),
+      TICKET("MORNING_KO_CORE", "Morning kickoffs (Core) (8)", null, 8, {
+        error: "no bookable legs left (8 dropped by booking safety)",
+      }),
+      TICKET("EVENING_KO", "Evening kickoffs (Full) (16)", "JHFTYT", 16),
+      TICKET("EVENING_KO_CORE", "Evening kickoffs (Core) (7)", null, 7, {
+        error: "no bookable legs left (7 dropped by booking safety)",
+      }),
+      TICKET("HALVES", "Halves (Full) (7)", "K63JYC", 7),
+      TICKET("HALVES_CORE", "Halves (Core) (4)", null, 4, {
+        error: "no bookable legs left (4 dropped by booking safety)",
+      }),
+      TICKET("RESULTS", "Defence & Results (Full) (16)", "VZFDHR", 16),
+      TICKET("RESULTS_CORE", "Defence & Results (Core) (7)", null, 7, {
+        error: "no bookable legs left (7 dropped by booking safety)",
+      }),
+      TICKET("RANDOM_25", "Random 25 (Full) (25)", "YLSZY8", 25),
+      TICKET("RANDOM_25_CORE", "Random 25 (Core) (10)", null, 10, {
+        error: "no bookable legs left (10 dropped by booking safety)",
+      }),
+      TICKET("LOWCONF", "Lower confidence (18)", "GU5252", 18),
+    ],
+    omissions: [],
+  };
+
+  /** The caption the renderer builds from the board — short names, as it does on a
+   *  day this big ("Def & Results" is `deliveryCaption.CAPTION_SHORT_NAMES.RESULTS`). */
+  const CAPTION = [
+    "ORACLE · Wed 11 Nov 2026 · 32 picks (max 40) · 32 value · 0 banker selection",
+    "⚠ Lower conf. (18) — not booked (not booked yet)",
+    "• Top best 40 (Core) (10) — not booked (not booked yet)",
+    "• Morning kickoffs (Core) (8) — not booked (not booked yet)",
+    "• Evening kickoffs (Core) (7) — not booked (not booked yet)",
+    "• Halves (Core) (4) — not booked (not booked yet)",
+    "• Defence & Results (Core) (7) — not booked (not booked yet)",
+    "• Random 25 (Core) (10) — not booked (not booked yet)",
+    "🏆 Elite / Bankers (0) — no qualifying legs today",
+    "🎟 Top 40 (32) — not booked (not booked yet)",
+    "⚽ BTTS/GG (0) — no qualifying legs today",
+    "🔥 Goals (0) — no qualifying legs today",
+    "🚩 Corners (2) — not booked (not booked yet)",
+    "🌅 Morning (16) — not booked (not booked yet)",
+    "🌙 Evening (16) — not booked (not booked yet)",
+    "⏱ Halves (7) — not booked (not booked yet)",
+    "🏁 Def & Results (16) — not booked (not booked yet)",
+    "🎲 Random 25 (25) — not booked (not booked yet)",
+    "Verifier: Sonnet review unavailable · old second-engine cross-check off",
+    "⭐ Best value: Sheffield Wednesday v Accrington Stanley — Away @1.57 (EV -0.8%)",
+  ].join("\n");
+
+  it("carries all eight codes inside 1024 characters", () => {
+    writeBookingFor(ARTIFACT, "2026-11-11");
+    expect(CAPTION.length).toBeGreaterThan(CAPTION_MAX_CHARS); // the real day overflowed
+    const out = withBookingCodes(CAPTION, "2026-11-11", root);
+    expect(out.length).toBeLessThanOrEqual(CAPTION_MAX_CHARS);
+    for (const code of [
+      "GU5252",
+      "HUU386",
+      "VM79SM",
+      "UBK5HY",
+      "JHFTYT",
+      "K63JYC",
+      "VZFDHR",
+      "YLSZY8",
+    ]) {
+      expect(out, code).toContain(code);
+    }
+    // the one slip whose code the short-name table used to lose
+    expect(out).toMatch(/Def & Results \(16\) — VZFDHR/);
+    // one trailer, and it counts the code-less lines that were hidden
+    expect(out.match(/more categor/gi) ?? []).toHaveLength(1);
+  });
+
+  it("a short name the table does not know cannot lose a code silently", () => {
+    // Defence & Results' short name is "Def & Results"; the alias table maps it.
+    // If that entry ever disappears this fails, which is the point.
+    writeBookingFor(
+      { date: "2026-11-11", tickets: [TICKET("RESULTS", "Defence & Results (16)", "VZFDHR", 16)] },
+      "2026-11-11"
+    );
+    const out = withBookingCodes(
+      "X 🏁 Def & Results (16) — not booked (not booked yet)",
+      "2026-11-11",
+      root
+    );
+    expect(out).toContain("VZFDHR");
   });
 });

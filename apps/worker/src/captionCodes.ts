@@ -45,6 +45,11 @@ export interface BookedTicket {
   optionalLongShot?: boolean;
 }
 
+/** [2026-11-11] The one sentence the owner sees when the problem was the wire,
+ *  not the slips. Exported so the delivery alert and the tests speak the same
+ *  words as the caption. */
+export const NETWORK_OUTAGE_PLAIN = "network outage — SportyBet unreachable";
+
 /** [2026-10-11 W5b] The slip names the caption prints (deliveryCaption.ts
  *  CAPTION_SLIP_NAMES), keyed by the ticket `kind`. A caption line is a slip line
  *  when its text before the " — " is one of these names plus its leg count, e.g.
@@ -129,6 +134,12 @@ const SHORT_NAME_ALIAS: Readonly<Record<string, string>> = {
   "Shortest-priced, all agree": "Shortest-priced, all sources agree",
   "BHU 1.5 No": "Both Halves Under 1.5 No",
   "Lower conf.": "Lower confidence", // deliveryCaption.CAPTION_SHORT_NAMES.LOWCONF
+  // [2026-11-11] `deliveryCaption.CAPTION_SHORT_NAMES.RESULTS` is "Def & Results",
+  // and it was NOT in this table: a results ticket booked a code (VZFDHR on
+  // 2026-11-11) that the caption could never print, because the merge could not
+  // match the printed name to the ticket. A short name missing here is a code the
+  // owner never sees.
+  "Def & Results": "Defence & Results",
   ...Object.fromEntries(
     CORE_BASES.map((k) => [`${BASE_NAME_BY_KIND[k]} (Full)`, BASE_NAME_BY_KIND[k]])
   ),
@@ -210,6 +221,15 @@ export function plainReason(raw: string | null | undefined): string {
     return `all ${droppedAll[1]} legs were dropped${under ? " — an Under leg never ships" : ""}`;
   }
   if (/no qualifying legs?/i.test(text)) return "no qualifying legs today";
+  // [2026-11-11] A wire problem is not a slip problem. The booking step now says
+  // "booking unavailable - SportyBet unreachable (TypeError:ENOTFOUND)"; the card
+  // must never report that as a mapping failure (the 2026-11-11 defect).
+  if (
+    /booking unavailable|unreachable|ENOTFOUND|EAI_AGAIN|ECONNRESET|UND_ERR_|network_down/i.test(
+      text
+    )
+  )
+    return NETWORK_OUTAGE_PLAIN;
   if (/book_?by_?default|book by default/i.test(text))
     return "the method doesn't book this one by default";
   if (/optional long shot/i.test(text)) return "optional long shot, held back on purpose";
@@ -504,6 +524,144 @@ export function withBookingCodes(caption: string, date: string, root: string): s
   if (merged.length > CAPTION_MAX_CHARS) merged = mergeLines(false);
   // [2026-10-21 Q1 stage 4 — visibility] Anything the merge above could not speak
   // for is not allowed to stay silent: every remaining kind of the day gets one
-  // plain-English line, and the booked codes survive the 1024-character cap.
-  return withSlipKindNotes(merged, slipKindLines({ tickets, omissions }));
+  // plain-English line.
+  // [2026-11-11] `Infinity` here on purpose: `fitCodesUnderCap` below is the ONE
+  // shedder, so a note this pass adds can still be dropped by the cap — and the
+  // caption never carries two "N more categories" trailers.
+  const withNotes = withSlipKindNotes(
+    merged,
+    slipKindLines({ tickets, omissions }),
+    Number.POSITIVE_INFINITY
+  );
+  // [2026-11-11] The cap is a promise about the CODES, not about the prose. On
+  // 2026-11-11 the merged caption was 1,226 characters — fourteen slip lines, six
+  // of them "<Core> — not booked (…)" — so `truncateCaption` did the cutting and
+  // the last two booked codes (RANDOM_25 `YLSZY8`, RESULTS `VZFDHR`) were never
+  // sent. Shed the code-less lines instead, and say how many were hidden.
+  return fitCodesUnderCap(withNotes);
+}
+
+/** A slip line that carries no code: "— not booked (…)", "— no qualifying legs
+ *  today", "— not offered today (…)". Those are the only lines the cap may cost. */
+const NO_CODE_LINE_RE = /—\s+(?:not booked|no qualifying legs|not offered)\b/;
+
+/** How willingly a code-less line may be shed. A `(Core)` line first: it restates
+ *  a Full slip that stands right beside it WITH a code. Then a slip the method
+ *  offered nothing for ("no qualifying legs today"), then anything else. */
+function shedPriority(line: string): number {
+  if (/\((?:Core|Full)\)\s*\(\d+\)/.test(line)) return 3;
+  if (/—\s+(?:no qualifying legs|not offered)\b/.test(line) || /\(\s*0\s*\)/.test(line)) return 2;
+  return 1;
+}
+
+/** Fit a merged caption under Telegram's cap WITHOUT dropping a code.
+ *
+ *  Pure and total: if even shedding every code-less slip line does not fit, the
+ *  caption comes back exactly as it went in — the caller's hard truncation is then
+ *  the only (and unchanged) last resort. */
+export function fitCodesUnderCap(caption: string, cap: number = CAPTION_MAX_CHARS): string {
+  if (caption.length <= cap) return caption;
+  const lines = caption.split("\n");
+  const droppable = lines
+    .map((line, i) => ({ i, p: shedPriority(line) }))
+    .filter(({ i }) => NO_CODE_LINE_RE.test(lines[i] as string))
+    // Lowest willingness first, so the tail of this list is what goes first.
+    .sort((a, b) => a.p - b.p || a.i - b.i)
+    .map(({ i }) => i);
+  if (droppable.length === 0) return caption;
+  for (let drop = 1; drop <= droppable.length; drop++) {
+    const gone = new Set(droppable.slice(-drop));
+    const kept: string[] = [];
+    let trailerAt = -1;
+    lines.forEach((line, i) => {
+      if (gone.has(i)) {
+        if (trailerAt < 0) trailerAt = kept.length;
+        return;
+      }
+      kept.push(line);
+    });
+    const trailer = `${drop} more categor${drop === 1 ? "y" : "ies"} not shown (no code)`;
+    const out = [...kept.slice(0, trailerAt), trailer, ...kept.slice(trailerAt)].join("\n");
+    if (out.length <= cap) return out;
+  }
+  return caption;
+}
+
+/** Read `.tmp/booking_{date}.json` and count its codes. `null` when the artifact
+ *  is missing or unparseable — the delivery path then says nothing rather than
+ *  crying wolf about a day whose booking step never wrote anything. */
+export function readBookingCodeCensus(date: string, root: string): CodeCensus | null {
+  const path = join(root, ".tmp", `booking_${date}.json`);
+  if (!existsSync(path)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as {
+      tickets?: unknown;
+      omissions?: unknown;
+    };
+    if (!Array.isArray(parsed.tickets) && !Array.isArray(parsed.omissions)) return null;
+    return bookingCodeCensus(parsed);
+  } catch {
+    return null;
+  }
+}
+
+/** What a day's booking artifact says about the CODES, as three numbers the
+ *  delivery path can act on. */
+export interface CodeCensus {
+  /** Tickets that carry a code string. */
+  issued: number;
+  /** Tickets that were MEANT to carry one: not an optional long shot and not held
+   *  back by the method's `book_by_default`. */
+  eligible: number;
+  /** Kinds that did get a code, in artifact order. */
+  issuedKinds: string[];
+  /** Kinds that were eligible and did not get one. */
+  missingKinds: string[];
+  /** [2026-11-11] True when every eligible failure was the WIRE (DNS/socket/5xx),
+   *  i.e. no slip was actually compared to the live book. */
+  networkDown: boolean;
+  /** [2026-11-11] `eligible > 0 && issued === 0`: the day shipped with NO codes at
+   *  all. On 2026-11-11 this state was silent — 13 slips lost their codes to a
+   *  4.5-min DNS outage and the owner's card just said "not booked (reason)". */
+  allMissing: boolean;
+}
+
+const holdsBackOnPurpose = (t: BookedTicket): boolean =>
+  t.optionalLongShot === true || /book_?by_?default|optional long shot/i.test(t.error ?? "");
+
+/** Count the codes an artifact carries. Pure, total, never throwing; an empty or
+ *  malformed artifact counts zero eligible slips (so no false alarm). */
+export function bookingCodeCensus(artifact: {
+  tickets?: unknown;
+  omissions?: unknown;
+}): CodeCensus {
+  const tickets: BookedTicket[] = Array.isArray(artifact.tickets)
+    ? artifact.tickets.filter((t): t is BookedTicket => !!t && typeof t === "object")
+    : [];
+  const issuedKinds: string[] = [];
+  const missingKinds: string[] = [];
+  let eligible = 0;
+  let failures = 0;
+  let wireFailures = 0;
+  for (const t of tickets) {
+    const kind = kindOfTicket(t) ?? (typeof t.kind === "string" ? t.kind : "?");
+    const code = typeof t.code === "string" && t.code.trim() ? t.code.trim() : null;
+    if (code) {
+      issuedKinds.push(kind);
+      continue;
+    }
+    if (holdsBackOnPurpose(t)) continue;
+    eligible += 1;
+    missingKinds.push(kind);
+    failures += 1;
+    if (plainReason(t.error) === NETWORK_OUTAGE_PLAIN) wireFailures += 1;
+  }
+  return {
+    issued: issuedKinds.length,
+    eligible,
+    issuedKinds,
+    missingKinds,
+    networkDown: failures > 0 && wireFailures === failures,
+    allMissing: eligible > 0 && issuedKinds.length === 0,
+  };
 }
