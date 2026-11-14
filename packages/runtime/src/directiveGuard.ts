@@ -14,7 +14,29 @@
  *  the caller decides whether a drift blocks delivery or is only reported.
  */
 
-export const DIRECTIVE_GUARD_VERSION = "seven-slips";
+export const DIRECTIVE_GUARD_VERSION = "seven-slips+ladder-v1";
+
+/** [v6 phase 2] The thirteen base slips of the ladder-v1 layout, in delivery order
+ *  (contract `slips.kinds_by_layout["ladder-v1"]`; PATTERN40 = owner decision 43). */
+export const LADDER_V1_SLIP_KINDS: readonly string[] = [
+  "TOP39",
+  "PATTERN40",
+  "BTTS_GG",
+  "GOALS_ONLY",
+  "CORNERS_OVER",
+  "MORNING_KO",
+  "EVENING_KO",
+  "HALVES",
+  "RESULTS",
+  "MULTISCORE",
+  "LOTTERY",
+  "ODDS3",
+  "NONSENIOR",
+];
+/** [v6 phase 2] The slip layouts the runtime can deliver (contract `slips.layout`). */
+export const SLIP_LAYOUTS: readonly string[] = ["core-v1", "ladder-v1"];
+const sameSet = (a: unknown, b: readonly string[]): boolean =>
+  Array.isArray(a) && a.length === b.length && b.every((k) => a.includes(k));
 
 /** [2026-11-01] The ten booking slips, in owner delivery order. */
 export const SEVEN_SLIP_KINDS: readonly string[] = [
@@ -173,6 +195,9 @@ export interface DirectiveContractLike {
   /** After the Wave 2 rename (`slips7` -> `slips`) the seven kinds live here. */
   slips?: {
     kinds?: unknown;
+    /** [v6 phase 2] {"core-v1": [...], "ladder-v1": [...]} and the active layout. */
+    kinds_by_layout?: unknown;
+    layout?: unknown;
   } | null;
 }
 
@@ -185,10 +210,7 @@ export function checkDirectiveContract(params: unknown): string[] {
   if (p.seven !== true) {
     out.push("seven is not true (§23 needs the seven-slip profile)");
   }
-  // 2. The seven slip kinds, exactly.
-  // TODO(v6 phase 2): accept the ladder-v1 set (MULTISCORE added to contract slips.kinds,
-  // derived `<KIND>_TOP<N>` keys from slips.derived) once the engine, renderer and
-  // settlement ship it; until then adding MULTISCORE here would fail this guard.
+  // 2. The seven slip kinds, exactly. (`slips.kinds` stays the core-v1 set in both layouts.)
   const kinds = (p.slips7 ?? p.slips)?.kinds;
   if (
     !Array.isArray(kinds) ||
@@ -197,6 +219,20 @@ export function checkDirectiveContract(params: unknown): string[] {
   ) {
     out.push(`slips.kinds is not the eleven §23.13 kinds (${SEVEN_SLIP_KINDS.join(", ")})`);
   }
+  // 2b. [v6 phase 2] Checked only when present: each layout's kind set, and the active layout.
+  const byLayout = p.slips?.kinds_by_layout;
+  if (byLayout !== undefined) {
+    const bl = (byLayout ?? {}) as Record<string, unknown>;
+    if (!sameSet(bl["core-v1"], SEVEN_SLIP_KINDS))
+      out.push(`slips.kinds_by_layout["core-v1"] is not the eleven §23.13 kinds`);
+    if (!sameSet(bl["ladder-v1"], LADDER_V1_SLIP_KINDS))
+      out.push(
+        `slips.kinds_by_layout["ladder-v1"] is not the ${LADDER_V1_SLIP_KINDS.length} ladder-v1 kinds (${LADDER_V1_SLIP_KINDS.join(", ")})`
+      );
+  }
+  const layout = p.slips?.layout;
+  if (layout !== undefined && !SLIP_LAYOUTS.includes(String(layout)))
+    out.push(`slips.layout is not one of ${SLIP_LAYOUTS.join(", ")}`);
   // 3. The allowed market universe, exactly.
   const ids = p.allowed_markets?.ids;
   if (
