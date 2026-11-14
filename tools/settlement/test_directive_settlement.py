@@ -569,3 +569,17 @@ def test_ledger_row_carries_the_green_group_count():
     m = method([rec(1, cand("Over 2.5", "over25", green=["Season", "Recent5"]))])
     (row,) = settle(m, results((1, (2, 1), (1, 0))))["rows"]
     assert row["n_green_groups"] == 2
+
+
+def test_derived_slip_keys_resolve_through_meta_then_suffix():
+    m = three_leg_method()
+    leg = m["slips"]["ACCA39"][:1]
+    m["slips"].update({"TOP39": m["slips"]["ACCA39"], "TOP39_CORE": leg, "TOP39_TOP3": leg,
+                       "MULTISCORE": m["slips"]["ACCA39"], "MULTISCORE_TOP2": leg})
+    m["slips_meta"] = {"MULTISCORE_TOP2": {"derived_of": "MULTISCORE", "label": "Multiscore (Top 2)"}}
+    rep = settle(m, results((1, (2, 1), (0, 0)), (2, (1, 0), (0, 0)), (3, (1, 0), (0, 0))))
+    assert (slip(rep, "TOP39_CORE")["label"], slip(rep, "TOP39_CORE")["known_kind"]) == ("Top best 40 (Core)", True)
+    assert (slip(rep, "TOP39_TOP3")["label"], slip(rep, "TOP39_TOP3")["known_kind"]) == ("Top best 40 (Top 3)", True)
+    ms = slip(rep, "MULTISCORE_TOP2")
+    assert (ms["label"], ms["known_kind"]) == ("Multiscore (Top 2)", True)
+    assert slip(rep, "MULTISCORE")["known_kind"] is False

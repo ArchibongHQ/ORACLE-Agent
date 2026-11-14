@@ -462,16 +462,61 @@ export type BookingCodeKind = SevenSlipKind | ThemedSlipKind | ElevenSlipKind | 
  *  Core keys exist only for the seven + themed (booked) slips. */
 export const CORE_SUFFIX = "_CORE";
 export type CoreSlipKind = `${SevenSlipKind | ThemedSlipKind}_CORE`;
-/** Any key of a method file's `slips` / `slips_meta`: a base kind or its Core. */
-export type SlipKey = BookingCodeKind | CoreSlipKind;
+/** Any key of a method file's `slips` / `slips_meta`: a base kind, its Core, or (v6) a
+ *  derived ladder key such as `TOP39_TOP3` / a method-declared kind such as `MULTISCORE`. */
+export type SlipKey = BookingCodeKind | CoreSlipKind | (string & {});
 const CORE_ELIGIBLE: readonly string[] = [...SLIP_KINDS_SEVEN, ...SLIP_KINDS_THEMED];
 export const coreKeyOf = (kind: BookingCodeKind): CoreSlipKind =>
   `${kind}${CORE_SUFFIX}` as CoreSlipKind;
+/** [v6 phase 1] Suffix grammar of a derived key: `<BASE>_CORE` or `<BASE>_TOP<N>`. */
+const DERIVED_KEY_RE = /^(.+)_(CORE|TOP\d+)$/;
+type SlipMetaLookup = Readonly<Record<string, MethodSlipMeta | undefined>>;
+/** [v6 phase 1] The base kind a derived slip key books under, else null. Plain English:
+ *  `TOP39_TOP3` and `TOP39_CORE` are cut-downs of TOP39 and follow TOP39's rules. The
+ *  method's `slips_meta[key].derived_of` wins when it names a base present in the meta (or
+ *  a current kind); without it, the suffix grammar applies to the current (Core-eligible) kinds. */
+export function derivedBaseOf(key: string, meta?: SlipMetaLookup): string | null {
+  const d = meta?.[key]?.derived_of;
+  if (
+    typeof d === "string" &&
+    d !== key &&
+    (Object.hasOwn(meta ?? {}, d) || CORE_ELIGIBLE.includes(d))
+  )
+    return d;
+  const m = DERIVED_KEY_RE.exec(key);
+  return m?.[1] && CORE_ELIGIBLE.includes(m[1]) ? m[1] : null;
+}
+export const isDerivedKind = (key: string, meta?: SlipMetaLookup): boolean =>
+  derivedBaseOf(key, meta) !== null;
 export const isCoreKind = (key: string): key is CoreSlipKind =>
-  key.endsWith(CORE_SUFFIX) && CORE_ELIGIBLE.includes(key.slice(0, -CORE_SUFFIX.length));
-/** `TOP39_CORE` -> `TOP39`; a base kind comes back unchanged. */
-export const baseKindOf = (key: SlipKey): BookingCodeKind =>
-  (isCoreKind(key) ? key.slice(0, -CORE_SUFFIX.length) : key) as BookingCodeKind;
+  key.endsWith(CORE_SUFFIX) && derivedBaseOf(key) !== null;
+/** `TOP39_CORE` / `TOP39_TOP3` -> `TOP39`; a base kind comes back unchanged. */
+export const baseKindOf = (key: SlipKey, meta?: SlipMetaLookup): BookingCodeKind =>
+  (derivedBaseOf(key, meta) ?? key) as BookingCodeKind;
+/** [v6 phase 1] The display name of a slip kind: the fixed name, else the method's
+ *  `slips_meta[kind].label`, else the key itself - never "undefined". */
+export const slipNameOf = (kind: string, meta?: SlipMetaLookup): string =>
+  (Object.hasOwn(SLIP_NAMES, kind) ? SLIP_NAMES[kind as BookingCodeKind] : undefined) ??
+  meta?.[kind]?.label ??
+  kind;
+/** [v6 phase 1] A derived (non-Core) key's name: the method's meta label, else
+ *  "<base name> (Top N)" from the suffix, e.g. "Top best 40 (Top 3)". */
+export function derivedNameOf(key: string, meta?: SlipMetaLookup): string {
+  const label = meta?.[key]?.label;
+  if (label) return label;
+  const base = derivedBaseOf(key, meta) ?? key;
+  const suffix = key.startsWith(`${base}_`) ? key.slice(base.length + 1) : "";
+  const top = /^TOP(\d+)$/.exec(suffix);
+  return `${slipNameOf(base, meta)} (${top ? `Top ${top[1]}` : "Core"})`;
+}
+/** [v6 phase 1] Method file layout marker (`slip_layout`); a file without it is core-v1
+ *  or older. Engine slip maths (`slips_meta`) are used only from ladder-v1 on. */
+export const usesMetaSlipMaths = (file: {
+  slip_layout?: unknown;
+  method?: { slip_layout?: unknown } | undefined;
+}): boolean => /^ladder-v\d+$/.test(String(file.slip_layout ?? file.method?.slip_layout ?? ""));
+/** [v6 phase 1] Rollback switch: `ORACLE_SLIP_ORDER=off` ignores the file's `slip_order`. */
+export const SLIP_ORDER_ENV = "ORACLE_SLIP_ORDER";
 
 export const isSevenKind = (kind: string): kind is SevenSlipKind =>
   (SLIP_KINDS_SEVEN as readonly string[]).includes(kind);
@@ -769,6 +814,13 @@ export interface MethodSlipMeta {
   description?: string;
   /** [2026-10-28 D6] On a `<KIND>_CORE` meta: the Full kind this Core is a prefix of. */
   core_of?: string;
+  /** [v6 phase 1] On a derived meta: its base kind and rule ("core_of" or {first: N}). */
+  derived_of?: string;
+  derived_rule?: "core_of" | { first: number };
+  /** [v6 phase 1] Display label and engine slip maths (avg_return = p_joint x total_odds). */
+  label?: string;
+  avg_return?: number | null;
+  maths_source?: string;
 }
 export type MethodSlipMetas = Partial<Record<SlipKey, MethodSlipMeta>>;
 
@@ -828,7 +880,12 @@ export interface MethodFileLike {
   slips_meta?: Record<string, MethodSlipMeta | undefined>;
   records?: readonly MethodRecordLike[];
   seven?: boolean;
-  method?: { seven?: unknown } | undefined;
+  method?: { seven?: unknown; slip_layout?: unknown } | undefined;
+  /** [v6 phase 1] "core-v1" today; "ladder-v1" later. */
+  slip_layout?: string;
+  /** [v6 phase 1] Every slip key in booking / caption order. */
+  slip_order?: readonly string[];
+  slip_policy?: { extra_kinds?: unknown } | undefined;
 }
 
 export const methodLegKey = (eventId: string, typeKey: string): string => `${eventId}|${typeKey}`;
@@ -915,8 +972,71 @@ export function methodLegIndex(file: MethodFileLike): Map<string, SlipLeg> {
 /** The slips object of a parsed method file, restricted to the known kinds (the
  *  eleven, or the legacy five when the file is a legacy one) and to well-formed
  *  entries (anything else is ignored, never repaired). */
+type SlipWalkFile = {
+  slips?: object | undefined;
+  slips_meta?: object | undefined;
+  method?: { seven?: unknown } | undefined;
+  slip_order?: unknown;
+  slip_policy?: { extra_kinds?: unknown } | undefined;
+};
+
+/** [v6 phase 1] The keys of the file's `slip_order` this layer accepts, in that order, then
+ *  any base kind of the delivery set the order left out (so it still states an omission).
+ *  An order missing a key today's walk would build (e.g. a present `_CORE`) is ignored.
+ *  A key is accepted when its base kind (itself, or `derivedBaseOf`) is a delivery-set kind
+ *  or one of the file's extra kinds: `slip_policy.extra_kinds`, or a base named by a meta
+ *  `derived_of` and present in the file. Null = no usable `slip_order` (or
+ *  `ORACLE_SLIP_ORDER=off`): the caller keeps today's walk. */
+function slipOrderKeysOf(file: SlipWalkFile): string[] | null {
+  const order = file.slip_order;
+  if (!Array.isArray(order) || (process.env[SLIP_ORDER_ENV] ?? "").trim().toLowerCase() === "off")
+    return null;
+  const meta = (file.slips_meta ?? {}) as SlipMetaLookup;
+  const present = (k: string): boolean =>
+    Object.hasOwn(meta, k) || (!!file.slips && Object.hasOwn(file.slips, k));
+  const extra = new Set<string>(
+    Array.isArray(file.slip_policy?.extra_kinds)
+      ? file.slip_policy.extra_kinds.filter((k): k is string => typeof k === "string")
+      : []
+  );
+  for (const m of Object.values(meta)) {
+    const d = m?.derived_of;
+    if (typeof d === "string" && present(d)) extra.add(d);
+  }
+  const kinds: readonly string[] = slipKindsOf(file);
+  const out: string[] = [];
+  for (const key of order) {
+    if (typeof key !== "string" || out.includes(key)) continue;
+    const base = derivedBaseOf(key, meta) ?? key;
+    if (kinds.includes(base) || extra.has(base)) out.push(key);
+  }
+  for (const k of kinds) if (!out.includes(k)) out.push(k);
+  // An order that leaves out a key today's walk would build is not trusted (it would drop
+  // that slip silently): today's walk runs instead.
+  if (
+    _todayKeysOf(file).some((k) => !!file.slips && Object.hasOwn(file.slips, k) && !out.includes(k))
+  )
+    return null;
+  return out;
+}
+
+/** Today's walk: each delivery-set kind, then its Core where the kind can carry one. */
+const _todayKeysOf = (file: SlipWalkFile): string[] =>
+  slipKindsOf(file).flatMap((k) => (CORE_ELIGIBLE.includes(k) ? [k, coreKeyOf(k)] : [k]));
+
 export function methodSlipsOf(file: MethodFileLike): MethodSlips {
   const out: MethodSlips = {};
+  const ordered = slipOrderKeysOf(file);
+  if (ordered) {
+    for (const key of ordered) {
+      const arr = file.slips?.[key];
+      if (!Array.isArray(arr)) continue;
+      out[key] = arr.filter(
+        (e): e is MethodSlipEntry => !!e && typeof e === "object" && typeof e.eventId === "string"
+      );
+    }
+    return out;
+  }
   for (const k of slipKindsOf(file)) {
     for (const key of CORE_ELIGIBLE.includes(k) ? [k, coreKeyOf(k)] : [k]) {
       const arr = file.slips?.[key];
@@ -938,13 +1058,32 @@ const _legSig = (es: readonly MethodSlipEntry[]): string =>
 /** [D6] The slip keys to build, in delivery order: every base kind, then its Core
  *  when the method wrote a NON-EMPTY Core whose leg set differs from the Full's.
  *  A Core identical to its Full is the same ticket twice, so it is booked once. */
-export function slipKeysOf(file: {
-  slips?: object | undefined;
-  slips_meta?: object | undefined;
-  method?: { seven?: unknown } | undefined;
-}): SlipKey[] {
+export function slipKeysOf(file: SlipWalkFile): SlipKey[] {
   const slips = file.slips as Record<string, readonly MethodSlipEntry[] | undefined> | undefined;
   const keys: SlipKey[] = [];
+  const ordered = slipOrderKeysOf(file);
+  if (ordered) {
+    // [v6 phase 1] A derived key is skipped when empty, or when its leg set equals its
+    // base's (Full) or an earlier kept derived key's of the same base: the same ticket twice.
+    const meta = (file.slips_meta ?? {}) as SlipMetaLookup;
+    const seen = new Map<string, Set<string>>();
+    for (const key of ordered) {
+      const base = derivedBaseOf(key, meta);
+      if (base === null) {
+        keys.push(key);
+        continue;
+      }
+      const arr = slips?.[key];
+      if (!Array.isArray(arr) || arr.length === 0) continue;
+      const sigs = seen.get(base) ?? new Set([_legSig(slips?.[base] ?? [])]);
+      seen.set(base, sigs);
+      const sig = _legSig(arr);
+      if (sigs.has(sig)) continue;
+      sigs.add(sig);
+      keys.push(key);
+    }
+    return keys;
+  }
   for (const k of slipKindsOf(file)) {
     keys.push(k);
     if (!CORE_ELIGIBLE.includes(k)) continue;
@@ -960,11 +1099,9 @@ export function methodSlipMetaOf(file: MethodFileLike): MethodSlipMetas {
   const out: MethodSlipMetas = {};
   const raw = file.slips_meta;
   if (!raw || typeof raw !== "object") return out;
-  for (const k of slipKindsOf(file)) {
-    for (const key of CORE_ELIGIBLE.includes(k) ? [k, coreKeyOf(k)] : [k]) {
-      const m = raw[key];
-      if (m && typeof m === "object") out[key] = m;
-    }
+  for (const key of slipOrderKeysOf(file) ?? _todayKeysOf(file)) {
+    const m = raw[key];
+    if (m && typeof m === "object") out[key] = m;
   }
   return out;
 }
@@ -1014,8 +1151,12 @@ export function slipCeiling(
   kind: BookingCodeKind,
   meta: MethodSlipMeta | undefined
 ): number | null {
-  const fixed = SLIP_MAX_LEGS[kind];
   const m = _finite(meta?.max_legs) && meta.max_legs > 0 ? Math.floor(meta.max_legs) : null;
+  // [v6 phase 1] A kind with no fixed ceiling (method-declared, e.g. MULTISCORE): the
+  // method's own max_legs, never above the booking-code limit.
+  if (!Object.hasOwn(SLIP_MAX_LEGS, kind))
+    return Math.min(m ?? BOOKING_CODE_MAX_LEGS, BOOKING_CODE_MAX_LEGS);
+  const fixed = SLIP_MAX_LEGS[kind];
   // [§23] seven kinds: the method's own `slips_meta[kind].max_legs` wins; the
   // fixed value (15 Elite / 39 others) is only the fallback when it is absent.
   // Never above the 39-leg booking-code limit.
@@ -1076,8 +1217,10 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
   for (const key of kinds) {
     // [D6] A `<KIND>_CORE` key books under its base kind's rules; only its label and
     // ticket kind differ.
-    const kind = baseKindOf(key);
+    // [v6 phase 1] Any derived key (`_TOP<N>` too) books under its base kind's rules.
+    const kind = baseKindOf(key, input.slipMeta);
     const isCore = isCoreKind(key);
+    const isDerived = isDerivedKind(key, input.slipMeta);
     const entries = input.slips[key] ?? [];
     const legs: SlipLeg[] = [];
     const dropped: TrimmedLeg[] = [];
@@ -1160,7 +1303,11 @@ export function buildMethodSlipCodes(input: BuildMethodSlipsInput): {
         : "";
     codes.push({
       kind: key,
-      label: `${SLIP_NAMES[kind]}${variant} (${legs.length})`,
+      label: `${
+        isDerived && !isCore
+          ? derivedNameOf(key, input.slipMeta)
+          : `${slipNameOf(kind, input.slipMeta)}${variant}`
+      } (${legs.length})`,
       legs,
       combinedOdds: _prod(legs.map((l) => (l.odds > 1 ? l.odds : 1))),
       ..._score(legs),

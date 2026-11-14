@@ -193,12 +193,39 @@ def is_seven_method(method) -> bool:
     )
 
 
+def _slip_layout(method) -> str:
+    """[v6 phase 1] The slip layout of a method file: its `slip_layout` marker (top level, then
+    `method.slip_layout`); without one, "core-v1" when `slips` / `slips_meta` carry RANDOM_25 (the
+    slip no older engine wrote), else "" (the older layouts)."""
+    if not isinstance(method, dict):
+        return ""
+    for src in (method, method.get("method")):
+        if isinstance(src, dict) and isinstance(src.get("slip_layout"), str) and src["slip_layout"]:
+            return src["slip_layout"]
+    has = any(isinstance(src, dict) and "RANDOM_25" in src for src in (method.get("slips"), method.get("slips_meta")))
+    return "core-v1" if has else ""
+
+
+def _meta_maths(method) -> bool:
+    """True when the layout is ladder-v1 or later: slip maths then come from `slips_meta`."""
+    m = re.fullmatch(r"ladder-v(\d+)", _slip_layout(method))
+    return bool(m) and int(m.group(1)) >= 1
+
+
 def is_ten_slip(method) -> bool:
-    """True for a method file of the ten-slip HFPTS engine: its `slips` / `slips_meta` carry RANDOM_25
-    (the slip no older engine wrote). Older HFPTS-stamped files keep the legacy seven-plus layout."""
-    return isinstance(method, dict) and any(
-        isinstance(src, dict) and "RANDOM_25" in src for src in (method.get("slips"), method.get("slips_meta"))
-    )
+    """True for a method file of the ten-slip HFPTS engine: it carries a `slip_layout` marker or its
+    `slips` / `slips_meta` carry RANDOM_25. Older HFPTS-stamped files keep the legacy seven-plus layout."""
+    return bool(_slip_layout(method))
+
+
+def _derived_base(key, meta, bases) -> str | None:
+    """The base kind of a derived slip key (`TOP39_CORE`, `TOP39_TOP3`): `slips_meta[key].derived_of`
+    when it names a base kind present in the file, else the suffix `_CORE` / `_TOP<n>` on a base kind."""
+    d = meta.get(key, {}).get("derived_of") if isinstance(meta, dict) and isinstance(meta.get(key), dict) else None
+    if isinstance(d, str) and d in bases:
+        return d
+    m = re.fullmatch(r"(.+)_(?:CORE|TOP\d+)", str(key))
+    return m.group(1) if m and m.group(1) in bases else None
 
 
 def _seven_kinds(method, P: dict | None) -> tuple:
@@ -212,7 +239,12 @@ def _seven_kinds(method, P: dict | None) -> tuple:
     if is_ten_slip(method):
         # [HFPTS 2026-11-02] the ten-slip engine: the report's own order, then any other plain kind
         known = tuple(k for k in SLIP_ORDER_HFPTS if k in keys)
-        extra = tuple(k for k in keys if k not in SLIP_ORDER_HFPTS and not k.endswith(CORE_SUFFIX))
+        meta = method.get("slips_meta") if isinstance(method.get("slips_meta"), dict) else {}
+        extra = tuple(
+            k for k in keys
+            if k not in SLIP_ORDER_HFPTS and not k.endswith(CORE_SUFFIX)
+            and (meta.get(k) or {}).get("derived_rule") != "core_of"
+        )
         return known + extra
     core = tuple(k for k in keys if k in SLIP_ORDER_SEVEN)
     if len(core) >= len(SLIP_KEYS_SEVEN):
@@ -1130,7 +1162,7 @@ def _restricted(P: dict, cat, side) -> bool:
     return False
 
 
-def slip_value(legs: list, leg_candidate, total, meta=None) -> dict:
+def slip_value(legs: list, leg_candidate, total, meta=None, meta_first=False) -> dict:
     """[§17.3] What a slip is worth under the market and under the model.
 
     `p_market` = product of the fair probabilities of the legs (market chance to win).
@@ -1140,7 +1172,7 @@ def slip_value(legs: list, leg_candidate, total, meta=None) -> dict:
     multiple is computed: it only restates the odds times a chance."""
     out = {"p_model": None, "p_market": None, "one_in_market": None, "one_in_model": None}
     meta = meta if isinstance(meta, dict) else {}
-    if legs and _is_num(total):
+    if legs and _is_num(total) and not (meta_first and _is_num(meta.get("p_joint")) and _is_num(meta.get("fair_joint"))):
         cands = [leg_candidate(l) for l in legs]
         ps = [c.get("p") for c in cands]
         fs = [c.get("fair") for c in cands]
@@ -1411,6 +1443,16 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     if seven and is_ten_slip(method):
         # [HFPTS 2026-11-02] ten slips: the engine's labels and one plain note per slip
         labels.update({k: SLIP_LABELS_HFPTS[k] for k in kinds if k in SLIP_LABELS_HFPTS})
+        # [v6 phase 1] a key the renderer does not know is named by its meta label, else by its base kind
+        smeta = method.get("slips_meta") if isinstance(method.get("slips_meta"), dict) else {}
+        for k in kinds:
+            if labels.get(k) == k:
+                lab = (smeta.get(k) or {}).get("label") if isinstance(smeta.get(k), dict) else None
+                base = _derived_base(k, smeta, kinds)
+                sfx = k[len(base) + 1:] if base and k.startswith(base + "_") else ""
+                tag = "Core" if sfx == "CORE" else f"Top {sfx[3:]}" if re.fullmatch(r"TOP\d+", sfx) else sfx
+                labels[k] = lab if isinstance(lab, str) and lab else (
+                    f"{labels.get(base, base)} ({tag})" if base else k)
         notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method),
                                       ((method.get("method") or {}) if isinstance(method.get("method"), dict) else {}).get("cfg")))
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
@@ -1505,7 +1547,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 total *= l["odds"]
         # the method's own joint chances belong to the planned legs only
         same = len(basis_legs) == len(legs)
-        value = slip_value(basis_legs, leg_candidate, total if basis_legs else None, meta if same else None)
+        value = slip_value(basis_legs, leg_candidate, total if basis_legs else None, meta if same else None, _meta_maths(method))
         core = None
         cc = codes.get(k + CORE_SUFFIX) if hfpts else None
         if cc and cc.get("code"):
@@ -1525,7 +1567,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             for l in core_legs:
                 if _is_num(l.get("odds")):
                     ctotal *= l["odds"]
-            cvalue = slip_value(core_legs, leg_candidate, ctotal if core_legs else None, cmeta)
+            cvalue = slip_value(core_legs, leg_candidate, ctotal if core_legs else None, cmeta, _meta_maths(method))
             core = {
                 "code": cc["code"],
                 "legs": n_core if isinstance(n_core, int) else len(core_legs),

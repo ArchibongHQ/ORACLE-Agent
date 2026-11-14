@@ -186,6 +186,9 @@ export function checkDirectiveContract(params: unknown): string[] {
     out.push("seven is not true (§23 needs the seven-slip profile)");
   }
   // 2. The seven slip kinds, exactly.
+  // TODO(v6 phase 2): accept the ladder-v1 set (MULTISCORE added to contract slips.kinds,
+  // derived `<KIND>_TOP<N>` keys from slips.derived) once the engine, renderer and
+  // settlement ship it; until then adding MULTISCORE here would fail this guard.
   const kinds = (p.slips7 ?? p.slips)?.kinds;
   if (
     !Array.isArray(kinds) ||

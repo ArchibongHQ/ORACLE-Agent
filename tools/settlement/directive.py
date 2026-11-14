@@ -35,6 +35,7 @@ Pure functions only: no file or network access beyond `load_method`.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -564,15 +565,47 @@ def _booked_type_key(leg: dict, rec: Optional[dict], prefer: Any = ()) -> Option
     return hits[0]["type_key"]
 
 
-def _base_kind(kind: str) -> str:
+def _derived_parts(kind: str, method: Optional[dict] = None) -> Optional[tuple[str, str]]:
+    """`(base kind, "(Core)" / "(Top N)" tag)` for a derived slip key, else None. `slips_meta[kind].derived_of`
+    first, then the `_CORE` / `_TOP<N>` suffix with the prefix a known base kind."""
+    method = method or {}
+    meta = (method.get("slips_meta") or {}).get(kind)
+    envelope = method.get("slips") if isinstance(method.get("slips"), dict) else {}
+    base = meta.get("derived_of") if isinstance(meta, dict) else None
+    if not (isinstance(base, str) and base in envelope):
+        m = re.match(r"^(.+)_(CORE|TOP\d+)$", kind)
+        if not (m and m.group(1) in METHOD_SLIP_KINDS):
+            return None
+        base = m.group(1)
+    tag = kind[len(base) + 1:]
+    return base, "Core" if tag == "CORE" else f"Top {tag[3:]}" if tag.startswith("TOP") else tag
+
+
+def _base_kind(kind: str, method: Optional[dict] = None) -> str:
     """[2026-10-29] HFPTS engine: `<KIND>_CORE` is the Core code of `<KIND>` (a real booked slip)."""
+    parts = _derived_parts(kind, method)
+    if parts:
+        return parts[0]
     return kind[:-5] if kind.endswith("_CORE") else kind
 
 
-def _slip_label(kind: str) -> str:
+def _slip_label(kind: str, method: Optional[dict] = None) -> str:
+    parts = _derived_parts(kind, method)
+    if parts:
+        base, tag = parts
+        if base in SLIP_LABELS:
+            return f"{SLIP_LABELS[base]} ({tag})"
+        meta = (method or {}).get("slips_meta", {}).get(kind)
+        if isinstance(meta, dict) and meta.get("label"):
+            return str(meta["label"])
+        return f"{base} ({tag})"
     if kind.endswith("_CORE"):
         base = _base_kind(kind)
         return f"{SLIP_LABELS.get(base, base)} (Core)"
+    if kind not in SLIP_LABELS:
+        meta = ((method or {}).get("slips_meta") or {}).get(kind)
+        if isinstance(meta, dict) and meta.get("label"):
+            return str(meta["label"])
     return SLIP_LABELS.get(kind, kind)
 
 
@@ -678,11 +711,11 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
             dropped = len([k for k in method_keys if k not in members])
         entry = {
             "kind": kind,
-            "label": _slip_label(kind),
+            "label": _slip_label(kind, method),
             "legs": members,
             "dropped": dropped,
             "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
-            "known_kind": _base_kind(kind) in METHOD_SLIP_KINDS,
+            "known_kind": _base_kind(kind, method) in METHOD_SLIP_KINDS or _derived_parts(kind, method) is not None,
             "booked": booked,
         }
         if booked:
