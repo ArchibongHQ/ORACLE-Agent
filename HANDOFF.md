@@ -1,3 +1,37 @@
+# SESSION — 2026-11-14: A LEDGER THAT SAID "DELIVERED" AND A CHAT THAT STAYED SILENT — A 2xx WAS NEVER READ
+
+Owner report: the 2026-11-12 card never reached Telegram, yet the machine believed it had shipped. The
+ledger record is real (`2026-11-12T05:47:02.309Z`, 333,114 bytes) and `sendTelegramDocument` only writes
+after a 2xx — so the API answered, and nothing arrived. The Bot API cannot list a chat's history, so
+receipt **cannot be proven locally**; what can be fixed is why a non-delivery was able to look like one.
+Until today **no send path ever read a response body**: the fetch transport returned on `res.ok` and the
+`node:https` transport classified on the status code alone, so any 200 — a captive portal, an ISP
+interception page, an empty body — was recorded as a delivery.
+
+| Item | State | Evidence |
+|---|---|---|
+| The hole | **closed on every path** | `readTelegramVerdict()` in `packages/notify/src/telegramRetryPolicy.ts`: a 2xx is `ok` **only** when the body is Telegram's `{"ok":true,…}`. Applied to `sendDocument`, `sendTelegramText` and `TelegramNotifier`'s text path. A non-JSON 200 is *retriable*; a 200 carrying `{"ok":false,…}` is *terminal* (one attempt — a bad `chat_id` does not heal in 3 s) |
+| Proof, not assumption | **the ledger now names the message** | `SendOutcome.messageId` ← `result.message_id`; recorded as `telegramMessageId` in `.tmp/delivery_ledger.json` and logged as `[telegram-document] <file> delivered (message N)` / `[notify] telegram text delivered (message N)`. A message id can be checked against the chat; "DELIVERED" alone cannot |
+| One loop, one result | **`sendWithRetryResult`** | `sendWithRetry` is now a boolean wrapper over it, so the document and text paths share the retry/Retry-After/backoff policy and the `lastTelegramFailure()` record instead of each re-deriving success |
+| Credentials re-verified | **the chat wiring is sound** | live `getMe` → `@OracleAgents_Bot` id `8849784235`; `getChat 1115144531` → private, username `ArchHQ`; `getChatMember` → `member`. One bot, one chat in `.env` (unchanged since 2026-11-06), no `ORACLE_TG_PROXY`. So the 11-12 cause is the 2xx hole or the owner's client — not a second bot |
+| The 17-hour outage | **a mismatched `packages/runtime/dist`** | 1,436 `SyntaxError: … does not provide an export named 'formatPopulationLog'` crash-loops in `.tmp/servy_worker_stderr.log` between 11-13 15:14Z and 11-14 06:31Z. `apps/worker/dist` was from 11-12 while `packages/runtime/dist` had been partially rebuilt. `pnpm turbo run build --filter=@oracle/worker...` → exit 0, dist imports with 288 exports; the worker self-recovered at 06:31Z and started the 11-14 chain. `servy-cli restart` needs Administrator (`Access Denied`) — no restart was performed |
+| Cards on disk | **11-12 and 11-13 were rendered and recorded** | 11-12: 333,114 bytes, 13 tickets / 9 unique codes (`K84GP2` shared by Evening Core + Halves Core), caption 947 chars, QC `qcPass: true`. 11-13: 638,416 bytes, ledger `2026-11-13T05:50:06.261Z`, 40 picks / 638 viable. Both predate `telegramMessageId`, so neither can be proven received |
+| Docs | **the runbook answers "ledger says delivered, chat is empty"** | `docs/RUNBOOK_NETWORK_OUTAGE.md` §4c (the 11-12 case, the verdict rule, how to read `telegramMessageId`), a guardrail ("a 2xx is not proof of delivery"), and two new test-map rows |
+
+Gates: `@oracle/notify` typecheck exit 0, `biome check` clean, **tests 138/138** (8 files; up from 128).
+The new pins: `classifyStatusOutcome` — `ok:true` + `message_id` is a delivery, HTML/empty 200 is
+retriable, `ok:false` is terminal, a JSON body with no boolean `ok` is unproven; `sendTelegramDocument`
+records **nothing** for an interception page and stops after one attempt on `ok:false`;
+`TelegramNotifier` stores `telegramMessageId` for a blessed send and throws without a ledger record for a
+refusal. `@oracle/worker` typecheck exit 0 (the `sendTelegramText` return type changed from `void` to
+`number | undefined`; no caller needed changing).
+
+**Not done, deliberately:** no re-send of the 11-12 card (a delivered day needs a written reason via
+`--resend`, and the owner has not confirmed what the chat shows); no engine re-run; no service restart
+(Administrator only).
+
+---
+
 # SESSION — 2026-11-11: A 4.5-MINUTE DNS WINDOW COST 13 SLIPS THEIR CODES — THE CACHE WAS THE DEFECT
 
 Owner report: today's card shipped with one booking code instead of fourteen. Root cause was proved from the

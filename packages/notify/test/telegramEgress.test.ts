@@ -23,6 +23,7 @@ import {
   TG_MAX_ATTEMPTS,
   TG_RETRY_AFTER_CAP_MS,
 } from "../src/telegramRetryPolicy.js";
+import { telegramIntercept, telegramOk, telegramRefusal } from "./telegramMock.js";
 
 const httpsRequestMock = vi.fn();
 vi.mock("node:https", () => ({
@@ -98,8 +99,41 @@ describe("retryDelayMs", () => {
       expect(isRetriableStatus(404)).toBe(false);
     });
 
-    it("classifies a 2xx response as success", () => {
-      expect(classifyStatusOutcome(200, "")).toMatchObject({ ok: true, retriable: false });
+    it("classifies a 2xx whose body is Telegram's ok:true as success, with the message id", () => {
+      const outcome = classifyStatusOutcome(200, '{"ok":true,"result":{"message_id":42}}');
+      expect(outcome).toMatchObject({ ok: true, retriable: false, messageId: 42 });
+    });
+
+    // [2026-11-14] Regression target: the 2026-11-12 card has a ledger record and
+    // never reached the chat. Any 2xx used to count as delivered without the body
+    // being read, so a captive portal / interception page could stand in for
+    // Telegram. A 2xx is only a delivery when the body says so.
+    it("refuses a 2xx whose body is not Telegram (interception page)", () => {
+      const outcome = classifyStatusOutcome(200, "<html>Sign in to continue</html>");
+      expect(outcome.ok).toBe(false);
+      expect(outcome.retriable).toBe(true);
+      expect(outcome.error).toMatch(/not Telegram JSON/);
+    });
+
+    it("refuses an empty 200 body", () => {
+      const outcome = classifyStatusOutcome(200, "");
+      expect(outcome.ok).toBe(false);
+      expect(outcome.error).toMatch(/empty body/);
+    });
+
+    it("treats Telegram's own ok:false refusal as terminal, not retriable", () => {
+      const outcome = classifyStatusOutcome(
+        200,
+        '{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}'
+      );
+      expect(outcome).toMatchObject({ ok: false, retriable: false });
+      expect(outcome.error).toMatch(/chat not found/);
+    });
+
+    it("classifies a 2xx JSON body with no boolean ok as unproven", () => {
+      const outcome = classifyStatusOutcome(200, '{"result":{"message_id":9}}');
+      expect(outcome.ok).toBe(false);
+      expect(outcome.error).toMatch(/no Telegram verdict/);
     });
 
     it("captures Retry-After from a 429 so the loop can wait exactly as told", () => {
@@ -252,7 +286,7 @@ describe("retryDelayMs", () => {
             text: async () => "Too Many Requests: retry after 2",
           };
         }
-        return { ok: true, status: 200, headers: { get: () => null } };
+        return telegramOk(21);
       });
 
       const sent = await sendTelegramDocument("TOKEN", "CHAT", filePath, "caption", {
@@ -267,6 +301,30 @@ describe("retryDelayMs", () => {
       expect(delays[0]).toBeGreaterThanOrEqual(2_000);
       expect(delays[0]).toBeLessThanOrEqual(2_200);
       expect(lastTelegramFailure()).toBeNull();
+    });
+
+    // [2026-11-14] The 2026-11-12 shape: a 2xx that is not Telegram. The card
+    // must NOT be recorded as delivered, and the owner must be able to see why.
+    it("refuses a 200 interception page — false, no ledger record, explicit failure", async () => {
+      fetchMock.mockResolvedValue(telegramIntercept());
+      const sent = await sendTelegramDocument("TOKEN", "CHAT", filePath, "caption", {
+        sleep: async () => {},
+      });
+      expect(sent).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(TG_MAX_ATTEMPTS);
+      expect(lastTelegramFailure()?.error).toMatch(/not Telegram JSON/);
+      const { readLedger } = await import("../src/deliveryLedger.js");
+      expect(readLedger(process.env.ORACLE_DELIVERY_LEDGER_FILE as string).records).toHaveLength(0);
+    });
+
+    it("stops immediately when Telegram answers 2xx ok:false (chat not found)", async () => {
+      fetchMock.mockResolvedValue(telegramRefusal("Bad Request: chat not found"));
+      const sent = await sendTelegramDocument("TOKEN", "CHAT", filePath, "caption", {
+        sleep: async () => {},
+      });
+      expect(sent).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1); // terminal, not retriable
+      expect(lastTelegramFailure()?.error).toMatch(/chat not found/);
     });
 
     it("survives a full transport outage across fetch AND https, returning false without throwing", async () => {

@@ -1,4 +1,7 @@
 /** @oracle/notify tests — summary derivation, payload formatting, env-gated factory, fan-out. */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchSummary } from "../src/index.js";
 import {
@@ -9,10 +12,12 @@ import {
   formatSummaryText,
   notifyAll,
   OpenClawNotifier,
+  readLedger,
   SlackNotifier,
   summarizeBatch,
   TelegramNotifier,
 } from "../src/index.js";
+import { telegramOk, telegramRefusal } from "./telegramMock.js";
 
 // Minimal BatchResult fake
 function fakeBatch(overrides: Partial<Record<string, unknown>> = {}) {
@@ -335,7 +340,7 @@ describe("adapters POST correctly", () => {
   beforeEach(() => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
-    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    fetchMock.mockResolvedValue(telegramOk(5));
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -519,5 +524,57 @@ describe("formatSummaryText/formatSummaryHtml — two-tier slate rendering (Phas
     };
     const txt = formatSummaryText(withEmptyShortfall);
     expect(txt).toMatch(/below gate/);
+  });
+});
+
+// [2026-11-14] The 2026-11-12 card left a ledger record and never reached the
+// chat. A 2xx from something that is not Telegram used to count as delivered;
+// these tests pin the TelegramNotifier text path to the same verdict rule the
+// document path now uses, and require the message id to reach the ledger.
+describe("TelegramNotifier delivery proof (2026-11-14)", () => {
+  const fetchMock = vi.fn();
+  const codedSummary: BatchSummary = {
+    date: "2026-11-14",
+    analysed: 2,
+    actionableCount: 1,
+    errors: 0,
+    actionable: [],
+    bookingCodes: [{ label: "Full board (2 legs)", code: "ZXY987", combinedOdds: 3.2 }],
+  };
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "oracle-notify-proof-"));
+    process.env.ORACLE_DELIVERY_LEDGER_FILE = join(dir, "ledger.json");
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    delete process.env.ORACLE_DELIVERY_LEDGER_FILE;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("records telegramMessageId in the ledger for a blessed send", async () => {
+    fetchMock.mockResolvedValue(telegramOk(4821));
+    await new TelegramNotifier("TOKEN", "CHAT").notify(codedSummary);
+    const ledger = readLedger(process.env.ORACLE_DELIVERY_LEDGER_FILE as string);
+    expect(ledger.records).toHaveLength(1);
+    expect(ledger.records[0]).toMatchObject({
+      date: "2026-11-14",
+      kind: "text",
+      subject: "text",
+      telegramMessageId: 4821,
+    });
+  });
+
+  it("refuses a 2xx carrying Telegram's own ok:false — no ledger record, no retry loop", async () => {
+    fetchMock.mockResolvedValue(telegramRefusal("Bad Request: chat not found"));
+    await expect(new TelegramNotifier("TOKEN", "CHAT").notify(codedSummary)).rejects.toThrow(
+      /Telegram refused .*chat not found/
+    );
+    // Terminal, so exactly one POST — a bad chat id does not heal in three seconds.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readLedger(process.env.ORACLE_DELIVERY_LEDGER_FILE as string).records).toHaveLength(0);
   });
 });

@@ -10,8 +10,8 @@ import {
   recordDelivery,
 } from "./deliveryLedger.js";
 import {
+  classifyStatusOutcome,
   defaultSleep,
-  parseRetryAfter,
   retryDelayMs,
   TG_MAX_ATTEMPTS,
 } from "./telegramRetryPolicy.js";
@@ -200,8 +200,13 @@ ${text}`)
       }
     }
 
-    const run = this.sendNotify(url, text).then(() => {
+    const run = this.sendNotify(url, text).then((messageId) => {
       this.recentSends.set(key, Date.now());
+      // [2026-11-14] Quote the message Telegram actually created. A bare
+      // "delivered" log was what let a non-Telegram 2xx pass as proof.
+      process.stdout.write(
+        `[notify] telegram text delivered${messageId !== undefined ? ` (message ${messageId})` : ""}\n`
+      );
       // [audit F-G] Persistent date-scoped guard for the report deliverable
       // (booking-code text). Replies/alerts carry no codes and always send;
       // the code-carrying text is refused across restarts like documents.
@@ -212,6 +217,7 @@ ${text}`)
             subject: "text",
             byteLength: Buffer.byteLength(text, "utf8"),
             at: new Date().toISOString(),
+            ...(messageId !== undefined ? { telegramMessageId: messageId } : {}),
           } satisfies DeliveryRecord);
         } catch {
           /* ledger must never fail a delivered message */
@@ -226,14 +232,13 @@ ${text}`)
     }
   }
 
-  private async sendNotify(url: string, text: string): Promise<void> {
+  private async sendNotify(url: string, text: string): Promise<number | undefined> {
     // [TODO-15] A 429 is a throttle, not a failure: honour Telegram's Retry-After
     // and re-send, bounded by TG_MAX_ATTEMPTS. Before this a throttled summary
     // (several picks in one run, or a poller sharing the chat) was simply lost.
     for (let throttle = 0; ; throttle++) {
       try {
-        await this.sendOnce(url, text);
-        return;
+        return await this.sendOnce(url, text);
       } catch (err) {
         if (!(err instanceof TelegramThrottleError)) throw err;
         if (throttle === TG_MAX_ATTEMPTS - 1) {
@@ -247,8 +252,14 @@ ${text}`)
   }
 
   /** One send: Markdown attempt, plain-text 400 "can't parse entities" fallback.
-   *  Throws TelegramThrottleError on 429 so sendNotify can wait and retry. */
-  private async sendOnce(url: string, text: string): Promise<void> {
+   *  Returns Telegram's `result.message_id` (undefined when the API did not name
+   *  one). Throws TelegramThrottleError on 429 so sendNotify can wait and retry.
+   *
+   *  [2026-11-14] A 2xx is no longer accepted on `res.ok`: the body is read and
+   *  must carry Telegram's `{"ok":true,…}` verdict, the same rule sendDocument
+   *  now follows. An interception page or an empty 200 used to count as a
+   *  delivered alert. */
+  private async sendOnce(url: string, text: string): Promise<number | undefined> {
     const send = (useMarkdown: boolean): Promise<SendResponse> =>
       this.post(
         url,
@@ -261,32 +272,43 @@ ${text}`)
       );
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await send(true);
-      if (res.ok) return;
-      const errBody = await res.text().catch(() => "");
+      const body = await res.text().catch(() => "");
+      const outcome = classifyStatusOutcome(
+        res.status,
+        body,
+        res.headers?.get("retry-after") ?? null
+      );
+      if (outcome.ok) return outcome.messageId;
       if (res.status === 429) {
         throw new TelegramThrottleError(
-          `Telegram sendMessage failed: HTTP 429${errBody ? ` — ${errBody.slice(0, 200)}` : ""}`,
-          parseRetryAfter(res.headers?.get("retry-after") ?? null) ?? undefined
+          `Telegram sendMessage failed: HTTP 429${body ? ` — ${body.slice(0, 200)}` : ""}`,
+          outcome.retryAfterMs
         );
       }
       // Telegram rejects malformed Markdown (an unbalanced _ * [ ` from dynamic
       // content like team names, error strings, or file paths) with HTTP 400
       // "can't parse entities". Resend once as plain text so the message — often
       // an operational alert we can't afford to drop — still gets through.
-      if (res.status === 400 && /can't parse entities/i.test(errBody)) {
+      if (res.status === 400 && /can't parse entities/i.test(body)) {
         const plain = await send(false);
-        if (plain.ok) return;
-        const pBody = await plain.text().catch(() => "");
+        const plainBody = await plain.text().catch(() => "");
+        const plainOutcome = classifyStatusOutcome(
+          plain.status,
+          plainBody,
+          plain.headers?.get("retry-after") ?? null
+        );
+        if (plainOutcome.ok) return plainOutcome.messageId;
         throw new Error(
-          `Telegram sendMessage failed (plain-text retry): HTTP ${plain.status}${pBody ? ` — ${pBody.slice(0, 200)}` : ""}`
+          `Telegram sendMessage failed (plain-text retry): HTTP ${plain.status}${plainBody ? ` — ${plainBody.slice(0, 200)}` : ""}`
         );
       }
-      if (attempt === 1) {
-        throw new Error(
-          `Telegram sendMessage failed: HTTP ${res.status}${errBody ? ` — ${errBody.slice(0, 200)}` : ""}`
-        );
+      // Telegram's own refusal (ok:false) does not heal in three seconds;
+      // transport-ish failures (5xx, non-Telegram 2xx) get the one retry.
+      if (attempt === 1 || !outcome.retriable) {
+        throw new Error(`Telegram sendMessage failed: ${outcome.error}`);
       }
       await new Promise((r) => setTimeout(r, 3_000));
     }
+    throw new Error(`Telegram sendMessage failed: no attempt completed`);
   }
 }

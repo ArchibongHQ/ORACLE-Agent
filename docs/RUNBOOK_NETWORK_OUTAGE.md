@@ -154,6 +154,39 @@ by slip **name**, and `CAPTION_SHORT_NAMES.RESULTS` is `"Def & Results"` while t
 ticket label is `"Defence & Results"` — one missing alias silently lost a code.
 `SHORT_NAME_ALIAS` now maps it, and a test fails if that entry ever disappears.
 
+## 4c. …or the ledger says "delivered" and nothing arrived
+
+**The 2026-11-12 case.** `.tmp/delivery_ledger.json` carries a record for the day
+(so a 2xx came back) and the owner's chat shows nothing. Do not re-send on the
+strength of the record alone: until 2026-11-14 a 2xx was **never read**. The
+fetch path returned on `res.ok` and the https path classified on the status code,
+so any 200 — a captive portal, an ISP interception page, an empty body — was
+recorded as a delivery.
+
+**The rule now** (`readTelegramVerdict` in
+`packages/notify/src/telegramRetryPolicy.ts`): a 2xx is a delivery only when the
+body is Telegram's own JSON with `"ok": true`. Then:
+
+- `result.message_id` is captured and stored as `telegramMessageId` in the ledger
+  record;
+- stdout gets `[telegram-document] <file> delivered (message N)` (and
+  `[notify] telegram text delivered (message N)` for text sends);
+- a 2xx with a non-JSON body is a **retriable failure**, not a delivery;
+- a 2xx with `"ok": false` (chat not found, bot blocked) is a **terminal
+  refusal** — one attempt, no retry.
+
+Check what actually happened:
+
+```powershell
+Select-String -Path .tmp\servy_worker_stdout.log -Pattern "delivered \(message"
+Get-Content .tmp\delivery_ledger.json | Select-String -Pattern "telegramMessageId"
+```
+
+A record from **before** 2026-11-14 will have no `telegramMessageId` — the Bot API
+cannot list chat history, so receipt for those days cannot be proven locally.
+Only the owner can confirm, and a re-send then needs a written reason via
+`--resend` (see §4b).
+
 ## 5. Guardrails (do not break)
 
 - **One code per slip.** Never hand-run a booking for a kind that already carries
@@ -167,6 +200,9 @@ ticket label is `"Defence & Results"` — one missing alias silently lost a code
 - **A caption that fits is not a caption that is correct.** After any recovery,
   count the codes on the card against `codes` in the booking artifact; the
   1,024-character cap sheds prose, never codes.
+- **A 2xx is not proof of delivery.** Only Telegram's `{"ok":true,…}` body is;
+  it is what supplies `telegramMessageId`. Never re-introduce an `res.ok` early
+  return in a send path.
 
 ## 6. Verification after a repair
 
@@ -196,3 +232,5 @@ node -e "const j=require('./.tmp/booking_2026-11-11.json');const want=new Set(Ob
 | `apps/booking/test/fetchEventData.test.ts` | 6-attempt resolver ladder vs 4-attempt HTTP ladder |
 | `apps/worker/test/captionCodes.test.ts` | "network outage — SportyBet unreachable", census / `allMissing`, `fitCodesUnderCap` (code lines survive, one trailer), all eight 11-11 codes inside 1,024 chars, the short-name alias |
 | `apps/worker/test/recodes.test.ts` | `--recodes` and `--resend` CLIs: one delivery per run, reason required, dry run sends nothing, resend never books and never rebuilds the board |
+| `packages/notify/test/telegramEgress.test.ts` | 2xx verdict: `ok:true` + `message_id` is a delivery; HTML / empty 200 is retriable, `ok:false` is terminal; the document sender records nothing for an interception page |
+| `packages/notify/test/notify.test.ts` | text path records `telegramMessageId`; a 2xx `ok:false` throws without a retry loop or ledger record |

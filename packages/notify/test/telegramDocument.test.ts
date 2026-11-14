@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mimeForFile, sendTelegramDocument, sendTelegramText } from "../src/telegramDocument.js";
+import { telegramOk } from "./telegramMock.js";
 
 /** [TODO-15] Both transports are stubbed: fetch via stubGlobal, node:https via
  *  vi.mock (the module-level `import { request as httpsRequest }` binding).
@@ -78,11 +79,7 @@ beforeEach(async () => {
   httpsRequestMock.mockReset();
   httpsRequestMock.mockImplementation(failingHttpsRequest);
   vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockResolvedValue({
-    ok: true,
-    status: 200,
-    headers: { get: () => null },
-  });
+  fetchMock.mockResolvedValue(telegramOk(7));
 });
 
 afterEach(async () => {
@@ -182,6 +179,23 @@ describe("sendTelegramText", () => {
     expect(url).toContain("/botTOKEN/sendMessage");
     expect(opts.method).toBe("POST");
     expect(JSON.parse(opts.body)).toMatchObject({ chat_id: "CHAT", text: "hello" });
+  });
+
+  it("returns Telegram's message id when the send is blessed", async () => {
+    await expect(sendTelegramText("TOKEN", "CHAT", "hello", { sleep: noSleep })).resolves.toBe(7);
+  });
+
+  it("treats a non-Telegram 200 (interception page) as a failure, not a delivery", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      text: async () => "<html>Sign in to continue</html>",
+    });
+    await expect(
+      sendTelegramText("TOKEN", "CHAT", "hello", { sleep: noSleep })
+    ).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(3); // TG_MAX_ATTEMPTS, all refused
   });
 
   it("no-ops silently when botToken is empty", async () => {

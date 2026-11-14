@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerPath, readLedger } from "../src/deliveryLedger.js";
 import { sendTelegramDocument } from "../src/telegramDocument.js";
+import { telegramOk } from "./telegramMock.js";
 
 /** [v2-P1 F-03] The document path consults the persistent ledger: the second
  *  send of identical bytes for the same date never touches the network. */
@@ -30,11 +31,7 @@ beforeEach(async () => {
     throw new Error("https path not expected in this test");
   });
   vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockResolvedValue({
-    ok: true,
-    status: 200,
-    headers: { get: () => null },
-  });
+  fetchMock.mockResolvedValue(telegramOk(8));
 });
 
 afterEach(async () => {

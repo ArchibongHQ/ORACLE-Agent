@@ -4,6 +4,7 @@
  *  first attempt. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchSummary } from "../src/index.js";
+import { telegramOk } from "./telegramMock.js";
 
 const { TelegramNotifier } = await import("../src/index.js");
 
@@ -19,7 +20,7 @@ const summary: BatchSummary = {
 describe("TelegramNotifier dedupe (audit 2026)", () => {
   const fetchMock = vi.fn();
   beforeEach(() => {
-    fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, text: async () => "" });
+    fetchMock.mockReset().mockResolvedValue(telegramOk());
     vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(() => {
@@ -57,7 +58,7 @@ describe("TelegramNotifier dedupe (audit 2026)", () => {
     fetchMock
       .mockResolvedValueOnce({ ok: false, status: 500, text: async () => "boom" })
       .mockResolvedValueOnce({ ok: false, status: 500, text: async () => "boom" })
-      .mockResolvedValue({ ok: true, status: 200, text: async () => "" });
+      .mockResolvedValue(telegramOk());
     await expect(n.notify(summary)).rejects.toThrow(/Telegram sendMessage failed/);
     // A second attempt after failure must actually hit the API again.
     await n.notify(summary);

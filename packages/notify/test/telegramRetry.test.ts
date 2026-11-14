@@ -3,6 +3,7 @@
  *  (the postViaHttps fallback), which no other notify test exercises. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchSummary } from "../src/index.js";
+import { telegramOk } from "./telegramMock.js";
 
 const httpsRequestMock = vi.fn();
 vi.mock("node:https", () => ({
@@ -55,7 +56,7 @@ describe("TelegramNotifier retry (PR-10)", () => {
     fetchMock.mockImplementation(async () => {
       calls++;
       if (calls < 3) throw new Error("fetch failed");
-      return { ok: true, status: 200, text: async () => "" };
+      return telegramOk(11);
     });
     httpsRequestMock.mockImplementation(failingHttpsRequest);
 
@@ -97,7 +98,7 @@ describe("TelegramNotifier retry (PR-10)", () => {
           headers: { get: (name: string) => (name === "retry-after" ? "1" : null) },
         };
       }
-      return { ok: true, status: 200, text: async () => "", headers: { get: () => null } };
+      return telegramOk(12);
     });
 
     await new TelegramNotifier("T", "C").notify(summary);

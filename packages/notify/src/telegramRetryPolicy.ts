@@ -46,6 +46,10 @@ export interface SendOutcome {
   status?: number;
   /** Telegram's 429 Retry-After, converted to ms. */
   retryAfterMs?: number;
+  /** [2026-11-14] Telegram's `result.message_id` for a blessed send — the only
+   *  identifier that can be quoted back to the owner ("message 4821"), and the
+   *  one thing a lying 2xx cannot invent. */
+  messageId?: number;
   error: string;
 }
 
@@ -114,14 +118,110 @@ export function isRetriableStatus(status: number): boolean {
   return status === 429 || status === 408 || (status >= 500 && status <= 599);
 }
 
+/** [2026-11-14] What a 2xx body actually says.
+ *
+ *  Why this exists: until now every 2xx was counted as delivered without the
+ *  body ever being read — the fetch path returned on `res.ok` and the https path
+ *  classified on the status code alone. So any 200 that was not Telegram (a
+ *  captive portal, an ISP interception page, a proxy that answers 200 with
+ *  HTML) marked the day's card delivered in `.tmp/delivery_ledger.json`, and the
+ *  owner was told it shipped while nothing reached the chat. The 2026-11-12 card
+ *  is the case in question: the record exists and the phone never rang.
+ *
+ *  Telegram always answers JSON with a boolean `ok`. A 2xx whose body is not
+ *  that is NOT a delivery, and saying so is the whole point of this function. */
+function readTelegramVerdict(
+  status: number,
+  body: string
+): { ok: boolean; retriable: boolean; error: string; messageId?: number } {
+  const snippet = body.replace(/\s+/g, " ").trim().slice(0, 160);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    // A 2xx with a non-JSON body is an interception, not a delivery. Retriable:
+    // the same send through a clean resolver can still succeed this minute.
+    return {
+      ok: false,
+      retriable: true,
+      error: `HTTP ${status} but the body is not Telegram JSON${
+        snippet ? ` — ${snippet}` : " (empty body)"
+      }`,
+    };
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return {
+      ok: false,
+      retriable: true,
+      error: `HTTP ${status} with a non-object JSON body${snippet ? ` — ${snippet}` : ""}`,
+    };
+  }
+  const verdict = parsed as {
+    ok?: unknown;
+    description?: unknown;
+    error_code?: unknown;
+    result?: { message_id?: unknown };
+  };
+  if (verdict.ok === true) {
+    const raw = verdict.result?.message_id;
+    return {
+      ok: true,
+      retriable: false,
+      error: "",
+      ...(typeof raw === "number" && Number.isFinite(raw) ? { messageId: raw } : {}),
+    };
+  }
+  if (verdict.ok === false) {
+    // Telegram's own refusal, even on a 2xx: never retried (a bad chat_id or a
+    // blocked bot does not heal in two seconds).
+    const description =
+      typeof verdict.description === "string" && verdict.description.trim()
+        ? verdict.description.trim()
+        : "no description";
+    const code = typeof verdict.error_code === "number" ? verdict.error_code : status;
+    return {
+      ok: false,
+      retriable: false,
+      error: `Telegram refused (error_code ${code}) — ${description}`,
+    };
+  }
+  return {
+    ok: false,
+    retriable: true,
+    error: `HTTP ${status} with no Telegram verdict (no boolean "ok")${
+      snippet ? ` — ${snippet}` : ""
+    }`,
+  };
+}
+
 /** Classify an HTTP response into a SendOutcome. `retryAfterRaw` is the raw
- *  Retry-After header value when the transport exposed one. */
+ *  Retry-After header value when the transport exposed one.
+ *
+ *  A 2xx is only `ok` when the body is Telegram's `{"ok":true,…}`; see
+ *  readTelegramVerdict for why a status code alone is not evidence. */
 export function classifyStatusOutcome(
   status: number,
   body: string,
   retryAfterRaw?: string | null
 ): SendOutcome {
-  if (status >= 200 && status < 300) return { ok: true, retriable: false, status, error: "" };
+  if (status >= 200 && status < 300) {
+    const verdict = readTelegramVerdict(status, body);
+    if (verdict.ok) {
+      return {
+        ok: true,
+        retriable: false,
+        status,
+        error: "",
+        ...(verdict.messageId !== undefined ? { messageId: verdict.messageId } : {}),
+      };
+    }
+    return {
+      ok: false,
+      retriable: verdict.retriable,
+      status,
+      error: verdict.error,
+    };
+  }
   const retryAfterMs =
     status === 429 ? (parseRetryAfter(retryAfterRaw ?? null) ?? undefined) : undefined;
   return {
@@ -151,9 +251,18 @@ export interface SendWithRetryDeps {
   onFailure?: (failure: TelegramSendFailure) => void;
 }
 
-/** The one retry loop used by every Telegram send. Never throws: returns false
- *  on final failure and records the failure explicitly. */
-export async function sendWithRetry(deps: SendWithRetryDeps): Promise<boolean> {
+/** [2026-11-14] What a finished send actually achieved. `messageId` is present
+ *  only when Telegram blessed the send with `ok:true` and named the message, so
+ *  it doubles as proof that the acceptance was Telegram's, not a 200 from
+ *  something else on the wire. */
+export interface SendResult {
+  ok: boolean;
+  messageId?: number;
+}
+
+/** The one retry loop used by every Telegram send. Never throws: returns a
+ *  SendResult on completion and records the failure explicitly. */
+export async function sendWithRetryResult(deps: SendWithRetryDeps): Promise<SendResult> {
   const sleep = deps.sleep ?? defaultSleep;
   let attempts = 0;
   let lastOutcome: SendOutcome = { ok: false, retriable: false, error: "no attempt made" };
@@ -162,7 +271,10 @@ export async function sendWithRetry(deps: SendWithRetryDeps): Promise<boolean> {
     const outcome = await deps.attempt();
     if (outcome.ok) {
       clearTelegramFailure();
-      return true;
+      return {
+        ok: true,
+        ...(outcome.messageId !== undefined ? { messageId: outcome.messageId } : {}),
+      };
     }
     lastOutcome = outcome;
     if (!outcome.retriable || attempt === TG_MAX_ATTEMPTS - 1) break;
@@ -184,5 +296,10 @@ export async function sendWithRetry(deps: SendWithRetryDeps): Promise<boolean> {
       `[telegram-egress] ${failure.method} failed after ${failure.attempts} attempt(s) — ${failure.error}\n`
     );
   }
-  return false;
+  return { ok: false };
+}
+
+/** Boolean view of the same loop — for callers that only need "did it land". */
+export async function sendWithRetry(deps: SendWithRetryDeps): Promise<boolean> {
+  return (await sendWithRetryResult(deps)).ok;
 }

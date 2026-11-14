@@ -38,7 +38,7 @@ import {
   classifyTransportError,
   type SendOutcome,
   type SleepFn,
-  sendWithRetry,
+  sendWithRetryResult,
   type TelegramSendFailure,
 } from "./telegramRetryPolicy.js";
 
@@ -203,7 +203,8 @@ export async function sendTelegramDocument(
           body: form,
           signal: AbortSignal.timeout(timeoutMs),
         });
-        if (res.ok) return { ok: true, retriable: false, status: res.status, error: "" };
+        // [2026-11-14] Read the body even on a 2xx: `res.ok` alone let a
+        // non-Telegram 200 (portal / interception / empty) pass as delivered.
         const body = await res.text().catch(() => "");
         return classifyStatusOutcome(res.status, body, res.headers.get("retry-after"));
       } catch {
@@ -219,13 +220,13 @@ export async function sendTelegramDocument(
     );
   };
 
-  const sent = await sendWithRetry({
+  const sent = await sendWithRetryResult({
     attempt,
     method: "sendDocument",
     ...(options.sleep ? { sleep: options.sleep } : {}),
     ...(options.onFailure ? { onFailure: options.onFailure } : {}),
   });
-  if (!sent) {
+  if (!sent.ok) {
     // best-effort — a report-attachment failure must never block the run, but it
     // must be visible in logs instead of vanishing silently. The retry loop has
     // already recorded the structured failure (lastTelegramFailure()).
@@ -244,6 +245,7 @@ export async function sendTelegramDocument(
         subject: fileName,
         byteLength: fileBuf.length,
         at: new Date().toISOString(),
+        ...(sent.messageId !== undefined ? { telegramMessageId: sent.messageId } : {}),
         ...(redelivery
           ? { reason: redelivery.reason, redeliveredFrom: redelivery.replaces.contentHash }
           : {}),
@@ -252,7 +254,17 @@ export async function sendTelegramDocument(
       process.stderr.write(`[notify] ledger record failed: ${String(err)}\n`);
     }
   }
-  return sent;
+  if (sent.ok) {
+    // [2026-11-14] Say WHICH message landed. "DELIVERED" on its own is what let
+    // a 2xx-that-was-not-Telegram stand as proof of delivery for the 11-12 card;
+    // a message id can be checked against the chat, and is now in the ledger too.
+    process.stdout.write(
+      `[telegram-document] ${fileName} delivered${
+        sent.messageId !== undefined ? ` (message ${sent.messageId})` : ""
+      }\n`
+    );
+  }
+  return sent.ok;
 }
 
 /** [TODO-15] Hand-built multipart/form-data body — two text fields (chat_id,
@@ -428,13 +440,15 @@ export function openProxyTunnel(
  *  fixtures today", "report on disk but delivery failed") that don't warrant a
  *  full BatchSummary through TelegramNotifier. Same fetch → node:https fallback
  *  and [TODO-15] same bounded retry/backoff policy as sendTelegramDocument.
- *  Best-effort: never throws, records the failure on hard failure. */
+ *  Best-effort: never throws, records the failure on hard failure. Returns
+ *  Telegram's `result.message_id` when the send was blessed (undefined
+ *  otherwise) so the caller can log proof of delivery. */
 export async function sendTelegramText(
   botToken: string,
   chatId: string,
   text: string,
   options: TelegramSendOptions = {}
-): Promise<void> {
+): Promise<number | undefined> {
   if (!botToken || !chatId || !text) return;
   const url = API(botToken, "sendMessage");
   const jsonBody = JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true });
@@ -450,7 +464,8 @@ export async function sendTelegramText(
           body: jsonBody,
           signal: AbortSignal.timeout(timeoutMs),
         });
-        if (res.ok) return { ok: true, retriable: false, status: res.status, error: "" };
+        // [2026-11-14] Read the body even on a 2xx — a non-Telegram 200 must
+        // not be recorded as a delivered alert.
         const body = await res.text().catch(() => "");
         return classifyStatusOutcome(res.status, body, res.headers.get("retry-after"));
       } catch {
@@ -466,10 +481,11 @@ export async function sendTelegramText(
     );
   };
 
-  await sendWithRetry({
+  const sent = await sendWithRetryResult({
     attempt,
     method: "sendMessage",
     ...(options.sleep ? { sleep: options.sleep } : {}),
     ...(options.onFailure ? { onFailure: options.onFailure } : {}),
   });
+  return sent.ok ? sent.messageId : undefined;
 }

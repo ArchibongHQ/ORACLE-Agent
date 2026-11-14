@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BatchSummary } from "../src/index.js";
+import { telegramOk } from "./telegramMock.js";
 
 const { TelegramNotifier } = await import("../src/index.js");
 
@@ -34,7 +35,7 @@ describe("booking-code text ledger (restart-safe)", () => {
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "oracle-text-ledger-"));
     process.env.ORACLE_DELIVERY_LEDGER_FILE = join(dir, "ledger.json");
-    fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, text: async () => "" });
+    fetchMock.mockReset().mockResolvedValue(telegramOk(3));
     vi.stubGlobal("fetch", fetchMock);
   });
   afterEach(async () => {
