@@ -13,8 +13,18 @@ ROW SCHEMA (one JSON object per line; key = (date, eventId, type_key))
     type_key, market_type (grader vocabulary), is_pick, tier
     p_raw                combined probability BEFORE recalibration (fit input for §16.4)
     p_raw_by_family      {family: p_raw}
-    p                    combined probability as the engine used it (no-push conditional)
-    fair                 Shin (or engine-default) de-vigged fair;  fair_prop  proportional fair
+    p                    LEGACY field, scale depends on the engine (see prob_scale below): older engines wrote
+                         the probability CONDITIONAL on no refund; the HFPTS engine (method_version
+                         "...hfpts1" onward) writes the UNCONDITIONAL p_comb*(1-push). Read p_cond / p_uncond.
+    fair                 Shin (or engine-default) de-vigged fair, same scale split as p; fair_prop proportional fair
+    p_cond, fair_cond    [v6] probability / fair conditional on no refund (new rows only)
+    p_uncond, fair_uncond [v6] the same multiplied by (1 - push)  (new rows only)
+    p_comb               [v6] the engine's selection probability (HFPTS p_comb; `c` holds the same value)
+    p_cal                [v6] the engine's calibrated ranking probability (null when not supplied)
+    prob_scale           [v6] "conditional" | "unconditional": what the legacy `p` / `fair` hold on this row
+    engine_run           [v6] the method file's NOW / generated timestamp of the run that first wrote the row
+    (Rows are first-write-wins for probabilities, price and engine_run: a later upsert only updates
+    closing, outcome, score and settlement fields. Readers should call `dedupe_cross_date`.)
     c                    Benter gate probability the engine used (null on pre-2026-10-11.1 files)
     ev, ev_gate, push (Q), odds (price taken), selectable, restricted, groups
     h2h_applied          True when the H2H family produced a probability for this candidate
@@ -137,12 +147,50 @@ def _h2h(cand: dict) -> tuple[bool, Optional[float], Optional[float]]:
     return True, (shown if shown is not None else raw), raw
 
 
+def prob_scales(cand: dict, method: dict) -> dict:
+    """[v6 0.1] Explicit probability scales for one candidate. The HFPTS engine (candidate carries an
+    `sfpt` block with `p_win`) stamps `p`/`fair` UNCONDITIONAL (already x(1-push)); older engines
+    stamp them CONDITIONAL on no refund. `p_cond`/`fair_cond` are conditional, `p_uncond`/`fair_uncond`
+    multiplied by (1-push)."""
+    sf = cand.get("sfpt") if isinstance(cand.get("sfpt"), dict) else None
+    push = _num(cand.get("push")) or 0.0
+    keep = 1.0 - push
+    p, fair = _num(cand.get("p")), _num(cand.get("fair"))
+    p_comb = _num(sf.get("p_comb")) if sf else None
+    if p_comb is None:
+        p_comb = _num(cand.get("p_comb"))
+    if p_comb is None:
+        p_comb = _num(cand.get("c"))
+    p_cal = (_num(sf.get("p_cal")) if sf else None)
+    if p_cal is None:
+        p_cal = _num(cand.get("p_cal"))
+    uncond = sf is not None and _num(sf.get("p_win")) is not None
+    if uncond:
+        p_cond = p_comb if p_comb is not None else (p / keep if p is not None and keep > 0 else None)
+        fair_cond = fair / keep if fair is not None and keep > 0 else fair
+        p_un, fair_un = p, fair
+    else:
+        p_cond, fair_cond = p, fair
+        p_un = p * keep if p is not None else None
+        fair_un = fair * keep if fair is not None else None
+
+    def r6(v: Optional[float]) -> Optional[float]:
+        return None if v is None else round(v, 6)
+    return {
+        "p_cond": r6(p_cond), "fair_cond": r6(fair_cond), "p_uncond": r6(p_un), "fair_uncond": r6(fair_un),
+        "p_comb": p_comb, "p_cal": p_cal,
+        "prob_scale": "unconditional" if uncond else "conditional",
+        "engine_run": method.get("NOW") or method.get("generated") or method.get("generated_at"),
+    }
+
+
 def _cand_row(rec: dict, cand: dict, date: str, method: dict, picks: dict[str, str]) -> dict:
     spec = directive.leg_spec(rec, cand, None, method)
     applied, h2h_p, h2h_raw = _h2h(cand)
     pf = cand.get("per_family") if isinstance(cand.get("per_family"), dict) else {}
     tk = cand.get("type_key")
     return {
+        **prob_scales(cand, method),
         "date": date,
         "eventId": rec.get("eventId"),
         "home": rec.get("home"),
@@ -300,24 +348,94 @@ def _ident(r: dict) -> tuple:
     return (r.get("date"), r.get("eventId"), r.get("type_key"))
 
 
+# [v6 0.1] Fields frozen at first sight: a later engine run for a past date must never rewrite them.
+# Everything else (closing, clv, movement, outcome, score, result_source, unsettleable_reason,
+# corner_*) is settlement data and is updated.
+FROZEN_FIELDS = (
+    "method_version", "cls", "market_id", "track", "market_type", "is_pick", "tier",
+    "p_raw", "p_raw_by_family", "p", "p_vote", "fair", "fair_prop", "c", "ev", "ev_gate", "push",
+    "odds", "selectable", "restricted", "groups", "h2h_applied", "h2h_p", "h2h_p_raw",
+    "p_cond", "fair_cond", "p_uncond", "fair_uncond", "p_comb", "p_cal", "prob_scale", "engine_run",
+)
+_PROB_COMPARE = ("p", "fair", "odds", "p_comb", "p_cal", "c")
+
+
+def _same(a: Any, b: Any) -> bool:
+    fa, fb = _num(a), _num(b)
+    if fa is None or fb is None:
+        return fa is None and fb is None
+    return abs(fa - fb) <= 1e-9
+
+
+def _prob_differs(old: dict, new: dict) -> bool:
+    """True when the incoming probabilities/price differ from the stored (first-seen) ones."""
+    return any(k in old and not _same(old.get(k), new.get(k)) for k in _PROB_COMPARE)
+
+
 def _merge(old: dict, new: dict) -> dict:
-    """A rerun without a closing price or an outcome must not erase what an earlier run had."""
+    """[v6 0.1] Settlement fields come from `new`; probabilities, price and engine_run stay as first
+    seen (`old`). A rerun without a closing price or an outcome must not erase what an earlier run had."""
     out = dict(new)
-    for k in ("closing_odds", "closing_seen_at", "closing_source", "clv", "outcome", "score",
+    for k in FROZEN_FIELDS:
+        if k in old:
+            out[k] = old[k]
+        else:
+            out.pop(k, None)     # a legacy row has no such field: never mix in a later run's value
+    for k in ("closing_odds", "closing_seen_at", "closing_source", "clv", "movement", "outcome", "score",
               "result_source"):
         if out.get(k) is None and old.get(k) is not None:
             out[k] = old[k]
+    if out.get("odds_open") is None and old.get("odds_open") is not None:
+        out["odds_open"] = old["odds_open"]
     if out.get("outcome") is not None:
         out["unsettleable_reason"] = None
+    # the price is frozen at first sight, so CLV and movement are measured against the stored price
+    if out.get("closing_odds") is not None:
+        out["clv"] = clv_ratio(out.get("odds"), out["closing_odds"])
+        out["movement"] = movement(out.get("odds_open"), out["closing_odds"])
     return out
+
+
+def dedupe_cross_date(rows: list[dict]) -> list[dict]:
+    """[v6 0.1] Reader-side de-duplication by (eventId, type_key): the same match can sit under two
+    dates. Keep the row whose `date` equals the fixture's kickoff date (`kickoff_utc[:10]`) when
+    present, else the later date. Pure; the store file is never rewritten. Order of first appearance
+    of each key is kept."""
+    best: dict[tuple, dict] = {}
+    order: list[tuple] = []
+    for r in rows:
+        k = (r.get("eventId"), r.get("type_key"))
+        cur = best.get(k)
+        if cur is None:
+            best[k] = r
+            order.append(k)
+            continue
+
+        def rank(x: dict) -> tuple:
+            ko = str(x.get("kickoff_utc") or "")[:10]
+            return (1 if ko and x.get("date") == ko else 0, str(x.get("date") or ""))
+        if rank(r) > rank(cur):
+            best[k] = r
+    return [best[k] for k in order]
 
 
 def upsert_rows(new_rows: list[dict], path: Path = OUTCOMES_PATH) -> tuple[int, int]:
     """Idempotent upsert by (date, eventId, type_key) -> `(inserted, replaced)`.
 
+    [v6 0.1] First-seen probabilities/price/engine_run are kept on re-upsert (see `FROZEN_FIELDS`);
+    `upsert_rows_stats` also reports how many incoming rows differed from them."""
+    s = upsert_rows_stats(new_rows, path)
+    return s["inserted"], s["replaced"]
+
+
+def upsert_rows_stats(new_rows: list[dict], path: Path = OUTCOMES_PATH) -> dict:
+    """As `upsert_rows` but returns `{"inserted", "replaced", "prob_differs"}`; `prob_differs` counts
+    existing rows whose incoming p/fair/odds/p_comb/p_cal/c differed from the stored first-seen values.
+
     The file is rewritten atomically (temp file + `os.replace`); line order is kept for
     existing rows and new rows are appended."""
     path = Path(path)
+    prob_differs = 0
     fresh = {_ident(r): r for r in new_rows}
     kept: list[str] = []
     replaced = 0
@@ -336,6 +454,8 @@ def upsert_rows(new_rows: list[dict], path: Path = OUTCOMES_PATH) -> tuple[int, 
                 if k in fresh:
                     replaced += 1
                     seen.add(k)
+                    if _prob_differs(d, fresh[k]):
+                        prob_differs += 1
                     kept.append(json.dumps(_merge(d, fresh[k]), ensure_ascii=False))
                 else:
                     kept.append(s)
@@ -348,7 +468,7 @@ def upsert_rows(new_rows: list[dict], path: Path = OUTCOMES_PATH) -> tuple[int, 
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text("\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
     os.replace(tmp, path)
-    return inserted, replaced
+    return {"inserted": inserted, "replaced": replaced, "prob_differs": prob_differs}
 
 
 def load_outcomes(path: Path = OUTCOMES_PATH) -> list[dict]:

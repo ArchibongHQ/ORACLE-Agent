@@ -148,7 +148,28 @@ const SLIP_NAMES = new Set([...Object.values(SLIP_NAME_BY_KIND), ...Object.keys(
 const _LINE_RE = /^(\S+)\s+([^—\n]+?)\s+—\s+(.*)$/;
 /** "Bankers (5)" / "Bankers (5 legs)" -> "Bankers". */
 const nameOf = (label: string): string => label.replace(/\s*\(\d+(?: legs?)?\)\s*$/, "").trim();
-const isKnownKind = (kind: string): boolean => Object.hasOwn(SLIP_NAME_BY_KIND, kind);
+/** [v6 phase 1] A derived ladder key, `<BASE>_TOP<N>`, of a Core-eligible base: it is
+ *  a known kind, named by its ticket label (the method's meta label) or
+ *  "<base name> (Top N)", and ranked right after its base. */
+const derivedOf = (kind: string): { base: string; n: number } | null => {
+  const m = /^(.+)_TOP(\d+)$/.exec(kind);
+  return m?.[1] && (CORE_BASES as readonly string[]).includes(m[1])
+    ? { base: m[1], n: Number(m[2]) }
+    : null;
+};
+const isKnownKind = (kind: string): boolean =>
+  Object.hasOwn(SLIP_NAME_BY_KIND, kind) || derivedOf(kind) !== null;
+const nameOfKind = (kind: string, t?: BookedTicket): string => {
+  if (Object.hasOwn(SLIP_NAME_BY_KIND, kind)) return SLIP_NAME_BY_KIND[kind] as string;
+  if (typeof t?.label === "string" && nameOf(t.label)) return nameOf(t.label);
+  const d = derivedOf(kind);
+  return d ? `${BASE_NAME_BY_KIND[d.base]} (Top ${d.n})` : kind;
+};
+/** A printed name is a slip name: a fixed one, or "<slip name> (Top N)" (a derived key). */
+const isSlipName = (name: string): boolean => {
+  const m = /^(.+) \(Top \d+\)$/.exec(name);
+  return SLIP_NAMES.has(name) || (!!m?.[1] && SLIP_NAMES.has(m[1]));
+};
 
 /* ══ Q1 stage 4 (owner ruling 2026-10-21) — one line per slip kind ══════════ */
 
@@ -190,6 +211,8 @@ const KIND_ORDER: readonly string[] = [
 ];
 const kindRank = (kind: string): number => {
   const i = KIND_ORDER.indexOf(kind);
+  const d = i < 0 ? derivedOf(kind) : null;
+  if (d) return kindRank(d.base) + 0.5 + d.n / 1e6;
   return i < 0 ? KIND_ORDER.length : i;
 };
 
@@ -342,8 +365,8 @@ export function slipKindLines(artifact: {
 
   const out: SlipKindLine[] = [];
   for (const kind of kinds) {
-    const name = SLIP_NAME_BY_KIND[kind] ?? kind;
     const t = byKind.get(kind);
+    const name = nameOfKind(kind, t);
     const code = typeof t?.code === "string" && t.code.trim() ? t.code.trim() : null;
     if (code && t) {
       const booked =
@@ -412,7 +435,7 @@ export function withSlipKindNotes(
     const m = _LINE_RE.exec(line);
     if (!m) return;
     const printed = nameOf((m[2] ?? "").trim());
-    if (!SLIP_NAMES.has(printed)) return;
+    if (!isSlipName(printed)) return;
     explained.add(SHORT_NAME_ALIAS[printed] ?? printed);
     lastSlipLine = i;
   });
@@ -420,7 +443,7 @@ export function withSlipKindNotes(
   const pending: SlipKindLine[] = [];
   const seen = new Set<string>();
   for (const n of notes) {
-    if (seen.has(n.name) || explained.has(n.name) || !SLIP_NAMES.has(n.name)) continue;
+    if (seen.has(n.name) || explained.has(n.name) || !isSlipName(n.name)) continue;
     seen.add(n.name);
     pending.push(n);
   }
@@ -486,7 +509,7 @@ export function withBookingCodes(caption: string, date: string, root: string): s
         const m = _LINE_RE.exec(line);
         if (!m) return line;
         const printed = nameOf((m[2] ?? "").trim());
-        if (!SLIP_NAMES.has(printed)) return line;
+        if (!isSlipName(printed)) return line;
         const name = SHORT_NAME_ALIAS[printed] ?? printed;
         const t = byName.get(name);
         if (!t) return line;

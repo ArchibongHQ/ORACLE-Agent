@@ -38,7 +38,7 @@ manifest being updated):
 - report:             2a3dc417f83ff650
 - doctrine:           467e152a222891ad
 - shadow_fields:      08ddcf8a602f7623
-- analyst: 1b4524ab244bebb9
+- analyst: a1e4b43b4c11f62c
 - audit:               7a4a8933dbc1331c
 - market_map:          3e83cb344b250b6e
 - candidates:          86b6d87d85a2569f
@@ -46,6 +46,8 @@ manifest being updated):
 - intel_contract:      2cbf538b01d61597
 - intel_alignment:     9d76386a8473bec9
 - directive_select:    f7d957d7c81144c4
+- 2026-11-10 (v6 phase 0 docs): `analyst` a1e4b43b4c11f62c (was 1b4524ab244bebb9). Docstring only -
+  the header now says the reviewer is Claude Sonnet 5.5 by default, not Opus. No code changed.
 - 2026-10-29 (HFPTS engine replaces this engine; this one stays as the automatic one-shot
   fallback): `analyst` 1b4524ab244bebb9. The reviewer model is no longer pinned to Opus -
   `MODEL = SDK_MODEL` read env `ORACLE_ANALYST_MODEL`, default `claude-sonnet-5-5` (the "Sonnet

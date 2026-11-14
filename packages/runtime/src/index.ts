@@ -20,9 +20,11 @@ export { CLINE_MODEL_CHAIN, isClineAvailable, runClineAgent } from "./clineAgent
 // [Benter framework] CLV ledger — the honest long-run edge KPI.
 export {
   buildClvLedger,
+  type ClosingIndex,
   type ClvEntry,
   type ClvLedgerResult,
   type ClvPickInput,
+  loadClosingIndex,
 } from "./clvLedger.js";
 export type { ColumnFillReport, ColumnFillStat } from "./columnFillReport.js";
 export { buildColumnFillReport } from "./columnFillReport.js";

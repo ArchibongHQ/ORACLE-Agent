@@ -422,6 +422,48 @@
       "RANDOM_25",
       "LOWCONF"
     ],
+    "layout": "core-v1",
+    "derived": {
+      "core-v1": {
+        "default": {
+          "CORE": {
+            "rule": "core_of"
+          }
+        }
+      },
+      "ladder-v1": {
+        "default": {
+          "TOP3": {
+            "first": 3
+          },
+          "TOP5": {
+            "first": 5
+          },
+          "TOP10": {
+            "first": 10
+          },
+          "TOP20": {
+            "first": 20
+          }
+        },
+        "per_kind": {
+          "MULTISCORE": {
+            "TOP2": {
+              "first": 2
+            },
+            "TOP3": {
+              "first": 3
+            },
+            "TOP5": {
+              "first": 5
+            }
+          }
+        },
+        "full_not_booked": [
+          "MULTISCORE"
+        ]
+      }
+    },
     "labels": {
       "ELITE_BANKERS": "Elite / Bankers",
       "TOP39": "Top best 39",

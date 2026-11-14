@@ -112,7 +112,7 @@ import {
   buildSlipPolicy,
   buildSlipTicketPicks,
   goalRichOverFloorOf,
-  isCoreKind,
+  isDerivedKind,
   isLongShotKind,
   isPushCapableMarketType,
   isSevenKind,
@@ -135,6 +135,7 @@ import {
   slipKeysOf,
   slipKindsOf,
   type TrimmedLeg,
+  usesMetaSlipMaths,
 } from "./slipPolicy.js";
 import {
   deterministicSample,
@@ -1165,6 +1166,7 @@ export async function bookDirectiveSlips(input: {
   const onlyKinds = input.onlyKinds ? [...input.onlyKinds] : null;
   const slips = methodSlipsOf(method);
   const slipMeta = methodSlipMetaOf(method);
+  const metaMaths = usesMetaSlipMaths(method);
   const legIndex = methodLegIndex(method);
   const binds = directiveBindIndex(method);
   const verifierDrops = verifierDropMap(verify);
@@ -1195,7 +1197,7 @@ export async function bookDirectiveSlips(input: {
       if (exclude.has(e.eventId)) continue;
       const key = methodLegKey(e.eventId, e.type_key ?? "");
       const leg = legIndex.get(key);
-      const legDrop = verifierLegDrops.get(`${baseKindOf(kind)}|${key}`);
+      const legDrop = verifierLegDrops.get(`${baseKindOf(kind, slipMeta)}|${key}`);
       if (legDrop) exclude.set(e.eventId, legDrop);
       else if (deps.isBannedEventId(e.eventId))
         exclude.set(e.eventId, "banned event - never booked");
@@ -1220,8 +1222,10 @@ export async function bookDirectiveSlips(input: {
       // [§18.1/§18.3/§19.5] the slip's own odds floor, gate and cap exemption.
       // [§23] a seven-slip leg needs no constants: only the cap exemption (no odds rules).
       const rules =
-        params.slipRules || isSevenKind(baseKindOf(kind)) || isThemedKind(baseKindOf(kind))
-          ? legBookingRules(baseKindOf(kind), l, params.slipRules)
+        params.slipRules ||
+        isSevenKind(baseKindOf(kind, slipMeta)) ||
+        isThemedKind(baseKindOf(kind, slipMeta))
+          ? legBookingRules(baseKindOf(kind, slipMeta), l, params.slipRules)
           : null;
       return [
         {
@@ -1267,7 +1271,7 @@ export async function bookDirectiveSlips(input: {
 
     // [§17.3] ACCA39 / FULL are reported but not booked unless the long-shot env
     // is on; BANKERS / GOALS / GOALRICH follow the method's `book_by_default`.
-    if (!shouldBookSlip(baseKindOf(kind), slipMeta[kind], bookLongShots)) {
+    if (!shouldBookSlip(baseKindOf(kind, slipMeta), slipMeta[kind], bookLongShots)) {
       const fair = slipFairJoint(code0, slipMeta[kind]);
       tickets.push({
         kind,
@@ -1464,11 +1468,16 @@ export async function bookDirectiveSlips(input: {
       }
       return acc;
     };
+    // [v6 phase 1] ladder-v1 and later: the engine's slip maths, but only while the built
+    // slip still has the planned leg count (a verifier DROP etc. changes the ticket); core-v1
+    // keeps today's.
+    const useMeta =
+      metaMaths && code0.legs.length === (slipMeta[kind]?.legs ?? slips[kind]?.length);
     const base = {
       kind,
       label: code0.label,
-      hitProbModel: code0.hitProbModel,
-      hitProbFair: code0.hitProbFair,
+      hitProbModel: (useMeta ? slipMeta[kind]?.p_joint : null) ?? code0.hitProbModel,
+      hitProbFair: (useMeta ? slipMeta[kind]?.fair_joint : null) ?? code0.hitProbFair,
       evModel: code0.evModel,
       marketFair: prodOf((l) => l.marketFair),
       modelJoint: prodOf((l) => l.modelProb),
@@ -3981,7 +3990,7 @@ export async function runTop39Pipeline(
         // A `<KIND>_CORE` key has no emoji / short name; the caption falls back to its
         // label (the caption adds the leg count itself, so the label's own is stripped).
         kind: c.kind as CaptionSlip["kind"],
-        label: isCoreKind(c.kind) ? c.label.replace(/\s*\(\d+\)\s*$/, "") : c.label,
+        label: isDerivedKind(c.kind) ? c.label.replace(/\s*\(\d+\)\s*$/, "") : c.label,
         legs: c.legs.length,
         combinedOdds: c.combinedOdds,
         code: null,

@@ -25,15 +25,17 @@ THREE THINGS THAT ARE EASY TO GET WRONG (each has a test)
    Home and Away (`match_result_draw` is the Draw). The grader speaks `home` /
    `away` / `draw`, so the side is read off the pick's own `side` text and an
    unreadable side is refused rather than defaulted to Home.
-3. **An AH sign mismatch inverts a settlement.** When the pick carries its
-   `ah {handicap, side}` it is cross-checked against what the grader parses out
-   of the contract type; a disagreement is refused with a reason.
+3. **An AH side mismatch inverts a settlement.** When the pick carries its
+   `ah {handicap, side}` the SIDE is cross-checked against the contract type and
+   a disagreement is refused. The pick's own handicap is the line that is graded
+   (v6: the contract type's sign is not trusted; see `grading_type`).
 
 Pure functions only: no file or network access beyond `load_method`.
 """
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Optional
 
@@ -165,9 +167,11 @@ def grading_type(
         hc, sd = _num(ah.get("handicap")), str(ah.get("side") or "").lower()
         if parsed is None:
             return None, f"unparseable AH contract type {ct!r}"
-        if hc is None or sd not in ("home", "away") or abs(parsed[0] - hc) > 1e-9 or parsed[1] != sd:
+        # Only the SIDE must agree: stored away legs carry e.g. ah_away_plus15 with the label "Away (-1.5)", and
+        # the pick's handicap (passed as `line` by leg_spec) is the literal line that is graded.
+        if hc is None or sd not in ("home", "away") or parsed[1] != sd:
             return None, (
-                f"AH sign/side mismatch: contract {ct!r} parses as {parsed[1]} {parsed[0]:+g} "
+                f"AH side mismatch: contract {ct!r} parses as {parsed[1]} {parsed[0]:+g} "
                 f"but the pick says {sd} {hc} - refusing to grade"
             )
     return ct, None
@@ -561,15 +565,47 @@ def _booked_type_key(leg: dict, rec: Optional[dict], prefer: Any = ()) -> Option
     return hits[0]["type_key"]
 
 
-def _base_kind(kind: str) -> str:
+def _derived_parts(kind: str, method: Optional[dict] = None) -> Optional[tuple[str, str]]:
+    """`(base kind, "(Core)" / "(Top N)" tag)` for a derived slip key, else None. `slips_meta[kind].derived_of`
+    first, then the `_CORE` / `_TOP<N>` suffix with the prefix a known base kind."""
+    method = method or {}
+    meta = (method.get("slips_meta") or {}).get(kind)
+    envelope = method.get("slips") if isinstance(method.get("slips"), dict) else {}
+    base = meta.get("derived_of") if isinstance(meta, dict) else None
+    if not (isinstance(base, str) and base in envelope):
+        m = re.match(r"^(.+)_(CORE|TOP\d+)$", kind)
+        if not (m and m.group(1) in METHOD_SLIP_KINDS):
+            return None
+        base = m.group(1)
+    tag = kind[len(base) + 1:]
+    return base, "Core" if tag == "CORE" else f"Top {tag[3:]}" if tag.startswith("TOP") else tag
+
+
+def _base_kind(kind: str, method: Optional[dict] = None) -> str:
     """[2026-10-29] HFPTS engine: `<KIND>_CORE` is the Core code of `<KIND>` (a real booked slip)."""
+    parts = _derived_parts(kind, method)
+    if parts:
+        return parts[0]
     return kind[:-5] if kind.endswith("_CORE") else kind
 
 
-def _slip_label(kind: str) -> str:
+def _slip_label(kind: str, method: Optional[dict] = None) -> str:
+    parts = _derived_parts(kind, method)
+    if parts:
+        base, tag = parts
+        if base in SLIP_LABELS:
+            return f"{SLIP_LABELS[base]} ({tag})"
+        meta = (method or {}).get("slips_meta", {}).get(kind)
+        if isinstance(meta, dict) and meta.get("label"):
+            return str(meta["label"])
+        return f"{base} ({tag})"
     if kind.endswith("_CORE"):
         base = _base_kind(kind)
         return f"{SLIP_LABELS.get(base, base)} (Core)"
+    if kind not in SLIP_LABELS:
+        meta = ((method or {}).get("slips_meta") or {}).get(kind)
+        if isinstance(meta, dict) and meta.get("label"):
+            return str(meta["label"])
     return SLIP_LABELS.get(kind, kind)
 
 
@@ -675,11 +711,11 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
             dropped = len([k for k in method_keys if k not in members])
         entry = {
             "kind": kind,
-            "label": _slip_label(kind),
+            "label": _slip_label(kind, method),
             "legs": members,
             "dropped": dropped,
             "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
-            "known_kind": _base_kind(kind) in METHOD_SLIP_KINDS,
+            "known_kind": _base_kind(kind, method) in METHOD_SLIP_KINDS or _derived_parts(kind, method) is not None,
             "booked": booked,
         }
         if booked:
