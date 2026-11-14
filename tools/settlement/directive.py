@@ -25,9 +25,10 @@ THREE THINGS THAT ARE EASY TO GET WRONG (each has a test)
    Home and Away (`match_result_draw` is the Draw). The grader speaks `home` /
    `away` / `draw`, so the side is read off the pick's own `side` text and an
    unreadable side is refused rather than defaulted to Home.
-3. **An AH sign mismatch inverts a settlement.** When the pick carries its
-   `ah {handicap, side}` it is cross-checked against what the grader parses out
-   of the contract type; a disagreement is refused with a reason.
+3. **An AH side mismatch inverts a settlement.** When the pick carries its
+   `ah {handicap, side}` the SIDE is cross-checked against the contract type and
+   a disagreement is refused. The pick's own handicap is the line that is graded
+   (v6: the contract type's sign is not trusted; see `grading_type`).
 
 Pure functions only: no file or network access beyond `load_method`.
 """
@@ -165,9 +166,11 @@ def grading_type(
         hc, sd = _num(ah.get("handicap")), str(ah.get("side") or "").lower()
         if parsed is None:
             return None, f"unparseable AH contract type {ct!r}"
-        if hc is None or sd not in ("home", "away") or abs(parsed[0] - hc) > 1e-9 or parsed[1] != sd:
+        # Only the SIDE must agree: stored away legs carry e.g. ah_away_plus15 with the label "Away (-1.5)", and
+        # the pick's handicap (passed as `line` by leg_spec) is the literal line that is graded.
+        if hc is None or sd not in ("home", "away") or parsed[1] != sd:
             return None, (
-                f"AH sign/side mismatch: contract {ct!r} parses as {parsed[1]} {parsed[0]:+g} "
+                f"AH side mismatch: contract {ct!r} parses as {parsed[1]} {parsed[0]:+g} "
                 f"but the pick says {sd} {hc} - refusing to grade"
             )
     return ct, None

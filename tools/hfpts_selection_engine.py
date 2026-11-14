@@ -3205,6 +3205,21 @@ def pick_of(r, position=None, slips=None, analyst=None):
     return d
 
 
+def write_verdict_log(path, date, final_v, pool_by_lid, run_ts=None):
+    """v6 0.4: append one JSON line per verdict (KEEP, ADD, REMOVE, MODIFY) stamped with the run timestamp."""
+    run_ts = run_ts or dt.datetime.now(dt.timezone.utc).isoformat()
+    with open(path, 'a', encoding='utf-8') as lf:
+        for lid, v in final_v.items():
+            r0 = pool_by_lid.get(lid)
+            note = str(v.get('note') or '')
+            lf.write(json.dumps({'date': date, 'run_ts': run_ts, 'leg_id': lid, 'legId': lid, 'verdict': v.get('verdict'),
+                                 'action': v.get('action'), 'added': note.startswith('ADDED'),
+                                 'source': v.get('source') or 'deterministic', 'reason': v.get('reason'),
+                                 'evidence': v.get('evidence'), 'to': v.get('to'), 'note': v.get('note'),
+                                 'odds': r0 and r0['odds'], 'p_comb': r0 and r0['p_comb'], 'p_mkt': r0 and r0['p_mkt'],
+                                 'ev': r0 and r0['ev']}, ensure_ascii=False) + '\n')
+
+
 def leg_id(r):
     return f"{r['eventId']}|{market_names(r)[2]}"
 
@@ -5843,19 +5858,12 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     if analyst_mode == 'on':                 # whatever the last pass or the adjudication left unread is read now
         review_new(REFILL_PASSES)
     # sharp plan step 4: log every non-KEEP verdict (and its packet facts) so removals can be settled and judged later
-    if analyst_mode == 'on' and final_v and (verifier_context_remove_on() or verifier_data_veto_on()):
+    # v6 0.4: always written (flags no longer gate it), KEEP and ADD verdicts included, appended per run
+    if analyst_mode == 'on' and final_v:
         try:
-            with open(Path(out) / f'verifier_verdict_log_{date}.jsonl', 'w', encoding='utf-8') as lf:
-                for lid, v in final_v.items():
-                    if v.get('verdict') == 'KEEP':
-                        continue
-                    r0 = pool_by_lid.get(lid)
-                    lf.write(json.dumps({'date': date, 'legId': lid, 'verdict': v.get('verdict'), 'reason': v.get('reason'),
-                                         'evidence': v.get('evidence'), 'to': v.get('to'), 'note': v.get('note'),
-                                         'odds': r0 and r0['odds'], 'p_comb': r0 and r0['p_comb'], 'p_mkt': r0 and r0['p_mkt'],
-                                         'ev': r0 and r0['ev']}, ensure_ascii=False) + '\n')
-        except OSError:
-            pass
+            write_verdict_log(Path(out) / f'verifier_verdict_log_{date}.jsonl', date, final_v, pool_by_lid)
+        except Exception as err_vl:           # the log is an extra; a failure never costs the board
+            warnings.append(f'verdict log not written ({type(err_vl).__name__})')
     # ---- fix 6: re-check the clock before writing (run time elapsed since --now)
     if FIXES['drop_started_at_write']:
         cut_w = now + dt.timedelta(seconds=clock() - t_start) + buf

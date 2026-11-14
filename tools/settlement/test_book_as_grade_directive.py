@@ -61,6 +61,7 @@ def test_excluded_goals_needs_no_half_time_and_refuses_garbage():
     ("Home", mr(0, 0, 0, 0), "loss"),             # nobody scored
     ("Home", mr(0, 2, 0, 1), "loss"),             # scored nothing: cannot have led
     ("Away", mr(3, 0), "loss"),
+    ("Home", mr(1, 2, 0, 1), "loss"),             # 0-1 at HT, 2H 1-1 can only level it: never ahead (v6 0.2)
 ])
 def test_1up_settleable(sel, r, want):
     assert out(ba("1X2 - 1UP", sel), r)[0] == want
@@ -68,7 +69,7 @@ def test_1up_settleable(sel, r, want):
 
 @pytest.mark.parametrize("sel,r", [
     ("Home", mr(1, 1, 0, 0)),                     # may have led 1-0 in the 2nd half
-    ("Home", mr(1, 2, 0, 1)),                     # trailed at HT, lost: led in 2H before? unknown
+    ("Home", mr(2, 3, 0, 1)),                     # trailed 0-1 at HT; 2H could run 2-0 first then 0-2 -> led, or not: unknown
     ("Away", mr(2, 2, 1, 1)),
     ("Home", mr(1, 1)),                           # no HT either
     ("Home", mr(2, 3)),

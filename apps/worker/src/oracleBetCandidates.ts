@@ -1,5 +1,5 @@
 /** [issue #2/#4] The oracle-bet-candidates delivery flow — replaces the legacy
- *  unified-batch body (runDailyBatch + runGoalsBatch) at the 09:35 WAT slot.
+ *  unified-batch body (runDailyBatch + runGoalsBatch) in the 06:00 WAT daily chain (06:10 fallback).
  *
  *  Per the owner's decisions:
  *  - Output A: Top 39 ALL-MARKETS (S/M/L/X odds-based gates, status quo).
@@ -9,11 +9,10 @@
  *  - The same flow re-routes the punt prompts (issue #4): analyze EVERY
  *    fixture in the slip, keep all fixtures, adjust the bet market only.
  *
- *  This module is the deterministic engine path: it loads the SportyBet
- *  sidecar, runs the consensus ranker (rankBetCandidates) across the full
- *  low-variance market suite, builds Output A + Output B, and delivers via
- *  the existing notify pipeline. It does NOT invoke Claude/Cline — the
- *  ranking math is deterministic (the skill's consensus methodology). */
+ *  This module runs no engine. It reads the shipped board
+ *  .tmp/top39_final_<date>.json (written by runTop39Pipeline), builds Output A
+ *  + Output B from it, and delivers via the existing notify pipeline. It does
+ *  NOT invoke Claude/Cline. */
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +26,7 @@ import {
   buildTopBankers,
   type ClvPickInput,
   formatTopBankers,
+  loadClosingIndex,
   loadDailyNews,
   loadSportyBetIndex,
   runDisplaySlate,
@@ -51,7 +51,7 @@ export const OUTPUT_A_MAX = SLATE_CEILING;
  *  methodology (Dixon-Coles ensemble, de-vig, DQS, gates G1–G7, A–E ranking,
  *  Occam penalty, verdict table) was ported into the Oracle Bet Market &
  *  Deterministic Engine (packages/engine/src/marketsV3/oracleBetMarketEngine.ts)
- *  and now runs IN-PROCESS via runOracleBetMarketSlate, together with the
+ *  and now runs IN-PROCESS via runOracleBetMarketSlate (in @oracle/runtime; this file does not call it), together with the
  *  deterministic ranker it used to sit on top of. One engine, one pass, one
  *  JSON. */
 
@@ -420,17 +420,20 @@ export async function deliverOracleBetCandidates(): Promise<void> {
     const storage = new MemoryAdapter(STORE_PATH);
     const snapshots =
       (await storage.get<ClosingOddsSnapshot[]>(STORAGE_KEYS.closingOddsSnapshots)) ?? [];
-    const ledger = buildClvLedger(
-      slate.outputA.map((c) => ({
-        home: c.home,
-        away: c.away,
-        kickoffUtc: c.kickoffUtc,
-        market: c.market,
-        bookOdds: c.bookOdds,
-        ...(c.eventId ? { eventId: c.eventId } : {}),
-      })),
-      snapshots
+    const clvPicks = slate.outputA.map((c) => ({
+      home: c.home,
+      away: c.away,
+      kickoffUtc: c.kickoffUtc,
+      market: c.market,
+      bookOdds: c.bookOdds,
+      ...(c.eventId ? { eventId: c.eventId } : {}),
+    }));
+    const closingIdx = await loadClosingIndex(
+      join(ROOT, ".tmp", "closing_odds"),
+      today,
+      clvPicks.flatMap((c) => (c.eventId ? [c.eventId] : []))
     );
+    const ledger = buildClvLedger(clvPicks, snapshots, closingIdx);
     const ledgerPath = join(ROOT, ".tmp", `clv_ledger_${today}.json`);
     writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2), "utf8");
     process.stdout.write(
@@ -505,7 +508,12 @@ export async function refreshClvLedgerFromArtifacts(
       : new MemoryAdapter(STORE_PATH);
     const snapshots =
       (await storage.get<ClosingOddsSnapshot[]>(STORAGE_KEYS.closingOddsSnapshots)) ?? [];
-    const ledger = buildClvLedger(picks, snapshots);
+    const closingIdx = await loadClosingIndex(
+      join(opts.tmpDir ?? join(ROOT, ".tmp"), "closing_odds"),
+      today,
+      picks.flatMap((c) => (c.eventId ? [c.eventId] : []))
+    );
+    const ledger = buildClvLedger(picks, snapshots, closingIdx);
     const ledgerPath = join(opts.tmpDir ?? join(ROOT, ".tmp"), `clv_ledger_${today}.json`);
     writeFileSync(ledgerPath, JSON.stringify(ledger, null, 2), "utf8");
     process.stdout.write(

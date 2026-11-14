@@ -28,7 +28,7 @@ It produces three deliverables, chosen by the request:
 4. **Blend; never cherry-pick a single stat.** Every probability is a weighted blend of the market price and *all* available frequency, rate and model sources (Section 4). Quote the sources that drove it.
 5. **Respect sample size.** Small samples are shrunk toward the market (two pseudo-observations) and down-weighted by reliability `n/(n+8)`. A "5/5" on five games is a lean, not a certainty.
 6. **Agreement matters.** Penalise dispersion across sources. A pick where xG says 45% and recent form says 95% is fragile even when the average looks fine.
-7. **Odds floor and ceiling.** Default 1.25 to 3.00. Below 1.25 the edge is usually noise and the pick adds nothing to a slip. Above 3.00 frequency signals are weak by construction. Say which floor you used, and offer to change it.
+7. **Odds floor and ceiling.** Default 1.16 to 2.50. Below 1.16 the edge is usually noise and the pick adds nothing to a slip. Above 2.50 frequency signals are weak by construction. Say which floor you used, and offer to change it.
 8. **Informative lines only.** Exclude trivially safe lines for candidates and accas: FT Under 4.5+, team Under 2.5+, half-time Under 2.5+, Asian handicaps beyond ±1.5, FT excluded-goals, and multigoals. They can still be adjudicated if a user brings them.
 9. **Whole and quarter lines.** Price whole lines (Over 2, AH -1, DNB, No Bet) with push maths: conditional hit rate excluding the refund, the refund probability, and EV including the refund. Quarter lines are skipped by default. Never present a whole line as if it were a .5 line.
 10. **Staleness.** Read `scraped_at`. If the odds are more than 3 hours old, say so prominently and tell the user to check live prices. When the user's odds differ from the feed, evaluate EV at the user's odds and mention the feed price.
@@ -64,7 +64,7 @@ Create a task list at the start (inventory → parse/filter → price → select
 **Step 4: Map user picks (adjudication)**
 - Users paste picks in bookmaker wording, for example "Yes / Man City v Brighton / Home Team to Win Either Half / 1.38" or "Away (-1.0) / Venezia v Inter / Asian Handicap / 1.56". Parse each entry into `{home, away, key, odds}` using the key cheat-sheet (Appendix B).
 - If unsure of a key, run `keys` for that fixture and pick the matching line.
-- Team names are fuzzy-matched (ratio ≥ 0.6). Use the snapshot's exact names where you can.
+- Team names are matched on normalised exact names (accents and case ignored). Fuzzy matching (ratio ≥ 0.6) is used only by the `adjudicate` and `keys` modes, not the run path. Use the snapshot's exact names where you can.
 - When no market exists in the feed, the engine derives some (Double Chance from 1X2) and flags them `[derived from 1X2]`. Otherwise it returns REVIEW; say "not priceable from this data" rather than inventing a verdict.
 
 **Step 5: Review the output critically**
@@ -209,10 +209,10 @@ SportyBet `allMarkets` IDs. Keys are what `picks.json` and `keys` mode use.
 ## 7. Gates
 
 A priced selection enters the pool only if **all** of these hold:
-- `min_odds ≤ odds ≤ max_odds` (default 1.25–3.00);
+- `min_odds ≤ odds ≤ max_odds` (default 1.16–2.50);
 - at least 4 sources, and summed reliability W ≥ 1.8;
 - `p_stats ≥ p_mkt + 0.02` (stats beat the price);
-- push markets: EV ≥ −2%;
+- push markets: EV ≥ −6% (pattern mode, `pat_ev_min`; −2% otherwise);
 - it is not a trivial line (Directive 8);
 - it is not synthetic (derived price with no bettable odds).
 

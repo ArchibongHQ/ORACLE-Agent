@@ -892,3 +892,28 @@ def test_event_id_hit_is_oriented_to_the_board_home_team():
     report = sd.settle_payload(payload, "2026-10-02", recorded=recorded)
     assert report["settled"] == 1
     assert report["rows"][0]["result"] == "L"
+
+
+def test_learning_summary_carries_prob_differs(tmp_path, capsys, monkeypatch):
+    """--learning upserts via upsert_rows_stats and surfaces prob_differs (quiet and verbose)."""
+    from types import SimpleNamespace
+
+    from tools.settlement import closing_odds as co
+    from tools.settlement import learning
+
+    summ = {"rows": 2, "candidates": 3, "fixtures_no_result": 1, "graded": 2, "fixtures": 2,
+            "skipped_no_result": 0, "closing": 0, "clv": 0}
+    monkeypatch.setattr(learning, "build_rows", lambda *a, **k: ([{"x": 1}], summ))
+    monkeypatch.setattr(co, "read_rows", lambda *_a, **_k: [])
+    monkeypatch.setattr(learning, "upsert_rows_stats",
+                        lambda rows, dest: {"inserted": 0, "replaced": 1, "prob_differs": 4})
+    args = SimpleNamespace(closing_dir=str(tmp_path), outcomes_out=str(tmp_path / "o.jsonl"),
+                           dry_run=False, quiet=True)
+    srcs = {"sidecar": None, "gismo": None, "recorded": None, "closing_snapshots": None}
+    assert sd._run_learning(args, {}, "2026-10-09", srcs) == 0
+    out = capsys.readouterr().out
+    assert "graded=2 candidates=3" in out and "prob_differs=4" in out
+    args.quiet = False
+    monkeypatch.setattr(learning, "load_outcomes", lambda _d: [])
+    sd._run_learning(args, {}, "2026-10-09", srcs)
+    assert "prob_differs=4" in capsys.readouterr().out

@@ -39,6 +39,7 @@ function fakes(
         over.existing ?? [methodFilePath(ROOT, "2026-10-09"), methodFilePath(ROOT, "2026-10-08")]
       ).includes(p),
     log: () => undefined,
+    mkdir: () => undefined,
     runPython: async (_py, script, args): Promise<PythonResult> => {
       calls.push({ script, args });
       return over.fail?.(script)
@@ -98,6 +99,27 @@ describe("runMethodClosingCapture", () => {
 });
 
 describe("runLearningLoop", () => {
+  it("runs the scoreboard step (fail-open) with the 30-day window", async () => {
+    const logs: string[] = [];
+    const ok = fakes({ log: (l) => logs.push(l) });
+    expect(await runLearningLoop(["2026-10-09", "2026-10-08"], ok.deps)).toBe("ok");
+    const sb = ok.calls.find((c) => c.script === "-m");
+    expect(sb?.args).toEqual([
+      "tools.scoreboard",
+      "--data-root",
+      join(ROOT, ".tmp"),
+      "--from",
+      "2026-09-10",
+      "--to",
+      "2026-10-09",
+      "--out",
+      join(ROOT, ".tmp", "scoreboard", "scoreboard_2026-10-09.json"),
+    ]);
+    const bad = fakes({ fail: (s) => s === "-m", log: (l) => logs.push(l) });
+    expect(await runLearningLoop(["2026-10-09"], bad.deps)).toBe("ok");
+    expect(logs.some((l) => l.includes("WARN scoreboard FAILED"))).toBe(true);
+    expect(bad.calls.map((c) => fwd(c.script).split("/").pop())).toContain("fit_method_state.py");
+  });
   it("settles each date that has a method file with --learning, then fits once", async () => {
     const { deps, calls } = fakes();
     expect(await runLearningLoop(["2026-10-09", "2026-10-08", "2026-10-07"], deps)).toBe("ok");
@@ -108,6 +130,7 @@ describe("runLearningLoop", () => {
       "settle_daily.py",
       "fetch_results.py",
       "settle_daily.py",
+      "-m",
       "fit_method_state.py",
     ]);
     expect(calls[0].args).toEqual(["--date", "2026-10-09"]);

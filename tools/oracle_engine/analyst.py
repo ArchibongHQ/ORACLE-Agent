@@ -1,8 +1,8 @@
-"""[2026-10-04 P7 - engine-merge analyst] Opus analyst stage (plan §4.4 ``analyst.py``).
+"""[2026-10-04 P7 - engine-merge analyst] Analyst stage (plan §4.4 ``analyst.py``); the reviewer is Claude Sonnet 5.5 by default, not Opus (see MODEL below).
 
 DEPRECATED fallback engine — see tools/hfpts_selection_engine.py
 
-**Plain English:** after the deterministic engine has picked the board, an Opus
+**Plain English:** after the deterministic engine has picked the board, a Sonnet
 "expert football analyst + quant" reads each pick next to the fixture's raw
 stats and may only say KEEP, DOWNGRADE or VETO. It can never add a pick or
 change a number, and any non-KEEP must cite the input keys it relied on. An

@@ -142,21 +142,29 @@ def _grade(b: dict, r: grading.MatchResult) -> str:
         x, plus = int(m.group(1)), bool(m.group(2))
         return "win" if (h + a < x if plus else h + a != x) else "loss"
     if mn == "1X2 - 1UP":                       # wins if the team EVER led by a goal
+        # Goal order is unknown unless the result carries a timeline (`ever_led`). Without one a row is graded only when
+        # the score pattern PROVES the outcome in either direction (x/y = this side's / the other side's goals):
+        #   won   : x > y (won the match, so it led at some point) | ahead at half time
+        #   lost  : x == 0 | scored nothing at half time and no more than y1 in total (no order of goals reaches a lead)
+        #   undecidable: scored but drew/lost and was not ahead at half time -> unsettleable, never graded either way.
         if low not in ("home", "away"):
             raise _NoRule("unreadable 1UP selection")
         x, y = (h, a) if low == "home" else (a, h)
         if x > y:
             return "win"                        # winning at full time means it led at some point
+        led = getattr(r, "ever_led", None)      # optional (home_led, away_led) from a goal timeline
+        if led is not None:
+            return _yn(bool(led[0] if low == "home" else led[1]), True)
         if x == 0:
             return "loss"                       # a side with no goals can never have led
         if have_ht:
             x1, y1 = (h1, a1) if low == "home" else (a1, h1)
             if x1 > y1:
                 return "win"
-        led = getattr(r, "ever_led", None)      # optional (home_led, away_led) from a goal timeline
-        if led is not None:
-            return _yn(bool(led[0] if low == "home" else led[1]), True)
-        raise _NoRule("1UP: team did not win and no goal timeline - it may have led before level/trailing")
+            if x1 == 0 and x <= y1:
+                return "loss"                   # never led in 1H (0 goals); in 2H even all its goals first only reach y1
+        raise _NoRule("1UP undecidable: team scored but did not win and was not ahead at half time; "
+                      "no goal timeline, so it may or may not have led before level/trailing")
     if mn == "Next Goal":
         if _spec(sp, "goalnr") != 1:
             raise _NoRule("only goalnr=1 (first goal) is graded")
@@ -177,6 +185,15 @@ def _grade(b: dict, r: grading.MatchResult) -> str:
             else:
                 raise _NoRule("first goal side unknown: both sides scored and no goal timeline")
         return "win" if side == low else "loss"
+    if mn == "Highest Scoring Half":            # '1st half' / '2nd half' / 'Equal'
+        need_ht()
+        want = {"1st half": "1h", "2nd half": "2h", "equal": "equal"}.get(low)
+        if want is None:
+            raise _NoRule("unreadable Highest Scoring Half selection")
+        out = grading.grade_highest_half(h, a, want, ((h1, a1), (h2, a2)))
+        if out is None:
+            raise _NoRule("Highest Scoring Half not gradeable")
+        return out
     if mn in ("Home Team Clean Sheet", "Away Team Clean Sheet"):
         return _yn((a if mn.startswith("Home") else h) == 0, low == "yes")
     if mn in ("Home Team Win To Nil", "Away Team Win To Nil"):
@@ -201,10 +218,33 @@ def _grade(b: dict, r: grading.MatchResult) -> str:
         who = {"Home Team": "1", "Away Team": "2", "Draw": "X"}[m.group(1)]
         v = _res(h, a) == who or ((h + a) > L if m.group(2) == "Over" else (h + a) < L)
         return _yn(v, low == "yes")
-    m = re.match(r"(Home|Away) Team Or GG/NG$", mn)
+    m = re.match(r"(Home Team|Away Team|Draw) Or GG/NG$", mn)
     if m:
-        who = {"Home": "1", "Away": "2"}[m.group(1)]
+        who = {"Home Team": "1", "Away Team": "2", "Draw": "X"}[m.group(1)]
         return _yn(_res(h, a) == who or (h > 0 and a > 0), low == "yes")
+    if mn in ("Double Chance & Total", "Double Chance & GG/NG", "Over/Under & GG/NG", "1X2 & Over/Under", "1X2 & GG/NG"):
+        # two-part combos: both parts must hold; the selection text is 'part & part' (e.g. 'Home/Draw & Over 1.5', 'Away & yes')
+        parts = [p.strip().lower() for p in sel.split("&")]
+        if len(parts) != 2:
+            raise _NoRule("unreadable combo selection")
+        res_cover = {"home": "1", "away": "2", "draw": "X", "home/draw": "1X", "draw/away": "X2", "home/away": "12"}
+
+        def part_holds(p: str) -> bool:
+            if p in res_cover:
+                return _res(h, a) in res_cover[p]
+            if p in ("yes", "no"):
+                return (h > 0 and a > 0) == (p == "yes")
+            m2 = re.fullmatch(r"(over|under)\s+(\d+\.5)", p)
+            if not m2:
+                raise _NoRule("unreadable combo part")
+            return (h + a > float(m2.group(2))) if m2.group(1) == "over" else (h + a < float(m2.group(2)))
+
+        return "win" if all(part_holds(p) for p in parts) else "loss"
+    if mn == "Multiscores":                     # SportyBet market 551: score list parsed from the selection text
+        out = grading.grade_multiscore(h, a, sel)
+        if out is None:
+            raise _NoRule("unreadable Multiscores selection")
+        return out
     raise _NoRule(f"no book_as rule for market {mn!r}")
 
 
