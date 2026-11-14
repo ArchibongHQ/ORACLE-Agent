@@ -13,6 +13,8 @@ Inputs (under --data-root, default <repo>/.tmp):
 Run:  python -m tools.backtest_v6 --data-root DIR [--from D] [--to D]
           [--prob market] [--floors 1.0,1.05,...] [--sizes 40,20,...] [--out FILE]
       python -m tools.backtest_v6 --compare-devig [--out FILE]   (de-vig methods per family)
+      python -m tools.backtest_v6 --prob v6 [--routing] [--slips v6] [--out FILE]
+          (v6 pool: every pool market graded from book_as, walk-forward maps; see run_v6)
 
 Add a market: one entry in MARKETS. Add a probability rule: one entry in PROB_FNS.
 """
@@ -363,13 +365,556 @@ def run(data_root, d_from=None, d_to=None, prob="market", floors=(1.0, 1.05, 1.1
     }
 
 
+# =====================================================================  v6 pool replay (--prob v6)
+# Every v6-pool market (tools/hfpts_pool_v6), graded from its booked book_as through
+# tools/settlement/book_as_grade (a refund returns 0), with walk-forward calibration maps and cost
+# tables fitted only on earlier days. --routing applies best-price routing; --slips v6 builds the
+# Set 2 slips (tools/hfpts_slips_v6) when that module imports.
+
+
+def _match_result(r):
+    from tools.settlement.grading import MatchResult
+    c = r.get("corners") or {}
+    cc = (c.get("home"), c.get("away")) if isinstance(c, dict) else (None, None)
+    return MatchResult(home_goals=r["home_goals"], away_goals=r["away_goals"], home_goals_ht=r.get("home_goals_ht"),
+                       away_goals_ht=r.get("away_goals_ht"), corners=None if None in cc else cc)
+
+
+def grade_v6(leg, mr):
+    """'win' / 'loss' / 'push' / 'half-win' / 'half-loss', or None when book_as_grade cannot settle it."""
+    from tools.settlement.book_as_grade import grade_book_as
+    g, _ = grade_book_as(leg["book_as"], mr, leg["odds"])
+    return None if g is None else str(g.outcome).replace("_", "-")
+
+
+def leg_mult(outcome, odds):
+    """Stake multiplier of one settled leg: win = odds, refund = 1, half-win = (odds + 1) / 2,
+    half-loss = 0.5, loss = 0; None for an unsettled leg."""
+    return {"win": float(odds), "half-win": (float(odds) + 1) / 2, "push": 1.0, "half-loss": 0.5,
+            "loss": 0.0}.get(outcome)
+
+
+def _day_files(data_root, d_from=None, d_to=None):
+    """[(date, first snapshot of the date, results file)] for dates that have both, in date order."""
+    first = {}
+    for p in sorted(glob.glob(os.path.join(data_root, "fixtures", "archive", "sportybet_*.json.gz"))):
+        m = re.match(r"sportybet_(\d{4}-\d{2}-\d{2})", os.path.basename(p))
+        if m:
+            first.setdefault(m.group(1), p)
+    out = []
+    for date in sorted(first):
+        if (d_from and date < d_from) or (d_to and date > d_to):
+            continue
+        rp = os.path.join(data_root, "results", f"results_{date}.json")
+        if os.path.exists(rp):
+            out.append((date, first[date], rp))
+    return out
+
+
+def _day_candidates(date, snap, rp):
+    """[(event, result)] of one date: graded fixtures kicking off that date after the snapshot (the load_days
+    rules, before the across-dates 'first date only' rule)."""
+    with open(rp, encoding="utf-8") as f:
+        results = {r["event_id"]: r for r in json.load(f).get("results", [])
+                   if r.get("home_goals") is not None and r.get("away_goals") is not None}
+    events, scraped = _read_snapshot(snap)
+    pairs, seen = [], set()
+    for ev in events:
+        eid = ev.get("eventId")
+        if eid in seen or eid not in results:
+            continue
+        ko = ev.get("kickoff_utc")
+        if ko and (str(ko)[:10] != date or (scraped and str(ko) <= str(scraped))):
+            continue
+        seen.add(eid)
+        pairs.append((ev, results[eid]))
+    return pairs
+
+
+def _regex_senior(ev):
+    return not SENIOR_EXCLUDE.search(f"{ev.get('home')} {ev.get('away')} {ev.get('league')}")
+
+
+def _v6_days(data_root, d_from=None, d_to=None):
+    """Yield (date, [(event, result)]) with the load_days date and fixture rules, keeping non-senior fixtures;
+    a day counts only with >= MIN_FIXTURES graded senior fixtures (the same days as load_days)."""
+    taken = set()
+    for date, snap, rp in _day_files(data_root, d_from, d_to):
+        pairs = [(ev, r) for ev, r in _day_candidates(date, snap, rp) if ev.get("eventId") not in taken]
+        taken |= {ev.get("eventId") for ev, _ in pairs}
+        if sum(_regex_senior(ev) for ev, _ in pairs) >= MIN_FIXTURES:
+            yield date, pairs
+
+
+def _slim(leg, outcome):
+    m = leg_mult(outcome, leg["odds"])
+    return {"eid": leg["eventId"], "mid": leg["mid"], "family": leg["family"], "p": leg["p_mkt"],
+            "won": {"win": True, "loss": False}.get(outcome), "odds": leg["odds"],
+            "ret": None if m is None else m - 1, "senior": leg["senior"]}
+
+
+def _graded_pool(pairs, maps=None, costs=None):
+    """[(legs, members, Counter)] per fixture; every leg / member carries its settled 'outcome'."""
+    from tools.hfpts_pool_v6 import pool_event_v6
+    out = []
+    for ev, res in pairs:
+        legs, members, exc = pool_event_v6(ev, None, maps, None, costs=costs)
+        mr = _match_result(res)
+        for x in legs + members:
+            x["outcome"] = grade_v6(x, mr)
+        out.append((legs, members, exc))
+    return out
+
+
+#: Per-day cache of graded v6 legs (nightly refit): only days not yet cached (or whose snapshot, results file or
+#: pool / grader / push code changed) are graded again. Bump CACHE_FORMAT when the cached fields change.
+CACHE_FORMAT = 2
+_CACHE_SOURCES = ("hfpts_pool_v6.py", "hfpts_selection_engine.py", "hfpts_push.py", "hfpts_market_model.py",
+                  "hfpts_families.py", "hfpts_devig.py", "hfpts_routing.py", "hfpts_flags.py",
+                  os.path.join("settlement", "book_as_grade.py"), os.path.join("settlement", "grading.py"))
+#: Routed, graded, flagged legs a slip builder can select (Top best band, not underdog/draw), kept per day for the
+#: walk-forward selection correction (decision 46). p_hat / cost are NOT cached: the fit re-applies its own maps.
+SEL_FIELDS = ("eventId", "key", "mid", "fam", "theme_fam", "family", "odds", "p_mkt", "p_push", "push_capable",
+              "senior", "outcome", "d", "r", "n_agree", "n_red", "rep_key")
+
+
+@lru_cache(maxsize=None)
+def cache_version():
+    """Format number + a hash of the pool / grader / push sources: any code change rebuilds the cache."""
+    import hashlib
+    h = hashlib.sha256(str(CACHE_FORMAT).encode())
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name in _CACHE_SOURCES:
+        try:
+            with open(os.path.join(here, name), "rb") as f:
+                h.update(f.read())
+        except OSError:
+            h.update(b"missing:" + name.encode())
+    return h.hexdigest()[:16]
+
+
+def _file_sig(path):
+    st = os.stat(path)
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _day_entry(date, snap, rp):
+    """One date, compact: graded senior pool legs before routing ('legs', for the maps and costs) and the routed,
+    flagged legs inside the Top best band ('sel', for the selection correction)."""
+    from tools.hfpts_routing import route
+    pairs = _day_candidates(date, snap, rp)
+    legs, routed = [], []
+    for lg, members, _ in _graded_pool(pairs):
+        for l in lg:
+            if l["senior"] and l["outcome"] is not None:
+                g = _slim(l, l["outcome"])
+                legs.append([g["eid"], g["mid"], g["family"], g["p"], g["won"], g["odds"], g["ret"]])
+        routed += [r for r in route(lg, members) if r["outcome"] is not None and not r["dog_or_draw"]
+                   and TOP_BAND[0] <= r["odds"] <= TOP_BAND[1]]
+    _add_flags(routed, {str(ev.get("eventId")): ev for ev, _ in pairs})
+    sel = [[(r.get("route") or {}).get("rep_key") if f == "rep_key" else r.get(f) for f in SEL_FIELDS] for r in routed]
+    return {"fixtures": [[ev.get("eventId"), _regex_senior(ev)] for ev, _ in pairs], "legs": legs, "sel": sel}
+
+
+def _cached_entry(date, snap, rp, cache_dir):
+    """The date's entry from <cache_dir>/<date>.json.gz when its key matches, else graded now and written
+    atomically (temp file + os.replace). No cache_dir: always graded, nothing written."""
+    key = {"version": cache_version(), "snapshot": os.path.basename(snap), "results": _file_sig(rp)}
+    path = os.path.join(cache_dir, f"{date}.json.gz") if cache_dir else None
+    if path and os.path.exists(path):
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                doc = json.load(f)
+            if doc.get("key") == key:
+                return doc
+        except (OSError, ValueError, EOFError):
+            pass
+    doc = dict(_day_entry(date, snap, rp), key=key)
+    if path:
+        import tempfile
+        os.makedirs(cache_dir, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=cache_dir, suffix=".tmp")
+        try:
+            with gzip.open(os.fdopen(fd, "wb"), "wt", encoding="utf-8") as f:
+                json.dump(doc, f)
+            os.replace(tmp, path)
+        except BaseException:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            raise
+    return doc
+
+
+def load_days_v6(data_root, d_from=None, d_to=None, cache_dir=None, sel=None):
+    """{date: [slim leg]} of senior v6-pool legs (before routing) with a settled outcome; 'won' is None
+    for a refund (no conditional outcome), 'ret' is the flat return (refund = 0). With cache_dir each date's
+    graded legs are read from / written to <cache_dir>/<date>.json.gz (see _cached_entry). Pass a dict as
+    `sel` to also receive {date: [routed, flagged band legs]} (SEL_FIELDS) for the selection correction."""
+    days, taken = {}, set()
+    for date, snap, rp in _day_files(data_root, d_from, d_to):
+        doc = _cached_entry(date, snap, rp, cache_dir)
+        fresh = [f for f in doc["fixtures"] if f[0] not in taken]
+        taken |= {f[0] for f in fresh}
+        if sum(1 for f in fresh if f[1]) < MIN_FIXTURES:
+            continue
+        keep = {f[0] for f in fresh}
+        days[date] = [{"eid": e, "mid": m, "family": fam, "p": p, "won": w, "odds": o, "ret": r, "senior": True}
+                      for e, m, fam, p, w, o, r in doc["legs"] if e in keep]
+        if sel is not None:
+            sel[date] = []
+            for row in doc.get("sel") or []:
+                x = dict(zip(SEL_FIELDS, row))
+                if x["eventId"] in keep:
+                    rk = x.pop("rep_key")
+                    x.update(route={"rep_key": rk} if rk else None, dog_or_draw=False)
+                    sel[date].append(x)
+    return days
+
+
+def _top_key(r):
+    # owner decision 44: Top best ranks by the chance to win outright (p_win; a refund is not a win)
+    return (-round(r.get("p_win", r["p_hat"]), 3), -r["odds"], str(r["eventId"]), r["key"])
+
+
+#: Top best price band (decision 42): legs priced 1.20-3.00 only.
+TOP_BAND = (1.20, 3.00)
+
+
+def _top_legs(legs, n=40, band=TOP_BAND):
+    """The Top 40 shape: best senior, non-underdog/draw, settled leg per fixture priced inside the Top best
+    band, most likely first (the price-only ranking)."""
+    best = {}
+    for r in legs:
+        if (r["senior"] and not r["dog_or_draw"] and r["outcome"] is not None
+                and band[0] <= r["odds"] <= band[1]):
+            e = str(r["eventId"])
+            if e not in best or _top_key(r) < _top_key(best[e]):
+                best[e] = r
+    return sorted(best.values(), key=_top_key)[:n]
+
+
+def _slips_hook(mod, legs):
+    """{kind: (legs, reason)} from tools.hfpts_slips_v6 for one day (each builder guarded)."""
+    out = {}
+    for kind, name in (("TOP39", "build_top_price_only"), ("PATTERN40", "build_top"),
+                       ("LOTTERY", "build_lottery"), ("ODDS3", "build_odds3"),
+                       ("MULTISCORE", "build_multiscore"), ("NONSENIOR", "build_nonsenior")):
+        try:
+            out[kind] = getattr(mod, name)(legs)
+        except Exception as err:          # Set 2 may still be finishing the module: never kill the replay
+            out[kind] = ([], f"error {type(err).__name__}: {err}")
+    return out
+
+
+def _add_flags(legs, events):
+    """Section-9 data fields (d, r, flags, n_agree, n_red) for legs PATTERN40 can take (Top best band, not
+    underdog/draw), from tools.hfpts_flags on the pre-match snapshot event (~1 ms a leg). Missing module: none."""
+    try:
+        from tools.hfpts_flags import flags_for_leg
+    except ImportError:
+        return
+    for l in legs:
+        if l.get("dog_or_draw") or not TOP_BAND[0] <= l["odds"] <= TOP_BAND[1]:
+            continue
+        ev = events.get(str(l["eventId"]))
+        try:
+            f = flags_for_leg(ev, l) if ev is not None else None
+        except Exception:
+            f = None
+        if f:
+            l.update(d=f.get("d"), r=f.get("r"), flags=f.get("flags"), n_agree=f.get("n_agree"), n_red=f.get("n_red"))
+
+
+def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_train_days=7, window_days=120,
+           top_k=40, n_boot=2000, seed=7):
+    """Walk-forward replay of the v6 pool: maps and costs for day D are fitted on earlier days only."""
+    from tools import hfpts_calibration as hc
+    from tools.hfpts_pool_v6 import reprice
+    from tools.hfpts_routing import route
+
+    smod = None
+    if slips:
+        try:
+            from tools import hfpts_slips_v6 as smod
+        except ImportError:
+            smod = None
+    train, per_day, rows, tops, rstat, pushes, slip_rows = {}, {}, [], [], [], [], defaultdict(list)
+    audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
+    for date, pairs in _v6_days(data_root, d_from, d_to):
+        tdates = hc._train_dates(train, date, window_days)
+        maps = costs = None
+        if len(tdates) >= min_train_days:
+            tr = {d: train[d] for d in tdates}
+            maps = hc.fit_from_days({d: [g for g in v if g["won"] is not None] for d, v in tr.items()}, date)
+            costs = hc.fit_costs(tr, date)
+        exc, pre, final = Counter(), [], []
+        for legs, members, e in _graded_pool(pairs):
+            exc.update(e)
+            pre += legs
+            for l in legs:
+                reprice(l, maps, costs)
+            final += route(legs, members, maps=maps, costs=costs) if routing else legs
+        train[date] = [_slim(l, l["outcome"]) for l in pre if l["senior"] and l["outcome"] is not None]
+        per_day[date] = {"fixtures": len(pairs), "legs_pool": len(pre), "legs_final": len(final),
+                         "senior_legs": sum(1 for l in final if l["senior"]),
+                         "nonsenior_legs": sum(1 for l in final if not l["senior"]),
+                         "ungraded_legs": sum(1 for l in final if l["outcome"] is None),
+                         "excluded": dict(sorted(exc.items())), "test_day": maps is not None}
+        if maps is None:
+            continue
+        for l in final:
+            if l["outcome"] is None:
+                continue
+            if l.get("push_capable"):
+                pushes.append((l["family"], l["outcome"], l["odds"], l.get("p_push", 0.0)))
+            if l["senior"] and l["outcome"] in ("win", "loss"):
+                rows.append((l["family"], l["p_mkt"], l["p_hat"], l["outcome"] == "win", str(l["eventId"])))
+            rt = l.get("route")
+            if rt and l["senior"]:
+                rstat.append((rt["chosen_key"] != rt["rep_key"], rt["odds_gain"], l["outcome"], l["odds"]))
+        band = [l for l in final if l["senior"] and not l["dog_or_draw"] and l["outcome"] is not None
+                and TOP_BAND[0] <= l["odds"] <= TOP_BAND[1]]
+        if band:
+            audit["band"].append((date, sum(l.get("p_win", l["p_hat"]) for l in band),
+                                  sum(l["outcome"] == "win" for l in band), len(band)))
+        top = _top_legs(final, top_k)
+        if top:
+            tops.append((date, _mean([r.get("p_win", r["p_hat"]) for r in top]),
+                         _mean([1.0 if r["outcome"] == "win" else 0.0 for r in top]), len(top)))
+        if smod is not None:
+            _add_flags(final, {str(ev.get("eventId")): ev for ev, _ in pairs})
+            for kind, (sl, reason) in _slips_hook(smod, final).items():
+                if not sl:
+                    slip_rows[kind].append({"date": date, "legs": 0, "reason": reason})
+                    continue
+                mult = [leg_mult(r["outcome"], r["odds"]) for r in sl]
+                pay = None if None in mult else math.prod(mult)
+                slip_rows[kind].append({"date": date, "legs": len(sl), "total_odds": math.prod(r["odds"] for r in sl),
+                                        "payout": pay, "won": None if pay is None else pay > 0})
+                if kind in AUDIT_KINDS and pay is not None:
+                    _audit_slip(audit, smod, kind, date, sl, pay)
+    rep = _v6_report(per_day, rows, tops, rstat, pushes, slip_rows, smod, slips, routing, n_boot, seed)
+    if smod is not None:
+        rep["slip_audit"] = _audit_report(audit, n_boot, seed)
+    return rep
+
+
+#: Slips whose predicted maths are checked against the realised result (coordinator request 2026-11-14).
+AUDIT_KINDS = ("TOP39", "PATTERN40")
+
+
+def _pred_win(smod, kind, r):
+    """The slip's own predicted WIN chance of a leg: the blended p for slips whose maths read 'p'
+    (decision 44), else p_win."""
+    if getattr(smod, "MATHS_P_FIELD", {}).get(kind) == "p" and r.get("p") is not None:
+        return float(r["p"])
+    return float(r.get("p_win", r["p_hat"]))
+
+
+def _walk_k(rows, prior_n=200):
+    """Decision 46 factor from earlier days' selected legs only: 1 + (k_raw - 1) * n / (n + prior_n); 1.0 with none."""
+    n = len(rows)
+    if not n:
+        return 1.0
+    raw = sum(0.0 if x[6] == "win" else 1.0 for x in rows) / max(sum(1.0 - x[3] for x in rows), 1e-12)
+    return 1 + (raw - 1) * n / (n + prior_n)
+
+
+def _audit_slip(audit, smod, kind, date, sl, pay):
+    """Logs the slip's legs and maths twice: as built (raw) and with the walk-forward selection factor k (from
+    this kind's selected legs on EARLIER days only, as the nightly fit computes it), so before / after compare."""
+    k = _walk_k([x for x in audit["legs"][kind] if x[0] < date])
+    for rank, r in enumerate(sl, 1):
+        q, pp = _pred_win(smod, kind, r), float(r.get("p_push") or 0.0)
+        qc = min(1.0, max(0.0, 1.0 - k * (1.0 - q)))
+        audit["legs"][kind].append((date, str(r["eventId"]), rank, q, pp, float(r["odds"]), r["outcome"], qc))
+    pf = getattr(smod, "MATHS_P_FIELD", {}).get(kind, "p_notlose")
+    try:
+        m = smod.slip_maths_v6(sl, pf)
+    except Exception:
+        m = {}
+    try:
+        mc = smod.slip_maths_v6(sl, pf, selection_k=k)
+    except Exception:
+        mc = {}
+    all_win = all(r["outcome"] == "win" for r in sl)
+    bonus = float(m.get("bonus_multiplier") or 1.0)
+    audit["slips"][kind].append((date, m.get("p_joint"), m.get("avg_return"), m.get("avg_return_with_bonus"),
+                                 pay, pay * bonus if all_win else pay, len(sl), k, mc.get("p_joint"),
+                                 mc.get("avg_return"), mc.get("avg_return_with_bonus")))
+
+
+def _boot_days(dates, num, den, n_boot, seed):
+    """Ratio-of-sums 95% interval resampling whole days."""
+    import numpy as np
+    ud = sorted(set(dates))
+    if not ud:
+        return [None, None]
+    idx = {d: i for i, d in enumerate(ud)}
+    di = np.array([idx[d] for d in dates])
+    sn = np.bincount(di, weights=np.asarray(num, float), minlength=len(ud))
+    sd = np.bincount(di, weights=np.asarray(den, float), minlength=len(ud))
+    b = np.random.default_rng(seed).integers(0, len(ud), (n_boot, len(ud)))
+    lo, hi = np.percentile(sn[b].sum(axis=1) / sd[b].sum(axis=1), [2.5, 97.5])
+    return [float(lo), float(hi)]
+
+
+def _audit_report(audit, n_boot, seed):
+    out = {}
+    bd = audit["band"]
+    if bd:
+        out["band_baseline"] = {"days": len(bd), "legs": sum(x[3] for x in bd),
+                                "mean_pred_win": sum(x[1] for x in bd) / sum(x[3] for x in bd),
+                                "win_rate": sum(x[2] for x in bd) / sum(x[3] for x in bd),
+                                "won_minus_pred_ci95": _boot_days([x[0] for x in bd], [x[2] - x[1] for x in bd],
+                                                                  [x[3] for x in bd], n_boot, seed)}
+    for kind in AUDIT_KINDS:
+        L = audit["legs"].get(kind) or []
+        if not L:
+            continue
+        dates = [x[0] for x in L]
+        won = [1.0 if x[6] == "win" else 0.0 for x in L]
+        pred = [x[3] for x in L]
+        pret = [x[3] * x[5] + x[4] - 1 for x in L]
+        rret = [leg_mult(x[6], x[5]) - 1 for x in L]
+        predc = [x[7] for x in L]
+        pretc = [x[7] * x[5] + x[4] - 1 for x in L]
+        ones = [1.0] * len(L)
+        k = sum(1 - w for w in won) / max(sum(1 - q for q in pred), 1e-12)
+        legs = {"n_legs": len(L), "days": len(set(dates)),
+                "mean_pred_win": _mean(pred), "win_rate": _mean(won),
+                "won_minus_pred": _mean(won) - _mean(pred),
+                "won_minus_pred_ci95_by_day": _boot_days(dates, [w - q for w, q in zip(won, pred)], ones, n_boot, seed),
+                "mean_pred_leg_return": _mean(pret), "realised_leg_return": _mean(rret),
+                "realised_minus_pred_return_ci95_by_day": _boot_days(dates, [r - p for r, p in zip(rret, pret)], ones,
+                                                                     n_boot, seed),
+                "corrected": {"mean_pred_win": _mean(predc), "won_minus_pred": _mean(won) - _mean(predc),
+                              "won_minus_pred_ci95_by_day": _boot_days(dates, [w - q for w, q in zip(won, predc)],
+                                                                       ones, n_boot, seed),
+                              "mean_pred_leg_return": _mean(pretc),
+                              "realised_minus_pred_return_ci95_by_day": _boot_days(
+                                  dates, [r - p for r, p in zip(rret, pretc)], ones, n_boot, seed)},
+                "loss_rate_ratio_actual_over_pred": k,
+                "loss_rate_ratio_ci95_by_day": _boot_days(dates, [1 - w for w in won], [1 - q for q in pred],
+                                                          n_boot, seed),
+                "by_rank": {}}
+        for lo, hi in ((1, 10), (11, 20), (21, 30), (31, 40)):
+            sub = [(q, w) for x, q, w in zip(L, pred, won) if lo <= x[2] <= hi]
+            if sub:
+                legs["by_rank"][f"{lo}-{hi}"] = {"n": len(sub), "mean_pred_win": _mean([q for q, _ in sub]),
+                                                 "win_rate": _mean([w for _, w in sub])}
+        S = audit["slips"].get(kind) or []
+        slips = {"n_slips": len(S), "mean_legs": _mean([x[6] for x in S]),
+                 "mean_pred_p_joint": _mean([x[1] for x in S if x[1] is not None]),
+                 "slips_won": sum(1 for x in S if x[4] > 0),
+                 "mean_pred_avg_return": _mean([x[2] - 1 for x in S if x[2] is not None]),
+                 "mean_pred_avg_return_with_bonus": _mean([x[3] - 1 for x in S if x[3] is not None]),
+                 "walk_forward_k": [round(x[7], 4) for x in S],
+                 "corrected_mean_pred_p_joint": _mean([x[8] for x in S if x[8] is not None]),
+                 "corrected_mean_pred_avg_return": _mean([x[9] - 1 for x in S if x[9] is not None]),
+                 "corrected_mean_pred_avg_return_with_bonus": _mean([x[10] - 1 for x in S if x[10] is not None]),
+                 "realised_return": _mean([x[4] - 1 for x in S]),
+                 "realised_return_with_bonus": _mean([x[5] - 1 for x in S])}
+        out[kind] = {"legs": legs, "slips": slips}
+    return out
+
+
+def _fam_report(sub, n_boot, seed):
+    import numpy as np
+    from tools import hfpts_calibration as hc
+    _, pm, ph, y, eid = zip(*sub)
+    pm, ph, y = np.asarray(pm, float), np.asarray(ph, float), np.asarray(y, float)
+    codes = np.unique(np.asarray(eid, object).astype(str), return_inverse=True)[1]
+    ll_m, ll_h = hc._ll(pm, y), hc._ll(ph, y)
+    return {"n_legs": int(len(y)), "n_fixtures": int(codes.max() + 1),
+            "log_loss": {"proportional": float(ll_m.mean()), "p_hat": float(ll_h.mean())},
+            "paired_p_hat_minus_proportional": hc._boot_fixtures(ll_h - ll_m, codes, n_boot, seed),
+            "mean_pred": {"proportional": float(pm.mean()), "p_hat": float(ph.mean())}, "win_rate": float(y.mean()),
+            "calibration": {"proportional": hc._calib_table(pm, y), "p_hat": hc._calib_table(ph, y)}}
+
+
+def _v6_report(per_day, rows, tops, rstat, pushes, slip_rows, smod, slips, routing, n_boot, seed):
+    import numpy as np
+    dates = sorted(per_day)
+    tests = [d for d in dates if per_day[d]["test_day"]]
+    fams = defaultdict(list)
+    for r in rows:
+        fams[r[0]].append(r)
+    cal = {"overall": _fam_report(rows, n_boot, seed)} if rows else {}
+    for f in sorted(fams):
+        cal[f] = _fam_report(fams[f], n_boot, seed)
+    top = {}
+    if tops:
+        diff = np.array([t[2] - t[1] for t in tops])
+        b = np.random.default_rng(seed).integers(0, len(diff), (n_boot, len(diff)))
+        lo, hi = np.percentile(diff[b].mean(axis=1), [2.5, 97.5])
+        top = {"n_days": len(tops), "mean_legs": _mean([t[3] for t in tops]), "mean_pred": _mean([t[1] for t in tops]),
+               "win_rate": _mean([t[2] for t in tops]), "won_minus_pred": float(diff.mean()),
+               "ci95": [float(lo), float(hi)]}
+    routed = [r for r in rstat if r[0]]
+    with_rep = [r for r in routed if r[1] is not None]
+    n_senior = sum(per_day[d]["senior_legs"] for d in tests)
+    rout = {"enabled": routing, "class_legs": len(rstat), "routed": len(routed),
+            "share_of_class_legs": len(routed) / len(rstat) if rstat else None,
+            "share_of_senior_legs": len(routed) / n_senior if n_senior else None,
+            "mean_odds_gain_routed": _mean([r[1] for r in with_rep]),
+            "mean_odds_gain_all_class": _mean([r[1] for r in rstat if r[1] is not None]),
+            "flat_return_routed_at_chosen": _mean([(r[3] - 1) if r[2] == "win" else -1.0 for r in with_rep]),
+            "flat_return_routed_at_rep": _mean([(r[3] / (1 + r[1]) - 1) if r[2] == "win" else -1.0
+                                                for r in with_rep])}
+    ph = defaultdict(list)
+    for f, o, odds, pp in pushes:
+        ph[f].append((o, odds, pp))
+    push = {f: {"n": len(v), "outcomes": dict(Counter(o for o, _, _ in v)),
+                "flat_return": _mean([leg_mult(o, x) - 1 for o, x, _ in v]),
+                "mean_p_push": _mean([pp for _, _, pp in v])} for f, v in sorted(ph.items())}
+    sl = {"status": "not requested"}
+    if slips:
+        sl = {"status": "tools.hfpts_slips_v6 not importable"} if smod is None else {"status": "ok"}
+        for kind, v in sorted(slip_rows.items()):
+            got = [x for x in v if x.get("payout") is not None]
+            sl[kind] = {"days": len(v), "built": len(got), "won": sum(1 for x in got if x["won"]),
+                        "median_total_odds": statistics.median([x["total_odds"] for x in got]) if got else None,
+                        "return": (sum(x["payout"] for x in got) / len(got) - 1) if got else None,
+                        "reasons": dict(Counter(x["reason"][:80] for x in v if x.get("reason")))}
+    return {"meta": {"prob": "v6", "routing": routing, "days": len(dates), "test_days": len(tests),
+                     "top_band": list(TOP_BAND), "caveats": [PUSH_LEAK_NOTE],
+                     "first_date": dates[0] if dates else None, "last_date": dates[-1] if dates else None},
+            "pool_per_day": per_day, "calibration": cal, "top40": top, "routing": rout, "push_legs": push,
+            "slips": sl}
+
+
+#: Printed with every v6 replay: the refund model's constants were fitted on these same days.
+PUSH_LEAK_NOTE = ("caveat: tools.hfpts_push constants (PUSH_RATE_TABLE, CORNER_PHI, ENABLED_FAMILIES) were fitted "
+                  "on the same archive days this replay scores, so refund-leg numbers are in-sample")
+
+
+def _print_v6(rep):
+    m = rep["meta"]
+    print(f"v6 replay: days {m['days']} ({m['first_date']}..{m['last_date']}), test days {m['test_days']}, "
+          f"routing {m['routing']}")
+    print(PUSH_LEAK_NOTE)
+    for f, r in rep["calibration"].items():
+        d = r["paired_p_hat_minus_proportional"]
+        print(f"{f}: legs {r['n_legs']} ll_prop {r['log_loss']['proportional']:.5f} "
+              f"ll_phat {r['log_loss']['p_hat']:.5f} diff {d['mean']:+.5f} [{d['lo']:+.5f},{d['hi']:+.5f}]")
+    if rep["top40"]:
+        t = rep["top40"]
+        print(f"top40: pred {t['mean_pred']:.4f} won {t['win_rate']:.4f} diff {t['won_minus_pred']:+.4f} {t['ci95']}")
+    print(f"routing: {rep['routing']}")
+    for kind, a in (rep.get("slip_audit") or {}).items():
+        print(f"audit {kind}: {a}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Replay daily snapshots against results.")
     ap.add_argument("--data-root", default=os.path.join(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))), ".tmp"))
     ap.add_argument("--from", dest="d_from")
     ap.add_argument("--to", dest="d_to")
-    ap.add_argument("--prob", default="market", choices=sorted(PROB_FNS))
+    ap.add_argument("--prob", default="market", choices=sorted(PROB_FNS) + ["v6"])
+    ap.add_argument("--routing", action="store_true", help="--prob v6: best-price routing (tools/hfpts_routing)")
+    ap.add_argument("--slips", choices=["v6"], help="--prob v6: build the tools/hfpts_slips_v6 slips if it imports")
     ap.add_argument("--floors", default="1.0,1.05,1.10,1.15,1.20,1.30")
     ap.add_argument("--sizes", default="40,20,10,5,3")
     ap.add_argument("--out")
@@ -387,6 +932,14 @@ def main(argv=None):
                              for m, v in r.items() if isinstance(v, dict))
             print(f"{fam}: legs {r['n_legs']} fixtures {r['n_fixtures']} "
                   f"ll_prop {r['log_loss_proportional']:.5f} {diffs} -> {r['selected']}")
+        return rep
+    if a.prob == "v6":
+        rep = run_v6(a.data_root, a.d_from, a.d_to, routing=a.routing, slips=a.slips == "v6")
+        if a.out:
+            os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+            with open(a.out, "w", encoding="utf-8") as f:
+                json.dump(rep, f, indent=1, sort_keys=True)
+        _print_v6(rep)
         return rep
     rep = run(a.data_root, a.d_from, a.d_to, a.prob,
               [float(x) for x in a.floors.split(",")], [int(x) for x in a.sizes.split(",")])

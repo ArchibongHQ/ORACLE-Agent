@@ -22,6 +22,7 @@ FAMILY_OF_MID = {
     "166": "corners",
     "900300": "team_corners",
     "900301": "team_corners",
+    "551": "multiscore",
 }
 
 OTHER = "other"

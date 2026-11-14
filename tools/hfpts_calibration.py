@@ -190,6 +190,102 @@ def fit_from_days(days, as_of, kind="logit", window_days=120, prob_fn=None, **kw
     return fit_maps(rows, kind=kind, as_of=as_of, n_days=len(used), **kw)
 
 
+COST_BANDS = (1.0, 1.2, 1.3, 1.5, 1.8, 2.2, 3.0, float("inf"))   # scoreboard odds bands (hfpts_pool_v6.band_of)
+
+
+def _band(odds):
+    for lo, hi in zip(COST_BANDS, COST_BANDS[1:]):
+        if lo <= odds < hi:
+            return f"[{lo:g},{hi:g})"
+    return f"[{COST_BANDS[0]:g},{COST_BANDS[1]:g})"
+
+
+def _leg_ret(g):
+    if g.get("ret") is not None:
+        return float(g["ret"])
+    return float(g["odds"]) - 1 if g["won"] else -1.0
+
+
+def fit_costs(days, as_of, window_days=120, min_n=200):
+    """Measured cost table (decision 28e): realised flat return of a 1-unit stake per family x odds band,
+    on dates strictly before `as_of` within the window. A family cell with fewer than `min_n` legs is
+    marked source 'pooled' (readers use the pooled band). Legs: dicts with mid (or family), odds and
+    ret (refund = 0) or won."""
+    as_of = date.fromisoformat(str(as_of)).isoformat()
+    fam, pooled = {}, {}
+    for d in _train_dates(days, as_of, window_days):
+        for g in days[d]:
+            f = g.get("family") or family_of_mid(g["mid"])
+            b, r = _band(float(g["odds"])), _leg_ret(g)
+            for cell in (fam.setdefault(f, {}).setdefault(b, [0, 0.0]), pooled.setdefault(b, [0, 0.0])):
+                cell[0] += 1
+                cell[1] += r
+    out_f = {f: {b: {"n": n, "ret": t / n, "source": "own" if n >= min_n else POOLED}
+                 for b, (n, t) in sorted(bands.items())} for f, bands in sorted(fam.items())}
+    return {"as_of": as_of, "window_days": window_days, "min_n": min_n, "families": out_f,
+            "pooled": {b: {"n": n, "ret": t / n} for b, (n, t) in sorted(pooled.items())}}
+
+
+#: Decision 46: walk-forward selection correction. k = actual / predicted loss rate over a slip's selected legs;
+#: TOP39 and PATTERN40 always, themed slips only with >= SELECTION_MIN_N legs. Shrunk toward 1 with SELECTION_PRIOR_N.
+SELECTION_CORE = ("TOP39", "PATTERN40")
+SELECTION_THEMES = ("GOALS_ONLY", "BTTS_GG", "CORNERS_OVER", "HALVES", "RESULTS")
+SELECTION_PRIOR_N = 200
+SELECTION_MIN_N = 200
+
+
+def _selected(smod, kind, legs):
+    if kind == "TOP39":
+        return smod.build_top_price_only(legs)[0]
+    if kind == "PATTERN40":
+        return smod.build_top(legs)[0]
+    return smod.build_theme(legs, kind)[0]
+
+
+def fit_selection_k(days, sel_days, as_of, window_days=120, min_train_days=7, n_boot=2000, seed=7, smod=None):
+    """{kind: {k, k_raw, n, n_days, ci95_raw, mean_pred_win, win_rate}} from the slips' own selections on earlier
+    graded days: day D's legs are priced with maps and costs fitted on the days before D only, the builders pick
+    the slip, and k_raw = sum(lost) / sum(1 - predicted win chance). k = 1 + (k_raw - 1) * n / (n + 200).
+    Ranking is never changed by k (Set 2 applies it to the shown chance and the slip maths)."""
+    from tools.backtest_v6 import _boot_days, _pred_win
+    from tools.hfpts_pool_v6 import cost_of, p_hat_of, set_probs
+    if smod is None:
+        from tools import hfpts_slips_v6 as smod
+    as_of = date.fromisoformat(str(as_of)).isoformat()
+    rows = {k: [] for k in SELECTION_CORE + SELECTION_THEMES}
+    for d in _train_dates(sel_days, as_of, window_days):
+        tdates = _train_dates(days, d, window_days)
+        if len(tdates) < min_train_days or not sel_days[d]:
+            continue
+        maps = fit_from_days({x: [g for g in days[x] if g["won"] is not None] for x in tdates}, d)
+        costs = fit_costs({x: days[x] for x in tdates}, d)
+        legs = []
+        for x in sel_days[d]:
+            leg = dict(x)
+            p, src = p_hat_of(maps, leg["family"], leg["p_mkt"])
+            set_probs(leg, p, src, leg.get("p_push") or 0.0)
+            leg["cost"] = cost_of(costs, leg["family"], leg["odds"])
+            legs.append(leg)
+        for kind in rows:
+            try:
+                picked = _selected(smod, kind, legs)
+            except Exception:
+                continue
+            rows[kind] += [(d, _pred_win(smod, kind, r), r["outcome"] == "win") for r in picked]
+    out = {"as_of": as_of, "prior_n": SELECTION_PRIOR_N, "min_n_themes": SELECTION_MIN_N}
+    for kind, rr in rows.items():
+        n = len(rr)
+        if not n or (kind not in SELECTION_CORE and n < SELECTION_MIN_N):
+            continue
+        lost, pred_lost = [0.0 if w else 1.0 for _, _, w in rr], [1.0 - q for _, q, _ in rr]
+        raw = sum(lost) / max(sum(pred_lost), 1e-12)
+        out[kind] = {"k": 1 + (raw - 1) * n / (n + SELECTION_PRIOR_N), "k_raw": raw, "n": n,
+                     "n_days": len({d for d, _, _ in rr}),
+                     "ci95_raw": _boot_days([d for d, _, _ in rr], lost, pred_lost, n_boot, seed),
+                     "mean_pred_win": sum(q for _, q, _ in rr) / n, "win_rate": sum(w for _, _, w in rr) / n}
+    return out
+
+
 def save_maps(maps, path=MAPS_PATH):
     """Atomic write: temp file in the same folder, then os.replace."""
     folder = os.path.dirname(os.path.abspath(path))
@@ -326,17 +422,42 @@ def main(argv=None):
     f.add_argument("--as-of", required=True)
     f.add_argument("--out", default=MAPS_PATH)
     f.add_argument("--kind", default="logit", choices=["identity", "logit", "isotonic"])
+    f.add_argument("--min-days", type=int, default=0,
+                   help="leave the maps file untouched when fewer usable training days exist")
+    f.add_argument("--cache-dir", help="per-day graded-leg cache (default <data-root>/learning/v6_days)")
+    f.add_argument("--window-days", type=int, default=120)
+    f.add_argument("--legs", default="v6", choices=["v6", "market"],
+                   help="v6 = every v6-pool market graded through book_as (default); market = the 13 replay markets")
     e = sub.add_parser("evaluate")
     e.add_argument("--data-root", default=DATA_ROOT)
     e.add_argument("--out")
     a = ap.parse_args(argv)
-    from tools.backtest_v6 import load_days
-    days, _ = load_days(a.data_root)
+    from tools.backtest_v6 import load_days, load_days_v6
     if a.cmd == "fit":
-        maps = fit_from_days(days, a.as_of, kind=a.kind)
+        if a.legs == "v6":
+            as_of = date.fromisoformat(str(a.as_of))   # only the training window, never the as-of day itself
+            sel_days = {}
+            days = load_days_v6(a.data_root, d_from=(as_of - timedelta(days=a.window_days)).isoformat(),
+                                d_to=(as_of - timedelta(days=1)).isoformat(),
+                                cache_dir=a.cache_dir or os.path.join(a.data_root, "learning", "v6_days"), sel=sel_days)
+            cal = {d: [g for g in v if g["won"] is not None] for d, v in days.items()}   # refunds: no conditional outcome
+        else:
+            days, _ = load_days(a.data_root)
+            cal = days
+        maps = fit_from_days(cal, a.as_of, kind=a.kind, window_days=a.window_days)
+        if maps["n_days"] < a.min_days:
+            print(f"not written: {maps['n_days']} usable days < --min-days {a.min_days}; {a.out} left as it was")
+            return 0
+        maps["costs"] = fit_costs(days, a.as_of, window_days=a.window_days)
+        if a.legs == "v6":
+            try:
+                maps["selection_k"] = fit_selection_k(days, sel_days, a.as_of, window_days=a.window_days)
+            except ImportError as err:      # slip builders missing: no correction, maps still written
+                print(f"selection_k skipped: {err}")
         save_maps(maps, a.out)
-        print(f"wrote {a.out} ({maps['n_days']} days, {len(maps['families'])} families)")
+        print(f"wrote {a.out} ({maps['n_days']} days, {len(maps['families'])} families, costs)")
     else:
+        days, _ = load_days(a.data_root)
         res = evaluate(days)
         if a.out:
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)

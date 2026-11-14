@@ -290,3 +290,297 @@ def test_real_gate_numbers():
     # 163514 before load_days skipped fixtures already counted on an earlier date
     # (sr:match:73215802 on 10-22/10-23, sr:match:74735324 on 11-07/11-08): -88 legs
     assert r["meta"]["candidates"] == 163426
+
+
+# ---------------------------------------------------------------- v6 pool replay (--prob v6)
+from tools import hfpts_calibration as hc  # noqa: E402
+from tools.settlement.grading import MatchResult  # noqa: E402
+
+_ROWS6 = [{"gf": 1, "ga": 1}] * 6
+_STATS6 = {"standings": {"home": {"played": 10}, "away": {"played": 10}},
+           "recentMatchDetails": {"home": _ROWS6, "away": _ROWS6}}
+
+
+def _nm(mid, name, spec, outs):
+    return {"id": mid, "name": name, "specifier": spec,
+            "outcomes": [{"id": str(i), "desc": d, "odds": str(o)} for i, (d, o) in enumerate(outs)]}
+
+
+def _ev6(eid, league="Liga"):
+    ms = [_nm("1", "1X2", None, [("Home", 1.5), ("Draw", 4.0), ("Away", 7.0)]),
+          _nm("18", "Over/Under", "total=2.5", [("Over 2.5", 1.9), ("Under 2.5", 1.9)]),
+          _nm("18", "Over/Under", "total=2", [("Over 2", 1.6), ("Under 2", 2.3)]),
+          _nm("19", "Home O/U", "total=0.5", [("Over 0.5", 1.25), ("Under 0.5", 3.6)]),
+          _nm("32", "Away Team Clean Sheet", None, [("Yes", 3.5), ("No", 1.28)]),
+          _nm("450002", "Goal Bounds - Home", None, [("1-3+", 1.30), ("0", 3.5)]),
+          _nm("29", "GG/NG", None, [("Yes", 1.8), ("No", 1.9)])]
+    return {"eventId": eid, "home": "A", "away": "B", "league": league, "leagueId": "sr:tournament:9",
+            "stats": _STATS6, "odds": {"allMarkets": ms}}
+
+
+def _write_v6(root, n_days, n_fix=60):
+    for k in range(n_days):
+        d = f"2026-01-{k + 1:02d}"
+        evs = [_ev6(f"{d}-e{i:02d}") for i in range(n_fix)]
+        res = [_res(e["eventId"], hg=i % 3, ag=(i // 3) % 2, hht=0, aht=0) for i, e in enumerate(evs)]
+        _write(root, d, evs, res)
+
+
+def test_grade_v6_refund_is_return_zero():
+    leg = {"book_as": {"market_name": "Over/Under", "specifier": "total=2", "selection_desc": "Over 2"}, "odds": 1.6}
+    mr = MatchResult(home_goals=1, away_goals=1, home_goals_ht=0, away_goals_ht=0)
+    assert bt.grade_v6(leg, mr) == "push" and bt.leg_mult("push", 1.6) == 1.0
+    assert bt.grade_v6(dict(leg, book_as=dict(leg["book_as"], selection_desc="Under 2")),
+                       MatchResult(home_goals=0, away_goals=1)) == "win"
+    assert bt.leg_mult("half-win", 2.0) == 1.5 and bt.leg_mult("half-loss", 2.0) == 0.5 and bt.leg_mult(None, 2) is None
+    assert bt.grade_v6({"book_as": {"market_name": "Nope", "selection_desc": "x"}, "odds": 2}, mr) is None
+
+
+def test_load_days_v6_grades_every_pool_market(tmp_path):
+    _write_v6(str(tmp_path), 1)
+    days = bt.load_days_v6(str(tmp_path))
+    legs = days["2026-01-01"]
+    mids = {g["mid"] for g in legs}
+    assert {"1", "18", "19", "32", "29"} <= mids and "450002" not in mids     # Goal Bounds: routing member only
+    # a refunded whole-line leg (priced only when tools.hfpts_push enables its family) has won None and ret 0
+    assert all(g["ret"] is not None and (g["won"] in (True, False) or g["ret"] == 0) for g in legs)
+    g = next(g for g in legs if g["mid"] == "19")
+    assert g["family"] == "team_totals" and 0 < g["p"] < 1
+
+
+def test_run_v6_walk_forward_routing_and_slips_hook(tmp_path):
+    _write_v6(str(tmp_path), 9)
+    r1 = bt.run_v6(str(tmp_path), routing=True, slips=True, n_boot=50)
+    r2 = bt.run_v6(str(tmp_path), routing=True, slips=True, n_boot=50)
+    assert json.dumps(r1, sort_keys=True) == json.dumps(r2, sort_keys=True)
+    assert r1["meta"]["days"] == 9 and r1["meta"]["test_days"] == 2
+    pd = r1["pool_per_day"]["2026-01-09"]
+    assert pd["test_day"] and pd["fixtures"] == 60 and pd["legs_final"] < pd["legs_pool"]
+    assert not r1["pool_per_day"]["2026-01-07"]["test_day"]
+    cal = r1["calibration"]
+    assert {"overall", "totals", "team_totals", "btts"} <= set(cal)
+    assert cal["btts"]["log_loss"]["p_hat"] == pytest.approx(cal["btts"]["log_loss"]["proportional"])
+    d = cal["totals"]["paired_p_hat_minus_proportional"]
+    assert d["lo"] <= d["mean"] <= d["hi"]
+    ro = r1["routing"]
+    assert ro["class_legs"] > 0 and ro["routed"] == 120                 # Goal Bounds 1.30 > 1.28 > 1.25, 60 x 2 days
+    assert ro["mean_odds_gain_routed"] == pytest.approx(1.30 / 1.25 - 1)
+    assert r1["top40"]["n_days"] == 2 and r1["top40"]["ci95"][0] <= r1["top40"]["won_minus_pred"]
+    assert r1["slips"]["status"] in ("ok", "tools.hfpts_slips_v6 not importable")
+    r3 = bt.run_v6(str(tmp_path), routing=False, n_boot=50)
+    assert r3["routing"]["class_legs"] == 0 and r3["slips"] == {"status": "not requested"}
+
+
+def test_cli_prob_v6_writes_json_and_market_default_untouched(tmp_path):
+    _write_v6(str(tmp_path), 8)
+    out = tmp_path / "v6.json"
+    bt.main(["--data-root", str(tmp_path), "--prob", "v6", "--routing", "--slips", "v6", "--out", str(out)])
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert rep["meta"]["prob"] == "v6" and rep["meta"]["test_days"] == 1
+    m = bt.main(["--data-root", str(tmp_path), "--sizes", "3", "--floors", "1.0"])
+    assert m["meta"]["prob"] == "market" and "pool_per_day" not in m
+
+
+def test_fit_costs_own_pooled_and_window():
+    days = {"2026-01-01": [{"mid": "18", "odds": 1.9, "ret": 0.9}] * 3 + [{"mid": "29", "odds": 1.9, "won": False}],
+            "2026-01-02": [{"mid": "18", "odds": 1.25, "won": True}],
+            "2026-01-03": [{"mid": "18", "odds": 1.9, "ret": -1.0}]}
+    c = hc.fit_costs(days, "2026-01-03", min_n=3)
+    assert c["families"]["totals"]["[1.8,2.2)"] == {"n": 3, "ret": pytest.approx(0.9), "source": "own"}
+    assert c["families"]["btts"]["[1.8,2.2)"]["source"] == "pooled"
+    assert c["pooled"]["[1.8,2.2)"] == {"n": 4, "ret": pytest.approx((2.7 - 1) / 4)}
+    assert c["families"]["totals"]["[1.2,1.3)"]["ret"] == pytest.approx(0.25)
+    from tools.hfpts_pool_v6 import cost_of
+    assert cost_of(c, "totals", 1.95)["source"] == "own" and cost_of(c, "btts", 1.95)["source"] == "pooled"
+
+
+def test_calibration_cli_min_days_and_costs(tmp_path):
+    _write_v6(str(tmp_path), 3)
+    out = tmp_path / "maps.json"
+    assert hc.main(["fit", "--data-root", str(tmp_path), "--as-of", "2026-01-04", "--min-days", "7",
+                    "--out", str(out)]) == 0
+    assert not out.exists()
+    hc.main(["fit", "--data-root", str(tmp_path), "--as-of", "2026-01-04", "--min-days", "3", "--out", str(out)])
+    m = json.loads(out.read_text(encoding="utf-8"))
+    assert m["n_days"] == 3 and "totals" in m["costs"]["families"] and m["costs"]["pooled"]
+    assert hc.load_maps(str(out), today="2026-01-04") is not None          # extra key ignored by the reader
+
+
+def test_load_days_v6_cache_reuse_and_rebuild(tmp_path, monkeypatch):
+    _write_v6(str(tmp_path), 2)
+    cache = str(tmp_path / "cache")
+    a = bt.load_days_v6(str(tmp_path), cache_dir=cache)
+    assert sorted(os.listdir(cache)) == ["2026-01-01.json.gz", "2026-01-02.json.gz"]
+    real = bt._day_entry
+
+    def boom(*_a, **_k):
+        raise AssertionError("graded again although cached")
+
+    monkeypatch.setattr(bt, "_day_entry", boom)
+    assert bt.load_days_v6(str(tmp_path), cache_dir=cache) == a                # warm: no grading
+    calls = []
+    monkeypatch.setattr(bt, "_day_entry", lambda *x: calls.append(x[0]) or real(*x))
+    rp = os.path.join(str(tmp_path), "results", "results_2026-01-02.json")
+    with open(rp, "a", encoding="utf-8") as f:
+        f.write(" ")                                                       # results file changed -> that day only
+    assert bt.load_days_v6(str(tmp_path), cache_dir=cache) == a and calls == ["2026-01-02"]
+    monkeypatch.setattr(bt, "cache_version", lambda: "other")
+    calls.clear()
+    bt.load_days_v6(str(tmp_path), cache_dir=cache)
+    assert calls == ["2026-01-01", "2026-01-02"]                             # code version changed -> rebuilt
+
+
+def test_load_days_v6_without_cache_matches_cached(tmp_path):
+    _write_v6(str(tmp_path), 2)
+    assert bt.load_days_v6(str(tmp_path)) == bt.load_days_v6(str(tmp_path), cache_dir=str(tmp_path / "c"))
+    assert list(bt.load_days_v6(str(tmp_path), d_from="2026-01-02")) == ["2026-01-02"]
+
+
+def test_calibration_cli_fits_only_the_window(tmp_path):
+    _write_v6(str(tmp_path), 4)
+    out = tmp_path / "maps.json"
+    hc.main(["fit", "--data-root", str(tmp_path), "--as-of", "2026-01-04", "--window-days", "2", "--out", str(out),
+             "--cache-dir", str(tmp_path / "c")])
+    m = json.loads(out.read_text(encoding="utf-8"))
+    assert m["n_days"] == 2 and sorted(os.listdir(tmp_path / "c")) == ["2026-01-02.json.gz", "2026-01-03.json.gz"]
+
+
+def test_top_legs_use_the_top_best_band():
+    def leg(e, odds, p):
+        return {"eventId": e, "key": "k", "odds": odds, "p_hat": p, "p_notlose": p, "senior": True,
+                "dog_or_draw": False, "outcome": "win"}
+    got = bt._top_legs([leg("a", 1.10, 0.95), leg("a", 1.30, 0.80), leg("b", 3.50, 0.30), leg("c", 3.00, 0.35)])
+    assert [(g["eventId"], g["odds"]) for g in got] == [("a", 1.30), ("c", 3.00)]
+
+
+def test_slips_hook_maps_top39_to_price_only_and_pattern40_to_build_top():
+    class Mod:
+        build_top_price_only = staticmethod(lambda legs: (["price"], ""))
+        build_top = staticmethod(lambda legs: (["pattern"], ""))
+
+        @staticmethod
+        def build_lottery(legs):
+            raise RuntimeError("not ready")
+    out = bt._slips_hook(Mod, [])
+    assert out["TOP39"] == (["price"], "") and out["PATTERN40"] == (["pattern"], "")
+    assert out["LOTTERY"][0] == [] and out["LOTTERY"][1].startswith("error RuntimeError")
+    assert out["ODDS3"][1].startswith("error AttributeError")
+
+
+def test_v6_cli_prints_push_caveat(tmp_path, capsys):
+    _write_v6(str(tmp_path), 8)
+    rep = bt.main(["--data-root", str(tmp_path), "--prob", "v6"])
+    assert bt.PUSH_LEAK_NOTE in capsys.readouterr().out and rep["meta"]["caveats"] == [bt.PUSH_LEAK_NOTE]
+    assert rep["meta"]["top_band"] == [1.2, 3.0]
+
+
+def test_top_legs_rank_by_p_win_not_p_notlose():
+    """Decision 44: a refund leg with a higher not-lose chance but a lower win chance ranks below."""
+    push = {"eventId": "a", "key": "11|home", "odds": 1.5, "p_hat": 0.8, "p_win": 0.6, "p_notlose": 0.9,
+            "senior": True, "dog_or_draw": False, "outcome": "push"}
+    plain = {"eventId": "a", "key": "1|1", "odds": 1.4, "p_hat": 0.7, "p_win": 0.7, "p_notlose": 0.7,
+             "senior": True, "dog_or_draw": False, "outcome": "win"}
+    assert [g["key"] for g in bt._top_legs([push, plain])] == ["1|1"]
+
+
+def test_slip_audit_predicted_vs_realised():
+    import math
+    from collections import defaultdict
+    class Mod:
+        MATHS_P_FIELD = {"PATTERN40": "p"}
+
+        @staticmethod
+        def slip_maths_v6(legs, p_field="p_notlose"):
+            pj = math.prod(r["p"] if p_field == "p" else r["p_win"] for r in legs)
+            return {"p_joint": pj, "avg_return": 1.1, "avg_return_with_bonus": 1.2, "bonus_multiplier": 1.5}
+    audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": [("d1", 1.6, 1, 2), ("d2", 0.8, 1, 1)]}
+    legs = [{"eventId": "a", "p_win": 0.9, "p": 0.8, "odds": 1.25, "outcome": "win", "p_hat": 0.9},
+            {"eventId": "b", "p_win": 0.8, "p": 0.7, "odds": 1.5, "outcome": "loss", "p_hat": 0.8}]
+    bt._audit_slip(audit, Mod, "TOP39", "d1", legs, 0.0)
+    bt._audit_slip(audit, Mod, "PATTERN40", "d1", legs, 0.0)
+    rep = bt._audit_report(audit, 50, 1)
+    t = rep["TOP39"]["legs"]
+    assert t["mean_pred_win"] == pytest.approx(0.85) and t["win_rate"] == 0.5
+    assert t["mean_pred_leg_return"] == pytest.approx((0.9 * 1.25 + 0.8 * 1.5) / 2 - 1)
+    assert t["realised_leg_return"] == pytest.approx((0.25 - 1) / 2)
+    assert t["loss_rate_ratio_actual_over_pred"] == pytest.approx(1 / 0.3)
+    assert rep["PATTERN40"]["legs"]["mean_pred_win"] == pytest.approx(0.75)        # the blended p
+    s = rep["TOP39"]["slips"]
+    assert s["mean_pred_avg_return"] == pytest.approx(0.1) and s["realised_return"] == -1.0 and s["slips_won"] == 0
+    assert rep["band_baseline"]["legs"] == 3 and rep["band_baseline"]["win_rate"] == pytest.approx(2 / 3)
+
+
+def test_cache_carries_routed_band_legs_for_selection(tmp_path):
+    _write_v6(str(tmp_path), 1)
+    sel = {}
+    bt.load_days_v6(str(tmp_path), cache_dir=str(tmp_path / "c"), sel=sel)
+    legs = sel["2026-01-01"]
+    assert legs and all(1.2 <= x["odds"] <= 3.0 and x["outcome"] is not None for x in legs)
+    routed = [x for x in legs if x["route"]]
+    assert routed and all(x["key"] != "32|No" for x in legs)                 # class members collapsed
+    assert set(bt.SEL_FIELDS) - {"rep_key"} <= set(legs[0])
+
+
+class _FakeSlips:
+    MATHS_P_FIELD = {"PATTERN40": "p"}
+
+    @staticmethod
+    def build_top_price_only(legs):
+        best = {}
+        for r in legs:
+            if r["senior"] and (r["eventId"] not in best or r["p_win"] > best[r["eventId"]]["p_win"]):
+                best[r["eventId"]] = r
+        return sorted(best.values(), key=lambda r: -r["p_win"])[:40], ""
+
+    @staticmethod
+    def build_top(legs):
+        return [dict(r, p=r["p_win"]) for r in _FakeSlips.build_top_price_only(legs)[0][:5]], ""
+
+    @staticmethod
+    def build_theme(legs, kind):
+        return ([r for r in legs if r["fam"] == "BTTS"][:3], "") if kind == "BTTS_GG" else ([], "")
+
+
+def test_fit_selection_k_walk_forward_shrunk_and_theme_minimum(tmp_path):
+    _write_v6(str(tmp_path), 9)
+    sel = {}
+    days = bt.load_days_v6(str(tmp_path), cache_dir=str(tmp_path / "c"), sel=sel)
+    out = hc.fit_selection_k(days, sel, "2026-01-10", n_boot=50, smod=_FakeSlips)
+    t = out["TOP39"]
+    assert t["n_days"] == 2 and t["n"] == 80            # 01-08, 01-09 have 7 earlier days; 40 a day
+    assert t["k"] == pytest.approx(1 + (t["k_raw"] - 1) * 80 / 280)
+    lost = (1 - t["win_rate"]) * t["n"]
+    assert t["k_raw"] == pytest.approx(lost / ((1 - t["mean_pred_win"]) * t["n"]))
+    assert t["ci95_raw"][0] - 1e-9 <= t["k_raw"] <= t["ci95_raw"][1] + 1e-9
+    assert out["PATTERN40"]["n"] == 10 and "BTTS_GG" not in out               # theme below 200 legs: omitted
+    assert out["prior_n"] == 200
+
+
+def test_calibration_cli_writes_selection_k(tmp_path):
+    _write_v6(str(tmp_path), 9)
+    out = tmp_path / "maps.json"
+    hc.main(["fit", "--data-root", str(tmp_path), "--as-of", "2026-01-10", "--out", str(out),
+             "--cache-dir", str(tmp_path / "c")])
+    m = json.loads(out.read_text(encoding="utf-8"))
+    assert "selection_k" in m and m["selection_k"]["as_of"] == "2026-01-10"
+    assert "TOP39" in m["selection_k"] and m["selection_k"]["TOP39"]["n"] > 0
+
+
+def test_walk_forward_k_uses_earlier_days_only():
+    from collections import defaultdict
+    audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
+
+    class M:
+        @staticmethod
+        def slip_maths_v6(legs, p_field="p_notlose", selection_k=1.0):
+            return {"p_joint": 0.5, "avg_return": 1.0, "avg_return_with_bonus": 1.0, "bonus_multiplier": 1.0,
+                    "selection_k": selection_k}
+    lose = [{"eventId": f"e{i}", "p_win": 0.9, "odds": 1.2, "outcome": "loss", "p_hat": 0.9} for i in range(10)]
+    bt._audit_slip(audit, M, "TOP39", "d1", lose, 0.0)
+    assert audit["slips"]["TOP39"][0][7] == 1.0                    # no earlier day: k = 1
+    bt._audit_slip(audit, M, "TOP39", "d2", lose[:1], 0.0)
+    k = 1 + (10 - 1) * 10 / 210                                   # raw = 10 lost / (10 x 0.1 predicted)
+    assert audit["slips"]["TOP39"][1][7] == pytest.approx(k)
+    assert audit["legs"]["TOP39"][-1][7] == pytest.approx(max(0.0, 1 - k * 0.1))
+    rep = bt._audit_report(audit, 20, 1)["TOP39"]
+    assert "corrected" in rep["legs"] and rep["slips"]["walk_forward_k"][0] == 1.0
