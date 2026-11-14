@@ -7,6 +7,14 @@ import pytest
 
 from tools import hfpts_calibration as hc
 
+try:
+    import sklearn  # noqa: F401
+    HAS_SKLEARN = True
+except ImportError:  # optional: only the isotonic option needs it
+    HAS_SKLEARN = False
+needs_sklearn = pytest.mark.skipif(not HAS_SKLEARN, reason="scikit-learn not installed (isotonic option)")
+ISO = pytest.param("isotonic", marks=needs_sklearn)
+
 GRID = np.linspace(0.0005, 0.9995, 4001)
 
 
@@ -47,7 +55,7 @@ def test_logit_rejects_non_positive_slope():
     assert hc._fit_logit(p, y) == {"kind": "identity"}
 
 
-@pytest.mark.parametrize("kind", ["identity", "logit", "isotonic"])
+@pytest.mark.parametrize("kind", ["identity", "logit", ISO])
 def test_monotone_own_pooled_and_passthrough(kind):
     big_p, big_y = _sim(20000, 0.4, 1.3, seed=4)
     thin_p, thin_y = _sim(12000, -0.2, 0.8, seed=5, hi=0.85)  # no rows at p >= 0.90
@@ -108,7 +116,7 @@ def _days(n_days=12, n_fix=60, seed=0, start=date(2026, 10, 1)):
     return days
 
 
-@pytest.mark.parametrize("kind", ["logit", "isotonic"])
+@pytest.mark.parametrize("kind", ["logit", ISO])
 def test_fit_from_days_ignores_as_of_and_later(kind):
     days = _days()
     as_of = "2026-10-08"
@@ -170,6 +178,7 @@ def test_top_band_stays_strictly_ordered_when_maps_flatten():
     assert np.all(np.diff(full) >= -1e-15)  # still monotone across the join
 
 
+@needs_sklearn
 def test_evaluate_deterministic_and_no_test_day_training(monkeypatch):
     days = _days(n_days=10, n_fix=40)
     a = hc.evaluate(days, min_train_days=7, n_boot=200, seed=3, min_fixtures=50)
