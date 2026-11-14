@@ -166,6 +166,8 @@ SLIP_DEFAULTS = {
     'derived': {'core-v1': {'default': {'CORE': {'rule': 'core_of'}}}},
     'extra_kinds': [],          # base kinds beyond SLIP_KINDS whose labels / max_legs are read (none in phase 1)
 }
+#: [v6 phase 2] extra base kinds of the ladder-v1 layout; their labels / max_legs are read only when that layout is set.
+V6_EXTRA_KINDS = ['PATTERN40', 'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR']
 FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'MORNING_KO', 'EVENING_KO', 'RANDOM_25']
 SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'HALVES', 'RESULTS',
@@ -1593,6 +1595,8 @@ def cal_p(r):
     """Hit probability with the stats-vs-market edge shrunk toward the de-vigged price. On 921 graded
     legs (10-28..10-30) the stats edge had no positive predictive value (best shrink lambda <= 0), so
     only a quarter of it is believed; p_comb itself was 12 points above the realised hit rate."""
+    if 'p_hat' in r:                      # [v6] a v6 leg: its calibrated price chance (legacy rows have no p_hat)
+        return r['p_hat']
     p = r['fav_gate']['p_mm'] if fav_admitted(r) else r['p_comb']     # a favourite-gate leg ranks on the market model, not its stats
     if not calib_on():
         return p
@@ -3244,6 +3248,11 @@ def load_slip_params(path=None):
         P['layout'] = sl['layout']
     if isinstance(sl.get('derived'), dict):
         P['derived'] = sl['derived']
+    if P['layout'] == 'ladder-v1':        # [v6] the extra kinds, kinds_by_layout and the v6 block (copy-through)
+        P['extra_kinds'] = list(V6_EXTRA_KINDS)
+        for k in ('kinds_by_layout', 'v6'):
+            if isinstance(sl.get(k), dict):
+                P[k] = copy.deepcopy(sl[k])
     for k in ('labels', 'max_legs'):
         if isinstance(sl.get(k), dict):
             P[k].update({kk: vv for kk, vv in sl[k].items() if kk in SLIP_KINDS + P['extra_kinds']})
@@ -3343,7 +3352,21 @@ PATTERN_KINDS = CATEGORY_KINDS + ('TOP39', 'ELITE_BANKERS')      # every booked 
 
 
 def rank_mode():
-    return (os.environ.get('HFPTS_RANK') or 'pattern').strip().lower()
+    m = (os.environ.get('HFPTS_RANK') or 'pattern').strip().lower()
+    return 'pattern' if m == 'v6' else m      # [v6] the legacy body never sees 'v6' (v6 off = today's pattern board)
+
+
+def v6_active(P):
+    """[v6] True only when HFPTS_RANK=v6 AND contract slips.layout=ladder-v1; either one off runs the legacy body."""
+    return (os.environ.get('HFPTS_RANK') or '').strip().lower() == 'v6' and P.get('layout') == 'ladder-v1'
+
+
+def v6_mismatch_warnings(P):
+    """[v6] One warning when exactly one of the two switches is set (the legacy body then runs)."""
+    rk, lay = (os.environ.get('HFPTS_RANK') or 'pattern').strip().lower(), P.get('layout')
+    if (rk == 'v6') != (lay == 'ladder-v1'):
+        return [f'v6 disabled: HFPTS_RANK={rk} slips.layout={lay}']
+    return []
 
 
 def _pat_base(r):
@@ -3736,7 +3759,8 @@ def derived_keys(kind, P):
     """[v6 phase 1] The derived codes of a base kind, in declared order: [(suffix, rule)], rule 'core_of' or {'first': N}.
     Read from slips.derived[slips.layout]: per_kind[kind] wins over default. An unknown layout falls back to core-v1."""
     tab = (P.get('derived') or {}).get(P.get('layout')) or SLIP_DEFAULTS['derived']['core-v1']
-    rungs = (tab.get('per_kind') or {}).get(kind) or tab.get('default') or {}
+    per_kind = tab.get('per_kind') or {}
+    rungs = per_kind[kind] if kind in per_kind else (tab.get('default') or {})    # [v6] an empty per_kind entry = no rungs
     return [(sfx, 'core_of' if spec.get('rule') == 'core_of' else {'first': int(spec['first'])})
             for sfx, spec in rungs.items() if not sfx.startswith('_')]
 
@@ -5647,6 +5671,11 @@ def _sha256_file(p):
 
 def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on', workers=1, call_fn=None,
                  slip_params_path=None, clock=None):
+    P_v6 = load_slip_params(slip_params_path)     # [v6] dispatch: both switches on -> the v6 engine; else the body below, unchanged
+    if v6_active(P_v6):
+        from tools import hfpts_engine_v6
+        return hfpts_engine_v6.run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode, workers, call_fn,
+                                               slip_params_path, clock)
     clock = clock or time.monotonic
     t_start = clock()
     now = parse_ts(now_str)
@@ -5654,6 +5683,7 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     cutoff = now + buf
     out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
     warnings = []
+    warnings += v6_mismatch_warnings(P_v6)
     # ---- inputs (lenient)
     inputs, inputs_bytes = {}, b''
     if inputs_path:
