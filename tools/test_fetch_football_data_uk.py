@@ -200,3 +200,23 @@ def test_extra_league_url_and_force(tmp_path):
     assert st["matches"] == 2 and (tmp_path / "football_data_uk/raw/new/ARG.csv").exists()
     f.run(tmp_path, [], [], ["ARG"], force=True, fetch=fake, sleep=lambda s: None)
     assert fake.calls[1][1] == {}  # force sends no conditional headers
+
+
+def test_bfe_close_fields_explicit_even_when_pinnacle_preferred():
+    hdr = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,PSCH,PSCD,PSCA,BFECH,BFECD,BFECA,BFEC>2.5,BFEC<2.5,AHCh,BFECAHH,BFECAHA\n"
+    r = one(hdr + "E0,21/08/2026,A,B,1,0,1.5,4,6,1.6,3.9,5.8,1.7,2.2,-1,2.0,1.9\n"
+                  "E0,22/08/2026,C,D,1,0,1.5,4,6,,,,,,,,\n")
+    assert r[0]["odds"]["close_1x2"]["book"] == "Pinnacle"
+    assert r[0]["bfe_close_1x2"] == {"h": 1.6, "d": 3.9, "a": 5.8}
+    assert r[0]["bfe_close_ou25"] == {"over": 1.7, "under": 2.2}
+    assert r[0]["bfe_close_ah"] == {"line": -1.0, "home": 2.0, "away": 1.9}
+    assert r[1]["bfe_close_1x2"] is None and r[1]["bfe_close_ou25"] is None and r[1]["bfe_close_ah"] is None
+    assert f.PARSER == 3
+
+
+def test_budget_stops_new_requests_and_keeps_cache(tmp_path):
+    fake = Fake({U: [(200, MAIN.encode(), {})]})
+    go(tmp_path, fake)
+    n = len(fake.calls)
+    st, ok = go(tmp_path, fake, budget_s=0)
+    assert len(fake.calls) == n and st["checked"] == 0 and ok

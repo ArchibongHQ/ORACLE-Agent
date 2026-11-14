@@ -41,7 +41,7 @@ from pathlib import Path
 BASE = "https://www.football-data.co.uk"
 UA = "oracle-data-fetch/1.0"
 GAP = 1.5  # minimum seconds between requests
-PARSER = 2  # bump when parse_csv output changes: matches.jsonl.gz is rebuilt from cached raw files
+PARSER = 3  # bump when parse_csv output changes: matches.jsonl.gz is rebuilt from cached raw files
 MAIN_LEAGUES = ("E0 E1 E2 E3 EC SC0 SC1 SC2 SC3 D1 D2 I1 I2 SP1 SP2 F1 F2 N1 B1 P1 T1 G1").split()
 EXTRA_LEAGUES = "ARG AUT BRA CHN DNK FIN IRL JPN MEX NOR POL ROU RUS SWE SWZ USA".split()
 COUNTRY = {"E": "England", "EC": "England", "SC": "Scotland", "D": "Germany", "I": "Italy", "SP": "Spain",
@@ -127,6 +127,19 @@ def odds_block(r):
     }
 
 
+def bfe_block(r):
+    """Betfair-exchange closing prices only (no fallback to another book); None values when absent."""
+    h, d, a = (num(r.get(c)) for c in ("BFECH", "BFECD", "BFECA"))
+    ov, un = num(r.get("BFEC>2.5")), num(r.get("BFEC<2.5"))
+    ln, ah_h, ah_a = num(r.get("AHCh")), num(r.get("BFECAHH")), num(r.get("BFECAHA"))
+    ok_ah = None not in (ln, ah_h, ah_a)
+    return {
+        "bfe_close_1x2": {"h": h, "d": d, "a": a} if None not in (h, d, a) else None,
+        "bfe_close_ou25": {"over": ov, "under": un} if None not in (ov, un) else None,
+        "bfe_close_ah": {"line": ln, "home": ah_h, "away": ah_a} if ok_ah else None,
+    }
+
+
 def parse_csv(raw, source_file, season_hint=None):
     """Normalise one raw CSV (bytes) into a list of match dicts."""
     rows = csv.DictReader(io.StringIO(decode(raw)))
@@ -155,6 +168,7 @@ def parse_csv(raw, source_file, season_hint=None):
             m[key] = whole(r.get(col))
         m["hxg"], m["axg"] = num(r.get("HxG")), num(r.get("AxG"))  # new in 2026/27 files
         m["odds"] = odds
+        m.update(bfe_block(r))
         out.append(m)
     return out
 
@@ -207,14 +221,17 @@ def _read_manifest(mpath):
     return {"files": {}}
 
 
-def run(root, seasons, leagues, extra, force=False, fetch=http_fetch, sleep=time.sleep):
+def run(root, seasons, leagues, extra, force=False, fetch=http_fetch, sleep=time.sleep, budget_s=None):
     root = Path(root) / "football_data_uk"
     root.mkdir(parents=True, exist_ok=True)
     mpath = root / "manifest.json"
     man = _read_manifest(mpath)
     files, st = man.setdefault("files", {}), dict(checked=0, downloaded=0, unchanged=0, failed=0)
     last = 0.0
+    t0 = time.monotonic()
     for url, rel, _season in targets(seasons, leagues, extra):
+        if budget_s is not None and time.monotonic() - t0 >= budget_s:
+            break  # budget spent: no new requests, cached files stay
         st["checked"] += 1
         meta, path, hdr = files.get(rel, {}), root / rel, {}
         if not force and path.exists():
@@ -288,10 +305,11 @@ def main(argv=None):
     ap.add_argument("--extra", default="all")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--budget-s", type=float, default=None, help="stop issuing new requests after this many seconds")
     a = ap.parse_args(argv)
     leagues = MAIN_LEAGUES if a.leagues == "all" else [x for x in a.leagues.split(",") if x]
     extra = EXTRA_LEAGUES if a.extra == "all" else [] if a.extra == "none" else a.extra.split(",")
-    st, ok = run(a.data_root, [s for s in a.seasons.split(",") if s], leagues, extra, a.force)
+    st, ok = run(a.data_root, [s for s in a.seasons.split(",") if s], leagues, extra, a.force, budget_s=a.budget_s)
     if not a.quiet:
         print(f"files checked={st['checked']} downloaded={st['downloaded']} "
               f"unchanged={st['unchanged']} failed={st['failed']} matches written={st['matches']}")
