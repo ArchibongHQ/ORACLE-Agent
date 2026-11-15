@@ -105,18 +105,22 @@ import {
   BOOKING_CODE_MAX_LEGS,
   type BookingCode,
   baseKindOf,
+  bookingBudgetMs,
   bookingMaxPicks,
+  bookingPriorityOf,
   bookLongShotsEnabled,
   buildBookingCodes,
   buildMethodSlipCodes,
   buildSlipPolicy,
   buildSlipTicketPicks,
+  derivedNameOf,
   goalRichOverFloorOf,
   isDerivedKind,
   isLongShotKind,
   isPushCapableMarketType,
   isSevenKind,
   isThemedKind,
+  isV6Kind,
   legBookingRules,
   type MethodFileLike,
   methodLegIndex,
@@ -134,6 +138,8 @@ import {
   slipFairJoint,
   slipKeysOf,
   slipKindsOf,
+  slipNameOf,
+  slipOrderRank,
   type TrimmedLeg,
   usesMetaSlipMaths,
 } from "./slipPolicy.js";
@@ -883,6 +889,8 @@ export interface DirectiveBookingDeps {
    *  else 5 min). One shared budget across all slips: a stuck wire must delay the
    *  report by minutes, never by the sum of every slip's ladder. */
   outageWaitMs?: number;
+  /** [v6 phase 2] Milliseconds clock for the ladder-v1 booking budget (default Date.now). */
+  clockMs?: () => number;
 }
 
 /** True when the slate was written by the directive (green-flag-first) method.
@@ -1158,6 +1166,8 @@ export async function bookDirectiveSlips(input: {
    *  missing codes cannot mint a second code for a slip the owner already holds.
    *  Absent = every kind is built and booked (the normal pipeline). */
   onlyKinds?: readonly string[];
+  /** [v6 phase 2] ladder-v1 booking time budget; default `ORACLE_BOOKING_BUDGET_S` (600 s). */
+  budgetMs?: number;
 }): Promise<DirectiveBookingOutcome> {
   const { method, verify, params, deps } = input;
   const bookLongShots = input.bookLongShots ?? bookLongShotsEnabled();
@@ -1224,7 +1234,8 @@ export async function bookDirectiveSlips(input: {
       const rules =
         params.slipRules ||
         isSevenKind(baseKindOf(kind, slipMeta)) ||
-        isThemedKind(baseKindOf(kind, slipMeta))
+        isThemedKind(baseKindOf(kind, slipMeta)) ||
+        isV6Kind(baseKindOf(kind, slipMeta))
           ? legBookingRules(baseKindOf(kind, slipMeta), l, params.slipRules)
           : null;
       return [
@@ -1260,8 +1271,36 @@ export async function bookDirectiveSlips(input: {
   // this clears them at the phase boundary as well.
   liveCache.clearFailures();
 
-  for (const kind of slipKeysOf(method)) {
+  // [v6 phase 2] ladder-v1: full slips first, then the rungs (TOP20 -> TOP3), then Multiscore,
+  // under a time budget; core-v1 books in today's order with no budget.
+  const clock = deps.clockMs ?? (() => Date.now());
+  const started = clock();
+  const budget = input.budgetMs ?? bookingBudgetMs();
+  const keys = metaMaths ? bookingPriorityOf(slipKeysOf(method), slipMeta) : slipKeysOf(method);
+  for (const kind of keys) {
     if (onlyKinds && !onlyKinds.includes(kind)) continue;
+    if (metaMaths && clock() - started > budget) {
+      tickets.push({
+        kind,
+        label: isDerivedKind(kind, slipMeta)
+          ? derivedNameOf(kind, slipMeta)
+          : slipNameOf(kind, slipMeta),
+        code: null,
+        loadUrl: null,
+        totalOdds: 0,
+        legCount: 0,
+        error: "not booked: time budget",
+        booked: 0,
+        unmatched: 0,
+        hitProbModel: 0,
+        hitProbFair: null,
+        evModel: 0,
+        droppedLegs: [],
+        verifierDropped: [],
+        legs: [],
+      });
+      continue;
+    }
     const first = buildSlip(kind, new Set());
     if (!first.code || first.legs.length === 0) {
       omissions.push(first.omission ?? `${kind}: no bookable legs`);
@@ -1384,7 +1423,17 @@ export async function bookDirectiveSlips(input: {
         },
         // [2026-10-29 D11] 'Top best 40' is the one slip allowed past the contract's caps.max_picks (39):
         // without this the booking cap trims its 40th leg (SLIP_CAP) and the ticket books 39.
-        { ...params, maxPicks: bookingMaxPicks(kind, params.maxPicks) }
+        // [v6 phase 2] ladder-v1: the base kind's ceiling and the key's own meta max_legs.
+        {
+          ...params,
+          maxPicks: metaMaths
+            ? bookingMaxPicks(
+                baseKindOf(kind, slipMeta),
+                params.maxPicks,
+                slipMeta[kind]?.max_legs ?? null
+              )
+            : bookingMaxPicks(kind, params.maxPicks),
+        }
       );
 
     let safety = await runSafety();
@@ -1586,6 +1635,11 @@ export async function bookDirectiveSlips(input: {
     });
   }
 
+  // [v6 phase 2] ladder-v1: tickets go back into the file's slip_order (unknown keys last).
+  if (metaMaths && Array.isArray(method.slip_order)) {
+    const order = method.slip_order;
+    tickets.sort((a, b) => slipOrderRank(order, a.kind) - slipOrderRank(order, b.kind));
+  }
   return {
     tickets,
     omissions,
@@ -1602,7 +1656,9 @@ export function directiveBookingArtifact(
   date: string,
   outcome: DirectiveBookingOutcome | null,
   methodVersion: string | null,
-  failure?: string
+  failure?: string,
+  /** [v6 phase 2] ladder-v1 only: the layout marker and slip order (core-v1 passes nothing). */
+  layout?: { slipLayout: string; slipOrder: readonly string[] } | null
 ): Record<string, unknown> {
   const tickets = outcome?.tickets ?? [];
   const firstCode = tickets.find((t) => t.code)?.code ?? null;
@@ -1667,7 +1723,57 @@ export function directiveBookingArtifact(
     code: firstCode,
     error: firstCode ? undefined : (failure ?? "no ticket returned a code"),
     bookedAt: new Date().toISOString(),
+    ...(layout ? { slipLayout: layout.slipLayout, slipOrder: [...layout.slipOrder] } : {}),
   };
+}
+
+/** [v6 phase 2, F2] The ladder-v1 caption rows: the booking tickets (every key the booking walk
+ *  reached, budget cut-offs included) plus the booking omissions of keys in `slip_order`, sorted
+ *  by `slip_order` (an unknown key last). The kinds ladder-v1 dropped never get a line. */
+export function ladderCaptionSlips(
+  order: readonly string[],
+  tickets: readonly DirectiveBookedCode[],
+  omissions: readonly string[]
+): CaptionSlip[] {
+  const rows: CaptionSlip[] = [];
+  for (const t of tickets) {
+    if (t.notDelivered || rows.some((r) => r.kind === t.kind)) continue;
+    rows.push({
+      kind: t.kind as CaptionSlip["kind"],
+      label: t.label.replace(/\s*\(\d+\)\s*$/, ""),
+      legs: t.legCount,
+      combinedOdds: t.code ? t.totalOdds : null,
+      code: t.code,
+      reason: t.code ? null : (t.error ?? "no code returned"),
+      hitProbModel: null,
+    });
+  }
+  for (const raw of omissions) {
+    const [k, ...rest] = raw.split(":");
+    const kind = String(k).trim();
+    if (!order.includes(kind) || rows.some((r) => r.kind === kind)) continue;
+    const why = rest.join(":").trim() || "no qualifying legs";
+    rows.push({
+      kind: kind as CaptionSlip["kind"],
+      label: kind,
+      legs: 0,
+      combinedOdds: null,
+      code: null,
+      reason: why,
+      hitProbModel: null,
+      omitted: why,
+    });
+  }
+  return rows.sort((a, b) => slipOrderRank(order, a.kind) - slipOrderRank(order, b.kind));
+}
+
+/** [v6 phase 2] "05:49 UTC" from the method file's scrape time (`scraped_at`, else `NOW`). */
+export function oddsAsAtOf(
+  method: { scraped_at?: unknown; NOW?: unknown } | undefined
+): string | null {
+  const raw = method?.scraped_at ?? method?.NOW;
+  const m = typeof raw === "string" ? /T(\d{2}:\d{2})/.exec(raw) : null;
+  return m ? `${m[1]} UTC` : null;
 }
 
 function loadCalibrationFactor(root: string): number | undefined {
@@ -3329,6 +3435,9 @@ export async function runTop39Pipeline(
   let bookingSafety: Top39PipelineResult["bookingSafety"];
   // [W5c — METHOD §10] Directive mode: the five slips' booked codes, for the caption.
   let directiveBooked: DirectiveBookedCode[] | undefined;
+  // [v6 phase 2] the method file and booking omissions, for the ladder-v1 caption.
+  let directiveMethodFile: MethodFileLike | undefined;
+  let directiveOmissions: readonly string[] = [];
   const directiveMode = isDirectiveEngineMeta(slate.engineMeta);
   if (bookingEnabled && boardRows.length > 0) {
     // [2026-09-07 owner fix] The engine candidates carry NO eventId (they are
@@ -3391,6 +3500,8 @@ export async function runTop39Pipeline(
             ...(slate.engineMeta?.engineId === "hfpts" ? { allowUnder: true } : {}),
           });
           bookingSafety = directiveOutcome.bookingSafety;
+          directiveMethodFile = inputs.method;
+          directiveOmissions = directiveOutcome.omissions;
           directiveBooked = directiveOutcome.tickets.map((t) => ({
             kind: t.kind,
             label: t.label,
@@ -3424,7 +3535,15 @@ export async function runTop39Pipeline(
               date,
               directiveOutcome,
               (inputs?.method.METHOD_VERSION as string | undefined) ?? null,
-              directiveFailure
+              directiveFailure,
+              inputs && usesMetaSlipMaths(inputs.method)
+                ? {
+                    slipLayout: String(
+                      inputs.method.slip_layout ?? inputs.method.method?.slip_layout ?? ""
+                    ),
+                    slipOrder: inputs.method.slip_order ?? [],
+                  }
+                : null
             ),
             null,
             2
@@ -3980,7 +4099,14 @@ export async function runTop39Pipeline(
   // [§17.3] ACCA39 / FULL are optional long shots: with ORACLE_BOOK_LONG_SHOTS off they
   // are NOT booked, and the caption says so with their market-fair chance (no code).
   const longShotsOptional = directiveMode && !bookLongShotsEnabled();
+  // [v6 phase 2] ladder-v1: the caption speaks for exactly the keys of the file's slip_order.
+  const ladderOrder =
+    directiveMethodFile && usesMetaSlipMaths(directiveMethodFile)
+      ? (directiveMethodFile.slip_order ?? [])
+      : null;
   const captionSlips = (): CaptionSlip[] => {
+    if (ladderOrder && directiveBooked)
+      return ladderCaptionSlips(ladderOrder, directiveBooked, directiveOmissions);
     const hidden = new Set(
       (directiveBooked ?? []).filter((b) => b.notDelivered).map((b) => b.kind)
     );
@@ -4037,6 +4163,11 @@ export async function runTop39Pipeline(
         omitted: why,
       });
     }
+    // [v6 phase 2] ladder-v1 with no booking run: only slip_order keys, in that order.
+    if (ladderOrder)
+      return built
+        .filter((s) => ladderOrder.includes(s.kind))
+        .sort((a, b) => slipOrderRank(ladderOrder, a.kind) - slipOrderRank(ladderOrder, b.kind));
     const order: readonly string[] = [...ALL_SLIP_KINDS, ...SLIP_ORDER];
     return built.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
   };
@@ -4078,6 +4209,14 @@ export async function runTop39Pipeline(
     // [W5b D20e] The verifier's one-line verdict (ALL CHECKS PASS / n dropped /
     // UNVERIFIED) — never shed from the caption. No stamp ⇒ nothing verified it.
     verifierStatus: slate.verifier?.status ?? "UNVERIFIED",
+    // [v6 phase 2] ladder-v1: compact lines in slip_order, no best-value line, odds "as at".
+    ...(ladderOrder
+      ? {
+          layout: "ladder-v1",
+          slipOrder: ladderOrder,
+          oddsAsAt: oddsAsAtOf(directiveMethodFile as { NOW?: unknown }),
+        }
+      : {}),
   });
   // [2026-10-07] On preserve the caption is BUILT from the kept rows with
   // current code (all six slip kinds) and then wrapped with the note — the

@@ -1,0 +1,418 @@
+"""ORACLE v6 engine run (ladder-v1), spec sections C, E.3, I.
+
+Reached only through hfpts_selection_engine.run_pipeline when HFPTS_RANK=v6 AND contract slips.layout=ladder-v1.
+Prices every fixture with the v6 pool (tools/hfpts_pool_v6), scores the Top best legs with the flags module
+(tools/hfpts_flags, optional), builds every ladder-v1 slip (tools/hfpts_slips_v6) and writes the same three
+outputs as the legacy body (method_<date>.json, slate_<date>.json) through the engine's own helpers.
+No LLM touches the board (analyst off in Phase 2). Stale or missing calibration maps never skip a slip:
+the plain de-vigged price is used and method.v6.calibration.fresh is false.
+"""
+import collections
+import datetime as dt
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+
+from tools import hfpts_pool_v6 as pool
+from tools import hfpts_selection_engine as H
+from tools import hfpts_slips_v6 as S
+from tools.hfpts_calibration import MAPS_PATH, load_maps
+
+try:                                   # written by another set; every leg gets no data chance without it
+    from tools import hfpts_flags as _F
+except ImportError:
+    _F = None
+
+ENGINE_VERSION = 'hfpts-v6'
+LAYOUT = 'ladder-v1'
+LADDER_KINDS = ['TOP39', 'PATTERN40', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO', 'HALVES', 'RESULTS',
+                'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR']
+THEME_KINDS = ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS')
+#: Decisions 43/44: TOP39 and PATTERN40 rank by the chance to WIN OUTRIGHT (a refund is not a win).
+WIN_KINDS = ('TOP39', 'PATTERN40')
+NO_FLAGS = {'d': None, 'r': 0.0, 'flags': [], 'n_agree': 0, 'n_red': 0}
+DESC = {
+    'TOP39': 'Top best {n}: senior fixtures, one leg per fixture priced {lo:.2f}-{hi:.2f}, favourite side only, ranked by '
+             'the calibrated price chance to win outright (a refund is not a win); flags shown, not used; up to {n}, never padded',
+    'PATTERN40': 'Pattern {n}: every fixture with data, one leg per fixture priced {lo:.2f}-{hi:.2f}, favourite side only, blended '
+                 'chance p = (N*q + n*r*d)/(N + n*r), {ag}+ agreeing flags and no red flag, value check; ranked by p (a chance to win outright); up to {n}, never padded',
+    'GOALS_ONLY': 'Goals: goal lines, team goals, goal bounds and excluded goals (Overs and Unders), senior fixtures, most likely first; up to {n}',
+    'BTTS_GG': 'BTTS/GG: full-time both-teams-to-score, senior fixtures, most likely first; up to {n}',
+    'CORNERS_OVER': 'Corners: corner totals, team corners and corner handicaps, senior fixtures, most likely first; up to {n}',
+    'HALVES': 'Halves: half-time / second-half goal lines and half specials, senior fixtures, most likely first; up to {n}',
+    'RESULTS': 'Defence & Results: 1X2, double chance, handicaps, result-or-goals, win either half, clean sheet / win to nil '
+               '(favourite side only), most likely first; up to {n}',
+    'MORNING_KO': 'Morning KO: senior fixtures kicking off at or before the median kickoff {med}, ranked on their own; up to {n}',
+    'EVENING_KO': 'Evening KO: senior fixtures kicking off after the median kickoff {med}, ranked on their own; up to {n}',
+    'MULTISCORE': "Multiscore: each senior fixture's likeliest score group (market 551), ranked by that chance; the full list is "
+                  'not booked, only its Top 2/3/5',
+    'LOTTERY': S.LOTTERY_META['description'],
+    'ODDS3': '3-odds: 3-5 evidenced legs (one per fixture) whose odds multiply to about 3.00, highest joint chance',
+    'NONSENIOR': "Women's, youth & reserve: women's, youth, reserve, thin and no-stats fixtures, most likely first; heavier "
+                 'bookmaker margin than senior fixtures; up to {n}',
+}
+
+
+# ------------------------------------------------------------------ inputs
+def fd_features_path(date):
+    return os.environ.get('HFPTS_FD_FEATURES') or str(H.ROOT / '.tmp' / 'football_data_uk' / f'features_{date}.json')
+
+
+def load_fd_features(date, warnings=None, path=None):
+    """{eventId: football-data features} for the day; {} (plus a warning) when the file is missing or corrupt."""
+    p = path or fd_features_path(date)
+    try:
+        with open(p, encoding='utf-8') as f:
+            doc = json.load(f)
+        feats = doc.get('features') if isinstance(doc, dict) else None
+        if not isinstance(feats, dict):
+            raise ValueError('no features map')
+        return {str(k): v for k, v in feats.items()}
+    except Exception as err:
+        if warnings is not None:
+            warnings.append(f'football-data features not used ({type(err).__name__}: {p}); fd = none, zero weight anyway')
+        return {}
+
+
+def v6_cfg(P):
+    """The contract's slips.v6 block, with the flags module's fitted blend weights when it has them."""
+    cfg = json.loads(json.dumps(P.get('v6') or {}))
+    cfg.pop('_doc', None)
+    blend = getattr(_F, 'BLEND', None) if _F is not None else None
+    if blend:
+        N, n = (blend.get('N'), blend.get('n')) if isinstance(blend, dict) else tuple(blend)[:2]
+        cfg['top'] = dict(cfg.get('top') or {}, N=float(N), n=float(n))
+    return cfg
+
+
+def _flags_of(e, leg, fd, stats):
+    try:
+        f = _F.flags_for_leg(e, leg, fd=fd)
+        return {'d': f.get('d'), 'r': float(f.get('r') or 0.0), 'flags': list(f.get('flags') or []),
+                'n_agree': int(f.get('n_agree') or 0), 'n_red': int(f.get('n_red') or 0)}
+    except Exception as err:
+        stats['errors'] += 1
+        stats['last_error'] = f'{type(err).__name__}: {str(err)[:80]}'
+        return dict(NO_FLAGS)
+
+
+# ------------------------------------------------------------------ outputs
+def _v6_fields(r, top=False, win=False, k=1.0):
+    """Per-leg display fields (method file `v6` sub-object). top = a PATTERN40 copy (carries p, value); win = a
+    TOP39 / PATTERN40 leg, whose q is the chance to win outright (decision 44). p_win / p_notlose are the displayed
+    chances from leg_chances with the slip's p_field and selection factor k (decision 46; k = 1 changes nothing,
+    the uncorrected values are kept as *_raw otherwise). fair_odds = the break-even price at that chance."""
+    out = {k: r.get(k) for k in ('q', 'd', 'r', 'n_agree', 'n_red', 'p_mkt', 'p_power', 'p_shin', 'p_hat', 'p_hat_source',
+                                 'p_push', 'p_win', 'p_notlose', 'family', 'theme_fam', 'ev', 'cost', 'route', 'evidence',
+                                 'evidence_ok', 'dog_or_draw', 'senior', 'women', 'volatile', 'thin', 'no_stats', 'fd')}
+    out['flags'] = list(r.get('flags') or [])
+    if win:
+        out['q'] = S.p_win(r)
+    if top:
+        out.update(p=r['p'], value=r['value'])
+    nl, pw = S.leg_chances(r, 'p' if top else 'p_notlose', k)
+    if k != 1.0:
+        out.update(p_notlose_raw=out['p_notlose'], p_win_raw=out['p_win'])
+    out.update(p_notlose=nl, p_win=pw, selection_k=k)
+    fair = (1 if top else 1 - S.p_push(r)) / pw if pw > 0 else None
+    out['fair_odds'] = round(fair, 4) if fair else None
+    return out
+
+
+def leg_v6(r, top=False, win=False, k=1.0):
+    d = H.leg_of(r)
+    d['v6'] = _v6_fields(r, top, win, k)
+    return d
+
+
+def pick_v6(r, position=None, kinds=None, top=False, win=False, k=1.0):
+    d = H.pick_of(r, position, kinds, {}) if position is not None else H.pick_of(r)
+    d['v6'] = _v6_fields(r, top, win, k)
+    return d
+
+
+def _maths(key, legs, maps):
+    """Slip maths with the base kind's p_field and the key's selection factor k (decision 46; recorded in meta)."""
+    base = key.split('_TOP')[0]
+    return S.slip_maths_v6(legs, S.MATHS_P_FIELD.get(base, 'p_notlose'), S.selection_k_of(maps, key))
+
+
+def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='off', workers=1, call_fn=None,
+                    slip_params_path=None, clock=None, maps_path=None, fd_path=None):
+    """Same arguments and return value as hfpts_selection_engine.run_pipeline: (slate path, slate, method)."""
+    clock = clock or time.monotonic
+    t_start = clock()
+    now = H.parse_ts(now_str)
+    cutoff = now + dt.timedelta(minutes=H.CFG['buffer_min'])
+    out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
+    warnings = []
+    if analyst_mode == 'on':
+        warnings.append('analyst off: no LLM touches the v6 board in Phase 2')
+    # ---- inputs (lenient, as the legacy body)
+    inputs, inputs_bytes = {}, b''
+    if inputs_path:
+        inputs_bytes = Path(inputs_path).read_bytes()
+        try:
+            inputs = json.loads(inputs_bytes.decode('utf-8')) or {}
+        except ValueError:
+            warnings.append('inputs: unreadable JSON, ignored')
+    if not isinstance(inputs, dict):
+        inputs = {}
+    cv = str(inputs.get('contractVersion') or '1.0.0')
+    schema_version = cv if H.SEMVER_RX.match(cv) else '1.0.0'
+    inputs_hash = hashlib.sha256(inputs_bytes).hexdigest()[:16] if inputs_bytes else 'no-inputs'
+    banned = {str(x) for x in (inputs.get('bannedEventIds') or [])}
+    dups = []
+    events, meta = H.load_snapshots(sidecars, dups)
+    scraped = max((s for _, s, _ in meta if s), default=None)
+    age_h = (now - H.parse_ts(scraped)).total_seconds() / 3600 if scraped else None
+    if age_h is not None and age_h > H.CFG['stale_hours']:
+        warnings.append(f'snapshot stale: odds are {age_h:.1f}h old - re-check live prices before staking')
+    P = H.load_slip_params(slip_params_path)
+    cfg = v6_cfg(P)
+    tc = S._sub(cfg, 'top')
+    # ---- calibration maps (stale / missing -> plain de-vigged price, never a skipped slip)
+    mpath = maps_path or MAPS_PATH
+    maps = load_maps(mpath, today=date)
+    costs = (maps or {}).get('costs')
+    calibration = {'as_of': (maps or {}).get('as_of'), 'n_days': (maps or {}).get('n_days'), 'fresh': maps is not None,
+                   'path': str(mpath), 'kind': 'v6'}
+    if maps is None:
+        warnings.append('calibration maps missing or stale: q = the plain de-vigged price today (method.v6.calibration.fresh=false)')
+    fdp = fd_path or fd_features_path(date)
+    fd = load_fd_features(date, warnings, fdp)
+    # ---- status + pool
+    status, legs, exc = {}, [], collections.Counter()
+    fstats = {'status': 'on' if _F is not None else 'module missing', 'scored': 0, 'errors': 0}
+    for e in events:
+        eid = str(e.get('eventId'))
+        try:
+            ko = H.parse_ts(e['kickoff_utc'])
+        except Exception:
+            status[eid] = ('BAD_KICKOFF', 'BETTING_CLOSED', 'kickoff missing or unparseable'); continue
+        if eid in banned:
+            status[eid] = ('GATE_VETOED', 'BETTING_CLOSED', 'banned by owner'); continue
+        if ko <= cutoff:
+            status[eid] = ('SKIPPED_STARTED', 'BETTING_CLOSED', f'kicks off within {H.CFG["buffer_min"]:g} min of now or has started'); continue
+        status[eid] = ('ANALYZED', None, None)
+        try:
+            ev = pool.price_event_v6(e, maps=maps, now_cut=cutoff, costs=costs, fd=fd.get(eid), banned=banned,
+                                     evidence=cfg.get('evidence'), excluded=exc)
+        except Exception as err:      # one malformed fixture prices to nothing; it never aborts the run
+            warnings.append(f'fixture {eid} not priced: {type(err).__name__}: {str(err)[:80]}')
+            continue
+        for leg in ev:
+            if _F is not None:              # decision 43: every leg carries its flags (shown on the Top best, gate on Pattern 40)
+                leg.update(_flags_of(e, leg, fd.get(eid), fstats))
+                fstats['scored'] += 1
+            else:
+                leg.update(NO_FLAGS)
+        legs += ev
+    if fstats['errors']:
+        warnings.append(f"flags failed on {fstats['errors']} legs ({fstats.pop('last_error', '')}); those legs have no data chance")
+    fstats.pop('last_error', None)
+    if _F is None:
+        warnings.append('flags module missing: no leg has a data chance, Pattern 40 is empty')
+    analysed = [e for e in events if status.get(str(e.get('eventId')), ('',))[0] == 'ANALYZED']
+    med = S.median_ko([e.get('kickoff_utc') for e in analysed])
+    # ---- slips
+    slips, reasons = {}, {}
+    # top.value_check false: Pattern 40 skips the measured-cost value floor (owner may switch it after a measured result)
+    top_legs = legs if tc.get('value_check', True) else [dict(r, cost=dict(r.get('cost') or {}, ret=None)) for r in legs]
+    builders = {'TOP39': lambda: S.build_top_price_only(legs, cfg), 'PATTERN40': lambda: S.build_top(top_legs, cfg, S.selection_k_of(maps, 'PATTERN40')), 'MORNING_KO': lambda: S.build_ko(legs, 'MORNING_KO', med, cfg),
+                'EVENING_KO': lambda: S.build_ko(legs, 'EVENING_KO', med, cfg), 'MULTISCORE': lambda: S.build_multiscore(legs, cfg),
+                'LOTTERY': lambda: S.build_lottery(legs, cfg), 'ODDS3': lambda: S.build_odds3(legs, cfg),
+                'NONSENIOR': lambda: S.build_nonsenior(legs, cfg)}
+    builders.update({k: (lambda k=k: S.build_theme(legs, k, cfg)) for k in THEME_KINDS})
+    kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(LAYOUT) or LADDER_KINDS) if k in builders]
+    for kind in kinds:
+        try:
+            slips[kind], reasons[kind] = builders[kind]()
+        except Exception as err:
+            slips[kind], reasons[kind] = [], f'{kind}: builder failed ({type(err).__name__}: {str(err)[:80]})'
+            warnings.append(reasons[kind])
+    full_not_booked = set(((P.get('derived') or {}).get(LAYOUT) or {}).get('full_not_booked') or []) | (
+        set() if S.LOTTERY_META.get('book_by_default', True) else {'LOTTERY'})
+    mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
+             'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
+             'ODDS3': int(S._sub(cfg, 'odds3')['max_legs']), 'NONSENIOR': S._num(cfg, 'nonsenior_max'),
+             **{k: S._num(cfg, 'theme_max') for k in THEME_KINDS}}
+    m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
+    for kind in kinds:
+        lab = P['labels'].get(kind, kind)
+        mx = mx_of[kind]
+        top, win = kind == 'PATTERN40', kind in WIN_KINDS      # PATTERN40 legs carry the blended win chance p and value
+        full = slips[kind]
+        for r in full:
+            k = H.leg_id(r)
+            if k not in shipped or top:      # the Pattern 40 copy carries the blended-chance fields
+                shipped[k] = (r, top)
+        bbd = kind not in full_not_booked
+        maths = _maths(kind, full, maps)
+        desc = DESC[kind].format(n=mx, lo=float(tc['leg_odds_min']), hi=float(tc['leg_odds_max']), ag=tc['min_agree'], med=med)
+        m_slips[kind] = [leg_v6(r, top, win, maths['selection_k']) for r in full]
+        slips_meta[kind] = dict(label=lab, max_legs=mx, legs=len(full), n_legs=len(full), **maths,
+                                honest_note=S.honest_note(maths), description=desc, reason=reasons.get(kind) or None,
+                                book_by_default=bbd, booked=bbd)
+        if bbd:
+            order.append(kind)
+        dropped = []
+        for sfx, rule in H.derived_keys(kind, P):
+            if rule == 'core_of':
+                continue
+            n = rule['first']
+            if n >= len(full):               # a rung as long as the full slip would duplicate it: no code
+                dropped.append(f'{kind}_{sfx}')
+                continue
+            key, dl = f'{kind}_{sfx}', full[:n]
+            dm = _maths(key, dl, maps)
+            m_slips[key] = [leg_v6(r, top, win, dm['selection_k']) for r in dl]
+            slips_meta[key] = dict(label=f'{lab} (Top {n})', max_legs=n, legs=len(dl), n_legs=len(dl), **dm,
+                                   honest_note=S.honest_note(dm),
+                                   description=f'Top {n} of {lab}: the first {n} legs of the full slip, in its rank order',
+                                   reason=None if dl else 'the full slip is empty', book_by_default=True, booked=True,
+                                   derived_of=kind, derived_rule=rule)
+            order.append(key)
+        slips_meta[kind]['rungs_dropped'] = dropped
+    # ---- records (one per snapshot event, duplicates included)
+    by_eid = collections.defaultdict(list)
+    for r in legs:
+        by_eid[str(r['eventId'])].append(r)
+    kinds_of = collections.defaultdict(list)
+    for kind in kinds:
+        for r in slips[kind]:
+            kinds_of[H.leg_id(r)].append(kind)
+    ship_by_eid = collections.defaultdict(list)
+    for lid, (r, top) in shipped.items():
+        ship_by_eid[str(r['eventId'])].append((r, top))
+    top_eids = [str(r['eventId']) for r in slips.get('TOP39') or []]
+    top_lids = {H.leg_id(r) for r in slips.get('TOP39') or []}
+    pick_rows = {}
+    for eid, rs in ship_by_eid.items():
+        t = next(((r, tp) for r, tp in rs if H.leg_id(r) in top_lids), None)      # the Top best leg, else the best shipped
+        pick_rows[eid] = t or min(rs, key=lambda x: S.rank_key_v6(x[0]))
+    pos_order = top_eids + sorted((e for e in pick_rows if e not in set(top_eids)), key=lambda e: S.rank_key_v6(pick_rows[e][0]))
+    position = {e: i + 1 for i, e in enumerate(pos_order)}
+    records, reports, nobet = [], [], []
+
+    def k_of(r, top):
+        """A record leg's selection factor: PATTERN40's for its Pattern copy, else its first slip's."""
+        ks = ['PATTERN40'] if top else [k for k in kinds_of[H.leg_id(r)] if k != 'PATTERN40'][:1]
+        return S.selection_k_of(maps, ks[0]) if ks else 1.0
+    dup_of = {id(e): kept for e, kept in dups}
+    for e in events + [e for e, _ in dups]:
+        eid = str(e.get('eventId'))
+        lg = e.get('league') or ''
+        vol = bool(H.VOLATILE_LEAGUE_RX.search(lg) or H.VOLATILE_RX.search(f"{e.get('home', '')} {e.get('away', '')}"))
+        wom = bool(H.WOMEN_RX.search(lg) or H.WOMEN_RX.search(f"{e.get('home', '')} {e.get('away', '')}"))
+        xh, xa = H.g(e, 'xg', 'home') or {}, H.g(e, 'xg', 'away') or {}
+        is_dup = id(e) in dup_of
+        fl = by_eid.get(eid, []) if not is_dup else []
+        rec = {'method_version': H.METHOD_VERSION, 'eventId': eid, 'home': e.get('home'), 'away': e.get('away'),
+               'league': e.get('league'), 'leagueId': e.get('leagueId'), 'kickoff_utc': e.get('kickoff_utc'),
+               'labels': {'senior': bool(fl[0]['senior']) if fl else (not vol and not wom), 'thin': bool(fl and fl[0]['thin']),
+                          'goal_rich': False, 'goal_rich_tier': None, 'goal_rich_reason': None,
+                          'cup': bool(H.CUP_RX.search(lg)), 'women': wom, 'volatile': vol},
+               'xg_present': bool(xh and xa), 'xg_src': f"{xh.get('src') or ''}/{xa.get('src') or ''}" if xh or xa else None,
+               'v6': {'legs': len(fl), 'fd_matched': eid in fd, 'sources': list((fl[0].get('evidence') or {}).get('sources') or [])
+                      if fl else []},
+               'candidates': [], 'pick': None, 'no_bet': None}
+        rep_status, rec_status, why = status.get(eid, ('ANALYZED', None, None))
+        if is_dup:
+            rep_status, rec_status, why = 'GATE_VETOED', 'DATA_ENTITY_MISMATCH', f'duplicate of {dup_of[id(e)]} (same teams and kick-off)'
+        if not is_dup:
+            cand, seen = [], set()
+            for r, top in ship_by_eid.get(eid, []):
+                seen.add(H.leg_id(r))
+                cand.append(pick_v6(r, top=top, win=any(k in WIN_KINDS for k in kinds_of[H.leg_id(r)]),
+                                    k=k_of(r, top)))
+            for r in sorted(fl, key=S.rank_key_v6)[:5]:
+                if H.leg_id(r) not in seen:
+                    seen.add(H.leg_id(r))
+                    cand.append(pick_v6(r))
+            rec['candidates'] = cand
+        if eid in pick_rows and rec_status is None and not is_dup:
+            r, top = pick_rows[eid]
+            rec['status'] = 'PICK'
+            rec['pick'] = pick_v6(r, position[eid], kinds_of[H.leg_id(r)], top,
+                                  any(k in WIN_KINDS for k in kinds_of[H.leg_id(r)]), k_of(r, top))
+        else:
+            if rec_status is None:
+                rec_status = 'NO_BET'
+                why = ('priced legs exist but none entered a slip' if fl else
+                       'no market passed the v6 pool rules (bookable, gradeable, de-viggable, not started)')
+            rec['status'] = 'NO_BET' if rec_status == 'NO_BET' else rec_status
+            reason = {'BETTING_CLOSED': 'BETTING_CLOSED', 'INSUFFICIENT_DATA': 'INSUFFICIENT_DATA',
+                      'DATA_ENTITY_MISMATCH': 'DATA_ENTITY_MISMATCH'}.get(rec_status, 'NO_MARKET_PASSES')
+            best = min(fl, key=S.rank_key_v6) if fl else None
+            closest = {'type_key': H.market_names(best)[2], 'why_rejected': ['NOT_SELECTED']} if best else None
+            rec['no_bet'] = {'reason': reason, 'detail': why, 'closest_candidate': closest}
+            nobet.append({'eventId': eid, 'home': str(e.get('home') or ''), 'away': str(e.get('away') or ''),
+                          'league': e.get('league'), 'kickoff_utc': e.get('kickoff_utc'), 'reason': reason, 'closest': closest})
+        records.append(rec)
+        reports.append({'key': eid, 'fixture': f"{e.get('home')} v {e.get('away')}", 'tier': None, 'league': e.get('league'),
+                        'status': rep_status, 'suppressions': [why] if why and rep_status != 'ANALYZED' else []})
+    # ---- census + method
+    st_counts = collections.Counter(r['status'] for r in records)
+    routed = [r['route'] for r in legs if r.get('route')]
+    gains = [x.get('odds_gain') for x in routed if x.get('odds_gain') is not None]
+    census = {'events': len(records), 'analysed': len(analysed), 'priced': len(legs), 'gated': len(legs), 'duplicates': len(dups),
+              'banned': sum(1 for e in events if str(e.get('eventId')) in banned),
+              **{k: st_counts.get(k, 0) for k in ('PICK', 'NO_BET', 'BETTING_CLOSED', 'INSUFFICIENT_DATA', 'DATA_ENTITY_MISMATCH')},
+              'STRONG': st_counts.get('PICK', 0), 'SUPPORTED': 0,
+              'no_bet_reasons': dict(collections.Counter(n['reason'] for n in nobet)),
+              'selectionMode': 'directive', 'engine': H.ENGINE_ID, 'slips': {k: len(slips[k]) for k in kinds}, 'cores': {},
+              'snapshot': {'scraped_at': scraped, 'age_h': age_h, 'stale': bool(age_h is not None and age_h > H.CFG['stale_hours'])},
+              'families_gated': dict(collections.Counter(r['fam'] for r in legs)), 'enrich': False}
+    v6 = {'calibration': calibration,
+          'fd': {'path': str(fdp), 'fixtures': len(analysed), 'matched': sum(1 for e in analysed if str(e.get('eventId')) in fd)},
+          'pool': {'fixtures': len({str(r['eventId']) for r in legs}), 'legs': len(legs), 'excluded': dict(exc)},
+          'routing': {'routed': len(routed), 'mean_gain': (sum(gains) / len(gains)) if gains else None},
+          'flags': fstats, 'evidence_rule': (cfg.get('evidence') or {}).get('rule') or pool.EVIDENCE_DEFAULT['rule'],
+          'median_ko': med, 'top': dict({k: tc[k] for k in ('leg_odds_min', 'leg_odds_max', 'max_legs', 'N', 'n', 'min_agree', 'max_red')},
+                      value_check=bool(tc.get('value_check', True)), blend_from_flags=bool(getattr(_F, 'BLEND', None)))}
+    analyst = {'status': 'off', 'verdicts': {}, 'unreviewed': [], 'reason': 'no LLM touches the v6 board in Phase 2'}
+    now_iso = H.iso_z(now)
+    method = {
+        'METHOD_VERSION': H.METHOD_VERSION, 'NOW': now_iso, 'engine': H.ENGINE_ID, 'engineId': H.ENGINE_ID,
+        'engineVersion': ENGINE_VERSION, 'profile': 'hfpts', 'seven': True, 'calibration': calibration,
+        'method': {'seven': True, 'engine': H.ENGINE_ID, 'selection': 'v6', 'min_odds': float(tc['leg_odds_min']),
+                   'max_odds': float(tc['leg_odds_max']), 'buffer_min': H.CFG['buffer_min'], 'slip_layout': LAYOUT},
+        'census': census, 'slips': m_slips, 'slips_meta': slips_meta, 'coverage_floor': None,
+        'slip_layout': LAYOUT, 'slip_order': order,
+        'slip_policy': {'fill_order': list(kinds), 'extra_kinds': list(P.get('extra_kinds') or []),
+                        'derived': json.loads(json.dumps(P['derived']))},
+        'records': records, 'analyst': analyst, 'board': m_slips.get('TOP39') or [], 'v6': v6,
+    }
+    rows = []
+    for r in slips.get('TOP39') or []:
+        row = H.slate_row(r)
+        row['stakePct'] = 0.0              # decision 15: no stake on the v6 board
+        rows.append(row)
+    em_method = {k: v for k, v in method.items() if k != 'records'}
+    sidecar_sha = inputs.get('sidecarSha256') or (H._sha256_file(sidecars[0]) if sidecars else None)
+    engine_meta = {'engine': 'python', 'engineId': H.ENGINE_ID, 'engineVersion': ENGINE_VERSION, 'schemaVersion': schema_version,
+                   'analystStatus': 'off', 'analystResumed': False, 'analystUnreviewed': 0, 'inputsHash': inputs_hash,
+                   'sidecar': os.path.basename(str(sidecars[0])) if sidecars else None, 'sidecarSha256': sidecar_sha,
+                   'webGateBlocked': bool(inputs.get('webGateBlocked')), 'ledgerN': inputs.get('ledgerN', 0),
+                   'calibrationFactor': inputs.get('calibrationFactor'),
+                   'enrichmentInputs': {'newsByTeam': inputs.get('newsByTeam') or {}, 'lakeBaselines': inputs.get('lakeBaselines'),
+                                        'calibrationFactor': inputs.get('calibrationFactor')},
+                   'census': census, 'warnings': warnings, 'method': em_method, 'elapsedSec': round(clock() - t_start, 1)}
+    slate = {'schemaVersion': schema_version, 'engine': 'python', 'date': date, 'nowUtc': now_iso, 'engineMeta': engine_meta,
+             'boardCounts': {'ceiling': int(tc['max_legs']), 'selectedRows': len(rows), 'quarantinedRows': 0,
+                             'fixtureReports': len(reports)},
+             'fixturesAnalyzed': len(analysed), 'viableCount': len(legs), 'fixtureCount': len({r['eventId'] for r in rows}),
+             'top39': rows, 'selectedTop39': json.loads(json.dumps(rows)), 'reserves': [], 'noBet': not rows,
+             'generatedAt': now_iso, 'fixtureReports': reports, 'noBetFixtures': nobet}
+    if not rows:
+        slate['noBetCause'] = reasons.get('TOP39') or 'no Top best leg qualified'
+    errs = H.validate_slate(slate)
+    if errs:
+        raise H.SchemaViolation('; '.join(errs))
+    H.write_method(out / f'method_{date}.json', method)
+    spath = out / f'slate_{date}.json'
+    H._atomic_write(spath, slate)
+    return spath, slate, method

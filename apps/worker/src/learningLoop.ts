@@ -83,6 +83,8 @@ export interface LoopDeps {
   /** Test seam for creating the scoreboard folder (default: recursive mkdirSync). */
   mkdir?: (path: string) => void;
   log?: (line: string) => void;
+  /** Test seam for "today" (default: the real clock). */
+  now?: () => Date;
 }
 
 export type ClosingCaptureStatus = "disabled" | "no-method" | "ok" | "failed";
@@ -165,6 +167,62 @@ async function runScoreboardStep(
   }
 }
 
+/** One fail-open `python -m <module>` step: a failure or timeout is logged and never changes the status. */
+async function runModuleStep(
+  name: string,
+  args: string[],
+  timeoutMs: number,
+  deps: LoopDeps,
+  log: (line: string) => void
+): Promise<void> {
+  try {
+    const r = await deps.runPython(deps.python, "-m", args, { cwd: deps.root, timeoutMs });
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) log(`[learning] WARN ${name} FAILED — ${r.err.message}\n`);
+    else if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
+  } catch (e) {
+    log(`[learning] WARN ${name} FAILED — ${e instanceof Error ? e.message : String(e)}\n`);
+  }
+}
+
+/** v6 nightly shadow steps (all fail-open): football-data team map, calibration refit, shadow log. */
+async function runV6ShadowSteps(deps: LoopDeps, log: (line: string) => void): Promise<void> {
+  const data = join(deps.root, ".tmp");
+  const wat = new Date((deps.now ?? (() => new Date()))().getTime() + 3_600_000);
+  const today = wat.toISOString().slice(0, 10);
+  await runModuleStep(
+    "team map",
+    [
+      "tools.football_data_team_map",
+      "--data-root",
+      data,
+      "--slates-root",
+      join(data, "fixtures", "archive"),
+      "--results-root",
+      join(data, "results"),
+      "--as-of",
+      today,
+    ],
+    5 * 60_000,
+    deps,
+    log
+  );
+  await runModuleStep(
+    "calibration refit",
+    ["tools.hfpts_calibration", "fit", "--data-root", data, "--as-of", today, "--min-days", "7"],
+    10 * 60_000,
+    deps,
+    log
+  );
+  await runModuleStep(
+    "v6 shadow",
+    ["tools.v6_shadow", "--data-root", data, "--dates", "D-1..D-8"],
+    10 * 60_000,
+    deps,
+    log
+  );
+}
+
 export type LearningStatus = "disabled" | "ok" | "partial" | "failed";
 
 /** The nightly settle -> fit chain. `dates` are board dates (newest first), each settled
@@ -227,6 +285,7 @@ export async function runLearningLoop(dates: string[], deps: LoopDeps): Promise<
       }
     }
   }
+  await runV6ShadowSteps(deps, log);
   await runScoreboardStep(dates[0], deps, log);
   // Fit even when only some days settled: it reads the whole dataset, not the new rows.
   const fit = await deps.runPython(

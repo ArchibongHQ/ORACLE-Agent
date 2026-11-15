@@ -228,6 +228,38 @@ def _derived_base(key, meta, bases) -> str | None:
     return m.group(1) if m and m.group(1) in bases else None
 
 
+#: [v6 phase 2] Fallback labels of the four ladder-v1 kinds (the method's `slips_meta[k].label` wins).
+SLIP_LABELS_V6 = {
+    "PATTERN40": "Pattern 40",
+    "MULTISCORE": "Multiscore",
+    "LOTTERY": "Lottery — 40 legs",
+    "ODDS3": "3-odds",
+    "NONSENIOR": "Women's, youth & reserve",
+}
+
+
+def _ladder_kinds(method: dict, keys: tuple) -> tuple:
+    """[v6 phase 2] The slip keys of a ladder-v1 file: each base slip in the order its base (or its first
+    rung) appears in `slip_order`, followed by its rungs in `slip_order` order. A base that is not booked
+    (MULTISCORE) is still drawn, before its rungs. Only keys present in `slips` are returned."""
+    meta = method.get("slips_meta") if isinstance(method.get("slips_meta"), dict) else {}
+    order = [str(k) for k in method.get("slip_order") or []]
+    present = set(keys)
+    bases: list = []
+    groups: dict = {}
+    for k in order + [k for k in keys if k not in order]:
+        b = _derived_base(k, meta, present) or k
+        if b not in groups:
+            bases.append(b)
+            groups[b] = []
+        if k != b and k not in groups[b]:
+            groups[b].append(k)
+    out = []
+    for b in bases:
+        out += [k for k in [b, *groups[b]] if k in present]
+    return tuple(out)
+
+
 def _seven_kinds(method, P: dict | None) -> tuple:
     """The slip keys of a seven-family file, in the order the ENGINE wrote them.
 
@@ -236,6 +268,8 @@ def _seven_kinds(method, P: dict | None) -> tuple:
     `slips.kinds`; otherwise the fallback tuple."""
     src = method.get("slips") if isinstance(method, dict) else None
     keys = tuple(str(k) for k in src) if isinstance(src, dict) else ()
+    if _meta_maths(method) and isinstance(method.get("slip_order"), list):
+        return _ladder_kinds(method, keys)
     if is_ten_slip(method):
         # [HFPTS 2026-11-02] the ten-slip engine: the report's own order, then any other plain kind
         known = tuple(k for k in SLIP_ORDER_HFPTS if k in keys)
@@ -1035,9 +1069,16 @@ def _code_entry(raw) -> dict:
     return {"code": "", "legs": None, "legCount": None, "total": None, "event_ids": None, "leg_info": None}
 
 
-def collect_codes(slate: dict, booking, seven: bool = False) -> dict:
-    """Map slip key to {code, legs, total}. Reads every shape the pipeline wrote."""
+def collect_codes(slate: dict, booking, seven: bool = False, keys=None) -> dict:
+    """Map slip key to {code, legs, total}. Reads every shape the pipeline wrote.
+    [v6 phase 2] `keys` (ladder-v1 only): a name that IS one of the file's slip keys maps to itself, so a
+    rung (`TOP39_TOP3`, `MULTISCORE_TOP2`) is never folded into a base slip by the fuzzy names."""
     out: dict = {}
+    exact = set(keys or ())
+
+    def key_of(text, seven=False):
+        t = str(text or "").strip()
+        return t if t in exact else slip_key(text, seven)
 
     def add(key, raw):
         entry = _code_entry(raw)
@@ -1052,12 +1093,12 @@ def collect_codes(slate: dict, booking, seven: bool = False) -> dict:
     def walk(container):
         if isinstance(container, dict):
             for k, v in container.items():
-                add(slip_key(k, seven), v)
+                add(key_of(k, seven), v)
         elif isinstance(container, list):
             for item in container:
                 if isinstance(item, dict):
                     k = item.get("slip") or item.get("kind") or item.get("label") or item.get("name")
-                    add(slip_key(k, seven), item)
+                    add(key_of(k, seven), item)
 
     sources = []
     if isinstance(booking, dict):
@@ -1432,7 +1473,9 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
     eleven = kinds == SLIP_ORDER_ELEVEN or seven
     labels = slip_labels_of(kinds, P)
     slips = {k: [l for l in (slips_raw.get(k) or []) if isinstance(l, dict)] for k in kinds}
-    codes = collect_codes(slate, booking, seven)
+    # [v6 phase 2] ladder-v1: slip maths, labels and notes come from `slips_meta`; codes match keys exactly
+    ladder = seven and _meta_maths(method) and isinstance(method.get("slip_order"), list)
+    codes = collect_codes(slate, booking, seven, kinds) if ladder else collect_codes(slate, booking, seven)
     # [HFPTS 2026-10-29] The Top best 40 label, the Core + Full code layout and the stats-vs-odds
     # line appear only for HFPTS output (or a TOP39 slip that is really 40 legs).
     hfpts = seven and is_hfpts(method, codes)
@@ -1455,12 +1498,24 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                     f"{labels.get(base, base)} ({tag})" if base else k)
         notes.update(slip_notes_hfpts(notes, method.get("slips_meta"), P, hfpts_agree_min(method),
                                       ((method.get("method") or {}) if isinstance(method.get("method"), dict) else {}).get("cfg")))
+    lmeta = method.get("slips_meta") if isinstance(method.get("slips_meta"), dict) else {}
+    rung_of: dict = {}
+    if ladder:
+        for k in kinds:
+            mk = lmeta.get(k) if isinstance(lmeta.get(k), dict) else {}
+            base = _derived_base(k, lmeta, kinds)
+            if base and base != k:
+                rung_of[k] = base
+            lab = mk.get("label")
+            labels[k] = lab if isinstance(lab, str) and lab else SLIP_LABELS_V6.get(k, labels.get(k, k))
+            note = " ".join(x for x in (mk.get("description"), mk.get("honest_note")) if isinstance(x, str) and x)
+            notes[k] = note or notes.get(k, "")
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
     top40 = seven and "TOP39" in labels and (
         hfpts or len(slips.get("TOP39") or []) > 39
         or (isinstance(top_meta, dict) and top_meta.get("max_legs") == 40)
     )
-    if top40:
+    if top40 and not ladder:
         labels["TOP39"] = TOP40_LABEL
         top_max = top_meta.get("max_legs") if isinstance(top_meta, dict) and _is_num(top_meta.get("max_legs")) else 40
         notes["TOP39"] = notes.get("TOP39", "").replace("39 legs at most", f"{max(int(top_max), 40)} legs at most")
@@ -1601,6 +1656,8 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
                 "long_shot": long_shot,
                 "book_by_default": bool(meta.get("book_by_default", not long_shot)),
                 **value,
+                # [v6 phase 2] ladder-v1: the engine's slip maths and bonus, the base of a rung
+                **({"rung_of": rung_of.get(k), "lmeta": meta} if ladder else {}),
             }
         )
 
@@ -1632,6 +1689,17 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
         "slips": slips,
         "slip_order": kinds,
         "slip_labels": labels,
+        **(
+            {
+                "ladder": True,
+                "odds_as_at": _as_at(method.get("scraped_at") or method.get("NOW")),
+                "evidence_rule": ((method.get("v6") or {}) if isinstance(method.get("v6"), dict) else {}).get(
+                    "evidence_rule"
+                ),
+            }
+            if ladder
+            else {}
+        ),
         "eleven": eleven,
         "seven": seven,
         "hfpts": hfpts,
@@ -1851,7 +1919,8 @@ def _seven_rule_items(m: dict, add) -> None:
                     k == "EVENING_KO" and mo_last is not None and t < mo_last
                 ):
                     why = "kickoff order"
-                elif (leg.get("eventId"), leg.get("type_key")) not in top_keys:
+                elif not m.get("ladder") and (leg.get("eventId"), leg.get("type_key")) not in top_keys:
+                    # [v6 phase 2] ladder-v1 ranks Morning / Evening on their own (not cut from Top best 40)
                     why = "not in Top best 40"
             elif k in ("MORNING_KO", "EVENING_KO"):
                 t = _ko_minutes(leg.get("kickoff_utc") or rec.get("kickoff_utc"))
@@ -3187,6 +3256,41 @@ def _planned_note(m: dict, s: dict, booked) -> str:
     return f' <span class="mut cell">(planned {_total(planned)})</span>'
 
 
+def _as_at(iso) -> str:
+    """[v6 phase 2] "05:49 UTC" from the scrape time, else "scrape time"."""
+    t = parse_iso(iso)
+    return t.strftime("%H:%M UTC") if t is not None else "scrape time"
+
+
+def _ladder_maths_line(s: dict) -> str:
+    """[v6 phase 2] The engine's slip maths of a ladder-v1 slip: total odds, average return and, when the
+    SportyBet multi-bet bonus applies (`bonus_rate` > 0), the bonus and the average return with it."""
+    mt = s.get("lmeta") or {}
+    parts = []
+    if _is_num(mt.get("total_odds")):
+        parts.append(f"pays about {mt['total_odds']:,.1f}x")
+    if _is_num(mt.get("avg_return")):
+        parts.append(f"average return {mt['avg_return'] - 1:+.0%} of the stake")
+    if _is_num(mt.get("bonus_rate")) and mt["bonus_rate"] > 0:
+        parts.append(f"SportyBet bonus +{mt['bonus_rate']:.0%}")
+        if _is_num(mt.get("avg_return_with_bonus")):
+            parts.append(f"with the bonus {mt['avg_return_with_bonus'] - 1:+.0%}")
+    if not parts:
+        return ""
+    return f'<div class="mut cell" data-ladder="{esc(s["key"])}">{esc(" · ".join(parts))}</div>'
+
+
+def _ladder_code_text(s: dict) -> str:
+    """[v6 phase 2] Why a ladder-v1 slip has no code: shown only (book_by_default false), the engine's
+    reason, or no legs."""
+    mt = s.get("lmeta") or {}
+    if mt.get("book_by_default") is False:
+        return "shown only, not booked"
+    if not s["legs"]:
+        return str(mt.get("reason") or "no qualifying legs today")
+    return "no code yet"
+
+
 def render_codes_eleven(m: dict) -> str:
     """[§18.4] One table: name, legs, total odds, market chance, model chance, code. The chances use
     the booked legs when a code exists. A slip with no qualifying legs has no code and says so."""
@@ -3195,6 +3299,8 @@ def render_codes_eleven(m: dict) -> str:
         prom = slip_promotion(m, s["key"]) if not s["legs"] and not s["code"] else None
         if s["code"]:
             code = f'<span class="code">{esc(s["code"])}</span>'
+        elif m.get("ladder"):
+            code = f'<span class="mut cell">{esc(_ladder_code_text(s))}</span>'
         elif prom is not None:
             # §23.13 (WS9-G): a themed slip with no promoted member says how far
             # its evidence is, never "no qualifying legs today".
@@ -3227,6 +3333,12 @@ def render_codes_eleven(m: dict) -> str:
                 f'mean odds {ms["mean_odds"]:.2f} a leg · combined odds {_total(ms["total_odds"])}</div>'
             )
         full_tag = ""
+        rung_attr = ""
+        if m.get("ladder"):
+            basis_cell += _ladder_maths_line(s)
+            if s.get("rung_of"):
+                rung_attr = f' data-rung-of="{esc(s["rung_of"])}" class="rung"'
+                full_tag = ' <span class="cell">↳ cut from ' + esc(m["slip_labels"].get(s["rung_of"], s["rung_of"])) + "</span>"
         if m.get("hfpts"):
             # [HFPTS 2026-10-29] Core code row first (no `data-slip`: the page check counts one
             # `<tr data-slip=` per slip), then the Full row. P(all win) and combined odds on both.
@@ -3244,7 +3356,7 @@ def render_codes_eleven(m: dict) -> str:
                 )
                 full_tag = f' <span class="cell">Full — {esc(plural(s["legs"], "leg"))}</span>'
         rows.append(
-            f'<tr data-slip="{esc(s["key"])}" data-slipvalue="{esc(s["key"])}">'
+            f'<tr data-slip="{esc(s["key"])}" data-slipvalue="{esc(s["key"])}"{rung_attr}>'
             f'<td data-label="Slip"><b>{esc(s["label"])}</b>{full_tag}'
             f'<div class="mut" data-ste="prose">{_prose(note)}</div>{basis_cell}</td>'
             f'<td class="n" data-label="Legs">{legs}</td>'
@@ -3262,6 +3374,19 @@ def render_codes_eleven(m: dict) -> str:
             'The main plan is the <a href="#staking">stake plan for singles</a>.</p>'
             + _opus_status(m)
         )
+        if m.get("ladder"):
+            # [v6 phase 2] booking codes re-price when they are loaded; the evidence rule is named
+            ev = m.get("evidence_rule")
+            intro += (
+                f'<p data-ladder="as-at">Odds as at {esc(m.get("odds_as_at") or "scrape time")} (scrape time) — '
+                "booking codes load at current prices.</p>"
+                + (
+                    f'<p data-ladder="evidence">Evidence rule: <span class="mono">{esc(ev)}</span> '
+                    "(checks that data is present, not that it agrees).</p>"
+                    if ev
+                    else ""
+                )
+            )
     else:
         intro = (
             "<p>Each row is 1 slip. Load its code in SportyBet to place the slip. "
@@ -3335,6 +3460,79 @@ def booked_price(info: dict, leg: dict):
     return live, drift
 
 
+def _v6_field(name, *rows):
+    """The first numeric `name` among the rows (slip entry first, then its method candidate), at the top
+    level or inside the engine's `v6` sub-object."""
+    for r in rows:
+        for x in (r, (r or {}).get("v6") if isinstance(r, dict) else None):
+            if isinstance(x, dict) and _is_num(x.get(name)):
+                return x[name]
+    return None
+
+
+def _flags_text(flags) -> str:
+    """[v6 decision 41] `3 for / 1 against: recent rate 0.80 (line 0.62) for, ...` from the leg's `flags`
+    list ({name, value, line_breakeven, agrees, red}); a red flag is marked."""
+    if not isinstance(flags, list) or not flags:
+        return ""
+    fs = [f for f in flags if isinstance(f, dict)]
+    n_for = sum(1 for f in fs if f.get("agrees") is True)
+    n_against = len(fs) - n_for
+    items = []
+    for f in fs:
+        val = f"{f['value']:.2f}" if _is_num(f.get("value")) else "—"
+        line = f" (line {f['line_breakeven']:.2f})" if _is_num(f.get("line_breakeven")) else ""
+        side = "for" if f.get("agrees") is True else "against"
+        items.append(f"{f.get('name') or 'flag'} {val}{line} {side}" + (" RED" if f.get("red") else ""))
+    return f"flags {n_for} for / {n_against} against: " + ", ".join(items)
+
+
+def ladder_leg_line(leg: dict, c: dict) -> str:
+    """[v6 phase 2, decision 41] Per leg: price chance q, data chance d, blended chance p, richness r, value,
+    fair odds and the flags with their numbers. Empty when the leg carries none of them."""
+    parts = []
+    # an engine leg's top-level `p` is the legacy win chance; its decision-41 numbers live in `v6`
+    v6s = [x["v6"] for x in (leg, c) if isinstance(x, dict) and isinstance(x.get("v6"), dict)]
+    if v6s:
+        leg, c = v6s[0], (v6s[1] if len(v6s) > 1 else {})
+    for name, label in (("q", "price chance"), ("d", "data chance"), ("p", "blended chance")):
+        v = _v6_field(name, leg, c)
+        if v is not None:
+            parts.append(f"{label} {pct(v)}")
+    r = _v6_field("r", leg, c)
+    if r is not None:
+        parts.append(f"richness {r:.2f}")
+    v = _v6_field("value", leg, c)
+    if v is not None:
+        parts.append(f"value {spct(v)}")
+    fo = _v6_field("fair_odds", leg, c)
+    if fo is not None:
+        parts.append(f"fair odds {fo:.2f}")
+    na, nr = _v6_field("n_agree", leg, c), _v6_field("n_red", leg, c)
+    if na is not None or nr is not None:
+        parts.append(f"{int(na or 0)} flags agree, {int(nr or 0)} red")
+    flags = next((x.get("flags") for x in (leg, leg.get("v6"), c, (c or {}).get("v6"))
+                  if isinstance(x, dict) and isinstance(x.get("flags"), list)), None)
+    ft = _flags_text(flags)
+    if ft:
+        parts.append(ft)
+    return f'<div class="mut cell" data-v6leg="1">{esc(" · ".join(parts))}</div>' if parts else ""
+
+
+def _ladder_chance(leg: dict, c: dict, val, fair):
+    """[v6 phase 2, decisions 32/44] A ladder-v1 leg's "Our chance" is its WIN chance (`p_win`), the same kind
+    of number as the market's win-only `fair`, so the edge compares like with like. The refund chance
+    (`p_push` > 0) is shown on its own line, never added in. Returns `(cell html, edge or None)`."""
+    pw = _v6_field("p_win", leg, c)
+    win = pw if pw is not None else val
+    pp = _v6_field("p_push", leg, c)
+    out = pct(win)
+    if pp is not None and pp > 0:
+        out += f'<div class="mut cell">refund {pct(pp, 0)}</div>'
+    edge = win - fair if _is_num(win) and _is_num(fair) else None
+    return out, edge
+
+
 def render_slip_legs(m: dict) -> str:
     """[§18.4] The legs of each slip, one block for each slip with legs. For a slip with a code the last
     column says if the leg is in the code. The Double Chance Home or Away slip also shows the draw-risk screen.
@@ -3351,6 +3549,10 @@ def render_slip_legs(m: dict) -> str:
         legs = m["slips"].get(k) or []
         if not legs:
             continue
+        # [v6 phase 2] a ladder rung is a prefix of its base slip: its legs are the base table's first rows
+        if m.get("ladder") and s.get("rung_of"):
+            continue
+        lad = bool(m.get("ladder"))
         ids = set((m["codes"].get(k) or {}).get("event_ids") or [])
         has_code = bool(s["code"])
         dc = k == "DC12"
@@ -3369,6 +3571,8 @@ def render_slip_legs(m: dict) -> str:
             match = _fx(rec) if rec else esc(leg.get("eventId"))
             sub = f"<span class=\"lg cell\">{esc(rec.get('league'))} · </span>{esc(fmt_ko(rec.get('kickoff_utc') or leg.get('kickoff_utc')))}" if rec or leg.get("kickoff_utc") else ""
             sfpt = sfpt_chip(leg, c) if m.get("hfpts") else ""
+            if lad:
+                sfpt += ladder_leg_line(leg, c)
             incode = ""
             if has_code:
                 incode = "yes" if (not ids or str(leg.get("eventId")) in ids) else "no"
@@ -3381,6 +3585,9 @@ def render_slip_legs(m: dict) -> str:
                     f'<td class="n" data-label="Booked @">{num(booked)}</td>'
                     f'<td class="n" data-label="Drift %">{spct(drift)}</td>'
                 )
+            our = pct(val)
+            if lad:
+                our, g = _ladder_chance(leg, c, val, fair)
             rows.append(
                 f'<tr><td class="n" data-label="#">{i}</td>'
                 f'<td data-label="Match">{match}<div class="mut cell">{sub}</div></td>'
@@ -3390,7 +3597,7 @@ def render_slip_legs(m: dict) -> str:
                 f'<td class="n" data-label="Odds">{num(odds)}</td>'
                 + booked_cells
                 + f'<td class="n" data-label="Market chance">{pct(fair)}</td>'
-                f'<td class="n" data-label="Our chance">{pct(val)}</td>'
+                f'<td class="n" data-label="Our chance">{our}</td>'
                 f'<td class="n" data-label="Edge (our − market)">{pts(g)} pts</td>'
                 + (f'<td data-label="{col_name}">{opus_chip(m, leg.get("eventId"), leg.get("type_key"), leg, c) or "—"}</td>' if opus_col else "")
                 + (f'<td data-label="Draw-risk screen">{_dc12_chips(c)}</td>' if dc else "")
@@ -4619,7 +4826,12 @@ def render_calibration(m: dict) -> str:
         rows.append(("rho, low-score correction", num(rho, 2), "It makes the scores 0-0, 1-0, 0-1 and 1-1 more like real matches."))
     if _is_num(S):
         rows.append(("S, goal level", num(S, 2), f"ORACLE changes all goal rates by a factor of {S:.2f} today. A number above 1 means more goals."))
-    grows = "".join(f'<tr><td>{esc(a)}</td><td class="n">{esc(b)}</td><td data-ste="prose">{esc(c)}</td></tr>' for a, b, c in rows)
+    if cal.get("kind") == "v6":  # [v6 phase 2] the engine's correction curves (no H / rho / S dials)
+        rows.append(("Correction curves", str(cal.get("as_of") or "none"),
+                     f"Fitted on {cal.get('n_days')} graded days. The price chance is the margin-free price corrected by these curves."
+                     if cal.get("fresh") else
+                     "Missing or older than 3 days: the price chance is the plain margin-free price today."))
+    grows ="".join(f'<tr><td>{esc(a)}</td><td class="n">{esc(b)}</td><td data-ste="prose">{esc(c)}</td></tr>' for a, b, c in rows)
     means = ""
     if len(mm) == 3 and len(md) == 3:
         means = (
@@ -5224,9 +5436,38 @@ _VERIFIER_GLOSSARY = (
 )
 
 
-def render_glossary(P: dict, eleven: bool = False, seven: bool = False, verifier: bool = False) -> str:
+#: [v6 phase 2] Terms of the ladder-v1 slips. They replace the Elite / Bankers and review terms: no
+#: LLM touches the ladder-v1 board, and there is no Elite slip.
+_LADDER_GLOSSARY = (
+    ("Top best 40", "The 40 legs with the highest chance of winning, 1 leg for each match. "
+     "Top 3, Top 5, Top 10 and Top 20 are the first legs of the same list, each with its own code."),
+    ("Pattern 40", "The 40 legs that the recent-match patterns support best, 1 leg for each match. It has its own Top 3, 5, 10 and 20 codes."),
+    ("Theme slips", "Goals, BTTS/GG, Corners, Halves, Defence & Results, Morning and Evening each rank their own legs the same way. Each has Top 3, 5, 10 and 20 codes."),
+    ("Multiscore", "The most likely score group of each match. The full list is shown only. Its Top 2, 3 and 5 codes are booked."),
+    ("Lottery", "Up to 40 legs with a long total price. It is shown, and not booked by default."),
+    ("3-odds", "3 to 5 legs whose total price is near 3.00."),
+    ("Women's, youth & reserve", "Legs from women's, youth, reserve and thin-data matches. The bookmaker margin there is larger. It has Top 5 and Top 10 codes."),
+    ("Price chance, data chance and blended chance", "The price chance is the bookmaker's price without its margin. "
+     "The data chance is what the recent matches say for the same line. The blended chance mixes the two, with more weight on the data when there is more data."),
+    ("Richness", "How much real data stands behind the data chance, from 0 (none) to 1 (full)."),
+    ("Flags", "Signals that agree or disagree with a leg, each with its own number. A red flag is a signal far below the break-even rate of the line."),
+    ("Refund chance", "Some markets give the stake back on an exact result, for example Over 2 when the match ends with 2 goals. "
+     "The report shows this chance on its own line. The win chance does not include it."),
+    ("SportyBet bonus", "SportyBet adds a bonus to a winning multi-bet with enough legs at 1.20 or more. The report shows the average return with and without it."),
+    ("Evidence rule", "The rule that a leg needs before the Lottery and 3-odds slips can use it. Rule v6-interim-1 checks that the data is present, not that it agrees."),
+)
+
+
+def render_glossary(P: dict, eleven: bool = False, seven: bool = False, verifier: bool = False, ladder: bool = False) -> str:
     items = []
-    for t, d in glossary(P, eleven, seven):
+    rows = glossary(P, eleven, seven)
+    if ladder:
+        # [v6 phase 2] no Elite slip and no reviewer on a ladder-v1 board
+        rows = tuple(
+            (t, d) for t, d in rows
+            if t not in ("Elite / Bankers", "Opus review") and "Elite" not in d and "downgrade" not in d.lower()
+        ) + _LADDER_GLOSSARY
+    for t, d in rows:
         if verifier and t == "Opus review":
             t, d = _VERIFIER_GLOSSARY
         # A definition with a blank line is one <dd> per paragraph, so a long
@@ -5413,7 +5654,9 @@ def render_page(m: dict) -> str:
         + render_audit(m)
         + render_audit_fixes(m)
         + render_verifier(m)
-        + render_glossary(m["P"], m.get("eleven", False), m.get("seven", False), verifier_mode(m))
+        + (render_glossary(m["P"], m.get("eleven", False), m.get("seven", False), verifier_mode(m), ladder=True)
+           if m.get("ladder")
+           else render_glossary(m["P"], m.get("eleven", False), m.get("seven", False), verifier_mode(m)))
     )
     title = _page_title(m) if m.get("seven") else f"ORACLE Daily Picks ({m['board_count']}/{m['ceiling']}) {m['date']}"
     doc = (

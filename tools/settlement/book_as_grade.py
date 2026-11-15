@@ -248,6 +248,28 @@ def _grade(b: dict, r: grading.MatchResult) -> str:
     raise _NoRule(f"no book_as rule for market {mn!r}")
 
 
+#: Fixed results has_rule() grades a book_as on: every probe carries half-time and corners, so only a missing rule
+#: (or an unreadable selection text) can fail.
+_PROBES = (
+    grading.MatchResult(home_goals=1, away_goals=1, home_goals_ht=1, away_goals_ht=0, corners=(5, 4)),
+    grading.MatchResult(home_goals=0, away_goals=0, home_goals_ht=0, away_goals_ht=0, corners=(3, 2)),
+    grading.MatchResult(home_goals=2, away_goals=1, home_goals_ht=0, away_goals_ht=1, corners=(6, 6)),
+)
+
+
+def has_rule(book_as: Any) -> bool:
+    """True when this module can grade the leg: `_grade` settles every probe result without `_NoRule` or an error.
+    Read-only helper for the v6 pool (it never changes how a leg is graded)."""
+    if not isinstance(book_as, dict) or not book_as.get("market_name"):
+        return False
+    try:
+        for r in _PROBES:
+            _grade(book_as, r)
+    except Exception:
+        return False
+    return True
+
+
 def grade_book_as(
     book_as: Any, result: grading.MatchResult, odds: Optional[float] = None
 ) -> tuple[Optional[grading.Grade], Optional[str]]:

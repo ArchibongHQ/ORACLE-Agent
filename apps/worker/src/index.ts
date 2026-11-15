@@ -543,6 +543,53 @@ const chainPreambleGate = new TriggerGate({
 // runUnifiedBatchOnce's own in-flight guard + freshness check make the LATER
 // cron/back-online triggers a fast no-op once this has already started or
 // finished today's run — never a duplicate.
+/** football-data.co.uk download (05:30 WAT). Fail-open: logs only; the 06:00 chain never waits on it. */
+async function runFootballDataFetch(): Promise<void> {
+  try {
+    const r = await runPythonScript(
+      PYTHON_BIN,
+      "-m",
+      [
+        "tools.fetch_football_data_uk",
+        "--data-root",
+        join(ROOT, ".tmp"),
+        "--quiet",
+        "--budget-s",
+        "540",
+      ],
+      { cwd: ROOT, timeoutMs: 600_000 }
+    );
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) process.stderr.write(`[fd-fetch] FAILED - ${r.err.message}\n`);
+  } catch (err) {
+    process.stderr.write(`[fd-fetch] FAILED - ${String(err)}\n`);
+  }
+}
+
+/** Per-team football-data numbers for today's slate (logged only, zero ranking weight). Fail-open. */
+async function runFootballDataFeatures(today: string): Promise<void> {
+  try {
+    const r = await runPythonScript(
+      PYTHON_BIN,
+      "-m",
+      [
+        "tools.football_data_features",
+        "--data-root",
+        ".tmp",
+        "--slate",
+        ".tmp/fixtures/sportybet_today.json",
+        "--as-of",
+        today,
+      ],
+      { cwd: ROOT, timeoutMs: 120_000 }
+    );
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) process.stderr.write(`[fd-features] FAILED - ${r.err.message}\n`);
+  } catch (err) {
+    process.stderr.write(`[fd-features] FAILED - ${String(err)}\n`);
+  }
+}
+
 function onScrapeComplete(count: number): void {
   if (count > 0)
     logJob("unified-batch@scrape-complete", async () => {
@@ -557,6 +604,7 @@ function onScrapeComplete(count: number): void {
       // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
       // (booking → render → Telegram) the moment analysis completes, instead
       // of leaving it chained behind the (possibly slow/hung) acquire job.
+      await runFootballDataFeatures(watDateString());
       return runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport());
     });
 }
@@ -1305,6 +1353,9 @@ if (!IS_ONE_SHOT) {
   // The batch FALLBACK below moves with it, 10 minutes later, so the "chain
   // first, fallback second" ordering the paragraphs above depend on stays
   // structural rather than a race on one clock minute.
+  cron.schedule("30 5 * * *", () => logJob("fd-fetch@05:30-WAT", runFootballDataFetch), {
+    timezone: WAT_TZ,
+  });
   cron.schedule("0 6 * * *", () => logJob("daily-run@06:00-WAT", runDailyChain), {
     timezone: WAT_TZ,
   });

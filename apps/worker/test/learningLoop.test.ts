@@ -103,7 +103,7 @@ describe("runLearningLoop", () => {
     const logs: string[] = [];
     const ok = fakes({ log: (l) => logs.push(l) });
     expect(await runLearningLoop(["2026-10-09", "2026-10-08"], ok.deps)).toBe("ok");
-    const sb = ok.calls.find((c) => c.script === "-m");
+    const sb = ok.calls.find((c) => c.script === "-m" && c.args[0] === "tools.scoreboard");
     expect(sb?.args).toEqual([
       "tools.scoreboard",
       "--data-root",
@@ -120,6 +120,45 @@ describe("runLearningLoop", () => {
     expect(logs.some((l) => l.includes("WARN scoreboard FAILED"))).toBe(true);
     expect(bad.calls.map((c) => fwd(c.script).split("/").pop())).toContain("fit_method_state.py");
   });
+  it("runs the v6 team-map, calibration-refit and shadow steps before the scoreboard, fail-open", async () => {
+    const logs: string[] = [];
+    const ok = fakes({ now: () => NOW, log: (l) => logs.push(l) });
+    expect(await runLearningLoop(["2026-10-09"], ok.deps)).toBe("ok");
+    const mods = ok.calls.filter((c) => c.script === "-m").map((c) => c.args);
+    const d = join(ROOT, ".tmp");
+    expect(mods.map((a) => a[0])).toEqual([
+      "tools.football_data_team_map",
+      "tools.hfpts_calibration",
+      "tools.v6_shadow",
+      "tools.scoreboard",
+    ]);
+    expect(mods[0]).toEqual([
+      "tools.football_data_team_map",
+      "--data-root",
+      d,
+      "--slates-root",
+      join(d, "fixtures", "archive"),
+      "--results-root",
+      join(d, "results"),
+      "--as-of",
+      "2026-10-09",
+    ]);
+    expect(mods[1]).toEqual([
+      "tools.hfpts_calibration",
+      "fit",
+      "--data-root",
+      d,
+      "--as-of",
+      "2026-10-09",
+      "--min-days",
+      "7",
+    ]);
+    expect(mods[2]).toEqual(["tools.v6_shadow", "--data-root", d, "--dates", "D-1..D-8"]);
+    const bad = fakes({ fail: (s) => s === "-m", log: (l) => logs.push(l) });
+    expect(await runLearningLoop(["2026-10-09"], bad.deps)).toBe("ok");
+    expect(logs.some((l) => l.includes("WARN team map FAILED"))).toBe(true);
+    expect(logs.some((l) => l.includes("WARN v6 shadow FAILED"))).toBe(true);
+  });
   it("settles each date that has a method file with --learning, then fits once", async () => {
     const { deps, calls } = fakes();
     expect(await runLearningLoop(["2026-10-09", "2026-10-08", "2026-10-07"], deps)).toBe("ok");
@@ -130,7 +169,10 @@ describe("runLearningLoop", () => {
       "settle_daily.py",
       "fetch_results.py",
       "settle_daily.py",
-      "-m",
+      "-m", // team map
+      "-m", // calibration refit
+      "-m", // v6 shadow
+      "-m", // scoreboard
       "fit_method_state.py",
     ]);
     expect(calls[0].args).toEqual(["--date", "2026-10-09"]);

@@ -454,7 +454,18 @@ export type SevenSlipKind = (typeof SLIP_KINDS_SEVEN)[number];
 export type ThemedSlipKind = (typeof SLIP_KINDS_THEMED)[number];
 export type ElevenSlipKind = (typeof SLIP_KINDS_ELEVEN)[number];
 export type LegacySlipKind = (typeof SLIP_KINDS_LEGACY)[number];
-export type BookingCodeKind = SevenSlipKind | ThemedSlipKind | ElevenSlipKind | LegacySlipKind;
+/** [v6 phase 2] The kinds only a ladder-v1 method file writes (`slip_policy.extra_kinds`); PATTERN40 is
+ *  owner decision 43. Not in ALL_SLIP_KINDS (that list is the core-v1 caption order, pinned at 29). */
+export const SLIP_KINDS_V6 = ["PATTERN40", "MULTISCORE", "LOTTERY", "ODDS3", "NONSENIOR"] as const;
+export type V6SlipKind = (typeof SLIP_KINDS_V6)[number];
+export const isV6Kind = (kind: string): kind is V6SlipKind =>
+  (SLIP_KINDS_V6 as readonly string[]).includes(kind);
+export type BookingCodeKind =
+  | SevenSlipKind
+  | ThemedSlipKind
+  | ElevenSlipKind
+  | LegacySlipKind
+  | V6SlipKind;
 
 /** [2026-10-28 HFPTS D6] The new engine writes, next to each `slips[KIND]` (Full), a
  *  `slips[KIND + "_CORE"]` list: a PREFIX of the ranked Full legs. Plain English: the
@@ -480,7 +491,7 @@ export function derivedBaseOf(key: string, meta?: SlipMetaLookup): string | null
   if (
     typeof d === "string" &&
     d !== key &&
-    (Object.hasOwn(meta ?? {}, d) || CORE_ELIGIBLE.includes(d))
+    (Object.hasOwn(meta ?? {}, d) || CORE_ELIGIBLE.includes(d) || isV6Kind(d))
   )
     return d;
   const m = DERIVED_KEY_RE.exec(key);
@@ -573,6 +584,12 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   GOALRICH: "Goal-rich",
   ACCA39: "ACCA 39",
   FULL: "Full board",
+  // [v6 phase 2] fallback names; a ladder-v1 file's own `slips_meta[kind].label` is shown first
+  PATTERN40: "Pattern 40",
+  MULTISCORE: "Multiscore",
+  LOTTERY: "Lottery — 40 legs",
+  ODDS3: "3-odds",
+  NONSENIOR: "Women's, youth & reserve",
 };
 
 /** [2026-11-01] The 50-leg ceiling (SportyBet accepts up to 50) — a MAXIMUM, never a quota. */
@@ -582,11 +599,59 @@ export const TOP_BEST_MAX_LEGS = 40;
 
 /** [2026-11-01] The booking pick limit for ONE slip: the larger of the contract's `caps.max_picks` and the
  *  kind's own SLIP_MAX_LEGS ceiling (Goals 50, Top best 40 = 40 ...). Without it the booking cap trims the extra legs. */
-export const bookingMaxPicks = (kind: string, contractMax: number): number =>
-  Math.max(
-    contractMax,
-    Object.hasOwn(SLIP_MAX_LEGS, kind) ? (SLIP_MAX_LEGS[kind as BookingCodeKind] ?? 0) : 0
+export function bookingMaxPicks(
+  kind: string,
+  contractMax: number,
+  metaMax?: number | null
+): number {
+  const fixed = Object.hasOwn(SLIP_MAX_LEGS, kind)
+    ? (SLIP_MAX_LEGS[kind as keyof typeof SLIP_MAX_LEGS] ?? 0)
+    : 0;
+  // [v6 phase 2] ladder-v1 passes the BASE kind and the key's meta max_legs; the result never
+  // passes the 50-leg booking limit. The two-argument (core-v1) call is unchanged.
+  if (metaMax === undefined) return Math.max(contractMax, fixed);
+  return Math.min(
+    BOOKING_CODE_MAX_LEGS,
+    Math.max(
+      contractMax,
+      fixed,
+      typeof metaMax === "number" && Number.isFinite(metaMax) ? metaMax : 0
+    )
   );
+}
+
+/** [v6 phase 2] Booking time budget (ms): `ORACLE_BOOKING_BUDGET_S`, a positive finite number of
+ *  seconds, default 600. Used only for ladder-v1 files. */
+export const BOOKING_BUDGET_ENV = "ORACLE_BOOKING_BUDGET_S";
+export function bookingBudgetMs(env: NodeJS.ProcessEnv = process.env): number {
+  const v = Number(env[BOOKING_BUDGET_ENV]);
+  return (Number.isFinite(v) && v > 0 ? v : 600) * 1000;
+}
+
+/** [v6 phase 2] Booking priority of ladder-v1 keys (given in `slip_order` order): every full slip,
+ *  then all `_TOP20`, `_TOP10`, `_TOP5`, `_TOP3` rungs, then the MULTISCORE rungs, then anything
+ *  else. Plain English: when time runs out, the cut-downs are the ones left unbooked. */
+export function bookingPriorityOf(keys: readonly string[], meta?: SlipMetaLookup): string[] {
+  const out: string[] = [];
+  const add = (k: string): void => {
+    if (!out.includes(k)) out.push(k);
+  };
+  for (const k of keys) if (derivedBaseOf(k, meta) === null) add(k);
+  for (const n of [20, 10, 5, 3])
+    for (const k of keys) {
+      const b = derivedBaseOf(k, meta);
+      if (b !== null && b !== "MULTISCORE" && k === `${b}_TOP${n}`) add(k);
+    }
+  for (const k of keys) if (derivedBaseOf(k, meta) === "MULTISCORE") add(k);
+  for (const k of keys) add(k);
+  return out;
+}
+
+/** [v6 phase 2] Sort rank of a key in a ladder-v1 `slip_order`; an unknown key sorts last. */
+export const slipOrderRank = (order: readonly string[], key: string): number => {
+  const i = order.indexOf(key);
+  return i < 0 ? Number.POSITIVE_INFINITY : i;
+};
 
 /** [§17.3 / METHOD_VERSION 2026-10-12.1] The two slips the report still shows but
  *  the runtime does NOT book by default: ACCA39 and FULL need every leg to win, so
@@ -607,38 +672,41 @@ export function bookLongShotsEnabled(env: NodeJS.ProcessEnv = process.env): bool
 }
 /** caps.max_same_market_per_slip — legs of one `cap_type` per money slip. */
 export const MAX_SAME_CAP_TYPE_PER_SLIP = 12;
-/** Per-slip leg ceilings. FULL = null: spec §10.6 sets no count limit. */
-export const SLIP_MAX_LEGS: Readonly<Record<BookingCodeKind, number | null>> = {
-  ELITE_BANKERS: 15, // §23.5: slips7.max_legs
-  TOP39: TOP_BEST_MAX_LEGS,
-  BTTS_GG: 40,
-  GOALS_ONLY: BOOKING_CODE_MAX_LEGS,
-  CORNERS_OVER: 40,
-  MORNING_KO: 40,
-  EVENING_KO: 40,
-  HALVES: 40,
-  RESULTS: 40,
-  RANDOM_25: 25,
-  LOWCONF: 40,
-  ELITE: BOOKING_CODE_MAX_LEGS, // §18: slips.max_legs = 39 for every one of the eleven
-  GOALS_RICH: BOOKING_CODE_MAX_LEGS,
-  OVER15: BOOKING_CODE_MAX_LEGS,
-  AH: BOOKING_CODE_MAX_LEGS,
-  INSURANCE: BOOKING_CODE_MAX_LEGS,
-  MORNING: BOOKING_CODE_MAX_LEGS,
-  EVENING: BOOKING_CODE_MAX_LEGS,
-  LONGSHOTS: BOOKING_CODE_MAX_LEGS,
-  RANDOM: BOOKING_CODE_MAX_LEGS,
-  GOALS_FAV: BOOKING_CODE_MAX_LEGS,
-  DC12: BOOKING_CODE_MAX_LEGS,
-  CORNERS: BOOKING_CODE_MAX_LEGS,
-  BHU15_NO: BOOKING_CODE_MAX_LEGS, // [WP1] thirteenth code: the same 39-leg ceiling
-  BANKERS: 6, // slips.bankers.max_legs
-  GOALS: BOOKING_CODE_MAX_LEGS, // slips.goals.max_legs = 39 (§17.3, owner 2026-10-12)
-  GOALRICH: BOOKING_CODE_MAX_LEGS, // slips.goalrich.max_legs = 39
-  ACCA39: BOOKING_CODE_MAX_LEGS,
-  FULL: null,
-};
+/** Per-slip leg ceilings. FULL = null: spec §10.6 sets no count limit.
+ *  [v6 phase 2] The v6 kinds have no fixed ceiling: their ceiling is the method's own
+ *  `slips_meta[kind].max_legs` (contract 40/40/5/40), never above the 50-leg limit (slipCeiling). */
+export const SLIP_MAX_LEGS: Readonly<Record<Exclude<BookingCodeKind, V6SlipKind>, number | null>> =
+  {
+    ELITE_BANKERS: 15, // §23.5: slips7.max_legs
+    TOP39: TOP_BEST_MAX_LEGS,
+    BTTS_GG: 40,
+    GOALS_ONLY: BOOKING_CODE_MAX_LEGS,
+    CORNERS_OVER: 40,
+    MORNING_KO: 40,
+    EVENING_KO: 40,
+    HALVES: 40,
+    RESULTS: 40,
+    RANDOM_25: 25,
+    LOWCONF: 40,
+    ELITE: BOOKING_CODE_MAX_LEGS, // §18: slips.max_legs = 39 for every one of the eleven
+    GOALS_RICH: BOOKING_CODE_MAX_LEGS,
+    OVER15: BOOKING_CODE_MAX_LEGS,
+    AH: BOOKING_CODE_MAX_LEGS,
+    INSURANCE: BOOKING_CODE_MAX_LEGS,
+    MORNING: BOOKING_CODE_MAX_LEGS,
+    EVENING: BOOKING_CODE_MAX_LEGS,
+    LONGSHOTS: BOOKING_CODE_MAX_LEGS,
+    RANDOM: BOOKING_CODE_MAX_LEGS,
+    GOALS_FAV: BOOKING_CODE_MAX_LEGS,
+    DC12: BOOKING_CODE_MAX_LEGS,
+    CORNERS: BOOKING_CODE_MAX_LEGS,
+    BHU15_NO: BOOKING_CODE_MAX_LEGS, // [WP1] thirteenth code: the same 39-leg ceiling
+    BANKERS: 6, // slips.bankers.max_legs
+    GOALS: BOOKING_CODE_MAX_LEGS, // slips.goals.max_legs = 39 (§17.3, owner 2026-10-12)
+    GOALRICH: BOOKING_CODE_MAX_LEGS, // slips.goalrich.max_legs = 39
+    ACCA39: BOOKING_CODE_MAX_LEGS,
+    FULL: null,
+  };
 
 /* ── [§18.1 / §18.3 / §19.5] per-slip booking rules ──────────────────────────── */
 
@@ -693,6 +761,8 @@ export function isTypeCapExempt(
 ): boolean {
   // §23 (2026-10-15.1): no per-market-type cap in the seven slips.
   if (isSevenKind(kind)) return true;
+  // [v6 phase 2] the ladder-v1 kinds (Multiscore is one market by design) are never type-capped.
+  if (isV6Kind(kind)) return true;
   // [2026-11-02] the themed slips (Halves, Defence & Results, Random 25) hold up to 40 legs of one family by design;
   // the engine enforces its own 40% same-line cap, so the 12-per-cap_type rule would only trim the booked code away from the method slip.
   if (isThemedKind(kind)) return true;
@@ -821,6 +891,14 @@ export interface MethodSlipMeta {
   label?: string;
   avg_return?: number | null;
   maths_source?: string;
+  /** [v6 phase 2, ladder-v1] plain-English slip line, why a slip is empty, and the SportyBet
+   *  multi-bet bonus (rate 0-1, payout multiplier, average return with the bonus). */
+  honest_note?: string;
+  reason?: string | null;
+  n_legs?: number | null;
+  bonus_rate?: number | null;
+  bonus_multiplier?: number | null;
+  avg_return_with_bonus?: number | null;
 }
 export type MethodSlipMetas = Partial<Record<SlipKey, MethodSlipMeta>>;
 
@@ -975,7 +1053,8 @@ export function methodLegIndex(file: MethodFileLike): Map<string, SlipLeg> {
 type SlipWalkFile = {
   slips?: object | undefined;
   slips_meta?: object | undefined;
-  method?: { seven?: unknown } | undefined;
+  method?: { seven?: unknown; slip_layout?: unknown } | undefined;
+  slip_layout?: unknown;
   slip_order?: unknown;
   slip_policy?: { extra_kinds?: unknown } | undefined;
 };
@@ -1010,6 +1089,19 @@ function slipOrderKeysOf(file: SlipWalkFile): string[] | null {
     const base = derivedBaseOf(key, meta) ?? key;
     if (kinds.includes(base) || extra.has(base)) out.push(key);
   }
+  // [v6 phase 2, F2] ladder-v1: the order IS the delivery set; the dropped kinds (Elite, Random 25,
+  // Lower confidence) are not appended back as "not booked" slips.
+  if (usesMetaSlipMaths(file)) {
+    // ladder-v1 never falls back to today's walk (that walk would report Elite / Random 25 /
+    // Lower confidence as omitted slips): a present slip the order leaves out is warned about,
+    // and the given order is kept. A slip shown only (book_by_default false) is expected to be absent.
+    const left = Object.keys(file.slips ?? {}).filter(
+      (k) => !out.includes(k) && meta[k]?.book_by_default !== false
+    );
+    if (left.length > 0)
+      _warnOnce(`[slips] ladder-v1 slip_order leaves out present slips: ${left.join(", ")}`);
+    return out;
+  }
   for (const k of kinds) if (!out.includes(k)) out.push(k);
   // An order that leaves out a key today's walk would build is not trusted (it would drop
   // that slip silently): today's walk runs instead.
@@ -1018,6 +1110,14 @@ function slipOrderKeysOf(file: SlipWalkFile): string[] | null {
   )
     return null;
   return out;
+}
+
+/** [v6 phase 2] One stderr warning per distinct message (the walks run several times per file). */
+const _warned = new Set<string>();
+function _warnOnce(msg: string): void {
+  if (_warned.has(msg)) return;
+  _warned.add(msg);
+  process.stderr.write(`${msg}\n`);
 }
 
 /** Today's walk: each delivery-set kind, then its Core where the kind can carry one. */
@@ -1156,7 +1256,7 @@ export function slipCeiling(
   // method's own max_legs, never above the booking-code limit.
   if (!Object.hasOwn(SLIP_MAX_LEGS, kind))
     return Math.min(m ?? BOOKING_CODE_MAX_LEGS, BOOKING_CODE_MAX_LEGS);
-  const fixed = SLIP_MAX_LEGS[kind];
+  const fixed = SLIP_MAX_LEGS[kind as keyof typeof SLIP_MAX_LEGS];
   // [§23] seven kinds: the method's own `slips_meta[kind].max_legs` wins; the
   // fixed value (15 Elite / 39 others) is only the fallback when it is absent.
   // Never above the 39-leg booking-code limit.
