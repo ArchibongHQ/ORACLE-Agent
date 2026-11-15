@@ -490,7 +490,7 @@
       },
       "booking_budget_s": 600
     },
-    "layout": "core-v1",
+    "layout": "ladder-v1",
     "derived": {
       "core-v1": {
         "default": {

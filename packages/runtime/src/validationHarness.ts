@@ -633,6 +633,17 @@ export function rederiveHfptsBlend(sfpt: Record<string, unknown>, gated: boolean
   if (pMkt == null || pStats == null || pComb == null || w == null || !(3 + w > 0)) {
     return "sfpt is missing a numeric p_mkt / p_stats / p_comb / W";
   }
+  // [v6 phase 2] An hfpts-v6 row sets p_comb to the nightly-corrected price chance (p_cal), not the legacy
+  // (3*p_mkt + W*p_stats)/(3 + W) blend, so the legacy recompute does not apply to it. What must hold instead:
+  // p_comb IS the row's corrected chance (p_cal) and it is a valid probability. The correction itself is
+  // pinned by the python tests.
+  if (sfpt.v6 === true) {
+    const pCal = num("p_cal");
+    if (pCal == null || Math.abs(pComb - pCal) > HFPTS_BLEND_TOL || !(pComb > 0 && pComb < 1)) {
+      return `v6 p_comb ${pComb} is not the row's corrected chance p_cal ${pCal}`;
+    }
+    return null;
+  }
   const recomputed = (3 * pMkt + w * pStats) / (3 + w);
   if (Math.abs(pComb - recomputed) > HFPTS_BLEND_TOL) {
     return `p_comb ${pComb} ≠ recomputed ${recomputed.toFixed(4)} (tolerance ${HFPTS_BLEND_TOL})`;

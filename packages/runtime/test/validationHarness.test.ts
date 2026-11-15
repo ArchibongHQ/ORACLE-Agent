@@ -287,6 +287,32 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(hfptsRun(hfptsRow(sfpt({ p_comb: 0.554 }))).verdict).toBe("PASS");
   });
 
+  it("V-1-HFPTS [v6]: a v6 row's p_comb is its corrected chance (p_cal), not the legacy blend", () => {
+    // v6 sets p_comb = the nightly-corrected price chance and p_stats = p_mkt with W = 0, so the legacy
+    // (3*p_mkt + W*p_stats)/(3 + W) recompute (= p_mkt) does not apply; p_comb must equal p_cal instead
+    const v6 = (over: Record<string, unknown> = {}) =>
+      sfpt({
+        v6: true,
+        p_mkt: 0.8027,
+        p_stats: 0.8027,
+        W: 0,
+        p_comb: 0.8444,
+        p_cal: 0.8444,
+        ...over,
+      });
+    expect(hfptsRun(hfptsRow(v6())).verdict).toBe("PASS");
+    // the same numbers without the v6 marker are the legacy defect the live harness withheld on 2026-11-15
+    expect(hfptsRun(hfptsRow(v6({ v6: undefined }))).verdict).toBe("FAIL");
+    // a v6 row whose p_comb is NOT its corrected chance still fails board-scope
+    const bad = hfptsRun(hfptsRow(v6({ p_comb: 0.9 })));
+    expect(bad.verdict).toBe("FAIL");
+    expect(bad.checks.some((c) => c.code === "V-1-HFPTS" && !c.ok && c.scope === "board")).toBe(
+      true
+    );
+    // a v6 row with no p_cal fails closed
+    expect(hfptsRun(hfptsRow(v6({ p_cal: undefined }))).verdict).toBe("FAIL");
+  });
+
   it("V-1-HFPTS: a Corners Total row skips the 2-point gap but not stats-below-price", () => {
     const corner = (over: Record<string, unknown>) => sfpt({ fam: "Corners Total", ...over });
     // gap 0.0198 (the 2026-11-06 Gaziantep leg): waived for corner totals, still fails for goals

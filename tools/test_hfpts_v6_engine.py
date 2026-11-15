@@ -324,3 +324,15 @@ def test_load_fd_features(tmp_path):
     p = tmp_path / 'f.json'
     p.write_text(json.dumps({'features': {'sr:match:1': {'div': 'E0'}}}), encoding='utf-8')
     assert E.load_fd_features(DATE, None, str(p)) == {'sr:match:1': {'div': 'E0'}}
+
+
+def test_v6_rows_tag_their_sfpt_and_p_comb_is_the_corrected_chance(tmp_path, monkeypatch, stub_flags):
+    # the TS harness (V-1-HFPTS) re-derives the legacy blend for untagged rows; v6 rows must carry `v6: True`
+    # and p_comb == p_cal, or the live board is withheld (2026-11-15 go-live)
+    _, s, m = _v6(tmp_path, monkeypatch)
+    rows = [x for k in ('top39', 'selectedTop39') for x in (s.get(k) or [])]
+    assert rows
+    for r in rows:
+        sf = r['sfpt']
+        assert sf.get('v6') is True
+        assert abs(sf['p_comb'] - sf['p_cal']) <= 0.005
