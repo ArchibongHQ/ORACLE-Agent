@@ -209,6 +209,9 @@ const kindRank = (kind: string): number => {
  *  as slipPolicy.slipKindsOf detects it from a method file: a §23.5 kind means
  *  the current seven (+ the four themed), an §18 kind the twelve, else legacy.
  *  An artifact that names no known kind gets no fill (fail-open, no invention). */
+/** [v6 phase 2] The booking artifact's `slipLayout` is ladder-v1 or later. */
+const isLadderLayout = (v: unknown): boolean => /^ladder-v\d+$/.test(String(v ?? ""));
+
 function deliverySetOf(kinds: readonly string[]): readonly string[] {
   const has = (set: readonly string[]): boolean => kinds.some((k) => set.includes(k));
   if (has(KINDS_SEVEN) || has(KINDS_THEMED)) return [...KINDS_SEVEN, ...KINDS_THEMED];
@@ -309,6 +312,7 @@ const kindOfTicket = (t: BookedTicket): string | null => {
 export function slipKindLines(artifact: {
   tickets?: unknown;
   omissions?: unknown;
+  slipLayout?: unknown;
 }): SlipKindLine[] {
   const tickets: BookedTicket[] = Array.isArray(artifact.tickets)
     ? artifact.tickets.filter((t): t is BookedTicket => !!t && typeof t === "object")
@@ -338,7 +342,8 @@ export function slipKindLines(artifact: {
     if (!reasons.has(kind)) reasons.set(kind, m?.[2] ?? "");
   }
 
-  const universe = deliverySetOf([...mentioned]);
+  // [v6 phase 2, F2] ladder-v1 adds no delivery-set kinds (Elite / Random 25 / Lower confidence are gone).
+  const universe = isLadderLayout(artifact.slipLayout) ? [] : deliverySetOf([...mentioned]);
   const kinds = [...new Set<string>([...universe, ...mentioned])].sort(
     (a, b) => kindRank(a) - kindRank(b)
   );
@@ -461,7 +466,11 @@ export function withBookingCodes(caption: string, date: string, root: string): s
     const parsed = JSON.parse(readFileSync(path, "utf8")) as {
       tickets?: BookedTicket[];
       omissions?: unknown;
+      slipLayout?: unknown;
     };
+    // [v6 phase 2] ladder-v1: booking ran before the caption was built, so the pipeline's
+    // compact caption already carries every code; merging would add back dropped kinds (F2).
+    if (isLadderLayout(parsed.slipLayout)) return caption;
     // Fail-open: an artifact that describes no slip kind at all (the single-ticket
     // shape of 2026-09) leaves the caption exactly as the pipeline built it.
     if (!Array.isArray(parsed.tickets) && !Array.isArray(parsed.omissions)) return caption;

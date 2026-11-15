@@ -422,6 +422,74 @@
       "RANDOM_25",
       "LOWCONF"
     ],
+    "kinds_by_layout": {
+      "_doc": "[v6 phase 2] Base kinds per slips.layout, in delivery order. slips.kinds stays the core-v1 set (pinned by the directive guard and tests); the guard checks this table only when present.",
+      "core-v1": [
+        "ELITE_BANKERS",
+        "TOP39",
+        "BTTS_GG",
+        "GOALS_ONLY",
+        "CORNERS_OVER",
+        "MORNING_KO",
+        "EVENING_KO",
+        "HALVES",
+        "RESULTS",
+        "RANDOM_25",
+        "LOWCONF"
+      ],
+      "ladder-v1": [
+        "TOP39",
+        "PATTERN40",
+        "BTTS_GG",
+        "GOALS_ONLY",
+        "CORNERS_OVER",
+        "MORNING_KO",
+        "EVENING_KO",
+        "HALVES",
+        "RESULTS",
+        "MULTISCORE",
+        "LOTTERY",
+        "ODDS3",
+        "NONSENIOR"
+      ]
+    },
+    "v6": {
+      "_doc": "[v6 phase 2] ladder-v1 builder settings (tools/hfpts_slips_v6.py, tools/hfpts_engine_v6.py). Read only when HFPTS_RANK=v6 and slips.layout=ladder-v1. TOP39 (Top best 40) = price-ranked legs 1.20-3.00 (decision 43); top = also the PATTERN40 gate (plan section 9): blend p = (N*q + n*r*d)/(N + n*r), >= min_agree agreeing flags, <= max_red red flags, up to max_legs (a maximum, not a quota). LOTTERY is the price-only comparison, not booked by default.",
+      "top_best": 40,
+      "theme_max": 40,
+      "nonsenior_max": 40,
+      "theme": {
+        "leg_odds_min": 1.2,
+        "leg_odds_max": 3.0
+      },
+      "top": {
+        "leg_odds_min": 1.2,
+        "leg_odds_max": 3.0,
+        "max_legs": 40,
+        "N": 20,
+        "n": 10,
+        "min_agree": 3,
+        "max_red": 0,
+        "pattern_min_p_win": 0.6,
+        "value_check": true
+      },
+      "odds3": {
+        "target": 3.0,
+        "lo": 2.85,
+        "hi": 3.15,
+        "min_legs": 3,
+        "max_legs": 5
+      },
+      "multiscore": {
+        "max_legs": 40,
+        "n_outcomes": 11
+      },
+      "evidence": {
+        "rule": "v6-interim-1",
+        "min_sources": 2
+      },
+      "booking_budget_s": 600
+    },
     "layout": "core-v1",
     "derived": {
       "core-v1": {
@@ -457,6 +525,16 @@
             "TOP5": {
               "first": 5
             }
+          },
+          "LOTTERY": {},
+          "ODDS3": {},
+          "NONSENIOR": {
+            "TOP5": {
+              "first": 5
+            },
+            "TOP10": {
+              "first": 10
+            }
           }
         },
         "full_not_booked": [
@@ -475,7 +553,12 @@
       "HALVES": "Halves",
       "RESULTS": "Defence & Results",
       "RANDOM_25": "Random 25",
-      "LOWCONF": "Lower confidence"
+      "LOWCONF": "Lower confidence",
+      "PATTERN40": "Pattern 40",
+      "MULTISCORE": "Multiscore",
+      "LOTTERY": "Price-only Top best",
+      "ODDS3": "3-odds",
+      "NONSENIOR": "Women's, youth & reserve"
     },
     "max_legs": {
       "ELITE_BANKERS": 15,
@@ -488,7 +571,12 @@
       "HALVES": 40,
       "RESULTS": 40,
       "RANDOM_25": 25,
-      "LOWCONF": 40
+      "LOWCONF": 40,
+      "PATTERN40": 40,
+      "MULTISCORE": 40,
+      "LOTTERY": 40,
+      "ODDS3": 5,
+      "NONSENIOR": 40
     },
     "book_all_by_default": true,
     "booked": {
@@ -503,7 +591,11 @@
       "HALVES": true,
       "RESULTS": true,
       "RANDOM_25": true,
-      "LOWCONF": true
+      "LOWCONF": true,
+      "PATTERN40": true,
+      "MULTISCORE": true,
+      "ODDS3": true,
+      "NONSENIOR": true
     },
     "display_only": {
       "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",

@@ -105,6 +105,12 @@ export interface CaptionInput {
    * (display-only callers); the pipeline must pass it.
    */
   verifierStatus?: string | null;
+  /** [v6 phase 2] "ladder-v1": one compact line per base slip in `slipOrder` (rungs on the same
+   *  line), no best-value line, and an "odds as at" line. Absent = today's caption. */
+  layout?: string | null;
+  slipOrder?: readonly string[] | null;
+  /** [v6 phase 2] Scrape time of the analysed prices, e.g. "05:49 UTC". */
+  oddsAsAt?: string | null;
 }
 
 export const CAPTION_MAX_CHARS = 1024;
@@ -139,6 +145,11 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   GOALRICH: "🔥",
   ACCA39: "🎟",
   FULL: "📋",
+  PATTERN40: "📈", // [v6 phase 2, decision 43]
+  MULTISCORE: "🎯", // [v6 phase 2]
+  LOTTERY: "🎰",
+  ODDS3: "💰",
+  NONSENIOR: "👥",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -190,6 +201,11 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   GOALRICH: "Goal-rich",
   ACCA39: "ACCA 39",
   FULL: "Full board",
+  PATTERN40: "Pattern 40", // [v6 phase 2, decision 43]
+  MULTISCORE: "Multiscore", // [v6 phase 2]
+  LOTTERY: "Lottery",
+  ODDS3: "3-odds",
+  NONSENIOR: "Women/youth",
 };
 
 function _slipLine(s: CaptionSlip, short = false): string {
@@ -222,6 +238,76 @@ function _slipLine(s: CaptionSlip, short = false): string {
     return `${head} — ${s.code}${odds}`;
   }
   return `${head} — not booked${s.reason ? ` (${s.reason})` : ""}`;
+}
+
+/** Total odds for a compact line: 2 decimals below 100, a whole number from 100 up. */
+const _odds = (v: number): string => (v >= 100 ? String(Math.round(v)) : _fmt(v));
+
+/** [v6 phase 2] The ladder-v1 slip lines: one per base kind in `slipOrder`, its rungs on the same
+ *  line, e.g. `🎟 Top 40: ABC123 @2.10 | T3 DEF456 T5 – T10 … T20 …`. A rung in the order with
+ *  no code prints `T5 –`; a base with no code at all prints `<name>: not booked (<reason>)`.
+ *  A key outside `slipOrder` is listed last. Telegram's 1024 characters fit 12 such lines. */
+export function formatCompactSlipLines(
+  slips: readonly CaptionSlip[],
+  slipOrder: readonly string[]
+): string[] {
+  const named = (k: string): boolean => Object.hasOwn(CAPTION_SHORT_NAMES, k);
+  const split = (key: string): { base: string; n: number | null } => {
+    const m = /^(.+)_TOP(\d+)$/.exec(key);
+    return m?.[1] && (named(m[1]) || slipOrder.includes(m[1]))
+      ? { base: m[1], n: Number(m[2]) }
+      : { base: key, n: null };
+  };
+  const bySlip = new Map(slips.map((s) => [s.kind as string, s]));
+  const keys = [
+    ...slipOrder,
+    ...slips.map((s) => s.kind as string).filter((k) => !slipOrder.includes(k)),
+  ];
+  const bases: string[] = [];
+  for (const k of keys) {
+    const b = split(k).base;
+    if (!bases.includes(b)) bases.push(b);
+  }
+  // A base with no row at all (held back on purpose, e.g. book_by_default false) gets no line.
+  const live = bases.filter(
+    (b) => bySlip.has(b) || keys.some((k) => k !== b && split(k).base === b && bySlip.has(k))
+  );
+  return live.map((base) => {
+    const full = bySlip.get(base);
+    const rungKeys = keys.filter((k) => k !== base && split(k).base === base);
+    const name =
+      CAPTION_SHORT_NAMES[base as CaptionSlipKind] ??
+      (full?.label && full.label !== base ? full.label : base);
+    const head = `${EMOJI[base as CaptionSlipKind] ?? "•"} ${name}:`;
+    const why = (s: CaptionSlip | undefined): string =>
+      s?.omitted
+        ? /no qualifying legs/i.test(s.omitted)
+          ? "no qualifying legs today"
+          : s.omitted
+        : // "not booked: time budget" -> "time budget": the line already says "not booked"
+          (s?.reason ?? "no code returned").replace(/^\s*not booked\s*[:-]\s*/i, "");
+    const rungs = rungKeys.map((k) => {
+      const s = bySlip.get(k);
+      return `T${split(k).n} ${s?.code ?? "–"}`;
+    });
+    const anyCode = !!full?.code || rungKeys.some((k) => !!bySlip.get(k)?.code);
+    const hasFull = !!full || slipOrder.includes(base);
+    if (!anyCode) {
+      const s = full ?? rungKeys.map((k) => bySlip.get(k)).find((x) => !!x);
+      return `${head} not booked (${why(s)})`;
+    }
+    const fullPart = !hasFull
+      ? []
+      : [
+          full?.code
+            ? `${full.code}${full.combinedOdds != null ? ` @${_odds(full.combinedOdds)}` : ""}`
+            : full
+              ? `not booked (${why(full)})`
+              : "–",
+        ];
+    // 13 slips x 5 codes must fit 1024 characters: the rungs are space-separated after a bar.
+    return `${head} ${[...fullPart.map((p) => (rungs.length ? `${p} |` : p)), ...rungs].join(" ")}`;
+  });
 }
 
 /** "Fri 2 Oct 2026" from `YYYY-MM-DD`. Pure, no locale/timezone dependency on
@@ -294,6 +380,27 @@ export function formatDeliveryCaption(input: CaptionInput): string {
   // with the caption-only short names before shedding anything else, so the
   // codes and the verifier line survive with full fidelity first.
   const verifierLine = input.verifierStatus ? `Verifier: ${input.verifierStatus}` : null;
+  // [v6 phase 2] ladder-v1: compact lines, the odds-as-at line, and no best-value line
+  // (decision 15: a calibrated EV is not measured value).
+  if (input.layout === "ladder-v1") {
+    const asAt = `Odds as at ${input.oddsAsAt ?? "scrape time"} — booking codes load at current prices`;
+    // the value / banker counts are core-v1 ideas; the short headline leaves room for 13 slip lines
+    const ladderHead =
+      `ORACLE · ${formatCaptionDate(input.date)} · ${input.picks} picks` +
+      (input.singleEngine ? " · ⚠ single-engine day" : "");
+    const required = [
+      ladderHead,
+      ...formatCompactSlipLines(input.slips, input.slipOrder ?? []),
+      ...(verifierLine ? [verifierLine] : []),
+      asAt,
+    ];
+    const tail = [dataLine, analystLine, yLine].filter((p): p is string => !!p);
+    for (let keep = tail.length; keep >= 0; keep--) {
+      const text = join(...required, ...tail.slice(0, keep));
+      if (text.length <= CAPTION_MAX_CHARS) return text;
+    }
+    return join(...required).slice(0, CAPTION_MAX_CHARS);
+  }
   const optionalTail = [bestLine, dataLine, analystLine, yLine].filter((p): p is string => !!p);
   const linesFor = (short: boolean): string[] =>
     input.slips

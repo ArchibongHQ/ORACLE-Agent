@@ -308,6 +308,86 @@ def method_sections(root, lo, hi, idx, variants):
     return ver, {"by_date": slips, "totals": totals}, used
 
 
+SHADOW_FD = ("gf", "shots_for", "sot_for", "corners_for", "xg_for")
+
+
+def _won(r):
+    return r.get("outcome") in (0, 1)
+
+
+def _ll(p, y):
+    p = min(max(p, 1e-9), 1 - 1e-9)
+    return -(y * math.log(p) + (1 - y) * math.log(1 - p))
+
+
+def _cluster(r):
+    return f"{r['date']}|{r['eventId']}"
+
+
+def shadow_fd(rows):
+    """Elo 1X2 vs the market 1X2 (paired log-loss, fixture-clustered) and residual by football-data tercile."""
+    idx = {"home": 0, "draw": 1, "away": 2}
+    pairs = [(_cluster(r), _ll(r["fd"]["elo"][idx[r["x12"]]], r["outcome"]) - _ll(r["p_mkt"], r["outcome"]))
+             for r in rows if _won(r) and r.get("x12") in idx and r.get("fd") and r.get("p_mkt") is not None
+             and r["fd"]["elo"][idx[r["x12"]]] is not None]
+    res = [r for r in rows if _won(r) and r.get("fd") and r.get("p_hat") is not None]
+    out = {"elo_vs_market_1x2": {"n": len(pairs), "mean_ll_diff_elo_minus_market": R(mean(d for _, d in pairs)),
+                                 "ci95": boot_ci(pairs)}, "n": len(res), "residual_by_tercile": {}}
+    for k in SHADOW_FD:
+        vals = [(r["fd"]["h"].get(k), r["fd"]["a"].get(k), r) for r in res]
+        vals = sorted([(h + a, r) for h, a, r in vals if h is not None and a is not None], key=lambda t: t[0])
+        n, t = len(vals), {}
+        for i, name in enumerate(("low", "mid", "high")):
+            seg = vals[i * n // 3:(i + 1) * n // 3]
+            t[name] = {"n": len(seg), "mean_feature": R(mean(v for v, _ in seg)),
+                       "mean_residual": R(mean(r["outcome"] - r["p_hat"] for _, r in seg))}
+        out["residual_by_tercile"][k] = t
+    return out
+
+
+def shadow_devig(rows):
+    """Paired log-loss of p_power / p_shin / p_hat against p_mkt per family, and calibration by band."""
+    g = [r for r in rows if _won(r) and r.get("p_mkt") is not None]
+    out = {"n": len(g), "by_family": {}, "calibration": {}}
+    for fam in sorted({str(r.get("family")) for r in g}):
+        sel, o = [r for r in g if str(r.get("family")) == fam], {}
+        for name in ("p_power", "p_shin", "p_hat"):
+            pr = [(_cluster(r), _ll(r[name], r["outcome"]) - _ll(r["p_mkt"], r["outcome"]))
+                  for r in sel if r.get(name) is not None]
+            o[name] = {"n": len(pr), "mean_ll_diff_minus_market": R(mean(d for _, d in pr)), "ci95": boot_ci(pr)}
+        out["by_family"][fam] = o
+    for name in ("p_mkt", "p_power", "p_shin", "p_hat"):
+        b = {}
+        for lo, hi in zip(PBINS, PBINS[1:]):
+            x = [r for r in g if r.get(name) is not None and lo <= r[name] < hi]
+            b[f"[{lo:g},{min(hi, 1):g}{']' if hi > 1 else ')'}"] = {
+                "n": len(x), "mean_p": R(mean(r[name] for r in x)), "actual": R(mean(r["outcome"] for r in x))}
+        out["calibration"][name] = b
+    return out
+
+
+def shadow_clv(rows):
+    """Mean closing-line value (odds x close_fair - 1) by slip kind and by family."""
+    c = [r for r in rows if r.get("clv") is not None]
+
+    def agg(x):
+        return {"n": len(x), "mean_clv": R(mean(r["clv"] for r in x)),
+                "share_positive": R(sum(r["clv"] > 0 for r in x) / len(x)) if x else None}
+    kinds = sorted({k for r in c for k in r.get("slips") or []})
+    return {"n": len(c), "all": agg(c),
+            "by_slip_kind": {k: agg([r for r in c if k in (r.get("slips") or [])]) for k in kinds},
+            "by_family": {f: agg([r for r in c if str(r.get("family")) == f]) for f in sorted({str(r.get("family")) for r in c})}}
+
+
+def shadow_sections(data_root, lo, hi):
+    """Report-only sections from learning/v6_shadow.jsonl; a missing file gives n: 0 everywhere."""
+    try:
+        rows = read_store(Path(data_root) / "learning" / "v6_shadow.jsonl", lo, hi)
+    except OSError:
+        rows = []
+    return {"fd": shadow_fd(rows), "devig": shadow_devig(rows), "clv": shadow_clv(rows)}
+
+
 def build(data_root, store, lo, hi):
     bad = {"n": 0}
     raw = read_store(store, lo, hi, bad)
@@ -329,6 +409,7 @@ def build(data_root, store, lo, hi):
     result["flat"] = {k: {v: out[v]["flat"][k] for v in variants} for k in out["all"]["flat"]}
     result["verifier"] = ver
     result["slips"] = slips
+    result["shadow"] = shadow_sections(data_root, lo, hi)
     result["meta"] = {"rows_read": len(raw), "malformed_lines_skipped": bad["n"], "graded": sum(map(is_graded, raw)),
                       "graded_after_dedup": sum(map(is_graded, ded)),
                       "duplicates_dropped": len(raw) - len(ded),

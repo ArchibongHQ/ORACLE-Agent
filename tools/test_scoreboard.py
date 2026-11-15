@@ -146,3 +146,32 @@ def test_gate_numbers_flat():
     assert sb.stats(gr["all"], boot=False)["return"] == pytest.approx(-0.0826, abs=0.005)
     assert sb.stats(gr["picks"], boot=False)["return"] == pytest.approx(-0.0565, abs=0.005)
     assert sb.stats(gr["hfpts_picks"], boot=False)["return"] == pytest.approx(-0.0425, abs=0.005)
+
+
+def _shadow(i, **kw):
+    r = {"date": "2026-11-01", "eventId": f"e{i}", "type_key": "t", "family": "1x2", "odds": 2.0, "p_mkt": 0.5,
+         "p_hat": 0.6, "p_power": 0.55, "p_shin": 0.5, "outcome": 1, "close_fair": 0.55, "clv": 0.1,
+         "slips": ["TOP39"], "x12": "home",
+         "fd": {"elo": [0.6, 0.2, 0.2], "h": {"gf": 1.0 + i, "shots_for": 10, "sot_for": 4, "corners_for": 5, "xg_for": 1.2},
+                "a": {"gf": 1.0, "shots_for": 9, "sot_for": 3, "corners_for": 4, "xg_for": 1.0}}}
+    r.update(kw)
+    return r
+
+
+def test_shadow_sections_absent_file_are_empty(tmp_path):
+    s = sb.shadow_sections(tmp_path, None, None)
+    assert s["fd"]["n"] == 0 and s["devig"]["n"] == 0 and s["clv"]["n"] == 0
+    assert s["fd"]["elo_vs_market_1x2"]["n"] == 0
+
+
+def test_shadow_sections_values_and_determinism(tmp_path):
+    rows = [_shadow(i, outcome=1 if i % 2 else 0) for i in range(6)]
+    p = tmp_path / "learning" / "v6_shadow.jsonl"
+    p.parent.mkdir()
+    p.write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+    a, b = sb.shadow_sections(tmp_path, None, None), sb.shadow_sections(tmp_path, None, None)
+    assert a == b
+    assert a["clv"]["by_slip_kind"]["TOP39"]["n"] == 6 and a["clv"]["all"]["mean_clv"] == 0.1
+    assert a["fd"]["elo_vs_market_1x2"]["n"] == 6
+    assert sum(t["n"] for t in a["fd"]["residual_by_tercile"]["gf"].values()) == 6
+    assert a["devig"]["by_family"]["1x2"]["p_shin"]["mean_ll_diff_minus_market"] == 0.0

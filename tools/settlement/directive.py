@@ -61,6 +61,21 @@ SEVEN_SLIP_KINDS: tuple[str, ...] = (
 #: [2026-11-04 owner decision Q5] + LOWCONF, the Lower confidence code (the coverage-floor tier), settled like the others.
 HFPTS_EXTRA_SLIP_KINDS: tuple[str, ...] = ("HALVES", "RESULTS", "RANDOM_25", "LOWCONF")
 METHOD_SLIP_KINDS: tuple[str, ...] = ELEVEN_SLIP_KINDS + LEGACY_SLIP_KINDS + SEVEN_SLIP_KINDS + HFPTS_EXTRA_SLIP_KINDS
+#: [v6 phase 2] the four kinds only a ladder-v1 method file writes. They are known kinds (reported last) only
+#: in a ladder-v1 (or later) file, so a core-v1 file settles exactly as before.
+V6_SLIP_KINDS: tuple[str, ...] = ("PATTERN40", "MULTISCORE", "LOTTERY", "ODDS3", "NONSENIOR")
+
+
+def _is_ladder(method: Optional[dict]) -> bool:
+    """True when the method file's `slip_layout` (top level, then `method.slip_layout`) is ladder-v1 or later."""
+    m = method if isinstance(method, dict) else {}
+    inner = m.get("method") if isinstance(m.get("method"), dict) else {}
+    return bool(re.fullmatch(r"ladder-v\d+", str(m.get("slip_layout") or inner.get("slip_layout") or "")))
+
+
+def method_slip_kinds(method: Optional[dict] = None) -> tuple[str, ...]:
+    """The known slip kinds of this method file, in report order: METHOD_SLIP_KINDS, plus the v6 kinds in a ladder file."""
+    return METHOD_SLIP_KINDS + V6_SLIP_KINDS if _is_ladder(method) else METHOD_SLIP_KINDS
 
 #: Short names for the one-line caption.
 SLIP_LABELS: dict[str, str] = {
@@ -95,6 +110,12 @@ SLIP_LABELS: dict[str, str] = {
     "RESULTS": "Defence & Results",
     "RANDOM_25": "Random 25",
     "LOWCONF": "Lower confidence",
+    # [v6 phase 2] ladder-v1 kinds (rungs read "<label> (Top N)")
+    "PATTERN40": "Pattern 40",
+    "MULTISCORE": "Multiscore",
+    "LOTTERY": "Lottery — 40 legs",
+    "ODDS3": "3-odds",
+    "NONSENIOR": "Women's, youth & reserve",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).
@@ -574,7 +595,7 @@ def _derived_parts(kind: str, method: Optional[dict] = None) -> Optional[tuple[s
     base = meta.get("derived_of") if isinstance(meta, dict) else None
     if not (isinstance(base, str) and base in envelope):
         m = re.match(r"^(.+)_(CORE|TOP\d+)$", kind)
-        if not (m and m.group(1) in METHOD_SLIP_KINDS):
+        if not (m and m.group(1) in method_slip_kinds(method)):
             return None
         base = m.group(1)
     tag = kind[len(base) + 1:]
@@ -644,12 +665,20 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
     )
 
     slips: list[dict] = []
-    kinds = [k for k in METHOD_SLIP_KINDS if k in envelope] + [
-        k for k in envelope if k not in METHOD_SLIP_KINDS
-    ]
+    known = method_slip_kinds(method)
+    kinds = [k for k in known if k in envelope] + [k for k in envelope if k not in known]
     membership: dict[str, list[str]] = {}
     tickets = _booked_tickets(booking)
+
+    def _leg_set(k):
+        return {f"{e.get('eventId')}|{e.get('type_key')}" for e in envelope.get(k) or [] if isinstance(e, dict)}
+
     for kind in kinds:
+        # [v6 phase 2] ladder-v1: a rung whose legs equal its full slip's is the same ticket twice (never
+        # booked, see slipKeysOf), so it is not settled as a second slip.
+        parts = _derived_parts(kind, method) if _is_ladder(method) else None
+        if parts and parts[0] in envelope and _leg_set(kind) == _leg_set(parts[0]):
+            continue
         members: list[str] = []
         dropped = 0
         odds_product: Optional[float] = 1.0
@@ -715,7 +744,7 @@ def collect_method_legs(method: dict, booking: Any = None) -> tuple[list[dict], 
             "legs": members,
             "dropped": dropped,
             "combined_odds": round(odds_product, 4) if (odds_product is not None and members) else None,
-            "known_kind": _base_kind(kind, method) in METHOD_SLIP_KINDS or _derived_parts(kind, method) is not None,
+            "known_kind": _base_kind(kind, method) in known or _derived_parts(kind, method) is not None,
             "booked": booked,
         }
         if booked:
