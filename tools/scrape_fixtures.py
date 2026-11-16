@@ -1259,11 +1259,45 @@ def apply_xg_proxy(event: dict) -> dict:
     return event
 
 
-# Reserve/Women/youth marker tokens used by D9's entity-resolution guard.
-_RESERVE_MARKERS = (
-    " 2", " ii", " b", "u19", "u20", "u21", "u23", "women", "(w)", " academy",
-    " reserves", " res", "b team", "development",
-)
+# Reserve/Women/youth level markers used by D9's entity-resolution guard.
+# [2026-11-16] Matched as WHOLE TOKENS. The old substring test (" b", " 2",
+# " res") flagged every club with a word starting in B ("AC Bra", "AS
+# Bisceglie", "Naestved BK"): 37 of the 46 sides flagged on the 2026-11-15
+# slate were false alarms, and each one cost its fixture the stats.
+_YOUTH_LEVEL_RE = re.compile(r"u-?\d{2}")
+
+
+def entity_level_markers(name: Optional[str]) -> frozenset:
+    """The level a team name declares: any of 'reserve', 'youth', 'women'."""
+    tokens = re.sub(r"[().,;:\[\]]", " ", str(name or "").lower()).split()
+    out = set()
+    level_word = lambda t: t in ("women", "ladies", "w", "youth", "reserve", "reserves") or bool(_YOUTH_LEVEL_RE.fullmatch(t))
+    for i, tok in enumerate(tokens):
+        # "last" = nothing but level words after it ("Athletic Bilbao B Women")
+        last = i > 0 and all(level_word(t) for t in tokens[i + 1:])
+        if tok in ("reserve", "reserves", "res") or (tok in ("2", "b") and last) or (tok == "ii" and i > 0):
+            out.add("reserve")
+        elif tok == "b" and i + 1 < len(tokens) and tokens[i + 1] == "team":
+            out.add("reserve")
+        elif tok in ("academy", "development", "youth") or _YOUTH_LEVEL_RE.fullmatch(tok):
+            out.add("youth")
+        elif tok in ("women", "ladies") or (tok == "w" and last):
+            out.add("women")
+    return frozenset(out)
+
+
+def profile_entity_name(profile: Optional[dict]) -> Optional[str]:
+    """A Sportradar team profile's name WITH the level it carries in separate
+    fields: Sportradar names a youth side without its tag ("FC Lorient") and
+    puts the level in `suffix` ("U19") and `sex` ("f")."""
+    if not isinstance(profile, dict) or not profile.get("name"):
+        return None
+    name = str(profile["name"])
+    if profile.get("suffix"):
+        name = f"{name} {profile['suffix']}"
+    if profile.get("sex") == "f" and "women" not in entity_level_markers(name):
+        name = f"{name} Women"
+    return name
 
 
 def entity_mismatch(listing: Optional[str], stats_name: Optional[str]) -> bool:
@@ -1277,14 +1311,17 @@ def entity_mismatch(listing: Optional[str], stats_name: Optional[str]) -> bool:
     price that fixture from the market only and claim no data edge (DQS
     `wModel = 0`). Conservative by construction: it can only ever suppress an
     edge claim, never invent one.
+
+    [2026-11-16] Stays ONE-WAY on purpose. The stats entity comes from the
+    match's own Sportradar team ids, and SportyBet listings routinely omit the
+    level ("Fulham Lfc" in the Women's FA Cup, "France" in U20 friendlies,
+    "Malmo FF" in Damallsvenskan): replaying a both-ways check on the
+    2026-11-15 slate raised 24 new false alarms and no real one.
     """
     if not listing or not stats_name:
         return False
-    lo = listing.lower()
-    has_marker = any(m in lo for m in _RESERVE_MARKERS)
-    if not has_marker:
-        return False
-    return not any(m in stats_name.lower() for m in _RESERVE_MARKERS)
+    listed = entity_level_markers(listing)
+    return bool(listed) and not listed <= entity_level_markers(stats_name)
 
 
 # Match-day squad availability index (tools/fetch_squad_availability.py, Kaggle
@@ -6166,7 +6203,7 @@ def enrich_sportybet_events(
                 profiles = stats.get("teamProfiles") or {}
                 for side in ("home", "away"):
                     listed = row.get(side)
-                    entity = (profiles.get(side) or {}).get("name")
+                    entity = profile_entity_name(profiles.get(side))
                     if entity_mismatch(listed, entity):
                         stats["entityMismatch"] = True
                         stats.setdefault("entityMismatchSides", []).append(side)
