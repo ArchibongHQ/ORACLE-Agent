@@ -479,12 +479,14 @@ def claimed_vs_actual(rows):
     won = sum(r["outcome"] == "win" for r in d)
     hit = won / len(d) if d else None
     claimed = mean(r["claimed"] for r in d)
+    dc = [r for r in d if r["claimed"] is not None]               # the gap is taken over legs that carry a claim
+    gap = sum(r["outcome"] == "win" for r in dc) / len(dc) - claimed if dc else None
     return {"legs": len(rows), "settled": len(s), "unsettled": len(rows) - len(s), "decided": len(d), "won": won,
             "refunded": sum(r["outcome"] == "push" for r in s),
             "half_results": sum(r["outcome"] in ("half-win", "half-loss") for r in s), "win_rate": R(hit),
             "claimed": R(claimed), "claimed_p_win": R(mean(r["p_win"] for r in d)),
             "price_needs": R(mean(1 / r["odds"] for r in d)),
-            "actual_minus_claimed": R(hit - claimed) if hit is not None and claimed is not None else None,
+            "actual_minus_claimed": R(gap),
             "unsettled_why": dict(Counter((r["why"] or "")[:60] for r in rows if r["outcome"] is None)),
             "mean_odds": R(mean(r["odds"] for r in s)), "return": R(mean(r["ret"] for r in s)),
             "return_ci95": boot_ci([(r["eventId"], r["ret"]) for r in s])}

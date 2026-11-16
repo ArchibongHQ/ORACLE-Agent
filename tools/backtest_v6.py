@@ -812,7 +812,7 @@ def _cmp_block(arm_rows, base_rows, dates, lo, hi, n_boot, seed):
     diff = {}
     for k in _CMP_KEYS:
         # too few resamples with legs of both arms (a thin price band): no interval, not a falsely narrow one
-        ci = ([float(v) for v in np.percentile(boots[k], [2.5, 97.5])] if usable >= 0.9 * n_boot
+        ci = ([float(v) for v in np.percentile(boots[k], [2.5, 97.5])] if usable and usable >= 0.9 * n_boot
               else [None, None])
         diff[k] = {"diff": sa[k] - sb[k], "ci95_by_day": ci}
     return {"days": len(dates), "arm": sa, "base": sb, "arm_minus_base": diff, "usable_resamples": usable}
@@ -853,8 +853,9 @@ def _paired_report(audit, base=BASE_ARM, n_boot=2000, seed=7):
         reasons = []
         if fitted and not last_fit:
             reasons.append("the flag rule's fit date is unknown, so no day can be shown to be out of sample")
-        if len(gate_dates) < D1_MIN_ARCHIVED_DAYS:
-            reasons.append(f"{len(gate_dates)} countable paired days, needs {D1_MIN_ARCHIVED_DAYS}")
+        n_gate = sum(1 for d in gate_dates if d in arm_days)       # a day the arm built nothing is not evidence
+        if n_gate < D1_MIN_ARCHIVED_DAYS:
+            reasons.append(f"{n_gate} countable paired days, needs {D1_MIN_ARCHIVED_DAYS}")
         if blk is None:
             reasons.append("no graded legs of both arms on the countable days")
         else:
@@ -864,7 +865,7 @@ def _paired_report(audit, base=BASE_ARM, n_boot=2000, seed=7):
                 reasons.append("wins less often than its prices need, compared with price-only")
             if not (ret["diff"] > 0 and ret["ci95_by_day"][0] is not None and ret["ci95_by_day"][0] >= 0):
                 reasons.append("return per leg is not higher with the interval excluding 'worse'")
-        r["d1_archived_gate"] = {"passes": not reasons, "reasons": reasons, "countable_days": len(gate_dates),
+        r["d1_archived_gate"] = {"passes": not reasons, "reasons": reasons, "countable_days": n_gate,
                                  "in_sample_days_excluded": len(dates) - len(gate_dates)}
         out[kind] = r
     return out

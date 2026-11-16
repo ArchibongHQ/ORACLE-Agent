@@ -282,5 +282,7 @@ def test_session_slips_fixture_reproduces_the_recorded_grades():
     a = s["Independent Top 40 - All 40"]
     assert (a["won"], a["decided"], a["return"]) == (26, 39, -0.0903)
     assert (s["Independent Top 40 - Tier A"]["won"], s["Independent Top 40 - Tier A"]["decided"]) == (0, 2)
+    # two Best 40 fixtures had no final score when this was written (29 of 38, +5.9%): pin only what a late
+    # score cannot change - the nine legs already lost
     b = s["Best 40 live"]
-    assert (b["won"], b["decided"], b["unsettled"], b["return"]) == (29, 38, 2, 0.0592)
+    assert b["decided"] - b["won"] == 9 and b["decided"] >= 38 and b["all_won"] is False
