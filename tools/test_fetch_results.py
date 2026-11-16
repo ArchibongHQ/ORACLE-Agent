@@ -360,3 +360,20 @@ def test_results_workers_env_is_clamped(monkeypatch):
     for raw, want in (("0", 1), ("3", 3), ("99", 8), ("x", 8)):
         monkeypatch.setenv("ORACLE_RESULTS_WORKERS", raw)
         assert fr.results_workers() == want
+
+
+def test_snapshot_backfill_keeps_only_fixtures_kicking_off_that_date_after_the_scrape(tmp_path):
+    """v7 Phase 1: --snapshot builds records for every gradeable fixture of the slate, not just analysed ones."""
+    import gzip
+    snap = {"scraped_at": "2026-11-13T05:14:49Z", "events": [
+        {"eventId": "sr:match:1", "home": "A", "away": "B", "kickoff_utc": "2026-11-13T15:00:00Z"},
+        {"eventId": "sr:match:2", "home": "C", "away": "D", "kickoff_utc": "2026-11-13T05:00:00Z"},  # already started
+        {"eventId": "sr:match:3", "home": "E", "away": "F", "kickoff_utc": "2026-11-14T15:00:00Z"},  # next day
+        {"home": "G", "away": "H", "kickoff_utc": "2026-11-13T18:00:00Z"},                         # no id
+    ]}
+    p = tmp_path / "sportybet_2026-11-13.json.gz"
+    with gzip.open(p, "wt", encoding="utf-8") as f:
+        json.dump(snap, f)
+    recs = fr.method_from_snapshot(p, "2026-11-13")["records"]
+    assert [r["eventId"] for r in recs] == ["sr:match:1"]
+    assert recs[0]["candidates"] and recs[0]["home"] == "A"

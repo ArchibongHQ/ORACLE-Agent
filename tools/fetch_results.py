@@ -409,11 +409,32 @@ def fetch_results(
     return blob, counts
 
 
+def method_from_snapshot(path: Path, date: str) -> dict:
+    """v7 Phase 1 backfill: a method-shaped `{records: [...]}` holding EVERY event of a sidecar snapshot
+    (`sportybet_<date>*.json[.gz]`) that kicks off on `date` after the snapshot was taken - the fixtures the
+    replay harness (`tools/backtest_v6._day_candidates`) can grade - not only the ones the engine analysed."""
+    import gzip  # noqa: PLC0415
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        d = json.load(f)
+    events, scraped = (d.get("events") or [], d.get("scraped_at")) if isinstance(d, dict) else (d, None)
+    records = []
+    for ev in events:
+        ko = ev.get("kickoff_utc") if isinstance(ev, dict) else None
+        if not ev.get("eventId") or (ko and (str(ko)[:10] != date or (scraped and str(ko) <= str(scraped)))):
+            continue
+        records.append({"eventId": ev["eventId"], "home": ev.get("home"), "away": ev.get("away"),
+                        "kickoff_utc": ko, "candidates": [True]})
+    return {"records": records}
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--date", required=True, help="board date YYYY-MM-DD")
     ap.add_argument("--method", default=None,
                     help="method file (default .tmp/oracle_engine/method_<date>.json)")
+    ap.add_argument("--snapshot", default=None,
+                    help="fetch every fixture of this sidecar snapshot instead of the method file (backfill)")
     ap.add_argument("--out", default=None, help="default .tmp/results/results_<date>.json")
     args = ap.parse_args(argv)
     try:
@@ -421,11 +442,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     except ValueError:
         print(f"[fetch_results] bad --date {args.date!r}", file=sys.stderr)
         return 2
-    mpath = Path(args.method) if args.method else ROOT / ".tmp" / "oracle_engine" / f"method_{args.date}.json"
-    if not mpath.is_file():
-        print(f"[fetch_results] method file not found: {mpath}", file=sys.stderr)
-        return 2
-    method = json.loads(mpath.read_text(encoding="utf-8"))
+    if args.snapshot:
+        spath = Path(args.snapshot)
+        if not spath.is_file():
+            print(f"[fetch_results] snapshot not found: {spath}", file=sys.stderr)
+            return 2
+        method = method_from_snapshot(spath, args.date)
+    else:
+        mpath = Path(args.method) if args.method else ROOT / ".tmp" / "oracle_engine" / f"method_{args.date}.json"
+        if not mpath.is_file():
+            print(f"[fetch_results] method file not found: {mpath}", file=sys.stderr)
+            return 2
+        method = json.loads(mpath.read_text(encoding="utf-8"))
     out = Path(args.out) if args.out else ROOT / ".tmp" / "results" / f"results_{args.date}.json"
     prior = None
     if out.exists():
