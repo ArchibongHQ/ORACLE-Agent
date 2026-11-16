@@ -394,8 +394,9 @@ def leg_mult(outcome, odds):
             "loss": 0.0}.get(outcome)
 
 
-def _day_files(data_root, d_from=None, d_to=None):
-    """[(date, first snapshot of the date, results file)] for dates that have both, in date order."""
+def _day_files(data_root, d_from=None, d_to=None, skipped=None):
+    """[(date, first snapshot of the date, results file)] for dates that have both, in date order. A date
+    with a snapshot but no results file is left out; pass a dict as `skipped` to get {date: reason}."""
     first = {}
     for p in sorted(glob.glob(os.path.join(data_root, "fixtures", "archive", "sportybet_*.json.gz"))):
         m = re.match(r"sportybet_(\d{4}-\d{2}-\d{2})", os.path.basename(p))
@@ -408,6 +409,8 @@ def _day_files(data_root, d_from=None, d_to=None):
         rp = os.path.join(data_root, "results", f"results_{date}.json")
         if os.path.exists(rp):
             out.append((date, first[date], rp))
+        elif skipped is not None:
+            skipped[date] = "no results file"
     return out
 
 
@@ -435,15 +438,19 @@ def _regex_senior(ev):
     return not SENIOR_EXCLUDE.search(f"{ev.get('home')} {ev.get('away')} {ev.get('league')}")
 
 
-def _v6_days(data_root, d_from=None, d_to=None):
+def _v6_days(data_root, d_from=None, d_to=None, skipped=None):
     """Yield (date, [(event, result)]) with the load_days date and fixture rules, keeping non-senior fixtures;
-    a day counts only with >= MIN_FIXTURES graded senior fixtures (the same days as load_days)."""
+    a day counts only with >= MIN_FIXTURES graded senior fixtures (the same days as load_days). Pass a dict as
+    `skipped` to get {date: reason} for every archived date in range that is not yielded."""
     taken = set()
-    for date, snap, rp in _day_files(data_root, d_from, d_to):
+    for date, snap, rp in _day_files(data_root, d_from, d_to, skipped):
         pairs = [(ev, r) for ev, r in _day_candidates(date, snap, rp) if ev.get("eventId") not in taken]
         taken |= {ev.get("eventId") for ev, _ in pairs}
-        if sum(_regex_senior(ev) for ev, _ in pairs) >= MIN_FIXTURES:
+        n = sum(_regex_senior(ev) for ev, _ in pairs)
+        if n >= MIN_FIXTURES:
             yield date, pairs
+        elif skipped is not None:
+            skipped[date] = f"only {n} graded senior fixtures (needs {MIN_FIXTURES})"
 
 
 def _slim(leg, outcome):
@@ -593,12 +600,21 @@ def _top_legs(legs, n=40, band=TOP_BAND):
     return sorted(best.values(), key=_top_key)[:n]
 
 
+#: Selection arms the walk-forward replay scores: (slip kind, builder name in tools.hfpts_slips_v6). A builder
+#: is called as builder(legs) with ONE day's routed, flagged legs, whose chances and costs were fitted on
+#: earlier days only, and returns (legs, reason) - so an arm cannot see results from its own day or later.
+#: To score a new selector (v7's EVIDENCE40), add its row here and its kind to AUDIT_KINDS: the audit and the
+#: paired comparison against BASE_ARM then include it with no other change.
+ARMS = (("TOP39", "build_top_price_only"), ("PATTERN40", "build_top"), ("LOTTERY", "build_lottery"),
+        ("ODDS3", "build_odds3"), ("MULTISCORE", "build_multiscore"), ("NONSENIOR", "build_nonsenior"))
+#: The arm every other audited arm is compared with: the price-only Top 40 (owner decision D1, 16 Nov 2026).
+BASE_ARM = "TOP39"
+
+
 def _slips_hook(mod, legs):
     """{kind: (legs, reason)} from tools.hfpts_slips_v6 for one day (each builder guarded)."""
     out = {}
-    for kind, name in (("TOP39", "build_top_price_only"), ("PATTERN40", "build_top"),
-                       ("LOTTERY", "build_lottery"), ("ODDS3", "build_odds3"),
-                       ("MULTISCORE", "build_multiscore"), ("NONSENIOR", "build_nonsenior")):
+    for kind, name in ARMS:
         try:
             out[kind] = getattr(mod, name)(legs)
         except Exception as err:          # Set 2 may still be finishing the module: never kill the replay
@@ -640,7 +656,8 @@ def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_tr
             smod = None
     train, per_day, rows, tops, rstat, pushes, slip_rows = {}, {}, [], [], [], [], defaultdict(list)
     audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
-    for date, pairs in _v6_days(data_root, d_from, d_to):
+    skipped = {}
+    for date, pairs in _v6_days(data_root, d_from, d_to, skipped):
         tdates = hc._train_dates(train, date, window_days)
         maps = costs = None
         if len(tdates) >= min_train_days:
@@ -684,6 +701,8 @@ def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_tr
         if smod is not None:
             _add_flags(final, {str(ev.get("eventId")): ev for ev, _ in pairs})
             for kind, (sl, reason) in _slips_hook(smod, final).items():
+                if kind in AUDIT_KINDS:
+                    _cmp_rows(audit, smod, kind, date, sl)
                 if not sl:
                     slip_rows[kind].append({"date": date, "legs": 0, "reason": reason})
                     continue
@@ -694,9 +713,161 @@ def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_tr
                 if kind in AUDIT_KINDS and pay is not None:
                     _audit_slip(audit, smod, kind, date, sl, pay)
     rep = _v6_report(per_day, rows, tops, rstat, pushes, slip_rows, smod, slips, routing, n_boot, seed)
+    rep["meta"]["skipped_days"] = dict(sorted(skipped.items()))
+    rep["meta"]["warmup_days"] = [d for d in sorted(per_day) if not per_day[d]["test_day"]]
     if smod is not None:
         rep["slip_audit"] = _audit_report(audit, n_boot, seed)
+        rep["arm_comparison"] = _paired_report(audit, n_boot=n_boot, seed=seed)
     return rep
+
+
+#: Price bands the arm comparison is split by (legs of each slip inside the band; "all" = the whole slip).
+CMP_BANDS = (("all", 0.0, math.inf), ("1.20-1.50", 1.20, 1.50), ("1.50-3.00", 1.50, 3.0001))
+#: Owner decision D1: archived days an arm needs before it may replace the price-only Top 40.
+D1_MIN_ARCHIVED_DAYS = 20
+
+
+def _fit_last_day():
+    """Last day the flag rule's constants (tools.hfpts_flags BLEND / weights) were fitted on: replay days up
+    to it are in-sample for any arm that uses those constants."""
+    try:
+        from tools.hfpts_flags import BLEND
+        return (BLEND.get("fit") or {}).get("last_day")
+    except ImportError:
+        return None
+
+
+#: Arms whose selection rule uses constants fitted on archive days (tools.hfpts_flags BLEND / weights): for
+#: these only days AFTER the fit count toward the D1 gate. An arm fitted walk-forward only is not listed.
+FLAG_FITTED_ARMS = frozenset({"PATTERN40"})
+
+
+def _cmp_rows(audit, smod, kind, date, sl):
+    """Record one arm's slip of one day for the paired comparison: every graded leg (also when another leg of
+    the slip is ungraded, and with zero legs when the arm built nothing) plus the day's built / ungraded counts.
+    Row = (date, eid, rank, q, p_push, odds, outcome, q) - the _audit_slip row shape."""
+    rows = audit.setdefault("cmp", defaultdict(list))[kind]
+    n_un = 0
+    for rank, r in enumerate(sl, 1):
+        if r.get("outcome") is None:
+            n_un += 1
+            continue
+        q = _pred_win(smod, kind, r)
+        rows.append((date, str(r["eventId"]), rank, q, float(r.get("p_push") or 0.0), float(r["odds"]),
+                     r["outcome"], q))
+    audit.setdefault("built", defaultdict(dict))[kind][date] = (len(sl), n_un)
+
+
+def _arm_day_sums(rows, dates, lo, hi):
+    """Per date (in `dates` order): [legs, won, sum q, sum return, lost, decided, sum 1/odds over decided] of an
+    arm's legs priced in [lo, hi). 'decided' = won or lost outright: 1/odds is the break-even rate only for a
+    leg that did not refund or half-settle, so the price comparison uses decided legs alone."""
+    import numpy as np
+    idx = {d: i for i, d in enumerate(dates)}
+    s = np.zeros((len(dates), 7))
+    for x in rows:
+        i = idx.get(x[0])
+        if i is None or not lo <= x[5] < hi:
+            continue
+        dec = x[6] in ("win", "loss")
+        s[i] += (1.0, x[6] == "win", x[3], leg_mult(x[6], x[5]) - 1, x[6] in ("loss", "half-loss"), dec,
+                 1.0 / x[5] if dec else 0.0)
+    return s
+
+
+def _cmp_stats(s, n_days):
+    """Pooled figures of one arm from per-day sums (or a resample of them). win_rate and
+    won_minus_price_needs are over decided legs; won_minus_q is over all legs (q is the chance to win
+    outright, a refund included as 'not a win'); return_per_leg counts every settled leg."""
+    n, dec = s[:, 0].sum(), s[:, 5].sum()
+    if not n or not dec:
+        return None
+    return {"legs": float(n), "decided": float(dec), "win_rate": s[:, 1].sum() / dec,
+            "won_minus_q": (s[:, 1].sum() - s[:, 2].sum()) / n,
+            "won_minus_price_needs": (s[:, 1].sum() - s[:, 6].sum()) / dec, "return_per_leg": s[:, 3].sum() / n,
+            "legs_lost_per_day": s[:, 4].sum() / n_days, "mean_price_needs": s[:, 6].sum() / dec}
+
+
+_CMP_KEYS = ("win_rate", "won_minus_q", "won_minus_price_needs", "return_per_leg", "legs_lost_per_day")
+
+
+def _cmp_block(arm_rows, base_rows, dates, lo, hi, n_boot, seed):
+    """Arm minus base on the same days, with 95% intervals that resample whole days (both arms together)."""
+    import numpy as np
+    if not dates:
+        return None
+    a, b = _arm_day_sums(arm_rows, dates, lo, hi), _arm_day_sums(base_rows, dates, lo, hi)
+    sa, sb = _cmp_stats(a, len(dates)), _cmp_stats(b, len(dates))
+    if sa is None or sb is None:
+        return None
+    draws = np.random.default_rng(seed).integers(0, len(dates), (n_boot, len(dates)))
+    boots = {k: [] for k in _CMP_KEYS}
+    for dr in draws:
+        xa, xb = _cmp_stats(a[dr], len(dates)), _cmp_stats(b[dr], len(dates))
+        if xa is None or xb is None:
+            continue
+        for k in _CMP_KEYS:
+            boots[k].append(xa[k] - xb[k])
+    usable = len(boots[_CMP_KEYS[0]])
+    diff = {}
+    for k in _CMP_KEYS:
+        # too few resamples with legs of both arms (a thin price band): no interval, not a falsely narrow one
+        ci = ([float(v) for v in np.percentile(boots[k], [2.5, 97.5])] if usable >= 0.9 * n_boot
+              else [None, None])
+        diff[k] = {"diff": sa[k] - sb[k], "ci95_by_day": ci}
+    return {"days": len(dates), "arm": sa, "base": sb, "arm_minus_base": diff, "usable_resamples": usable}
+
+
+def _paired_report(audit, base=BASE_ARM, n_boot=2000, seed=7):
+    """Every audited arm against the price-only arm, on days when both built a slip: win rate, wins against
+    the predicted chance (q) and against what the price needs (1/odds), flat return per leg and legs lost per
+    day, by price band. Also the archived-days half of owner decision D1 (the arm may replace the price-only
+    Top 40 only if it wins at least as often for its prices and returns more, with the interval excluding
+    'worse', over at least D1_MIN_ARCHIVED_DAYS days; 10 live days are checked separately)."""
+    src = audit.get("cmp") or audit["legs"]
+    built = audit.get("built") or {}
+    base_rows = src.get(base) or []
+    last_fit = _fit_last_day()
+    out = {"base": base, "flag_rule_fitted_through": last_fit,
+           "note": "paired on every day the price-only arm had a graded leg; a day the arm built nothing counts "
+                   "as zero legs. Days up to flag_rule_fitted_through are in-sample for arms that use the fitted "
+                   "flag rule and do not count toward the D1 gate."}
+    for kind in AUDIT_KINDS:
+        rows = src.get(kind) or []
+        if kind == base or not base_rows:
+            continue                    # an arm that never built a leg is still reported (and fails the gate)
+        dates = sorted({x[0] for x in base_rows})
+        fitted = kind in FLAG_FITTED_ARMS
+        after = [d for d in dates if last_fit and d > last_fit]
+        gate_dates = after if fitted else dates
+        arm_days = {x[0] for x in rows}
+        bk, bb = built.get(kind) or {}, built.get(base) or {}
+        r = {"days": len(dates), "first_day": dates[0] if dates else None, "last_day": dates[-1] if dates else None,
+             "days_after_fit": len(after), "uses_fitted_flag_rule": fitted,
+             "arm_days_without_a_graded_leg": [d for d in dates if d not in arm_days],
+             "ungraded_legs": {"arm": sum(bk[d][1] for d in dates if d in bk),
+                               "base": sum(bb[d][1] for d in dates if d in bb)},
+             "bands": {name: _cmp_block(rows, base_rows, dates, lo, hi, n_boot, seed) for name, lo, hi in CMP_BANDS},
+             "after_fit_only": _cmp_block(rows, base_rows, after, 0.0, math.inf, n_boot, seed)}
+        blk = _cmp_block(rows, base_rows, gate_dates, 0.0, math.inf, n_boot, seed)
+        reasons = []
+        if fitted and not last_fit:
+            reasons.append("the flag rule's fit date is unknown, so no day can be shown to be out of sample")
+        if len(gate_dates) < D1_MIN_ARCHIVED_DAYS:
+            reasons.append(f"{len(gate_dates)} countable paired days, needs {D1_MIN_ARCHIVED_DAYS}")
+        if blk is None:
+            reasons.append("no graded legs of both arms on the countable days")
+        else:
+            d = blk["arm_minus_base"]
+            ret, wp = d["return_per_leg"], d["won_minus_price_needs"]
+            if wp["diff"] < 0:
+                reasons.append("wins less often than its prices need, compared with price-only")
+            if not (ret["diff"] > 0 and ret["ci95_by_day"][0] is not None and ret["ci95_by_day"][0] >= 0):
+                reasons.append("return per leg is not higher with the interval excluding 'worse'")
+        r["d1_archived_gate"] = {"passes": not reasons, "reasons": reasons, "countable_days": len(gate_dates),
+                                 "in_sample_days_excluded": len(dates) - len(gate_dates)}
+        out[kind] = r
+    return out
 
 
 #: Slips whose predicted maths are checked against the realised result (coordinator request 2026-11-14).
@@ -904,6 +1075,26 @@ def _print_v6(rep):
     print(f"routing: {rep['routing']}")
     for kind, a in (rep.get("slip_audit") or {}).items():
         print(f"audit {kind}: {a}")
+    for d, why in (m.get("skipped_days") or {}).items():
+        print(f"skipped {d}: {why}")
+    cmp_ = rep.get("arm_comparison") or {}
+    for kind, r in cmp_.items():
+        if not isinstance(r, dict) or "bands" not in r:
+            continue
+        print(f"{kind} vs {cmp_['base']}: {r['days']} paired days ({r['days_after_fit']} after the flag-rule fit, "
+              f"through {cmp_['flag_rule_fitted_through']})")
+        for band, b in r["bands"].items():
+            if not b:
+                continue
+            d = b["arm_minus_base"]
+            print(f"  {band}: legs {b['arm']['legs']:.0f} vs {b['base']['legs']:.0f} | win rate "
+                  f"{b['arm']['win_rate']:.3f} vs {b['base']['win_rate']:.3f} | lost/day "
+                  f"{b['arm']['legs_lost_per_day']:.1f} vs {b['base']['legs_lost_per_day']:.1f} | won-q diff "
+                  f"{d['won_minus_q']['diff']:+.4f} {d['won_minus_q']['ci95_by_day']} | return/leg diff "
+                  f"{d['return_per_leg']['diff']:+.4f} {d['return_per_leg']['ci95_by_day']}")
+        g = r.get("d1_archived_gate")
+        if g:
+            print(f"  D1 archived-days gate: {'PASS' if g['passes'] else 'FAIL'} {g['reasons']}")
 
 
 def main(argv=None):
@@ -915,6 +1106,8 @@ def main(argv=None):
     ap.add_argument("--prob", default="market", choices=sorted(PROB_FNS) + ["v6"])
     ap.add_argument("--routing", action="store_true", help="--prob v6: best-price routing (tools/hfpts_routing)")
     ap.add_argument("--slips", choices=["v6"], help="--prob v6: build the tools/hfpts_slips_v6 slips if it imports")
+    ap.add_argument("--min-train-days", type=int, default=7,
+                    help="--prob v6: earlier days needed before a day is scored (default 7)")
     ap.add_argument("--floors", default="1.0,1.05,1.10,1.15,1.20,1.30")
     ap.add_argument("--sizes", default="40,20,10,5,3")
     ap.add_argument("--out")
@@ -934,7 +1127,8 @@ def main(argv=None):
                   f"ll_prop {r['log_loss_proportional']:.5f} {diffs} -> {r['selected']}")
         return rep
     if a.prob == "v6":
-        rep = run_v6(a.data_root, a.d_from, a.d_to, routing=a.routing, slips=a.slips == "v6")
+        rep = run_v6(a.data_root, a.d_from, a.d_to, routing=a.routing, slips=a.slips == "v6",
+                     min_train_days=a.min_train_days)
         if a.out:
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             with open(a.out, "w", encoding="utf-8") as f:

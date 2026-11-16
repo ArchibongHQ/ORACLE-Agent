@@ -175,3 +175,112 @@ def test_shadow_sections_values_and_determinism(tmp_path):
     assert a["fd"]["elo_vs_market_1x2"]["n"] == 6
     assert sum(t["n"] for t in a["fd"]["residual_by_tercile"]["gf"].values()) == 6
     assert a["devig"]["by_family"]["1x2"]["p_shin"]["mean_ll_diff_minus_market"] == 0.0
+
+
+
+# ---------------------------------------------------------------- booked legs graded from book_as (v7 phase 0)
+def _leg(eid, market, spec, sel, odds, p=None, **kw):
+    return dict({"eventId": eid, "home": "H", "away": "A", "odds": odds, "p": p,
+                 "book_as": {"market_name": market, "specifier": spec, "selection_desc": sel}}, **kw)
+
+
+def _results(tmp_path, date, rows):
+    p = tmp_path / "results" / f"results_{date}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"results": rows}), encoding="utf-8")
+
+
+def _score(eid, hg, ag):
+    return {"event_id": eid, "home_goals": hg, "away_goals": ag, "home_goals_ht": 0, "away_goals_ht": 0}
+
+
+def test_slips_report_grades_distinct_legs_and_lists_unsettled(tmp_path):
+    _results(tmp_path, "2026-11-15", [_score("a", 2, 1), _score("b", 0, 0)])
+    _results(tmp_path, "2026-11-16", [_score("c", 1, 1), _score("a", 9, 9)])     # next day: late kick-off only
+    res = sb.load_results(tmp_path, "2026-11-15")
+    assert set(res) == {"a", "b", "c"} and res["a"]["home_goals"] == 2           # the earliest file wins
+    over_a = _leg("a", "Over/Under", "total=2.5", "Over 2.5", 1.5, 0.7, tier="A")
+    slips = {"one": [over_a, _leg("b", "Over/Under", "total=2.5", "Over 2.5", 2.0, 0.5, tier="B")],
+             "two": [dict(over_a), _leg("c", "GG/NG", "", "Yes", 1.8, 0.6),
+                     _leg("zz", "GG/NG", "", "Yes", 1.8, 0.6), _leg("a", "No Such Market", "", "Yes", 1.8)]}
+    rep = sb.slips_report(slips, res)
+    d = rep["distinct_legs"]
+    assert d["legs"] == 5 and d["settled"] == 3 and d["unsettled"] == 2 and d["won"] == 2 and d["decided"] == 3
+    assert d["win_rate"] == pytest.approx(0.6667) and d["claimed"] == pytest.approx(0.6)
+    assert d["return"] == pytest.approx((0.5 - 1 + 0.8) / 3, abs=1e-4)
+    assert d["price_needs"] == pytest.approx((1 / 1.5 + 1 / 2 + 1 / 1.8) / 3, abs=1e-4)
+    assert rep["slips"]["one"]["all_won"] is False and rep["slips"]["one"]["won"] == 1
+    assert rep["slips"]["two"]["all_won"] is None and rep["slips"]["two"]["unsettled"] == 2
+    why = {u["eventId"]: u["why"] for u in rep["unsettled"]}
+    assert why["zz"] == "no final score in the results files" and why["a"]
+    assert rep["by_tier"]["A"]["won"] == 1 and rep["by_tier"]["B"]["won"] == 0
+    assert rep["by_price_band"]["[1.5,2)"]["legs"] == 4 and rep["by_market"]["Over/Under"]["legs"] == 2
+
+
+def test_slip_file_and_booked_cli(tmp_path, capsys):
+    _results(tmp_path, "2026-11-15", [_score("a", 2, 1)])
+    f = tmp_path / "slips.json"
+    f.write_text(json.dumps({"date": "2026-11-15", "slips": {"s": [
+        {"eventId": "a", "odds": 1.5, "p": 0.7,
+         "bookAs": {"market_name": "Over/Under", "specifier": "total=2.5", "selection_desc": "Over 2.5"}}]}}),
+        encoding="utf-8")
+    out = tmp_path / "o.json"
+    rep = sb.main(["--data-root", str(tmp_path), "--slip-file", str(f), "--out", str(out)])
+    assert rep["slips"]["s"]["all_won"] is True and rep["distinct_legs"]["return"] == 0.5
+    assert json.loads(out.read_text(encoding="utf-8"))["meta"]["date"] == "2026-11-15"
+    assert "slip s:" in capsys.readouterr().out
+    m = tmp_path / "oracle_engine" / "method_2026-11-15.json"
+    m.parent.mkdir()
+    m.write_text(json.dumps({"slip_layout": "ladder-v1", "slips": {"TOP39": [
+        _leg("a", "Over/Under", "total=2.5", "Over 2.5", 1.5, 0.7, v6={"family": "totals", "p_win": 0.65})]}}),
+        encoding="utf-8")
+    b = sb.main(["--data-root", str(tmp_path), "--booked", "--from", "2026-11-15", "--to", "2026-11-15"])
+    assert b["meta"]["method_files_used"] == ["2026-11-15"]
+    assert b["all_days"]["by_family"]["totals"]["claimed_p_win"] == 0.65
+    assert b["by_date"]["2026-11-15"]["slip_layout"] == "ladder-v1" and "_rows" not in b["by_date"]["2026-11-15"]
+
+
+def test_claim_is_compared_given_no_refund_and_half_results_are_counted():
+    """Review finding: p includes the refund chance, the decided win rate does not."""
+    res = {"a": _score("a", 1, 1), "b": _score("b", 2, 1), "c": _score("c", 3, 0), "d": _score("d", 2, 0)}
+
+    def over2(e):
+        return _leg(e, "Over/Under", "total=2", "Over 2", 1.25, 0.6, push=0.25)
+    quarter = _leg("d", "Over/Under", "total=1.75", "Over 1.75", 1.5, 0.7)             # 2 goals: half-win
+    rep = sb.slips_report({"s": [over2("a"), over2("b"), over2("c"), quarter]}, res)
+    d = rep["distinct_legs"]
+    assert d["refunded"] == 1 and d["half_results"] == 1 and d["decided"] == 2 and d["won"] == 2
+    assert d["claimed"] == pytest.approx(0.8) and d["actual_minus_claimed"] == pytest.approx(0.2)
+    assert d["return"] == pytest.approx((0 + 0.25 + 0.25 + 0.25) / 4)
+    assert rep["slips"]["s"]["all_won"] is True                 # refund + half-win, no loss, all settled
+    older = sb.slips_report({"s": [over2("b")]}, res, claim_has_refund=False)
+    assert older["distinct_legs"]["claimed"] == pytest.approx(0.6)
+
+
+def test_legs_without_book_as_or_price_are_never_merged_or_fatal():
+    res = {"a": _score("a", 2, 1)}
+    slips = {"s": [{"eventId": "a", "type_key": "x", "odds": 1.5}, {"eventId": "a", "type_key": "y", "odds": 3.0},
+                   _leg("a", "Over/Under", "total=2.5", "Over 2.5", None), "not a leg"],
+             "t": [_leg("a", "Over/Under", "total=2.5", "Over 2.5", 1.5, 0.7),
+                   _leg("a", "Over/Under", "total=2.5", "Over 2.5", 1.6, 0.7)],
+             "note": "free text"}
+    rep = sb.slips_report(slips, res)
+    assert rep["distinct_legs"]["legs"] == 5 and rep["distinct_legs"]["settled"] == 2     # two prices = two bets
+    assert rep["slips"]["s"]["unsettled"] == 3 and "note" not in rep["slips"]
+    assert rep["distinct_legs"]["unsettled_why"]["no usable price on the leg"] == 1
+    assert rep["slips"]["t"]["return"] == pytest.approx(0.55)
+
+
+def test_session_slips_fixture_reproduces_the_recorded_grades():
+    """The 15 Nov 2026 session's own slips, graded formally (plan v7 section 1): 26 of 39 at -9.0%, top tier
+    0 of 2, and the live Best 40 29 of 38 at +5.9%."""
+    from tools.test_backtest_v6 import REAL_ROOT
+    if not Path(REAL_ROOT, "results", "results_2026-11-15.json").exists():
+        pytest.skip("real data folder not present")
+    f = Path(__file__).parent / "fixtures" / "session_slips_2026-11-15.json"
+    s = sb.slip_file_report(REAL_ROOT, f)["slips"]
+    a = s["Independent Top 40 - All 40"]
+    assert (a["won"], a["decided"], a["return"]) == (26, 39, -0.0903)
+    assert (s["Independent Top 40 - Tier A"]["won"], s["Independent Top 40 - Tier A"]["decided"]) == (0, 2)
+    b = s["Best 40 live"]
+    assert (b["won"], b["decided"], b["unsettled"], b["return"]) == (29, 38, 2, 0.0592)

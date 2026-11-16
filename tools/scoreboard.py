@@ -13,6 +13,10 @@ are graded with a bias, so headline numbers appear for "all" and
 
 Run:  python -m tools.scoreboard --data-root DIR [--store FILE]
           [--from DATE] [--to DATE] [--out FILE]
+      python -m tools.scoreboard --data-root DIR --booked [--from DATE] [--to DATE] [--out FILE]
+          (live booked slips graded from book_as: claimed win chance vs actual, by price band and market)
+      python -m tools.scoreboard --data-root DIR --slip-file FILE [--date DATE] [--out FILE]
+          (the same for any slip file, e.g. tools/fixtures/session_slips_2026-11-15.json)
 Writes nothing except --out. Output is deterministic (fixed seeds).
 """
 import argparse
@@ -20,7 +24,7 @@ import gc
 import json
 import math
 import random
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 HFPTS1 = "2026-10-29.hfpts1"
@@ -388,6 +392,217 @@ def shadow_sections(data_root, lo, hi):
     return {"fd": shadow_fd(rows), "devig": shadow_devig(rows), "clv": shadow_clv(rows)}
 
 
+# ===================================================================== booked legs graded from book_as
+# What was actually sent out, checked against what the report claimed. Legs are graded from their booked
+# market text and the results files (not the learning store, which keeps only some rows), so a slip from
+# any source - a method file or a hand-made slip file - gets the same treatment.
+PRICE_BANDS = [1, 1.25, 1.5, 2, 3, math.inf]
+
+
+def load_results(data_root, date, extra_days=1):
+    """{event_id: result row with a final score} from results_<date>.json plus the next `extra_days` files
+    (a slip can hold fixtures that end after midnight UTC). The earliest file that has the fixture wins."""
+    from datetime import date as _date, timedelta
+    out, d0 = {}, _date.fromisoformat(date)
+    for i in range(extra_days + 1):
+        p = Path(data_root, "results", f"results_{d0 + timedelta(days=i)}.json")
+        if not p.exists():
+            continue
+        with open(p, encoding="utf-8") as f:
+            for r in json.load(f).get("results", []):
+                if r.get("home_goals") is not None and r.get("away_goals") is not None:
+                    out.setdefault(r["event_id"], r)
+    return out
+
+
+def _odds(leg):
+    try:
+        o = float(leg.get("odds"))
+    except (TypeError, ValueError):
+        return None
+    return o if o > 1 else None
+
+
+def _leg_key(leg):
+    """Same fixture, market, selection AND price = one bet. A leg with no book_as is keyed by its type_key so
+    different markets on one fixture are never merged."""
+    b = leg.get("book_as") or leg.get("bookAs") or {}
+    if not b.get("market_name"):
+        return (leg.get("eventId"), "type_key", leg.get("type_key") or leg.get("market_id") or id(leg), _odds(leg))
+    return (leg.get("eventId"), b.get("market_name"), b.get("specifier") or "", b.get("selection_desc"), _odds(leg))
+
+
+def _no_refund(p, push):
+    """A stored win chance includes the chance of a refund as 'not a win'; the win rate over legs that won or
+    lost does not. Divide the refund chance out so the two are comparable."""
+    if p is None:
+        return None
+    push = push or 0.0
+    return p / (1 - push) if 0 < push < 1 else p
+
+
+def grade_leg(leg, results, claim_has_refund=True):
+    """One booked leg -> row with 'outcome' (win / loss / push / half-win / half-loss) or None plus 'why'.
+    'claimed' is the win chance printed for the leg (its `p`) and 'p_win' the engine's corrected chance if any,
+    both given no refund (see _no_refund)."""
+    from tools.backtest_v6 import _match_result, leg_mult
+    from tools.settlement.book_as_grade import grade_book_as
+    b = leg.get("book_as") or leg.get("bookAs") or {}
+    v6 = leg.get("v6") or {}
+    push = (v6.get("p_push") if v6.get("p_push") is not None else leg.get("push")) if claim_has_refund else 0.0
+    row = {"eventId": leg.get("eventId"), "market": b.get("market_name"), "specifier": b.get("specifier") or "",
+           "selection": b.get("selection_desc"), "odds": _odds(leg), "claimed": _no_refund(leg.get("p"), push),
+           "p_win": _no_refund(v6.get("p_win"), push), "family": v6.get("family"), "tier": leg.get("tier"),
+           "fixture": f"{leg.get('home')} v {leg.get('away')}", "outcome": None, "why": None, "ret": None}
+    if row["odds"] is None:
+        row["why"] = "no usable price on the leg"
+        return row
+    res = results.get(leg.get("eventId"))
+    if res is None:
+        row["why"] = "no final score in the results files"
+        return row
+    g, why = grade_book_as(b, _match_result(res), row["odds"])
+    if g is None:
+        row["why"] = why
+        return row
+    row["outcome"] = str(g.outcome).replace("_", "-")
+    row["ret"] = leg_mult(row["outcome"], row["odds"]) - 1
+    return row
+
+
+def claimed_vs_actual(rows):
+    """Claimed against actual for graded leg rows. Win rate, the claimed means (given no refund) and what the
+    price needs are over legs that won or lost outright; refunds and half results are counted separately and
+    the flat return counts every settled leg (refund = 0, half results at half stake)."""
+    s = [r for r in rows if r["outcome"] is not None]
+    d = [r for r in s if r["outcome"] in ("win", "loss")]
+    won = sum(r["outcome"] == "win" for r in d)
+    hit = won / len(d) if d else None
+    claimed = mean(r["claimed"] for r in d)
+    return {"legs": len(rows), "settled": len(s), "unsettled": len(rows) - len(s), "decided": len(d), "won": won,
+            "refunded": sum(r["outcome"] == "push" for r in s),
+            "half_results": sum(r["outcome"] in ("half-win", "half-loss") for r in s), "win_rate": R(hit),
+            "claimed": R(claimed), "claimed_p_win": R(mean(r["p_win"] for r in d)),
+            "price_needs": R(mean(1 / r["odds"] for r in d)),
+            "actual_minus_claimed": R(hit - claimed) if hit is not None and claimed is not None else None,
+            "unsettled_why": dict(Counter((r["why"] or "")[:60] for r in rows if r["outcome"] is None)),
+            "mean_odds": R(mean(r["odds"] for r in s)), "return": R(mean(r["ret"] for r in s)),
+            "return_ci95": boot_ci([(r["eventId"], r["ret"]) for r in s])}
+
+
+def _by(rows, key):
+    g = defaultdict(list)
+    for r in rows:
+        k = key(r)
+        if k is not None:
+            g[str(k)].append(r)
+    return {k: claimed_vs_actual(v) for k, v in sorted(g.items(), key=lambda kv: (-len(kv[1]), kv[0]))}
+
+
+def _band(r):
+    for lo, hi in zip(PRICE_BANDS, PRICE_BANDS[1:]):
+        if r["odds"] is not None and lo <= r["odds"] < hi:
+            return f"[{lo},{hi})"
+    return None
+
+
+def slips_report(slips, results, claim_has_refund=True):
+    """{slip name: [leg]} -> claimed-vs-actual for the distinct legs (overall, by price band, market name,
+    engine family and tier), one line per slip, and every unsettled leg with its reason."""
+    seen, per_slip = {}, {}
+    for name, legs in slips.items():
+        if not isinstance(legs, list):
+            continue
+        rows = []
+        for leg in legs:
+            if not isinstance(leg, dict):
+                continue
+            k = _leg_key(leg)
+            if k not in seen:
+                seen[k] = grade_leg(leg, results, claim_has_refund)
+            rows.append(seen[k])
+        c = claimed_vs_actual(rows)
+        lost = sum(r["outcome"] in ("loss", "half-loss") for r in rows)
+        # a slip with no losing leg and every leg settled paid out (refunds and half-wins only shrink it)
+        c["all_won"] = False if lost else (True if rows and not c["unsettled"] else None)
+        per_slip[name] = c
+    rows = list(seen.values())
+    return {"distinct_legs": claimed_vs_actual(rows), "by_price_band": _by(rows, _band),
+            "by_market": _by(rows, lambda r: r["market"]), "by_family": _by(rows, lambda r: r["family"]),
+            "by_tier": _by(rows, lambda r: r["tier"]), "slips": per_slip,
+            "unsettled": [{k: r[k] for k in ("eventId", "fixture", "market", "specifier", "selection", "why")}
+                          for r in rows if r["outcome"] is None], "_rows": rows}
+
+
+def booked_report(data_root, lo, hi):
+    """Live booked slips of every method file in [lo, hi], graded from book_as: per day and all days pooled."""
+    by_date, pooled, used = {}, [], []
+    for d, p in method_files(data_root, lo, hi):
+        with open(p, encoding="utf-8") as f:
+            m = json.load(f)
+        slips, layout = m.get("slips") or {}, m.get("slip_layout")
+        hf = "hfpts" in (m.get("METHOD_VERSION") or "")       # older engines stored p given no refund already
+        del m
+        gc.collect()
+        if not slips:
+            continue
+        rep = slips_report(slips, load_results(data_root, d), claim_has_refund=hf)
+        for r in rep.pop("_rows"):
+            pooled.append(dict(r, eventId=f"{d}|{r['eventId']}"))
+        by_date[d] = dict(rep, slip_layout=layout)
+        used.append(d)
+    return {"meta": {"from": lo, "to": hi, "method_files_used": used,
+                     "claimed": "leg p (the printed win chance), given no refund",
+                     "source": "live booked slips, graded from book_as and the results files"},
+            "all_days": {"distinct_legs": claimed_vs_actual(pooled), "by_price_band": _by(pooled, _band),
+                         "by_market": _by(pooled, lambda r: r["market"]),
+                         "by_family": _by(pooled, lambda r: r["family"])},
+            "by_date": by_date}
+
+
+def slip_file_report(data_root, path, date=None):
+    """Grade a slip file: {"date": D, "slips": {name: [leg]}} or a bare {name: [leg]} with --date. A leg
+    needs eventId, odds and book_as (or bookAs); `p` (claimed win chance) and `tier` are optional."""
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    slips = doc.get("slips") if isinstance(doc.get("slips"), dict) else doc
+    date = date or doc.get("date")
+    if not date:
+        raise SystemExit("slip file has no date: pass --date")
+    rep = slips_report(slips, load_results(data_root, date))
+    rep.pop("_rows")
+    rep["meta"] = {"file": str(path), "date": date, "source": "slip file, graded from book_as and the results files"}
+    return rep
+
+
+def _cva_line(name, c):
+    return (f"{name}: legs {c['legs']} settled {c['settled']} won {c['won']}/{c['decided']} "
+            f"win_rate {c['win_rate']} claimed {c['claimed']} price_needs {c['price_needs']} "
+            f"return {c['return']} ci95 {c['return_ci95']}")
+
+
+def booked_summary(rep):
+    lines = []
+    if "all_days" in rep:
+        a = rep["all_days"]
+        lines.append(f"booked legs, method files {rep['meta']['method_files_used']}")
+    else:
+        a = rep
+        lines.append(f"slip file {rep['meta']['file']} ({rep['meta']['date']})")
+    lines.append(_cva_line("distinct legs", a["distinct_legs"]))
+    lines.append(f"refunded {a['distinct_legs']['refunded']} half results {a['distinct_legs']['half_results']} "
+                 f"unsettled {a['distinct_legs']['unsettled_why']}")
+    for sec in ("by_price_band", "by_market", "by_family", "by_tier"):
+        for k, c in (a.get(sec) or {}).items():
+            if c["decided"] >= 10 or sec in ("by_price_band", "by_tier"):
+                lines.append(_cva_line(f"{sec[3:]} {k}", c))
+    for k, c in (rep.get("slips") or {}).items():
+        lines.append(_cva_line(f"slip {k}", c) + f" all_won {c['all_won']}")
+    for u in rep.get("unsettled") or []:
+        lines.append(f"unsettled: {u['fixture']} | {u['market']} {u['specifier']} {u['selection']} | {u['why']}")
+    return "\n".join(lines)
+
+
 def build(data_root, store, lo, hi):
     bad = {"n": 0}
     raw = read_store(store, lo, hi, bad)
@@ -440,7 +655,18 @@ def main(argv=None):
     ap.add_argument("--from", dest="lo")
     ap.add_argument("--to", dest="hi")
     ap.add_argument("--out")
+    ap.add_argument("--booked", action="store_true",
+                    help="grade the live booked slips of the method files in range from book_as (claimed vs actual)")
+    ap.add_argument("--slip-file", help="grade a slip file ({name: [leg]}) the same way")
+    ap.add_argument("--date", help="--slip-file: the slip's date when the file does not carry one")
     a = ap.parse_args(argv)
+    if a.booked or a.slip_file:
+        res = (slip_file_report(a.data_root, a.slip_file, a.date) if a.slip_file
+               else booked_report(a.data_root, a.lo, a.hi))
+        print(booked_summary(res))
+        if a.out:
+            Path(a.out).write_text(json.dumps(res, sort_keys=True, indent=1), encoding="utf-8")
+        return res
     store = a.store or str(Path(a.data_root) / "learning" / "outcomes.jsonl")
     res = build(a.data_root, store, a.lo, a.hi)
     print(summary(res))

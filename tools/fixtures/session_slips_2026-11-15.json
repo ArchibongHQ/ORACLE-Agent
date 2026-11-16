@@ -1,0 +1,3042 @@
+{
+ "date": "2026-11-15",
+ "note": "Slips hand-built in the 15 Nov 2026 session (independent method, not the engine), as booked at live prices. p = the session's claimed win chance. Best 40 p is rounded to whole percent.",
+ "slips": {
+  "Independent Top 40 - All 40": [
+   {
+    "eventId": "sr:match:73294836",
+    "home": "Potenza Calcio",
+    "away": "Scafatese Calcio 1922",
+    "odds": 1.43,
+    "p": 0.721,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73075406",
+    "home": "CD Inca",
+    "away": "CD Aguila San Miguel",
+    "odds": 1.53,
+    "p": 0.662,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76732862",
+    "home": "Central SC PE",
+    "away": "Ypiranga PE",
+    "odds": 1.24,
+    "p": 0.801,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68931758",
+    "home": "Croatia",
+    "away": "Czechia",
+    "odds": 1.24,
+    "p": 0.807,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709772",
+    "home": "ASC Jaraaf",
+    "away": "Teungueth FC",
+    "odds": 1.25,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:74835680",
+    "home": "Ceara SC CE",
+    "away": "Vila Real FC CE",
+    "odds": 1.3,
+    "p": 0.75,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73346552",
+    "home": "Wolverhampton Wanderers WFC",
+    "away": "Durham LFC",
+    "odds": 1.33,
+    "p": 0.756,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422382",
+    "home": "Santiago Wanderers",
+    "away": "Deportes Copiapo",
+    "odds": 1.38,
+    "p": 0.711,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73553824",
+    "home": "Pontevedra CF B",
+    "away": "CA Arteixo",
+    "odds": 1.39,
+    "p": 0.732,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531676",
+    "home": "Portimonense SC",
+    "away": "Academica de Coimbra",
+    "odds": 1.42,
+    "p": 0.71,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76506618",
+    "home": "Calavera CF",
+    "away": "Marbella FC",
+    "odds": 1.38,
+    "p": 0.724,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72700612",
+    "home": "Le Mans FC",
+    "away": "Grenoble Foot 38",
+    "odds": 1.42,
+    "p": 0.687,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72559234",
+    "home": "CD Lugo",
+    "away": "CD Mirandes",
+    "odds": 1.43,
+    "p": 0.69,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72406796",
+    "home": "Partick Thistle LFC",
+    "away": "Spartans Wfc",
+    "odds": 1.18,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76708748",
+    "home": "Aguilas de la Universidad de Panama",
+    "away": "Veraguas United FC B",
+    "odds": 1.5,
+    "p": 0.66,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72398814",
+    "home": "GKS Tychy",
+    "away": "Rekord Bielsko Biala",
+    "odds": 1.52,
+    "p": 0.65,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709770",
+    "home": "AS Pikine",
+    "away": "US Ouakam",
+    "odds": 1.44,
+    "p": 0.683,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:73555374",
+    "home": "L'Entregu CF",
+    "away": "Andes CF",
+    "odds": 1.46,
+    "p": 0.682,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76779684",
+    "home": "Alianza FC",
+    "away": "CD Fas",
+    "odds": 1.5,
+    "p": 0.667,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72961086",
+    "home": "1. FC Nuremberg",
+    "away": "1 FC Cologne",
+    "odds": 1.52,
+    "p": 0.639,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76322272",
+    "home": "Club Cipolletti",
+    "away": "Juventud Antoniana",
+    "odds": 1.51,
+    "p": 0.651,
+    "tier": "B",
+    "book_as": {
+     "market_name": "GG/NG",
+     "specifier": "",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:76737660",
+    "home": "Tigres FC",
+    "away": "Real Cundinamarca",
+    "odds": 1.59,
+    "p": 0.622,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:74886154",
+    "home": "Enyimba",
+    "away": "Ikorodu City",
+    "odds": 1.6,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76515420",
+    "home": "Union Ksour Essef",
+    "away": "Stade Gabesien",
+    "odds": 1.57,
+    "p": 0.637,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72477588",
+    "home": "Club Deportivo Eldense",
+    "away": "CE Sabadell FC",
+    "odds": 1.53,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73560442",
+    "home": "CD Villacanas",
+    "away": "CD Tarancon",
+    "odds": 1.57,
+    "p": 0.623,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76174028",
+    "home": "Envigado FC",
+    "away": "Union Magdalena",
+    "odds": 1.22,
+    "p": 0.797,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73581360",
+    "home": "UD Sanse",
+    "away": "Rayo Ciudad Alcobendas",
+    "odds": 1.16,
+    "p": 0.817,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72475092",
+    "home": "CD Suchitepequez",
+    "away": "Antigua GFC",
+    "odds": 1.28,
+    "p": 0.77,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72398816",
+    "home": "ZKS Stal Stalowa Wola",
+    "away": "Olimpia Grudziadz",
+    "odds": 1.25,
+    "p": 0.763,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531670",
+    "home": "Leixoes SC",
+    "away": "GD Chaves",
+    "odds": 1.2,
+    "p": 0.795,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73564392",
+    "home": "CD Guadiana",
+    "away": "CD Gevora",
+    "odds": 1.25,
+    "p": 0.76,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68932426",
+    "home": "Cyprus",
+    "away": "Montenegro",
+    "odds": 1.27,
+    "p": 0.771,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76547164",
+    "home": "CSDC Espanol",
+    "away": "Club Estrella Del Sur (Alejandro Korn)",
+    "odds": 1.3,
+    "p": 0.737,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Draw"
+    }
+   },
+   {
+    "eventId": "sr:match:73293342",
+    "home": "Juventus Next Gen",
+    "away": "Treviso FBC 1993",
+    "odds": 1.38,
+    "p": 0.701,
+    "tier": "C",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73294838",
+    "home": "Salernitana",
+    "away": "Catania FC",
+    "odds": 1.36,
+    "p": 0.704,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422300",
+    "home": "Union San Felipe",
+    "away": "Union Espanola",
+    "odds": 1.36,
+    "p": 0.727,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73294082",
+    "home": "Guidonia Montecelio 1937 FC",
+    "away": "AS Ostiamare",
+    "odds": 1.34,
+    "p": 0.733,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72475090",
+    "home": "Deportivo San Pedro",
+    "away": "CD Marquense",
+    "odds": 1.38,
+    "p": 0.687,
+    "tier": "C",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   }
+  ],
+  "Independent Top 40 - Tier A": [
+   {
+    "eventId": "sr:match:73294836",
+    "home": "Potenza Calcio",
+    "away": "Scafatese Calcio 1922",
+    "odds": 1.43,
+    "p": 0.721,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73075406",
+    "home": "CD Inca",
+    "away": "CD Aguila San Miguel",
+    "odds": 1.53,
+    "p": 0.662,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   }
+  ],
+  "Independent Top 40 - Tier A+B": [
+   {
+    "eventId": "sr:match:73294836",
+    "home": "Potenza Calcio",
+    "away": "Scafatese Calcio 1922",
+    "odds": 1.43,
+    "p": 0.721,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73075406",
+    "home": "CD Inca",
+    "away": "CD Aguila San Miguel",
+    "odds": 1.53,
+    "p": 0.662,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76732862",
+    "home": "Central SC PE",
+    "away": "Ypiranga PE",
+    "odds": 1.24,
+    "p": 0.801,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68931758",
+    "home": "Croatia",
+    "away": "Czechia",
+    "odds": 1.24,
+    "p": 0.807,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709772",
+    "home": "ASC Jaraaf",
+    "away": "Teungueth FC",
+    "odds": 1.25,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:74835680",
+    "home": "Ceara SC CE",
+    "away": "Vila Real FC CE",
+    "odds": 1.3,
+    "p": 0.75,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73346552",
+    "home": "Wolverhampton Wanderers WFC",
+    "away": "Durham LFC",
+    "odds": 1.33,
+    "p": 0.756,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422382",
+    "home": "Santiago Wanderers",
+    "away": "Deportes Copiapo",
+    "odds": 1.38,
+    "p": 0.711,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73553824",
+    "home": "Pontevedra CF B",
+    "away": "CA Arteixo",
+    "odds": 1.39,
+    "p": 0.732,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531676",
+    "home": "Portimonense SC",
+    "away": "Academica de Coimbra",
+    "odds": 1.42,
+    "p": 0.71,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76506618",
+    "home": "Calavera CF",
+    "away": "Marbella FC",
+    "odds": 1.38,
+    "p": 0.724,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72700612",
+    "home": "Le Mans FC",
+    "away": "Grenoble Foot 38",
+    "odds": 1.42,
+    "p": 0.687,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72559234",
+    "home": "CD Lugo",
+    "away": "CD Mirandes",
+    "odds": 1.43,
+    "p": 0.69,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72406796",
+    "home": "Partick Thistle LFC",
+    "away": "Spartans Wfc",
+    "odds": 1.18,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76708748",
+    "home": "Aguilas de la Universidad de Panama",
+    "away": "Veraguas United FC B",
+    "odds": 1.5,
+    "p": 0.66,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72398814",
+    "home": "GKS Tychy",
+    "away": "Rekord Bielsko Biala",
+    "odds": 1.52,
+    "p": 0.65,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709770",
+    "home": "AS Pikine",
+    "away": "US Ouakam",
+    "odds": 1.44,
+    "p": 0.683,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:73555374",
+    "home": "L'Entregu CF",
+    "away": "Andes CF",
+    "odds": 1.46,
+    "p": 0.682,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76779684",
+    "home": "Alianza FC",
+    "away": "CD Fas",
+    "odds": 1.5,
+    "p": 0.667,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72961086",
+    "home": "1. FC Nuremberg",
+    "away": "1 FC Cologne",
+    "odds": 1.52,
+    "p": 0.639,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76322272",
+    "home": "Club Cipolletti",
+    "away": "Juventud Antoniana",
+    "odds": 1.51,
+    "p": 0.651,
+    "tier": "B",
+    "book_as": {
+     "market_name": "GG/NG",
+     "specifier": "",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:76737660",
+    "home": "Tigres FC",
+    "away": "Real Cundinamarca",
+    "odds": 1.59,
+    "p": 0.622,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:74886154",
+    "home": "Enyimba",
+    "away": "Ikorodu City",
+    "odds": 1.6,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76515420",
+    "home": "Union Ksour Essef",
+    "away": "Stade Gabesien",
+    "odds": 1.57,
+    "p": 0.637,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72477588",
+    "home": "Club Deportivo Eldense",
+    "away": "CE Sabadell FC",
+    "odds": 1.53,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73560442",
+    "home": "CD Villacanas",
+    "away": "CD Tarancon",
+    "odds": 1.57,
+    "p": 0.623,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   }
+  ],
+  "Independent Top 40 - Tier B": [
+   {
+    "eventId": "sr:match:76732862",
+    "home": "Central SC PE",
+    "away": "Ypiranga PE",
+    "odds": 1.24,
+    "p": 0.801,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68931758",
+    "home": "Croatia",
+    "away": "Czechia",
+    "odds": 1.24,
+    "p": 0.807,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709772",
+    "home": "ASC Jaraaf",
+    "away": "Teungueth FC",
+    "odds": 1.25,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:74835680",
+    "home": "Ceara SC CE",
+    "away": "Vila Real FC CE",
+    "odds": 1.3,
+    "p": 0.75,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73346552",
+    "home": "Wolverhampton Wanderers WFC",
+    "away": "Durham LFC",
+    "odds": 1.33,
+    "p": 0.756,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422382",
+    "home": "Santiago Wanderers",
+    "away": "Deportes Copiapo",
+    "odds": 1.38,
+    "p": 0.711,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73553824",
+    "home": "Pontevedra CF B",
+    "away": "CA Arteixo",
+    "odds": 1.39,
+    "p": 0.732,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531676",
+    "home": "Portimonense SC",
+    "away": "Academica de Coimbra",
+    "odds": 1.42,
+    "p": 0.71,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76506618",
+    "home": "Calavera CF",
+    "away": "Marbella FC",
+    "odds": 1.38,
+    "p": 0.724,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72700612",
+    "home": "Le Mans FC",
+    "away": "Grenoble Foot 38",
+    "odds": 1.42,
+    "p": 0.687,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72559234",
+    "home": "CD Lugo",
+    "away": "CD Mirandes",
+    "odds": 1.43,
+    "p": 0.69,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72406796",
+    "home": "Partick Thistle LFC",
+    "away": "Spartans Wfc",
+    "odds": 1.18,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76708748",
+    "home": "Aguilas de la Universidad de Panama",
+    "away": "Veraguas United FC B",
+    "odds": 1.5,
+    "p": 0.66,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72398814",
+    "home": "GKS Tychy",
+    "away": "Rekord Bielsko Biala",
+    "odds": 1.52,
+    "p": 0.65,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709770",
+    "home": "AS Pikine",
+    "away": "US Ouakam",
+    "odds": 1.44,
+    "p": 0.683,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:73555374",
+    "home": "L'Entregu CF",
+    "away": "Andes CF",
+    "odds": 1.46,
+    "p": 0.682,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76779684",
+    "home": "Alianza FC",
+    "away": "CD Fas",
+    "odds": 1.5,
+    "p": 0.667,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72961086",
+    "home": "1. FC Nuremberg",
+    "away": "1 FC Cologne",
+    "odds": 1.52,
+    "p": 0.639,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76322272",
+    "home": "Club Cipolletti",
+    "away": "Juventud Antoniana",
+    "odds": 1.51,
+    "p": 0.651,
+    "tier": "B",
+    "book_as": {
+     "market_name": "GG/NG",
+     "specifier": "",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:76737660",
+    "home": "Tigres FC",
+    "away": "Real Cundinamarca",
+    "odds": 1.59,
+    "p": 0.622,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:74886154",
+    "home": "Enyimba",
+    "away": "Ikorodu City",
+    "odds": 1.6,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76515420",
+    "home": "Union Ksour Essef",
+    "away": "Stade Gabesien",
+    "odds": 1.57,
+    "p": 0.637,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72477588",
+    "home": "Club Deportivo Eldense",
+    "away": "CE Sabadell FC",
+    "odds": 1.53,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73560442",
+    "home": "CD Villacanas",
+    "away": "CD Tarancon",
+    "odds": 1.57,
+    "p": 0.623,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   }
+  ],
+  "Independent Top 40 - Tier C": [
+   {
+    "eventId": "sr:match:76174028",
+    "home": "Envigado FC",
+    "away": "Union Magdalena",
+    "odds": 1.22,
+    "p": 0.797,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73581360",
+    "home": "UD Sanse",
+    "away": "Rayo Ciudad Alcobendas",
+    "odds": 1.16,
+    "p": 0.817,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72475092",
+    "home": "CD Suchitepequez",
+    "away": "Antigua GFC",
+    "odds": 1.28,
+    "p": 0.77,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72398816",
+    "home": "ZKS Stal Stalowa Wola",
+    "away": "Olimpia Grudziadz",
+    "odds": 1.25,
+    "p": 0.763,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531670",
+    "home": "Leixoes SC",
+    "away": "GD Chaves",
+    "odds": 1.2,
+    "p": 0.795,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73564392",
+    "home": "CD Guadiana",
+    "away": "CD Gevora",
+    "odds": 1.25,
+    "p": 0.76,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68932426",
+    "home": "Cyprus",
+    "away": "Montenegro",
+    "odds": 1.27,
+    "p": 0.771,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76547164",
+    "home": "CSDC Espanol",
+    "away": "Club Estrella Del Sur (Alejandro Korn)",
+    "odds": 1.3,
+    "p": 0.737,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Draw"
+    }
+   },
+   {
+    "eventId": "sr:match:73293342",
+    "home": "Juventus Next Gen",
+    "away": "Treviso FBC 1993",
+    "odds": 1.38,
+    "p": 0.701,
+    "tier": "C",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73294838",
+    "home": "Salernitana",
+    "away": "Catania FC",
+    "odds": 1.36,
+    "p": 0.704,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422300",
+    "home": "Union San Felipe",
+    "away": "Union Espanola",
+    "odds": 1.36,
+    "p": 0.727,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73294082",
+    "home": "Guidonia Montecelio 1937 FC",
+    "away": "AS Ostiamare",
+    "odds": 1.34,
+    "p": 0.733,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72475090",
+    "home": "Deportivo San Pedro",
+    "away": "CD Marquense",
+    "odds": 1.38,
+    "p": 0.687,
+    "tier": "C",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   }
+  ],
+  "Independent Top 40 - Win chance over 70%": [
+   {
+    "eventId": "sr:match:73294836",
+    "home": "Potenza Calcio",
+    "away": "Scafatese Calcio 1922",
+    "odds": 1.43,
+    "p": 0.721,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76732862",
+    "home": "Central SC PE",
+    "away": "Ypiranga PE",
+    "odds": 1.24,
+    "p": 0.801,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68931758",
+    "home": "Croatia",
+    "away": "Czechia",
+    "odds": 1.24,
+    "p": 0.807,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709772",
+    "home": "ASC Jaraaf",
+    "away": "Teungueth FC",
+    "odds": 1.25,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:74835680",
+    "home": "Ceara SC CE",
+    "away": "Vila Real FC CE",
+    "odds": 1.3,
+    "p": 0.75,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73346552",
+    "home": "Wolverhampton Wanderers WFC",
+    "away": "Durham LFC",
+    "odds": 1.33,
+    "p": 0.756,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422382",
+    "home": "Santiago Wanderers",
+    "away": "Deportes Copiapo",
+    "odds": 1.38,
+    "p": 0.711,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73553824",
+    "home": "Pontevedra CF B",
+    "away": "CA Arteixo",
+    "odds": 1.39,
+    "p": 0.732,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531676",
+    "home": "Portimonense SC",
+    "away": "Academica de Coimbra",
+    "odds": 1.42,
+    "p": 0.71,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76506618",
+    "home": "Calavera CF",
+    "away": "Marbella FC",
+    "odds": 1.38,
+    "p": 0.724,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72406796",
+    "home": "Partick Thistle LFC",
+    "away": "Spartans Wfc",
+    "odds": 1.18,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76174028",
+    "home": "Envigado FC",
+    "away": "Union Magdalena",
+    "odds": 1.22,
+    "p": 0.797,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73581360",
+    "home": "UD Sanse",
+    "away": "Rayo Ciudad Alcobendas",
+    "odds": 1.16,
+    "p": 0.817,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72475092",
+    "home": "CD Suchitepequez",
+    "away": "Antigua GFC",
+    "odds": 1.28,
+    "p": 0.77,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72398816",
+    "home": "ZKS Stal Stalowa Wola",
+    "away": "Olimpia Grudziadz",
+    "odds": 1.25,
+    "p": 0.763,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531670",
+    "home": "Leixoes SC",
+    "away": "GD Chaves",
+    "odds": 1.2,
+    "p": 0.795,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73564392",
+    "home": "CD Guadiana",
+    "away": "CD Gevora",
+    "odds": 1.25,
+    "p": 0.76,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68932426",
+    "home": "Cyprus",
+    "away": "Montenegro",
+    "odds": 1.27,
+    "p": 0.771,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76547164",
+    "home": "CSDC Espanol",
+    "away": "Club Estrella Del Sur (Alejandro Korn)",
+    "odds": 1.3,
+    "p": 0.737,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Draw"
+    }
+   },
+   {
+    "eventId": "sr:match:76422300",
+    "home": "Union San Felipe",
+    "away": "Union Espanola",
+    "odds": 1.36,
+    "p": 0.727,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73294082",
+    "home": "Guidonia Montecelio 1937 FC",
+    "away": "AS Ostiamare",
+    "odds": 1.34,
+    "p": 0.733,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=3.5",
+     "selection_desc": "Under 3.5"
+    }
+   }
+  ],
+  "Independent Top 40 - No Unders": [
+   {
+    "eventId": "sr:match:73294836",
+    "home": "Potenza Calcio",
+    "away": "Scafatese Calcio 1922",
+    "odds": 1.43,
+    "p": 0.721,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73075406",
+    "home": "CD Inca",
+    "away": "CD Aguila San Miguel",
+    "odds": 1.53,
+    "p": 0.662,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68931758",
+    "home": "Croatia",
+    "away": "Czechia",
+    "odds": 1.24,
+    "p": 0.807,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73346552",
+    "home": "Wolverhampton Wanderers WFC",
+    "away": "Durham LFC",
+    "odds": 1.33,
+    "p": 0.756,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422382",
+    "home": "Santiago Wanderers",
+    "away": "Deportes Copiapo",
+    "odds": 1.38,
+    "p": 0.711,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73553824",
+    "home": "Pontevedra CF B",
+    "away": "CA Arteixo",
+    "odds": 1.39,
+    "p": 0.732,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531676",
+    "home": "Portimonense SC",
+    "away": "Academica de Coimbra",
+    "odds": 1.42,
+    "p": 0.71,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76506618",
+    "home": "Calavera CF",
+    "away": "Marbella FC",
+    "odds": 1.38,
+    "p": 0.724,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72559234",
+    "home": "CD Lugo",
+    "away": "CD Mirandes",
+    "odds": 1.43,
+    "p": 0.69,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72406796",
+    "home": "Partick Thistle LFC",
+    "away": "Spartans Wfc",
+    "odds": 1.18,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76708748",
+    "home": "Aguilas de la Universidad de Panama",
+    "away": "Veraguas United FC B",
+    "odds": 1.5,
+    "p": 0.66,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76709770",
+    "home": "AS Pikine",
+    "away": "US Ouakam",
+    "odds": 1.44,
+    "p": 0.683,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:76779684",
+    "home": "Alianza FC",
+    "away": "CD Fas",
+    "odds": 1.5,
+    "p": 0.667,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72961086",
+    "home": "1. FC Nuremberg",
+    "away": "1 FC Cologne",
+    "odds": 1.52,
+    "p": 0.639,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=2.5",
+     "selection_desc": "Over 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76322272",
+    "home": "Club Cipolletti",
+    "away": "Juventud Antoniana",
+    "odds": 1.51,
+    "p": 0.651,
+    "tier": "B",
+    "book_as": {
+     "market_name": "GG/NG",
+     "specifier": "",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:76737660",
+    "home": "Tigres FC",
+    "away": "Real Cundinamarca",
+    "odds": 1.59,
+    "p": 0.622,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Draw or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:74886154",
+    "home": "Enyimba",
+    "away": "Ikorodu City",
+    "odds": 1.6,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76515420",
+    "home": "Union Ksour Essef",
+    "away": "Stade Gabesien",
+    "odds": 1.57,
+    "p": 0.637,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72477588",
+    "home": "Club Deportivo Eldense",
+    "away": "CE Sabadell FC",
+    "odds": 1.53,
+    "p": 0.642,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73560442",
+    "home": "CD Villacanas",
+    "away": "CD Tarancon",
+    "odds": 1.57,
+    "p": 0.623,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73581360",
+    "home": "UD Sanse",
+    "away": "Rayo Ciudad Alcobendas",
+    "odds": 1.16,
+    "p": 0.817,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72475092",
+    "home": "CD Suchitepequez",
+    "away": "Antigua GFC",
+    "odds": 1.28,
+    "p": 0.77,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72398816",
+    "home": "ZKS Stal Stalowa Wola",
+    "away": "Olimpia Grudziadz",
+    "odds": 1.25,
+    "p": 0.763,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72531670",
+    "home": "Leixoes SC",
+    "away": "GD Chaves",
+    "odds": 1.2,
+    "p": 0.795,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73564392",
+    "home": "CD Guadiana",
+    "away": "CD Gevora",
+    "odds": 1.25,
+    "p": 0.76,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68932426",
+    "home": "Cyprus",
+    "away": "Montenegro",
+    "odds": 1.27,
+    "p": 0.771,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Over/Under",
+     "specifier": "total=1.5",
+     "selection_desc": "Over 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76547164",
+    "home": "CSDC Espanol",
+    "away": "Club Estrella Del Sur (Alejandro Korn)",
+    "odds": 1.3,
+    "p": 0.737,
+    "tier": "C",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Draw"
+    }
+   }
+  ],
+  "Best 40 live": [
+   {
+    "eventId": "sr:match:76732862",
+    "home": "Central SC PE",
+    "away": "Ypiranga PE",
+    "odds": 1.25,
+    "p": 0.81,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:68931506",
+    "home": "France",
+    "away": "Turkiye",
+    "odds": 1.31,
+    "p": 0.79,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-3.5",
+     "selection_desc": "Away (+3.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:76709772",
+    "home": "ASC Jaraaf",
+    "away": "Teungueth FC",
+    "odds": 1.25,
+    "p": 0.8,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-2"
+    }
+   },
+   {
+    "eventId": "sr:match:68931760",
+    "home": "Spain",
+    "away": "England",
+    "odds": 1.27,
+    "p": 0.79,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:73346552",
+    "home": "Wolverhampton Wanderers WFC",
+    "away": "Durham LFC",
+    "odds": 1.34,
+    "p": 0.76,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "3-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:76413248",
+    "home": "Ferro Carril Oeste",
+    "away": "Gimnasia Y Tiro de Salta",
+    "odds": 1.42,
+    "p": 0.75,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:72578442",
+    "home": "FK Sochi",
+    "away": "FC Shinnik Yaroslavl",
+    "odds": 1.29,
+    "p": 0.77,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422378",
+    "home": "CD Cobreloa Calama",
+    "away": "Puerto Montt",
+    "odds": 1.3,
+    "p": 0.77,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:68932524",
+    "home": "Finland",
+    "away": "San Marino",
+    "odds": 1.41,
+    "p": 0.75,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-4.5",
+     "selection_desc": "Away (+4.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:74835680",
+    "home": "Ceara SC CE",
+    "away": "Vila Real FC CE",
+    "odds": 1.31,
+    "p": 0.76,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:76547164",
+    "home": "CSDC Espanol",
+    "away": "Club Estrella Del Sur (Alejandro Korn)",
+    "odds": 1.34,
+    "p": 0.76,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-2"
+    }
+   },
+   {
+    "eventId": "sr:match:76506618",
+    "home": "Calavera CF",
+    "away": "Marbella FC",
+    "odds": 1.39,
+    "p": 0.73,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "3-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:72398814",
+    "home": "GKS Tychy",
+    "away": "Rekord Bielsko Biala",
+    "odds": 1.45,
+    "p": 0.72,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72508586",
+    "home": "CD Xerez",
+    "away": "CA Antoniano",
+    "odds": 1.5,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:73555362",
+    "home": "Caudal Deportivo",
+    "away": "CD Colunga",
+    "odds": 1.55,
+    "p": 0.68,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:76642966",
+    "home": "Cerro Porteno",
+    "away": "Sol de America Villa Elisa",
+    "odds": 1.54,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:76737660",
+    "home": "Tigres FC",
+    "away": "Real Cundinamarca",
+    "odds": 1.43,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76454788",
+    "home": "Always Ready",
+    "away": "Independiente Petrolero",
+    "odds": 1.54,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:68931758",
+    "home": "Croatia",
+    "away": "Czechia",
+    "odds": 1.53,
+    "p": 0.69,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away Team Or Over X.5",
+     "specifier": "total=2.5",
+     "selection_desc": "Yes"
+    }
+   },
+   {
+    "eventId": "sr:match:75370488",
+    "home": "Sporting Cristal",
+    "away": "Alianza Atletico",
+    "odds": 1.48,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Both Halves Under X.5",
+     "specifier": "total=1.5",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:72700612",
+    "home": "Le Mans FC",
+    "away": "Grenoble Foot 38",
+    "odds": 1.43,
+    "p": 0.69,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:75827936",
+    "home": "Cambrian United",
+    "away": "Bangor 1876 FC",
+    "odds": 1.65,
+    "p": 0.65,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:72509474",
+    "home": "Gimnastica Segoviana CF",
+    "away": "Real Avila CF",
+    "odds": 1.47,
+    "p": 0.68,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "1-3"
+    }
+   },
+   {
+    "eventId": "sr:match:72531670",
+    "home": "Leixoes SC",
+    "away": "GD Chaves",
+    "odds": 1.52,
+    "p": 0.67,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Both Halves Under X.5",
+     "specifier": "total=1.5",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:76708748",
+    "home": "Aguilas de la Universidad de Panama",
+    "away": "Veraguas United FC B",
+    "odds": 1.5,
+    "p": 0.66,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73075406",
+    "home": "CD Inca",
+    "away": "CD Aguila San Miguel",
+    "odds": 1.53,
+    "p": 0.66,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:75907954",
+    "home": "Al Jazira (UAE)",
+    "away": "Baniyas Club",
+    "odds": 1.64,
+    "p": 0.63,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:76322272",
+    "home": "Club Cipolletti",
+    "away": "Juventud Antoniana",
+    "odds": 1.22,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73760260",
+    "home": "CF Calamocha",
+    "away": "Reus FC Reddis",
+    "odds": 1.25,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:73294090",
+    "home": "Ravenna FC 1913",
+    "away": "Forli FC",
+    "odds": 1.27,
+    "p": 0.77,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:73564392",
+    "home": "CD Guadiana",
+    "away": "CD Gevora",
+    "odds": 1.26,
+    "p": 0.77,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:72509454",
+    "home": "Calvo Sotelo Puertollano",
+    "away": "CF Talavera de La Reina",
+    "odds": 1.26,
+    "p": 0.77,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:72475092",
+    "home": "CD Suchitepequez",
+    "away": "Antigua GFC",
+    "odds": 1.27,
+    "p": 0.78,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:74886154",
+    "home": "Enyimba",
+    "away": "Ikorodu City",
+    "odds": 1.32,
+    "p": 0.74,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73095054",
+    "home": "Inter Milano",
+    "away": "Juventus Turin W",
+    "odds": 1.27,
+    "p": 0.76,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:67912898",
+    "home": "FC Spaeri",
+    "away": "FC Iberia 1999",
+    "odds": 1.28,
+    "p": 0.76,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:72531676",
+    "home": "Portimonense SC",
+    "away": "Academica de Coimbra",
+    "odds": 1.32,
+    "p": 0.73,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:72322472",
+    "home": "Tampa Bay Sun FC",
+    "away": "Dallas Trinity FC",
+    "odds": 1.31,
+    "p": 0.74,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:76422382",
+    "home": "Santiago Wanderers",
+    "away": "Deportes Copiapo",
+    "odds": 1.38,
+    "p": 0.71,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68932426",
+    "home": "Cyprus",
+    "away": "Montenegro",
+    "odds": 1.32,
+    "p": 0.74,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   }
+  ],
+  "Best 40 live - Tier A": [
+   {
+    "eventId": "sr:match:76732862",
+    "home": "Central SC PE",
+    "away": "Ypiranga PE",
+    "odds": 1.25,
+    "p": 0.81,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:68931506",
+    "home": "France",
+    "away": "Turkiye",
+    "odds": 1.31,
+    "p": 0.79,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-3.5",
+     "selection_desc": "Away (+3.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:76709772",
+    "home": "ASC Jaraaf",
+    "away": "Teungueth FC",
+    "odds": 1.25,
+    "p": 0.8,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-2"
+    }
+   },
+   {
+    "eventId": "sr:match:68931760",
+    "home": "Spain",
+    "away": "England",
+    "odds": 1.27,
+    "p": 0.79,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:73346552",
+    "home": "Wolverhampton Wanderers WFC",
+    "away": "Durham LFC",
+    "odds": 1.34,
+    "p": 0.76,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "3-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:76413248",
+    "home": "Ferro Carril Oeste",
+    "away": "Gimnasia Y Tiro de Salta",
+    "odds": 1.42,
+    "p": 0.75,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:72578442",
+    "home": "FK Sochi",
+    "away": "FC Shinnik Yaroslavl",
+    "odds": 1.29,
+    "p": 0.77,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76422378",
+    "home": "CD Cobreloa Calama",
+    "away": "Puerto Montt",
+    "odds": 1.3,
+    "p": 0.77,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:68932524",
+    "home": "Finland",
+    "away": "San Marino",
+    "odds": 1.41,
+    "p": 0.75,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-4.5",
+     "selection_desc": "Away (+4.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:74835680",
+    "home": "Ceara SC CE",
+    "away": "Vila Real FC CE",
+    "odds": 1.31,
+    "p": 0.76,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:76547164",
+    "home": "CSDC Espanol",
+    "away": "Club Estrella Del Sur (Alejandro Korn)",
+    "odds": 1.34,
+    "p": 0.76,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-2"
+    }
+   },
+   {
+    "eventId": "sr:match:76506618",
+    "home": "Calavera CF",
+    "away": "Marbella FC",
+    "odds": 1.39,
+    "p": 0.73,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "3-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:72398814",
+    "home": "GKS Tychy",
+    "away": "Rekord Bielsko Biala",
+    "odds": 1.45,
+    "p": 0.72,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:72508586",
+    "home": "CD Xerez",
+    "away": "CA Antoniano",
+    "odds": 1.5,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:73555362",
+    "home": "Caudal Deportivo",
+    "away": "CD Colunga",
+    "odds": 1.55,
+    "p": 0.68,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:76642966",
+    "home": "Cerro Porteno",
+    "away": "Sol de America Villa Elisa",
+    "odds": 1.54,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:76737660",
+    "home": "Tigres FC",
+    "away": "Real Cundinamarca",
+    "odds": 1.43,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=1.5",
+     "selection_desc": "Under 1.5"
+    }
+   },
+   {
+    "eventId": "sr:match:76454788",
+    "home": "Always Ready",
+    "away": "Independiente Petrolero",
+    "odds": 1.54,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:68931758",
+    "home": "Croatia",
+    "away": "Czechia",
+    "odds": 1.53,
+    "p": 0.69,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away Team Or Over X.5",
+     "specifier": "total=2.5",
+     "selection_desc": "Yes"
+    }
+   },
+   {
+    "eventId": "sr:match:75370488",
+    "home": "Sporting Cristal",
+    "away": "Alianza Atletico",
+    "odds": 1.48,
+    "p": 0.7,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Both Halves Under X.5",
+     "specifier": "total=1.5",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:72700612",
+    "home": "Le Mans FC",
+    "away": "Grenoble Foot 38",
+    "odds": 1.43,
+    "p": 0.69,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:75827936",
+    "home": "Cambrian United",
+    "away": "Bangor 1876 FC",
+    "odds": 1.65,
+    "p": 0.65,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:72509474",
+    "home": "Gimnastica Segoviana CF",
+    "away": "Real Avila CF",
+    "odds": 1.47,
+    "p": 0.68,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "1-3"
+    }
+   },
+   {
+    "eventId": "sr:match:72531670",
+    "home": "Leixoes SC",
+    "away": "GD Chaves",
+    "odds": 1.52,
+    "p": 0.67,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Both Halves Under X.5",
+     "specifier": "total=1.5",
+     "selection_desc": "No"
+    }
+   },
+   {
+    "eventId": "sr:match:76708748",
+    "home": "Aguilas de la Universidad de Panama",
+    "away": "Veraguas United FC B",
+    "odds": 1.5,
+    "p": 0.66,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Away O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73075406",
+    "home": "CD Inca",
+    "away": "CD Aguila San Miguel",
+    "odds": 1.53,
+    "p": 0.66,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:75907954",
+    "home": "Al Jazira (UAE)",
+    "away": "Baniyas Club",
+    "odds": 1.64,
+    "p": 0.63,
+    "tier": "A",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-1.5",
+     "selection_desc": "Away (+1.5)"
+    }
+   }
+  ],
+  "Best 40 live - Tier B": [
+   {
+    "eventId": "sr:match:76322272",
+    "home": "Club Cipolletti",
+    "away": "Juventud Antoniana",
+    "odds": 1.22,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73760260",
+    "home": "CF Calamocha",
+    "away": "Reus FC Reddis",
+    "odds": 1.25,
+    "p": 0.79,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:73294090",
+    "home": "Ravenna FC 1913",
+    "away": "Forli FC",
+    "odds": 1.27,
+    "p": 0.77,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Handicap",
+     "specifier": "hcp=-2.5",
+     "selection_desc": "Away (+2.5)"
+    }
+   },
+   {
+    "eventId": "sr:match:73564392",
+    "home": "CD Guadiana",
+    "away": "CD Gevora",
+    "odds": 1.26,
+    "p": 0.77,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:72509454",
+    "home": "Calvo Sotelo Puertollano",
+    "away": "CF Talavera de La Reina",
+    "odds": 1.26,
+    "p": 0.77,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "0-3"
+    }
+   },
+   {
+    "eventId": "sr:match:72475092",
+    "home": "CD Suchitepequez",
+    "away": "Antigua GFC",
+    "odds": 1.27,
+    "p": 0.78,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:74886154",
+    "home": "Enyimba",
+    "away": "Ikorodu City",
+    "odds": 1.32,
+    "p": 0.74,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Home O/U",
+     "specifier": "total=2.5",
+     "selection_desc": "Under 2.5"
+    }
+   },
+   {
+    "eventId": "sr:match:73095054",
+    "home": "Inter Milano",
+    "away": "Juventus Turin W",
+    "odds": 1.27,
+    "p": 0.76,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:67912898",
+    "home": "FC Spaeri",
+    "away": "FC Iberia 1999",
+    "odds": 1.28,
+    "p": 0.76,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:72531676",
+    "home": "Portimonense SC",
+    "away": "Academica de Coimbra",
+    "odds": 1.32,
+    "p": 0.73,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   },
+   {
+    "eventId": "sr:match:72322472",
+    "home": "Tampa Bay Sun FC",
+    "away": "Dallas Trinity FC",
+    "odds": 1.31,
+    "p": 0.74,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Goal Bounds",
+     "specifier": "",
+     "selection_desc": "2-5+"
+    }
+   },
+   {
+    "eventId": "sr:match:76422382",
+    "home": "Santiago Wanderers",
+    "away": "Deportes Copiapo",
+    "odds": 1.38,
+    "p": 0.71,
+    "tier": "B",
+    "book_as": {
+     "market_name": "1st Half - Over/Under",
+     "specifier": "total=0.5",
+     "selection_desc": "Over 0.5"
+    }
+   },
+   {
+    "eventId": "sr:match:68932426",
+    "home": "Cyprus",
+    "away": "Montenegro",
+    "odds": 1.32,
+    "p": 0.74,
+    "tier": "B",
+    "book_as": {
+     "market_name": "Double Chance",
+     "specifier": "",
+     "selection_desc": "Home or Away"
+    }
+   }
+  ]
+ }
+}
