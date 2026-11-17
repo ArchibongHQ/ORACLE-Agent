@@ -287,3 +287,18 @@ def grade(b: dict, r: grading.MatchResult) -> Optional[str]:
         n = h + a if mn == "Halftime/Fulltime & Total" else h1 + a1
         return "win" if (_res(h1, a1), _res(h, a)) == m2.groups() and _part_total(tot, n) else "loss"
     return None
+
+
+#: Every market name this module settles. The v6 pool keeps these OUT while ORACLE_V7_MARKETS is off, so adding a
+#: settlement rule never changes which legs the live pipeline pools (grading of an already-booked leg always uses it).
+OWNED = frozenset(
+    {n for n in _HCP_NAMES if n != "Handicap"} | set(_ODD_EVEN) | set(_EXACT) | set(_MULTI) | set(_CORRECT_SCORE)
+    | set(_WIN_NIL) | set(_HALF_CS) | set(_DC_HALF_BTTS) | set(_DC_TOTAL)
+    | {"Odd/Even Corners", "1st Half - Odd/Even Corners", "Goal Range", "Goal Bounds - 1st Half", "Excluded Goals - Home",
+       "Excluded Goals - Away", "Halftime/fulltime correct score", "Halftime/Fulltime", "Winning Margin",
+       "Which Team To Score", "Home Highest Scoring Half", "Away Highest Scoring Half", "Both Halves Over 0.5",
+       "GG in Both Halves Yes/No", "1st/2nd Half GG/NG", "1st Half - 1X2", "2nd Half - 1X2",
+       "1st Half - Draw No Bet", "2nd Half - Draw No Bet", "1st Half - 1X2 & GG/NG", "2nd Half - 1X2 & GG/NG",
+       "1st Half - 1X2 & Total", "2nd Half - 1X2 & Total", "1st Half - DC & GG/NG", "2nd Half - DC & GG/NG",
+       "Halftime/Fulltime & Total", "HT/FT & 1st Half Total"}
+)
