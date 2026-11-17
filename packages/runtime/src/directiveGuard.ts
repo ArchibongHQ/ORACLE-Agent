@@ -33,7 +33,24 @@ export const LADDER_V1_SLIP_KINDS: readonly string[] = [
   "NONSENIOR",
 ];
 /** [v6 phase 2] The slip layouts the runtime can deliver (contract `slips.layout`). */
-export const SLIP_LAYOUTS: readonly string[] = ["core-v1", "ladder-v1"];
+export const SLIP_LAYOUTS: readonly string[] = ["core-v1", "ladder-v1", "evidence-v1"];
+/** [v7 phase 4] The twelve base slips of the evidence-v1 layout, in delivery order (contract
+ *  `slips.kinds_by_layout["evidence-v1"]`). EVIDENCE40 leads, TOP39 is the price-only reference;
+ *  PATTERN40 (retired) and LOTTERY are not in it. Ships inert: the contract layout stays ladder-v1. */
+export const EVIDENCE_V1_SLIP_KINDS: readonly string[] = [
+  "EVIDENCE40",
+  "TOP39",
+  "GOALS_ONLY",
+  "BTTS_GG",
+  "RESULTS",
+  "CORNERS_OVER",
+  "HALVES",
+  "ODDS3",
+  "MORNING_KO",
+  "EVENING_KO",
+  "NONSENIOR",
+  "MULTISCORE",
+];
 const sameSet = (a: unknown, b: readonly string[]): boolean =>
   Array.isArray(a) && a.length === b.length && b.every((k) => a.includes(k));
 
@@ -229,6 +246,15 @@ export function checkDirectiveContract(params: unknown): string[] {
         `slips.kinds_by_layout["ladder-v1"] is not the ${LADDER_V1_SLIP_KINDS.length} ladder-v1 kinds (${LADDER_V1_SLIP_KINDS.join(", ")})`
       );
   }
+  // [v7 phase 4] evidence-v1 is checked only when the contract lists it.
+  if (
+    byLayout !== undefined &&
+    Object.hasOwn((byLayout ?? {}) as object, "evidence-v1") &&
+    !sameSet((byLayout as Record<string, unknown>)["evidence-v1"], EVIDENCE_V1_SLIP_KINDS)
+  )
+    out.push(
+      `slips.kinds_by_layout["evidence-v1"] is not the ${EVIDENCE_V1_SLIP_KINDS.length} evidence-v1 kinds (${EVIDENCE_V1_SLIP_KINDS.join(", ")})`
+    );
   const layout = p.slips?.layout;
   if (layout !== undefined && !SLIP_LAYOUTS.includes(String(layout)))
     out.push(`slips.layout is not one of ${SLIP_LAYOUTS.join(", ")}`);
