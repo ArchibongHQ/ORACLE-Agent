@@ -16,11 +16,10 @@
 
 export const DIRECTIVE_GUARD_VERSION = "seven-slips+ladder-v1";
 
-/** [v6 phase 2] The thirteen base slips of the ladder-v1 layout, in delivery order
- *  (contract `slips.kinds_by_layout["ladder-v1"]`; PATTERN40 = owner decision 43). */
+/** [v6 phase 2] The base slips of the ladder-v1 layout, in delivery order
+ *  (contract `slips.kinds_by_layout["ladder-v1"]`). PATTERN40 (decision 43) retired 17 Nov 2026 (v7 plan D2). */
 export const LADDER_V1_SLIP_KINDS: readonly string[] = [
   "TOP39",
-  "PATTERN40",
   "BTTS_GG",
   "GOALS_ONLY",
   "CORNERS_OVER",

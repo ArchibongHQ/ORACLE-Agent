@@ -22,6 +22,9 @@ export const LADDER_KINDS = [
   "NONSENIOR",
 ] as const;
 
+/** The live ladder-v1 contract list: Pattern 40 retired 2026-11-17 (the method fixture above keeps it, as an older file would). */
+export const LIVE_LADDER_KINDS = LADDER_KINDS.filter((k) => k !== "PATTERN40");
+
 export const CORE_V1_KINDS = [
   "ELITE_BANKERS",
   "TOP39",
@@ -86,7 +89,7 @@ export function contractSlipsFragment(): Json {
   return {
     kinds: [...CORE_V1_KINDS],
     layout: "ladder-v1",
-    kinds_by_layout: { "core-v1": [...CORE_V1_KINDS], "ladder-v1": [...LADDER_KINDS] },
+    kinds_by_layout: { "core-v1": [...CORE_V1_KINDS], "ladder-v1": [...LIVE_LADDER_KINDS] },
     labels: {
       MULTISCORE: "Multiscore",
       LOTTERY: "Lottery — 40 legs",

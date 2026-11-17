@@ -46,7 +46,7 @@ import {
   ladderCaptionSlips,
   oddsAsAtOf,
 } from "../src/top39Pipeline.js";
-import { contractSlipsFragment, LADDER_KINDS, ladderMethod } from "./fixtures/ladderV1.js";
+import { contractSlipsFragment, LIVE_LADDER_KINDS, ladderMethod } from "./fixtures/ladderV1.js";
 
 // biome-ignore lint/suspicious/noExplicitAny: loose fixture JSON
 type Json = Record<string, any>;
@@ -109,7 +109,7 @@ describe("[v6 phase 2] directive guard: both layouts", () => {
   const real = JSON.parse(readFileSync(join(ROOT, "contract", "method_params.json"), "utf8"));
   it("accepts today's contract and a contract with both kinds_by_layout lists", () => {
     expect(DIRECTIVE_GUARD_VERSION).toBe("seven-slips+ladder-v1");
-    expect([...LADDER_V1_SLIP_KINDS]).toEqual([...LADDER_KINDS]);
+    expect([...LADDER_V1_SLIP_KINDS]).toEqual([...LIVE_LADDER_KINDS]);
     expect(checkDirectiveContract(real)).toEqual([]);
     const both = { ...real, slips: { ...real.slips, ...contractSlipsFragment() } };
     expect(checkDirectiveContract(both)).toEqual([]);
@@ -125,7 +125,7 @@ describe("[v6 phase 2] directive guard: both layouts", () => {
         ...frag,
         kinds_by_layout: {
           ...frag.kinds_by_layout,
-          "ladder-v1": [...LADDER_KINDS, "ELITE_BANKERS"],
+          "ladder-v1": [...LIVE_LADDER_KINDS, "ELITE_BANKERS"],
         },
       },
     };
