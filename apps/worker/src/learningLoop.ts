@@ -29,6 +29,13 @@ import { join } from "node:path";
 /** Env flag names. */
 export const CLOSING_ODDS_FLAG = "ORACLE_CLOSING_ODDS";
 export const LEARNING_LOOP_FLAG = "ORACLE_LEARNING_LOOP";
+/** v7 model nightly fit (plan §5, Phase 3). OFF unless explicitly "on" (unlike the other flags). */
+export const V7_MODEL_FIT_FLAG = "ORACLE_V7_MODEL_FIT";
+
+/** True only when ORACLE_V7_MODEL_FIT is "on" (case-insensitive): default off. */
+export function v7ModelFitEnabled(env: Record<string, string | undefined>): boolean {
+  return env[V7_MODEL_FIT_FLAG]?.trim().toLowerCase() === "on";
+}
 
 /** Nightly job, 10:20 WAT: after the 09:30 scrape has landed the sidecar whose
  *  `recentMatchDetails` carry yesterday's final scores, and after resolve-yesterday (10:00). */
@@ -214,6 +221,26 @@ async function runV6ShadowSteps(deps: LoopDeps, log: (line: string) => void): Pr
     deps,
     log
   );
+  if (v7ModelFitEnabled(deps.env)) {
+    await runModuleStep(
+      "v7 model fit",
+      [
+        "tools.hfpts_model_v7",
+        "fit",
+        "--data-root",
+        data,
+        "--as-of",
+        today,
+        "--out",
+        join(data, "hfpts_model_v7.json"),
+        "--min-days",
+        "7",
+      ],
+      45 * 60_000,
+      deps,
+      log
+    );
+  }
   await runModuleStep(
     "v6 shadow",
     ["tools.v6_shadow", "--data-root", data, "--dates", "D-1..D-8"],
