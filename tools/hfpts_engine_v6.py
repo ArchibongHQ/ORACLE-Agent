@@ -27,7 +27,9 @@ except ImportError:
 
 ENGINE_VERSION = 'hfpts-v6'
 LAYOUT = 'ladder-v1'
-LADDER_KINDS = ['TOP39', 'PATTERN40', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO', 'HALVES', 'RESULTS',
+#: PATTERN40 retired 17 Nov 2026 (owner, v7 plan D2: on 20 backfilled replay days it won 77.9% vs price-only 79.9%,
+#: -4.8% vs -3.9% per leg). Its builder and labels stay so older method files still settle and render.
+LADDER_KINDS = ['TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO', 'HALVES', 'RESULTS',
                 'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR']
 THEME_KINDS = ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS')
 #: Decisions 43/44: TOP39 and PATTERN40 rank by the chance to WIN OUTRIGHT (a refund is not a win).

@@ -24,8 +24,9 @@ CORE_PARAMS = TD / 'v6_engine_method_params_core.json'
 GOLDEN = TD / 'v6_engine_legacy_method_golden.json.gz'
 CONTRACT = Path(__file__).resolve().parents[1] / 'contract' / 'method_params.json'
 DATE, NOW = '2026-11-12', '2026-11-12T05:16:28Z'
-LADDER = ['TOP39', 'PATTERN40', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO', 'HALVES', 'RESULTS',
+LADDER = ['TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'MORNING_KO', 'EVENING_KO', 'HALVES', 'RESULTS',
           'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR']
+LADDER_P40 = LADDER[:1] + ['PATTERN40'] + LADDER[1:]     # a contract copy with the retired Pattern 40 builder switched back on
 RUNGS = ['TOP3', 'TOP5', 'TOP10', 'TOP20']
 META_FIELDS = ('label', 'max_legs', 'legs', 'n_legs', 'p_joint', 'fair_joint', 'total_odds', 'avg_return', 'maths_source',
                'honest_note', 'description', 'reason', 'book_by_default', 'booked', 'bonus_rate', 'bonus_multiplier',
@@ -55,10 +56,12 @@ def stub_flags(monkeypatch):
     monkeypatch.setattr(E, '_F', types.SimpleNamespace(flags_for_leg=_flags_stub, BLEND=(20, 10)))
 
 
-def _params(tmp_path, layout, base=CONTRACT):
+def _params(tmp_path, layout, base=CONTRACT, p40=False):
     p = json.loads(Path(base).read_text(encoding='utf-8'))
     p['slips']['layout'] = layout
-    path = tmp_path / f'mp_{layout}.json'
+    if p40:
+        p['slips']['kinds_by_layout']['ladder-v1'] = list(LADDER_P40)
+    path = tmp_path / f'mp_{layout}{"_p40" if p40 else ""}.json'
     path.write_text(json.dumps(p), encoding='utf-8')
     return str(path)
 
@@ -70,7 +73,8 @@ def _run(tmp_path, params, name='o'):
 def _v6(tmp_path, monkeypatch, **kw):
     monkeypatch.setenv('HFPTS_RANK', 'v6')
     return E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / 'v6', 'off',
-                             slip_params_path=_params(tmp_path, 'ladder-v1'), fd_path=str(tmp_path / 'no_fd.json'),
+                             slip_params_path=_params(tmp_path, 'ladder-v1', p40=kw.get('p40', False)),
+                             fd_path=str(tmp_path / 'no_fd.json'),
                              maps_path=kw.get('maps_path', str(tmp_path / 'no_maps.json')))
 
 
@@ -143,10 +147,10 @@ def test_contract_slips_block():
 
 
 # ------------------------------------------------------------------ v6 method file
-def _expected_order(m=None):
+def _expected_order(m=None, ladder=LADDER):
     """Every possible code (m=None), or the codes of method file m: a rung only when shorter than its full slip."""
     out = []
-    for k in LADDER:
+    for k in ladder:
         rungs = {'MULTISCORE': ['TOP2', 'TOP3', 'TOP5'], 'LOTTERY': [], 'ODDS3': [], 'NONSENIOR': ['TOP5', 'TOP10']}.get(k, RUNGS)
         n_full = None if m is None else len(m['slips'][k])
         out += ([] if k in ('MULTISCORE', 'LOTTERY') else [k]) + [
@@ -156,7 +160,7 @@ def _expected_order(m=None):
 
 def test_v6_key_sets_order_and_meta(tmp_path, monkeypatch, stub_flags):
     _, slate, m = _v6(tmp_path, monkeypatch)
-    assert len(_expected_order()) == 52          # decision 43: 9 slips x 5 + Multiscore 3 + 3-odds 1 + women's 3, at most
+    assert len(_expected_order()) == 47          # decision 43 less Pattern 40 (retired 2026-11-17): 8 slips x 5 + Multiscore 3 + 3-odds 1 + women's 3, at most
     order = _expected_order(m)
     assert m['slip_order'] == order and 'CORNERS_OVER_TOP3' not in order       # 2 corners legs here: no duplicate rung
     for k in LADDER:                              # a dropped rung is listed on its base and appears nowhere else
@@ -169,13 +173,12 @@ def test_v6_key_sets_order_and_meta(tmp_path, monkeypatch, stub_flags):
         assert all(f in meta for f in META_FIELDS), key
         assert meta['maths_source'] == 'engine-v6' and meta['n_legs'] == len(m['slips'][key])
         base = meta.get('derived_of', key)
-        assert meta['p_field'] == ('p' if base == 'PATTERN40' else 'p_notlose')
+        assert meta['p_field'] == 'p_notlose'
         if 'derived_of' in meta:
             n = meta['derived_rule']['first']
             assert m['slips'][key] == m['slips'][base][:n] and meta['label'] == f"{m['slips_meta'][base]['label']} (Top {n})"
-    assert m['slips_meta']['PATTERN40_TOP3']['p_field'] == 'p' and m['slips_meta']['TOP39_TOP3']['p_field'] == 'p_notlose'
-    assert m['slips_meta']['PATTERN40']['label'] == 'Pattern 40' and m['slips']['PATTERN40']
-    assert order.index('PATTERN40') == 1 + max(i for i, k in enumerate(order) if k.startswith('TOP39'))
+    assert m['slips_meta']['TOP39_TOP3']['p_field'] == 'p_notlose'
+    assert not any(k.startswith('PATTERN40') for k in list(m['slips']) + list(m['slips_meta']) + order)   # retired from the live layout
     assert not m['slips_meta']['MULTISCORE']['book_by_default'] and not m['slips_meta']['LOTTERY']['book_by_default']
     assert m['slips_meta']['TOP39']['label'] == 'Top best 40' and m['slips']['TOP39']
     for k in ('calibration', 'fd', 'pool', 'routing', 'flags', 'evidence_rule', 'median_ko'):
@@ -195,7 +198,8 @@ def test_every_slip_leg_is_a_record_candidate(tmp_path, monkeypatch, stub_flags)
     for r in m['records']:
         if r['eventId'] in {e for e, _ in top}:
             assert r['status'] == 'PICK' and (r['eventId'], r['pick']['type_key']) in top
-    leg = m['slips']['PATTERN40'][0]['v6']
+    _, _, m40 = _v6(tmp_path, monkeypatch, p40=True)       # the Pattern 40 builder, switched back on in a contract copy
+    leg = m40['slips']['PATTERN40'][0]['v6']
     for f in ('q', 'd', 'r', 'p', 'value', 'n_agree', 'n_red', 'flags', 'fair_odds'):
         assert f in leg
     for l in m['slips']['TOP39']:                       # the price-ranked Top best shows the flags too (decision 43)
@@ -209,8 +213,8 @@ def test_top_slips_rank_by_win_chance_and_carry_fd(tmp_path, monkeypatch, stub_f
     eids = [e['eventId'] for e in snap['events']]
     fdp.write_text(json.dumps({'features': {eid: {'div': 'X', 'elo_home': 1500} for eid in eids}}), encoding='utf-8')
     monkeypatch.setenv('HFPTS_RANK', 'v6')
-    _, _, m = E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / 'v6', 'off', slip_params_path=_params(tmp_path, 'ladder-v1'),
-                                fd_path=str(fdp), maps_path=str(tmp_path / 'no_maps.json'))
+    _, _, m = E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / 'v6', 'off',
+                                slip_params_path=_params(tmp_path, 'ladder-v1', p40=True), fd_path=str(fdp), maps_path=str(tmp_path / 'no_maps.json'))
     top = [l['v6'] for l in m['slips']['TOP39']]
     assert top and [round(v['p_win'], 3) for v in top] == sorted((round(v['p_win'], 3) for v in top), reverse=True)
     assert all(v['q'] == v['p_win'] for v in top)
@@ -228,7 +232,7 @@ def _v6_with_maps(tmp_path, monkeypatch, maps, name):
     monkeypatch.setattr(E, 'load_maps', lambda path, today=None: maps)
     monkeypatch.setattr(pool, 'p_hat_of', lambda maps_, family, p_mkt: (p_mkt, 'devig'))
     monkeypatch.setenv('HFPTS_RANK', 'v6')
-    return E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / name, 'off', slip_params_path=_params(tmp_path, 'ladder-v1'),
+    return E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / name, 'off', slip_params_path=_params(tmp_path, 'ladder-v1', p40=True),
                              fd_path=str(tmp_path / 'no_fd.json'))[2]
 
 
@@ -265,7 +269,7 @@ def test_stale_maps_still_build_every_slip(tmp_path, monkeypatch, stub_flags):
     assert any('calibration maps missing or stale' in w for w in slate['engineMeta']['warnings'])
     for k in LADDER:
         assert k in m['slips_meta']
-    for k in ('TOP39', 'PATTERN40', 'GOALS_ONLY', 'MORNING_KO', 'EVENING_KO', 'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR'):
+    for k in ('TOP39', 'GOALS_ONLY', 'MORNING_KO', 'EVENING_KO', 'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR'):
         assert m['slips'][k], k                                # ODDS3 / LOTTERY are no longer skipped on stale maps
     legs = [l['v6'] for legs in m['slips'].values() for l in legs]
     assert all(l['p_hat_source'] in ('devig', 'identity_family') for l in legs)
@@ -274,16 +278,16 @@ def test_stale_maps_still_build_every_slip(tmp_path, monkeypatch, stub_flags):
 
 def test_flags_module_missing_empties_only_pattern40(tmp_path, monkeypatch):
     monkeypatch.setattr(E, '_F', None)
-    _, slate, m = _v6(tmp_path, monkeypatch)
+    _, slate, m = _v6(tmp_path, monkeypatch, p40=True)
     assert m['v6']['flags']['status'] == 'module missing' and m['slips']['PATTERN40'] == []
     assert m['slips']['TOP39'] and m['slips']['GOALS_ONLY'] and m['slips']['NONSENIOR'] and slate['top39']
-    assert m['slip_order'] == _expected_order(m) and 'PATTERN40' in m['slip_order']
+    assert m['slip_order'] == _expected_order(m, LADDER_P40) and 'PATTERN40' in m['slip_order']
 
 
 def test_real_flags_module_scores_pattern40(tmp_path, monkeypatch):
     F = pytest.importorskip('tools.hfpts_flags')
     monkeypatch.setattr(E, '_F', F)
-    _, _, m = _v6(tmp_path, monkeypatch)
+    _, _, m = _v6(tmp_path, monkeypatch, p40=True)
     assert m['v6']['flags']['status'] == 'on' and m['v6']['flags']['errors'] == 0 and m['v6']['flags']['scored'] > 0
     for leg in m['slips']['PATTERN40']:
         v = leg['v6']
@@ -308,6 +312,7 @@ def test_value_check_switch(tmp_path, monkeypatch, stub_flags):
     monkeypatch.setattr(pool, 'cost_of', lambda costs, fam, odds: {'band': 'x', 'ret': 0.5, 'n': 999, 'source': 'own'})
     p = json.loads(CONTRACT.read_text(encoding='utf-8'))
     p['slips']['layout'] = 'ladder-v1'
+    p['slips']['kinds_by_layout']['ladder-v1'] = list(LADDER_P40)
     monkeypatch.setenv('HFPTS_RANK', 'v6')
     for vc, empty in ((True, True), (False, False)):
         p['slips']['v6']['top']['value_check'] = vc
@@ -316,6 +321,12 @@ def test_value_check_switch(tmp_path, monkeypatch, stub_flags):
         _, _, m = E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / f'o{vc}', 'off', slip_params_path=str(pp),
                                     fd_path=str(tmp_path / 'x.json'), maps_path=str(tmp_path / 'y.json'))
         assert (m['slips']['PATTERN40'] == []) is empty and m['v6']['top']['value_check'] is vc
+
+
+def test_live_ladder_v1_retires_pattern40_but_keeps_its_label():
+    sl = json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']
+    assert 'PATTERN40' not in sl['kinds_by_layout']['ladder-v1']
+    assert sl['labels']['PATTERN40'] == 'Pattern 40'       # older method files still render
 
 
 def test_load_fd_features(tmp_path):
