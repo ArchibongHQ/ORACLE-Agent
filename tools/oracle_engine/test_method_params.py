@@ -489,7 +489,8 @@ MARKETS_APPROVED = {
     "hsh_home": ("live", ("HALVES",)),
     "hsh_away": ("live", ("HALVES",)),
 }
-MARKETS_HELD = {"cards", "cards_1h", "cards_1x2", "points"}
+#: [2026-11-17] holds lifted by the owner: bookings graded as yellow 1 / red 2, booking points 10 / 25.
+MARKETS_HELD: set = set()
 
 
 def test_json_loads_and_has_doc_and_version():

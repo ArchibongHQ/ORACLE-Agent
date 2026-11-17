@@ -60,7 +60,7 @@ def test_cli_skip_reasons_sum_to_skipped(capsys, tmp_path):
     block = out.split("skip reasons:\n", 1)[1]
     counts = [int(m.group(1)) for m in re.finditer(r"^\s+(\d+)  ", block, re.M)]
     assert sum(counts) == skipped
-    assert "promotion_hold" in block            # 151 is gradeable since 2026-11-17 but held by the contract
+    assert "promotion_hold" not in block        # 151 gradeable and the booking-points hold lifted (2026-11-17)
     assert "player market" in block
     assert "event timeline" in block
 
