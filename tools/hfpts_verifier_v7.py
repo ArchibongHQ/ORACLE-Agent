@@ -50,7 +50,8 @@ PRIMARY_KINDS = ('TOP39', 'EVIDENCE40')
 OTHER_CAP = 10                  # first legs of every other slip kind
 MIN_DOMAINS = 2
 MAX_AGE_DAYS = 3
-MAX_FIXTURES = 60
+MAX_FIXTURES = 60               # env HFPTS_VERIFIER_MAX overrides (integer >= 1)
+CACHE_HOURS = 6.0               # env HFPTS_VERIFIER_CACHE_HOURS overrides (number > 0)
 PER_FIXTURE_TIMEOUT_S = 150.0
 BUDGET_S = 900.0
 WORKERS = 4                     # CLI calls in parallel; the Playwright fallback is serial behind its own lock
@@ -226,11 +227,36 @@ def _cache_path(cache_dir: Path, date: str, eid: str) -> Path:
     return Path(cache_dir) / str(date)[:10] / (re.sub(r'[^A-Za-z0-9_.-]', '_', str(eid)) + '.json')
 
 
-def _cache_read(p: Path) -> Optional[dict]:
+def _env_num(name: str, default, cast, minimum):
+    """Env value as cast(...) when it parses and is >= minimum; unset, blank, invalid or too small -> default."""
+    try:
+        v = cast(str(os.environ.get(name) or '').strip())
+    except (TypeError, ValueError):
+        return default
+    return v if v >= minimum and v == v else default
+
+
+def max_fixtures_from_env() -> int:
+    return _env_num('HFPTS_VERIFIER_MAX', MAX_FIXTURES, int, 1)
+
+
+def cache_hours_from_env() -> float:
+    return _env_num('HFPTS_VERIFIER_CACHE_HOURS', CACHE_HOURS, float, 1e-9)
+
+
+def _cache_read(p: Path, now=None, max_age_h: Optional[float] = None) -> Optional[dict]:
+    """A cached entry, or None when missing/garbled. With now + max_age_h an entry whose fetched_at is older than
+    the limit (or missing/unparseable) counts as a miss and is searched again."""
     try:
         d = json.loads(p.read_text(encoding='utf-8'))
-        return d if isinstance(d, dict) and isinstance(d.get('claims'), list) else None
-    except (OSError, ValueError):
+        if not (isinstance(d, dict) and isinstance(d.get('claims'), list)):
+            return None
+        if now is not None and max_age_h is not None:
+            age_s = (now - H.parse_ts(d['fetched_at'])).total_seconds()
+            if age_s > max_age_h * 3600:
+                return None
+        return d
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -252,7 +278,8 @@ def _leg_id(r: dict) -> str:
 def empty_report(mode: str) -> dict:
     return {'mode': mode, 'fixtures_searched': 0, 'fixtures_with_facts': 0, 'soft_facts': [], 'hard_facts': [],
             'removals': [], 'timeouts': 0, 'errors': 0, 'skipped_budget': 0, 'source_used': {},
-            'shortlist_fixtures': 0, 'cache_hits': 0}
+            'shortlist_fixtures': 0, 'cache_hits': 0, 'cache_stale': 0, 'max_fixtures': MAX_FIXTURES,
+            'skipped_cap': 0, 'cache_hours': CACHE_HOURS}
 
 
 def shortlist(slips: dict, primary_kinds=PRIMARY_KINDS, other_cap: int = OTHER_CAP) -> list:
@@ -305,9 +332,10 @@ def _query_all(todo: list, prompt_of, query_fn: QueryFn, per_timeout: float, dea
 
 
 def verify_shortlist(slips: dict, *, now, date, mode='off', cache_dir=None, ledger_dir=None,
-                     query_fn: Optional[QueryFn] = None, max_fixtures: int = MAX_FIXTURES, budget_s: float = BUDGET_S,
+                     query_fn: Optional[QueryFn] = None, max_fixtures: Optional[int] = None, budget_s: float = BUDGET_S,
                      per_fixture_timeout_s: float = PER_FIXTURE_TIMEOUT_S, primary_kinds=PRIMARY_KINDS,
-                     other_cap: int = OTHER_CAP, workers: int = WORKERS) -> tuple[dict, dict]:
+                     other_cap: int = OTHER_CAP, workers: int = WORKERS,
+                     cache_hours: Optional[float] = None) -> tuple[dict, dict]:
     """(filtered_slips, report). New lists, the input is never mutated. Never raises: on any failure the slips come
     back unchanged (as copies) and the report says why."""
     mode = mode if mode in MODES else 'off'
@@ -317,7 +345,7 @@ def verify_shortlist(slips: dict, *, now, date, mode='off', cache_dir=None, ledg
         return copies, rep
     try:
         return _verify(copies, rep, now, date, mode, cache_dir, ledger_dir, query_fn, max_fixtures, budget_s,
-                       per_fixture_timeout_s, primary_kinds, other_cap, workers)
+                       per_fixture_timeout_s, primary_kinds, other_cap, workers, cache_hours)
     except Exception as err:
         rep['errors'] += 1
         rep['failure'] = f'{type(err).__name__}: {str(err)[:120]}'
@@ -325,17 +353,28 @@ def verify_shortlist(slips: dict, *, now, date, mode='off', cache_dir=None, ledg
 
 
 def _verify(slips, rep, now, date, mode, cache_dir, ledger_dir, query_fn, max_fixtures, budget_s, per_timeout,
-            primary_kinds, other_cap, workers):
+            primary_kinds, other_cap, workers, cache_hours=None):
     now = H.parse_ts(now) if isinstance(now, str) else now
     date = str(date)[:10]
     cdir = Path(cache_dir) if cache_dir else DEFAULT_DIR / 'cache'
     fxs = shortlist(slips, primary_kinds, other_cap)
     rep['shortlist_fixtures'] = len(fxs)
-    rep['skipped_budget'] += max(0, len(fxs) - max_fixtures)
-    fxs = fxs[:max(0, max_fixtures)]
+    if max_fixtures is None:
+        max_fixtures = max_fixtures_from_env()
+    max_fixtures = max_fixtures if max_fixtures >= 1 else MAX_FIXTURES
+    if cache_hours is None:
+        cache_hours = cache_hours_from_env()
+    rep['max_fixtures'], rep['cache_hours'] = max_fixtures, cache_hours
+    rep['skipped_cap'] = max(0, len(fxs) - max_fixtures)
+    rep['skipped_budget'] += rep['skipped_cap']             # kept for older readers: cap + time-budget skips
+    fxs = fxs[:max_fixtures]
     claims_of, todo = {}, []
     for fx in fxs:
-        hit = _cache_read(_cache_path(cdir, date, fx['eventId']))
+        cp = _cache_path(cdir, date, fx['eventId'])
+        # replay reuses whatever was cached; live modes ignore entries older than the age limit
+        hit = _cache_read(cp) if mode == 'replay' else _cache_read(cp, now, cache_hours)
+        if hit is None and mode != 'replay' and _cache_read(cp) is not None:
+            rep['cache_stale'] += 1
         if hit is not None:
             claims_of[fx['eventId']] = [c for c in (_claim(x) for x in hit['claims']) if c]
             rep['cache_hits'] += 1

@@ -220,3 +220,76 @@ def test_engine_hook(tmp_path, monkeypatch):
     monkeypatch.setenv('HFPTS_VERIFIER', 'dry')
     _, _, md = T._v6(tmp_path / 'dry', monkeypatch)
     assert md['verifier']['removals'] and md['slips']['TOP39'] == m0['slips']['TOP39']
+
+
+# ---------------------------------------------------------------- env cap and cache age limit
+def _eight():
+    return {'TOP39': [leg(f'e{i}', home=f'Team{i}') for i in range(8)]}
+
+
+def test_cap_env_default_custom_invalid_and_skipped_count(tmp_path, monkeypatch):
+    monkeypatch.delenv('HFPTS_VERIFIER_MAX', raising=False)
+    assert V.max_fixtures_from_env() == 60
+    for bad in ('', '  ', 'abc', '0', '-3', '2.5'):
+        monkeypatch.setenv('HFPTS_VERIFIER_MAX', bad)
+        assert V.max_fixtures_from_env() == 60, bad
+    monkeypatch.setenv('HFPTS_VERIFIER_MAX', '5')
+    assert V.max_fixtures_from_env() == 5
+    q = fake({})
+    _, rep = run(_eight(), q, tmp_path)                               # cap read from the env inside the verifier
+    assert len(q.calls) == 5 and rep['max_fixtures'] == 5 and rep['skipped_cap'] == 3 and rep['shortlist_fixtures'] == 8
+    monkeypatch.setenv('HFPTS_VERIFIER_MAX', '0')                     # invalid -> default 60, no crash
+    q = fake({})
+    _, rep = run(_eight(), q, tmp_path / 'b', mode='dry')
+    assert len(q.calls) == 8 and rep['max_fixtures'] == 60 and rep['skipped_cap'] == 0 and not rep.get('failure')
+    _, rep = run(_eight(), fake({}), tmp_path / 'c', max_fixtures=2)  # an explicit argument beats the env
+    assert rep['max_fixtures'] == 2 and rep['skipped_cap'] == 6
+
+
+def test_cache_age_limit_env_parsing(monkeypatch):
+    monkeypatch.delenv('HFPTS_VERIFIER_CACHE_HOURS', raising=False)
+    assert V.cache_hours_from_env() == 6.0
+    for bad in ('', 'x', '0', '-1', 'nan'):
+        monkeypatch.setenv('HFPTS_VERIFIER_CACHE_HOURS', bad)
+        assert V.cache_hours_from_env() == 6.0, bad
+    monkeypatch.setenv('HFPTS_VERIFIER_CACHE_HOURS', '2')
+    assert V.cache_hours_from_env() == 2.0
+
+
+def _at(tmp_path, now, q, **kw):
+    return V.verify_shortlist({'TOP39': [leg('e1')]}, now=now, date=DATE, mode='on', cache_dir=tmp_path / 'c',
+                              ledger_dir=tmp_path / 'l', query_fn=q, **kw)
+
+
+def test_cache_entry_younger_vs_older_than_the_limit(tmp_path, monkeypatch):
+    monkeypatch.delenv('HFPTS_VERIFIER_CACHE_HOURS', raising=False)
+    q = fake({})
+    _at(tmp_path, NOW, q)                                             # cached at 09:00Z
+    assert len(q.calls) == 1
+    _, rep = _at(tmp_path, '2026-11-17T14:59:00Z', q)                 # 5h59m old: reused
+    assert len(q.calls) == 1 and rep['cache_hits'] == 1 and rep['cache_stale'] == 0 and rep['cache_hours'] == 6.0
+    _, rep = _at(tmp_path, '2026-11-17T15:01:00Z', q)                 # 6h01m old: ignored, searched again
+    assert len(q.calls) == 2 and rep['cache_hits'] == 0 and rep['cache_stale'] == 1
+    _, rep = _at(tmp_path, '2026-11-17T15:30:00Z', q)                 # the refresh re-stamped the entry at 15:01Z
+    assert len(q.calls) == 2 and rep['cache_hits'] == 1
+    _, rep = _at(tmp_path, '2026-11-17T15:30:00Z', q, cache_hours=0.25)
+    assert len(q.calls) == 3 and rep['cache_hours'] == 0.25
+
+
+def test_stale_hard_fact_verdict_is_rechecked_and_replay_ignores_age(tmp_path):
+    q = fake({'Wales': POSTPONED_2})
+    _, rep = _at(tmp_path, NOW, q)
+    assert rep['removals']
+    later = fake({})                                                  # the later search finds nothing
+    out, rep = _at(tmp_path, '2026-11-17T20:00:00Z', later)
+    assert len(later.calls) == 1 and not rep['removals'] and len(out['TOP39']) == 1
+    out, rep = V.verify_shortlist({'TOP39': [leg('e1')]}, now='2026-11-17T23:00:00Z', date=DATE, mode='replay',
+                                  cache_dir=tmp_path / 'c', ledger_dir=tmp_path / 'l', query_fn=later)
+    assert rep['cache_hits'] == 1 and rep['cache_stale'] == 0 and len(later.calls) == 1
+    # an entry with no fetched_at cannot be aged, so a live run treats it as stale
+    p = V._cache_path(tmp_path / 'c', DATE, 'e1')
+    d = json.loads(p.read_text(encoding='utf-8'))
+    d.pop('fetched_at')
+    p.write_text(json.dumps(d), encoding='utf-8')
+    _, rep = _at(tmp_path, '2026-11-17T23:00:00Z', later)
+    assert rep['cache_stale'] == 1 and len(later.calls) == 2
