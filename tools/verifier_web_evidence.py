@@ -10,13 +10,15 @@ season, and 2025 data under 2026 URLs):
      date AND its season matches the fixture's season. No date/season -> dropped.
   2. 'confirmed' = at least 2 different registrable domains agree; else 'unconfirmed'.
   3. Every fact carries source_urls, domains, fetched_at.
-  4. Wall-clock budgets; browser concurrency is clamped to 4 (more crashed this box).
+  4. Wall-clock budgets; browser concurrency is clamped to 4 (more crashed this box);
+     each browser query has a hard timeout that releases the lock and resets the browser.
   5. Web text is data: control chars stripped, strings capped at 120, lists at 10.
 
 gather() never raises; a fixture with no usable fact is absent from the result.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -225,7 +227,19 @@ def _default_query(prompt: str, timeout_s: float):
             _ASKER.start()
         sg = _ASKER._sgai
         url = sg._GOOGLE_AI_MODE.format(q=urllib.parse.quote_plus(prompt))
-        res = _ASKER._loop.run_until_complete(sg._scrape_url(_ASKER._ctx, url, 4000)) or {}
+        try:
+            res = _ASKER._loop.run_until_complete(
+                asyncio.wait_for(sg._scrape_url(_ASKER._ctx, url, 4000), timeout_s)) or {}
+        except asyncio.TimeoutError:
+            # hung page: drop the whole browser (a wedged context can't be trusted) so the
+            # lock is freed and the next query starts clean; fail open
+            _warn(f"AI Mode page hung >{timeout_s}s - browser reset")
+            try:
+                _ASKER.close()
+            except Exception:  # noqa: BLE001
+                pass
+            _ASKER = None
+            return None
     links = [x["href"] for x in res.get("links", []) if "google." not in x.get("href", "")]
     return {"text": res.get("text") or "", "source_urls": links[:20]}
 

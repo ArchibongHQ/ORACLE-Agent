@@ -182,6 +182,40 @@ def test_budget_exhaustion_skips_without_zombie_calls(tmp_path):
     assert len(calls) == n
 
 
+class _FakeAsker:
+    """Stands in for LiveAsker: no browser; _scrape_url hangs for `hang` seconds."""
+    def __init__(self, hang=0.0):
+        import asyncio
+        self.hang, self.closed = hang, False
+        self._loop, self._ctx = asyncio.new_event_loop(), object()
+        fake = self
+
+        async def _scrape_url(ctx, url, wait_ms):
+            await asyncio.sleep(fake.hang)
+            return {"text": "ok", "links": []}
+        self._sgai = type("S", (), {"_GOOGLE_AI_MODE": "http://x/?q={q}", "_scrape_url": staticmethod(_scrape_url)})
+
+    def start(self):
+        pass
+
+    def close(self):
+        self.closed = True
+        self._loop.close()
+
+
+def test_hung_page_is_bounded_and_releases_lock(monkeypatch):
+    hung, fresh = _FakeAsker(hang=5.0), _FakeAsker()
+    monkeypatch.setattr(vw, "_ASKER", hung)
+    monkeypatch.setitem(sys.modules, "fetch_injuries_aimode", type("M", (), {"LiveAsker": lambda: fresh}))
+    t0 = time.monotonic()
+    assert vw._default_query("p", 0.2) is None  # no exception, bounded
+    assert time.monotonic() - t0 < 1.5
+    assert hung.closed and vw._ASKER is None and not vw._ASKER_LOCK.locked()
+    assert vw._default_query("p", 0.2) == {"text": "ok", "source_urls": []}  # lock free, clean browser
+    assert vw._ASKER is fresh
+    monkeypatch.setattr(vw, "_ASKER", None)
+
+
 def test_stats_add_up(tmp_path):
     facts = {"gf_avg_home": [obs("https://a.com/1", 1.5)]}
     vw.gather([FX], date="2026-11-08", now_utc=NOW, cache_dir=tmp_path, query_fn=qfn(facts))  # warm cache
