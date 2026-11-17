@@ -216,8 +216,8 @@ def _theme_pred(kind, cfg):
 
 def _best_per_fixture(legs, pred, cfg, mx):
     by = _qualified_by_fixture(legs, pred, cfg)
-    best = [by[e][0] for e in by]
-    return sorted((view(r, cfg) for r in best), key=win_chance_key)[:mx]
+    best = sorted((by[e][0] for e in by), key=lambda r: strength_key(r, cfg))[:mx]     # same rule as the Evidence Top 40 (owner 17 Nov)
+    return sorted((view(r, cfg) for r in best), key=win_chance_key)
 
 
 def build_theme(legs, kind, cfg=None):

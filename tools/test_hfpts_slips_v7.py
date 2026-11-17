@@ -180,3 +180,11 @@ def test_multiscore_full_list_falls_back_to_price_chance_when_no_model():
                          "p_notlose": 0.05 + 0.01 * (i == 0) + 0.001 * e})
     out, _ = S7.build_multiscore(legs)
     assert len(out) == 5 and out[0]["eventId"] == "4"        # ranked by chance; the booked Top 3 is a rung of this list
+
+
+def test_themed_slip_keeps_the_strongest_evidence_fixtures_then_orders_by_win_chance():
+    legs = [leg(i, "k", fam="BTTS", fc=0.50 + i * 0.01, w=1.0 + i) for i in range(6)]    # higher i = stronger and likelier
+    legs += [leg(10 + i, "k", fam="BTTS", fc=0.95, w=0.1) for i in range(3)]               # very likely but weak evidence
+    out, _ = S7.build_theme(legs, "BTTS_GG", {"max_legs": 6})
+    assert sorted(r["eventId"] for r in out) == ["0", "1", "2", "3", "4", "5"]              # the weak-evidence 0.95s are cut
+    assert [round(r["p_win"], 3) for r in out] == sorted((round(r["p_win"], 3) for r in out), reverse=True)
