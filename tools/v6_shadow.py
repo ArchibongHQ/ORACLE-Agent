@@ -152,10 +152,12 @@ class FdIndex:
     """football-data matches findable from a slate fixture (team map plus date +-1)."""
 
     def __init__(self, data_root):
+        self.load_note = None
+        self.refusals = {}  # eventId -> why no football-data match was found (counted, logged once a day)
         try:
             self.matches = F.load_matches(data_root)
-        except (OSError, ValueError, EOFError):
-            self.matches = None
+        except (OSError, ValueError, EOFError) as err:
+            self.matches, self.load_note = None, f"matches file unusable ({type(err).__name__})"
         self.team_map = F.load_team_map_file(Path(data_root) / "football_data_uk" / "team_map.json")
         self.by_teams = {}
         for m in self.matches or []:
@@ -167,8 +169,9 @@ class FdIndex:
             return {}
         if d not in self.tables:
             self.tables[d] = F.build_team_table(self.matches, (date.fromisoformat(d) + timedelta(days=2)).isoformat())
-        h, a, _how = F.match_fixture(rec.get("home"), rec.get("away"), rec.get("leagueId"), self.tables[d], self.team_map)
+        h, a, how = F.match_fixture(rec.get("home"), rec.get("away"), rec.get("leagueId"), self.tables[d], self.team_map)
         if h is None:
+            self.refusals[rec.get("eventId")] = how
             return {}
         day = date.fromisoformat(d)
         want = {(day + timedelta(days=i)).isoformat() for i in (-1, 0, 1)}
@@ -192,6 +195,7 @@ def rows_for_day(d, data_root, fdx, note=print):
     if fdx.matches is None:
         note(f"v6_shadow {d}: no football-data file, closing prices left null")
     fd_of, rows = {}, []
+    before = set(fdx.refusals)
     for (eid, tk), leg in sorted(day_legs(m).items()):
         if eid not in fd_of:
             fd_of[eid] = fdx.find(recs[eid], d) if eid in recs else {}
@@ -215,6 +219,9 @@ def rows_for_day(d, data_root, fdx, note=print):
             "x12": (leg.get("book_as") or {}).get("market_name") == "1X2" and
                    str((leg.get("book_as") or {}).get("selection_desc") or "").lower() or None,
             "fd": fd_subset(fd)})
+    got = {k: v for k, v in fdx.refusals.items() if k not in before}
+    if got:  # one summary line per day, never one per event
+        note(f"v6_shadow {d}: football-data {F.format_refusals(F.refusal_summary(got))}")
     return rows
 
 

@@ -126,3 +126,21 @@ def test_v6_shaped_leg_reads_nested_fields_and_refund_p_hat(tmp_path):
     assert (r["p_hat"], r["p_mkt"], r["p_power"], r["p_shin"], r["p_push"]) == (0.666, 0.45, 0.44, 0.43, 0.3)
     assert r["family"] == "handicap" and r["outcome"] == "push"
     assert r["fd_present"] is True and r["fd"]["elo"] == [0.5, 0.25, 0.25] and r["fd"]["h"]["gf"] == 1.5
+
+
+def test_unmatched_fixture_reasons_are_counted_in_one_line(tmp_path):
+    setup(tmp_path, [LEGS[0]], fd=[fd_match("2026-11-09", "Liverpool", "Everton")])
+    lines = []
+    fdx = v.FdIndex(tmp_path)
+    m = json.loads((tmp_path / "oracle_engine" / f"method_{D}.json").read_text())
+    m["records"][0]["leagueId"] = "sr:tournament:999999"
+    (tmp_path / "oracle_engine" / f"method_{D}.json").write_text(json.dumps(m))
+    v.rows_for_day(D, tmp_path, fdx, note=lines.append)
+    assert len(lines) == 1 and "league not covered 1" in lines[0]
+
+
+def test_corrupt_matches_file_does_not_crash(tmp_path):
+    (tmp_path / "football_data_uk").mkdir()
+    (tmp_path / "football_data_uk" / "matches.jsonl.gz").write_bytes(b"garbage")
+    fdx = v.FdIndex(tmp_path)
+    assert fdx.matches is None and fdx.find({"home": "A", "away": "B"}, D) == {}

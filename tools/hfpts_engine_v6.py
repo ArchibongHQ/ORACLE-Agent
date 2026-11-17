@@ -69,6 +69,12 @@ def load_fd_features(date, warnings=None, path=None):
         feats = doc.get('features') if isinstance(doc, dict) else None
         if not isinstance(feats, dict):
             raise ValueError('no features map')
+        rs = doc.get('refusals')
+        if warnings is not None and isinstance(rs, dict) and rs.get('by_reason'):  # one line per run, not per event
+            by = ', '.join(f'{k} {v}' for k, v in rs['by_reason'].items())
+            sk = ' '.join(f'{k}={v}' for k, v in (rs.get('skipped_rows') or {}).items() if v)
+            warnings.append(f'football-data: {len(feats)} fixtures matched; refused {sum(rs["by_reason"].values())} ({by})'
+                            + (f'; rows skipped {sk}' if sk else '') + (f'; {rs["load"]}' if rs.get('load') else ''))
         return {str(k): v for k, v in feats.items()}
     except Exception as err:
         if warnings is not None:

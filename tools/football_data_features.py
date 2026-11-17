@@ -45,7 +45,7 @@ START, K, HOME_ADV, DRAW_MARGIN, WINDOW, RECENT_DAYS = 1500.0, 20.0, 60.0, 92.0,
 SR_TOURNAMENT = {
     "17": "E0", "18": "E1", "24": "E2", "25": "E3", "173": "EC", "36": "SC0", "206": "SC1",
     "35": "D1", "44": "D2", "23": "I1", "53": "I2", "8": "SP1", "54": "SP2", "34": "F1",
-    "182": "F2", "37": "N1", "38": "B1", "238": "P1", "52": "T1", "185": "G1",
+    "207": "SC2", "209": "SC3", "182": "F2", "37": "N1", "38": "B1", "238": "P1", "52": "T1", "185": "G1",
     "155": "ARG", "45": "AUT", "325": "BRA", "649": "CHN", "39": "DNK", "41": "FIN",
     "192": "IRL", "196": "JPN", "27464": "MEX", "20": "NOR", "202": "POL", "152": "ROU",
     "203": "RUS", "40": "SWE", "215": "SWZ", "242": "USA"}
@@ -94,14 +94,21 @@ def _mean(vals):
 def build_team_table(matches, as_of):
     """Per (division, team): Elo and last-10 averages from played matches dated before as_of.
 
-    Returns {"as_of": "YYYY-MM-DD", "teams": {"<div>|<team>": row}}.  Each row has elo,
+    Returns {"as_of": "YYYY-MM-DD", "teams": {"<div>|<team>": row}, "skipped_rows": {"no_date": n, "no_score": n}}.  Each row has elo,
     elo_n (matches rated), last_date, and for gf/ga, shots_for/against, sot_for/against,
     corners_for/against, xg_for/against a mean (None when no data) plus its _n count.
     Missing statistics stay None; nothing is filled in.
     """
     as_of = date.fromisoformat(str(as_of)).isoformat()  # "20261108" -> "2026-11-08" before comparing
-    played = [m for m in matches if m.get("played") and m.get("date") and m["date"] < as_of
-              and m.get("fthg") is not None and m.get("ftag") is not None]
+    skipped = {"no_date": 0, "no_score": 0}  # unusable rows are counted, never silently dropped
+    played = []
+    for m in matches:
+        if not m.get("date"):
+            skipped["no_date"] += 1
+        elif m.get("played") and (m.get("fthg") is None or m.get("ftag") is None):
+            skipped["no_score"] += 1
+        elif m.get("played") and m["date"] < as_of:
+            played.append(m)
     played.sort(key=lambda m: (m["date"], m.get("time") or "", m.get("div") or ""))
     elo, n, last, hist, meta = {}, {}, {}, {}, {}
     for m in played:
@@ -124,7 +131,7 @@ def build_team_table(matches, as_of):
             row[f_name], row[f_name + "_n"] = _mean([r[name][0] for r in recs])
             row[a_name], row[a_name + "_n"] = _mean([r[name][1] for r in recs])
         teams[f"{key[0]}|{key[1]}"] = row
-    return {"as_of": as_of, "teams": teams}
+    return {"as_of": as_of, "teams": teams, "skipped_rows": skipped}
 
 
 def _tok(t):
@@ -223,12 +230,49 @@ def match_fixture(home, away, league_hint, table, team_map=None, home_id=None, a
     a = _from_map(team_map, div, away_id, hint, away, rows)
     a, how_a = (a, "map") if a else _find(away, rows)
     if h is None or a is None:
-        return None, None, "; ".join(x for x, r in ((how_h, h), (how_a, a)) if r is None)
+        why = []
+        for nm, r, how in ((home, h, how_h), (away, a, how_a)):
+            if r is None:  # found only among teams past the recency cutoff = stale, not unknown
+                old = _find(nm, [r2 for r2 in table["teams"].values() if r2["div"] == div])[0]
+                why.append(f"stale team '{nm}' (last match before {cutoff})" if old else how)
+        return None, None, "; ".join(why)
     if h is a:
         return None, None, "both sides matched the same team"
     if non_senior_tags(home) != non_senior_tags(h["team"]) or non_senior_tags(away) != non_senior_tags(a["team"]):
         return None, None, "women/youth/reserve side vs senior team"
     return h, a, f"{div}:{how_h}+{how_a}"
+
+
+def refusal_category(reason):
+    """Collapse a refusal reason to one of a few stable labels for counting."""
+    r = str(reason or "")
+    for needle, label in (("league not covered", "league not covered"), ("women", "women/youth/reserve"),
+                          ("stale team", "stale team"), ("no team", "no team"), ("ambiguous", "ambiguous team"),
+                          ("same team", "same team"), ("generic word", "generic-word-only match"),
+                          ("names another team", "name clash")):
+        if needle in r:
+            return label
+    return "other: " + r[:40]
+
+
+def refusal_summary(refusals, table=None, load_note=None):
+    """{"by_reason": {label: n}, "skipped_rows": {...}, "load": note or None} for logs and the features file."""
+    by = {}
+    for why in refusals.values():
+        k = refusal_category(why)
+        by[k] = by.get(k, 0) + 1
+    return {"by_reason": dict(sorted(by.items())), "skipped_rows": dict((table or {}).get("skipped_rows") or {}),
+            "load": load_note}
+
+
+def format_refusals(summary):
+    """One log line: 'refused 12: no team 7, league not covered 5; rows skipped no_date=0 no_score=0'."""
+    by = summary.get("by_reason") or {}
+    sk = summary.get("skipped_rows") or {}
+    txt = f"refused {sum(by.values())}: " + (", ".join(f"{k} {v}" for k, v in by.items()) or "none")
+    if sk:
+        txt += "; rows skipped " + " ".join(f"{k}={v}" for k, v in sk.items())
+    return txt + (f"; {summary['load']}" if summary.get("load") else "")
 
 
 def _side(row, as_of):
@@ -275,6 +319,14 @@ def load_matches(data_root):
         return [json.loads(line) for line in f if line.strip()]
 
 
+def load_matches_safe(data_root):
+    """(matches, note): ([], reason) when the file is missing/corrupt; never raises."""
+    try:
+        return load_matches(data_root), None
+    except (OSError, ValueError, EOFError) as err:
+        return [], f"matches file unusable ({type(err).__name__}: {str(err)[:60]})"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Join football-data.co.uk team numbers to a slate.")
     ap.add_argument("--data-root", required=True)
@@ -285,7 +337,8 @@ def main(argv=None):
     a.as_of = date.fromisoformat(a.as_of).isoformat()
     slate = _load_json(a.slate)
     events = slate.get("events", []) if isinstance(slate, dict) else slate
-    table = build_team_table(load_matches(a.data_root), a.as_of)
+    matches, note = load_matches_safe(a.data_root)
+    table = build_team_table(matches, a.as_of)
     refusals = {}
     team_map = load_team_map_file(Path(a.data_root) / "football_data_uk" / "team_map.json")
     feats = features_for_slate(events, table, refusals, team_map)
@@ -294,11 +347,13 @@ def main(argv=None):
     out.parent.mkdir(parents=True, exist_ok=True)
     payload = {"as_of": a.as_of, "slate": str(a.slate), "fixtures": len(events), "covered": covered,
                "matched": len(feats), "features": feats,
-               "refused_covered": {k: v for k, v in refusals.items() if v != "league not covered"}}
+               "refused_covered": {k: v for k, v in refusals.items() if v != "league not covered"},
+               "refusals": refusal_summary(refusals, table, note)}
     tmp = out.with_name(out.name + ".tmp")
     tmp.write_text(json.dumps(payload, indent=1, sort_keys=True), encoding="utf-8")
     os.replace(tmp, out)
     rate = f"{len(feats) / covered:.1%}" if covered else "n/a"
+    print(format_refusals(payload["refusals"]))
     print(f"fixtures={len(events)} matched={len(feats)} unmatched={len(events) - len(feats)} "
           f"covered_leagues={covered} match_rate_covered={rate} -> {out}")
     return 0
