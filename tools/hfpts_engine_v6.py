@@ -149,6 +149,8 @@ def _v6_fields(r, top=False, win=False, k=1.0):
 def leg_v6(r, top=False, win=False, k=1.0):
     d = H.leg_of(r)
     d['v6'] = _v6_fields(r, top, win, k)
+    if r.get('v7'):                       # [v7 phase 4] the renderer reads the per-leg report at slip-leg level
+        d['v7'] = r['v7']
     return d
 
 
@@ -274,9 +276,11 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
              'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
              'ODDS3': int(S._sub(cfg, 'odds3')['max_legs']), 'NONSENIOR': S._num(cfg, 'nonsenior_max'),
              **{k: S._num(cfg, 'theme_max') for k in THEME_KINDS}}
-    if evid:
-        mx_of.update({'EVIDENCE40': int(cfg7.get('max_legs', 40)), 'MULTISCORE': int((cfg7.get('multiscore') or {}).get('max_legs', 40)),
-                      **{k: int(cfg7.get('max_legs', 40)) for k in ('MORNING_KO', 'EVENING_KO', 'NONSENIOR', *THEME_KINDS)}})
+    if evid:                              # the same settings the v7 builders read (contract over S7.DEFAULTS)
+        mx7 = int(S7._cfg(cfg7, 'max_legs'))
+        mx_of.update({'EVIDENCE40': mx7, 'MULTISCORE': int(S7._cfg(cfg7, 'multiscore')['max_legs']),
+                      'ODDS3': int(S7._cfg(cfg7, 'odds3')['max_legs']),
+                      **{k: mx7 for k in ('MORNING_KO', 'EVENING_KO', 'NONSENIOR', *THEME_KINDS)}})
     m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
     for kind in kinds:
         lab = (cfg7.get('labels') or {}).get(kind) if evid else None
@@ -286,7 +290,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         full = slips[kind]
         for r in full:
             k = H.leg_id(r)
-            if k not in shipped or top:      # the Pattern 40 copy carries the blended-chance fields
+            # the Pattern 40 copy carries the blended-chance fields; the price-only TOP39 leg beats an evidence-v1
+            # model-chance view of the same leg, so its record pick matches its price-only slate row
+            if k not in shipped or top or (evid and kind == 'TOP39'):
                 shipped[k] = (r, top)
         bbd = kind not in full_not_booked
         maths = _maths(kind, full, maps)
@@ -303,7 +309,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             if rule == 'core_of':
                 continue
             n = rule['first']
-            if n >= len(full):               # a rung as long as the full slip would duplicate it: no code
+            # a rung as long as the full slip would duplicate it: no code; in evidence-v1 an unbooked full slip
+            # (Multiscore) keeps its rung, else a short list books nothing
+            if n >= len(full) and (bbd or not evid or not full):
                 dropped.append(f'{kind}_{sfx}')
                 continue
             key, dl = f'{kind}_{sfx}', full[:n]

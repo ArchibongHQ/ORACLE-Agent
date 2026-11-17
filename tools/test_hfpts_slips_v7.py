@@ -44,6 +44,24 @@ def test_missing_model_fields_never_fall_back_to_the_price():
     assert S7.build_odds3([plain])[0] == []
 
 
+def test_bad_numbers_never_crash_a_slip_or_the_method_file():
+    """Regression: odds None / text crashed the whole builder, NaN odds qualified, and a NaN or inf in a pass-through
+    report field would make write_method (allow_nan=False) fail the run."""
+    import json
+    assert S7.build_evidence40([leg(1, odds=None)])[0] == []
+    assert S7.build_evidence40([leg(1, odds=float("nan"))])[0] == []
+    assert S7.build_evidence40([leg(1, odds=float("inf"))])[0] == []
+    assert S7.build_evidence40([leg(1, unc=float("inf"))])[0] == []          # an infinite uncertainty is missing
+    out, _ = S7.build_evidence40([leg(1, odds="1.5")])
+    assert out[0]["odds"] == 1.5 and isinstance(out[0]["odds"], float)
+    bad = leg(2, w=float("inf"))
+    bad.update(reliability={"won": float("nan"), "n": 10}, input_moves=[{"input": "form", "pts": float("-inf")}],
+               evidence_lines=[{"label": "x", "weight": float("nan"), "n": (1, 2)}], n_searched=float("nan"))
+    out, _ = S7.build_evidence40([bad])
+    json.dumps(out[0]["v7"], allow_nan=False)
+    assert out[0]["v7"]["reliability"] == {"won": None, "n": 10} and out[0]["v7"]["evidence_weight"] is None
+
+
 def test_ungradeable_markets_are_never_picked():
     out, _ = S7.build_evidence40([leg(1, gradeable=False, reg="player_prop")])
     assert out == []
@@ -83,6 +101,7 @@ def test_cap_drops_fixtures_that_have_nowhere_to_fall():
     legs = [leg(i, "g", fam="Goals O/U", w=2.0) for i in range(10)]    # one family only
     out, why = S7.build_evidence40(legs)
     assert len(out) == 3 and "never padded" in why          # one family holds at most 3 of a short slip
+    assert "10 fixtures pass the value test, 7 left out by the 30% family cap" in why   # regression: says why
 
 
 def test_cap_is_30_percent_on_a_full_slip():

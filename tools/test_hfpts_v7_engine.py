@@ -37,15 +37,17 @@ def _env(monkeypatch):
     H.FIXES.clear(); H.FIXES.update(saved)
 
 
-def _params(tmp_path, layout):
+def _params(tmp_path, layout, v7=None):
     p = json.loads(CONTRACT.read_text(encoding='utf-8'))
     p['slips']['layout'] = layout
+    for k, v in (v7 or {}).items():
+        p['slips']['v7'][k] = v
     path = tmp_path / f'mp_{layout}.json'
     path.write_text(json.dumps(p), encoding='utf-8')
     return str(path)
 
 
-def _inject(monkeypatch, bump=0.04):
+def _inject(monkeypatch, bump=0.04, weight=None):
     """Wrap the v6 pool so every leg carries the Phase 3 model fields (a chance a little above the price)."""
     real = E.pool.price_event_v6
 
@@ -54,7 +56,7 @@ def _inject(monkeypatch, bump=0.04):
         for i, r in enumerate(legs):
             fc = min(0.97, float(r['p_hat']) + bump)
             r.update(fair_chance=fc, fair_source='grid', edge=fc * r['odds'] - 1, uncertainty=0.01,
-                     evidence_weight=1.0 + (i % 7) * 0.1, evidence_n=20.0,
+                     evidence_weight=weight(r) if weight else 1.0 + (i % 7) * 0.1, evidence_n=20.0,
                      evidence_lines=[{'label': 'Last 10', 'text': 'scored in 8 of 10', 'weight': 1.0, 'n': 10}],
                      reliability={'won': 0.71, 'n': 412, 'flagged': False}, input_moves=[{'input': 'form', 'pts': 1.2}],
                      n_searched=len(legs))
@@ -62,8 +64,8 @@ def _inject(monkeypatch, bump=0.04):
     monkeypatch.setattr(E.pool, 'price_event_v6', wrapped)
 
 
-def _run(tmp_path, layout='evidence-v1'):
-    return E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / 'out', 'off', slip_params_path=_params(tmp_path, layout),
+def _run(tmp_path, layout='evidence-v1', v7=None):
+    return E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / 'out', 'off', slip_params_path=_params(tmp_path, layout, v7),
                              fd_path=str(tmp_path / 'no_fd.json'), maps_path=str(tmp_path / 'no_maps.json'))
 
 
@@ -119,6 +121,39 @@ def test_no_model_fields_means_empty_evidence_slips_never_the_price(tmp_path):
     assert m['slips']['GOALS_ONLY'] == [] and m['slips']['TOP39']            # price-only Top 40 still books
     assert m['v7']['counts']['with_model_chance'] == 0
     assert any('evidence-v1: no leg carries the v7 model fields' in w for w in slate['engineMeta']['warnings'])
+
+
+def test_report_reaches_the_renderer_and_top39_records_stay_price_only(tmp_path, monkeypatch):
+    """Regressions: the renderer reads the per-leg report at slip-leg level (leg['v7']), and a leg in both
+    EVIDENCE40 and TOP39 must keep its price-only chance in records[].pick (the slate row's modelProb)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'packages' / 'runtime' / 'scripts'))
+    import render_directive as rd
+    # strongest evidence = the likeliest in-band favourite leg, so EVIDENCE40 and TOP39 share legs
+    _inject(monkeypatch, weight=lambda r: (1.20 <= r['odds'] <= 3.0 and not r.get('dog_or_draw')) + float(r['p_win']))
+    _, slate, m = _run(tmp_path)
+    ev = m['slips']['EVIDENCE40']
+    assert ev and all(l['v7'] == l['v6']['v7'] for l in ev)
+    assert all(rd.v7_leg_block(l) for l in ev) and all('v7' not in l for l in m['slips']['TOP39'])
+    both = {(l['eventId'], l['type_key']) for l in ev} & {(l['eventId'], l['type_key']) for l in m['slips']['TOP39']}
+    assert both                                     # the overlap the regression needs
+    rec = {r['eventId']: r for r in m['records']}
+    for row in slate['top39']:
+        pick = rec[row['eventId']]['pick']
+        assert abs(pick['p'] - row['modelProb']) < 1e-12 and 'v7' not in pick['v6']
+
+
+def test_unbooked_multiscore_keeps_its_rung_and_odds3_max_follows_v7(tmp_path, monkeypatch):
+    """Regressions: a Multiscore list of 3 or fewer still books its Top 3 rung (the full list never books), and
+    slips_meta max_legs for ODDS3 comes from slips.v7.odds3, the block the v7 builder reads."""
+    _inject(monkeypatch)
+    real = E.S7.build_multiscore
+    monkeypatch.setattr(E.S7, 'build_multiscore', lambda legs, cfg=None: (real(legs, cfg)[0][:2], 'short'))
+    _, _, m = _run(tmp_path, v7={'odds3': dict(json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']['v7']['odds3'],
+                                                max_legs=4)})
+    assert len(m['slips']['MULTISCORE']) == 2 and m['slips']['MULTISCORE_TOP3'] == m['slips']['MULTISCORE']
+    assert 'MULTISCORE_TOP3' in m['slip_order'] and 'MULTISCORE' not in m['slip_order']
+    assert m['slips_meta']['MULTISCORE']['rungs_dropped'] == []
+    assert m['slips_meta']['ODDS3']['max_legs'] == 4 and len(m['slips']['ODDS3']) <= 4
 
 
 def test_ladder_v1_method_file_is_unchanged(tmp_path):

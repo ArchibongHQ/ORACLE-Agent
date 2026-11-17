@@ -26,6 +26,8 @@ The price-only Top 40 (``TOP39``) and Multiscore are not evidence slips and keep
 Each returned leg is a *view*: a copy whose p_win / p_notlose / p_hat are the model chance (so the v6 slip
 maths, rank keys and 3-odds search read the model chance), carrying a ``v7`` report dict for the renderer.
 """
+import math
+
 from tools import hfpts_slips_v6 as S6
 
 DEFAULTS = {
@@ -64,7 +66,20 @@ def _f(x):
         v = float(x)
     except (TypeError, ValueError):
         return None
-    return v if v == v else None          # NaN is missing
+    return v if math.isfinite(v) else None    # NaN / inf is missing
+
+
+def _clean(x):
+    """A JSON-safe copy of a pass-through report value (method files are written with allow_nan=False)."""
+    if isinstance(x, dict):
+        return {str(k): _clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_clean(v) for v in x]
+    if x is None or isinstance(x, (str, bool)):
+        return x
+    if isinstance(x, int):
+        return int(x)
+    return _f(x)
 
 
 def family_of(r):
@@ -84,7 +99,8 @@ def required_edge(r, cfg=None):
 def qualifies(r, cfg=None):
     """The value test of plan section 6a, with no price floor or ceiling: gradeable, priced, evidence present,
     edge >= max(min_edge, k_required * uncertainty)."""
-    if r.get("gradeable") is False or not has_evidence(r) or r.get("odds", 0) <= 1:
+    o = _f(r.get("odds"))
+    if r.get("gradeable") is False or not has_evidence(r) or o is None or o <= 1:
         return False
     if _cfg(cfg, "exclude_dog_or_draw") and r.get("dog_or_draw"):
         return False
@@ -105,7 +121,7 @@ def view(r, cfg=None):
           "evidence_lines": list(r.get("evidence_lines") or []), "input_moves": list(r.get("input_moves") or []),
           "n_searched": r.get("n_searched"), "evidence_weight": _f(r.get("evidence_weight")),
           "evidence_n": _f(r.get("evidence_n")), "family": family_of(r)}
-    return dict(r, p_win=fc, p_notlose=min(1.0, fc + push), p_hat=fc, v7=v7)
+    return dict(r, odds=_f(r.get("odds")), p_win=fc, p_notlose=min(1.0, fc + push), p_hat=fc, v7=_clean(v7))
 
 
 def strength_key(r, cfg=None):
@@ -182,6 +198,10 @@ def build_evidence40(legs, cfg=None):
         cap = nxt
         out = _assign(by, order, cap, mx, cfg)
     out = sorted((view(r, cfg) for r in out), key=win_chance_key)
+    left = min(mx, len(order)) - len(out)
+    if left > 0:                       # the short slip is the family cap's doing, not a lack of qualifying fixtures
+        return out, (f"Evidence Top 40: {len(out)} of max {mx} - {len(order)} fixtures pass the value test, {left} left out by "
+                     f"the {share:.0%} family cap (at least {floor} per family); never padded")
     return out, _short("Evidence Top 40", out, mx, "a leg that passes the value test")
 
 
