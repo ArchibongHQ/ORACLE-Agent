@@ -439,15 +439,53 @@ def pool_event_v6(e, sels=None, maps=None, now_cut=None, *, costs=None, ctx=None
     return legs, members, exc
 
 
+P_COMB_TOL = 1e-6
+_KNOWN_SOURCES = ("identity_family", "devig", "map")
+
+
+def p_comb_defect(leg, maps):
+    """Independent recompute of a v6 leg's price chance from its own inputs (p_mkt, family) and the loaded maps,
+    compared with the stored p_hat / p_comb / p_cal-source. Returns None when consistent, "unchecked" when the leg's
+    p_hat_source is not one this recompute models (counted by the caller, never a silent pass), else the defect text.
+    Plain English: p_comb is written as p_hat and p_hat is mapped(p_mkt); this redoes map(p_mkt) from the maps file
+    and the raw market price, so a corrupted or stale p_comb can no longer agree with itself."""
+    src = leg.get("p_hat_source")
+    if src not in _KNOWN_SOURCES:
+        return "unchecked"
+    want, want_src = p_hat_of(maps, leg.get("family"), leg.get("p_mkt"))
+    if src != want_src:
+        return f"p_hat_source {src!r} but the maps loaded now imply {want_src!r}"
+    for k in ("p_comb", "p_hat"):
+        v = leg.get(k)
+        if not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v - want) > P_COMB_TOL:
+            return f"{k} {v} != recomputed {want:.6f} ({want_src} of p_mkt {leg.get('p_mkt')})"
+    return None
+
+
 def price_event_v6(e, sels=None, maps=None, now_cut=None, *, routing=True, costs=None, ctx=None, fd=None,
                    banned=(), evidence=None, desk=None, push=None, excluded=None):
-    """The fixture's v6 pool legs (V6Leg dicts), best-price routed unless routing=False."""
+    """The fixture's v6 pool legs (V6Leg dicts), best-price routed unless routing=False. Every returned leg is
+    re-derived with p_comb_defect: a mismatch DROPS the leg (excluded['p_comb_mismatch']); a leg whose source the
+    recompute cannot model is kept, tagged p_comb_check='unchecked' and counted in excluded['p_comb_unchecked']."""
+    exc = Counter() if excluded is None else excluded
     legs, members, _ = pool_event_v6(e, sels, maps, now_cut, costs=costs, ctx=ctx, fd=fd, banned=banned,
-                                     evidence=evidence, desk=desk, push=push, excluded=excluded)
-    if not routing:
-        return legs
-    from tools import hfpts_routing
-    return hfpts_routing.route(legs, members, maps=maps, costs=costs)
+                                     evidence=evidence, desk=desk, push=push, excluded=exc)
+    if routing:
+        from tools import hfpts_routing
+        legs = hfpts_routing.route(legs, members, maps=maps, costs=costs)
+    out = []
+    for leg in legs:
+        d = p_comb_defect(leg, maps)
+        if d == "unchecked":
+            exc["p_comb_unchecked"] += 1
+            leg["p_comb_check"] = "unchecked"
+        elif d:
+            exc["p_comb_mismatch"] += 1
+            continue
+        else:
+            leg["p_comb_check"] = "ok"
+        out.append(leg)
+    return out
 
 
 def reprice(leg, maps, costs=None):

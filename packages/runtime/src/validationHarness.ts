@@ -635,12 +635,22 @@ export function rederiveHfptsBlend(sfpt: Record<string, unknown>, gated: boolean
   }
   // [v6 phase 2] An hfpts-v6 row sets p_comb to the nightly-corrected price chance (p_cal), not the legacy
   // (3*p_mkt + W*p_stats)/(3 + W) blend, so the legacy recompute does not apply to it. What must hold instead:
-  // p_comb IS the row's corrected chance (p_cal) and it is a valid probability. The correction itself is
-  // pinned by the python tests.
+  // p_comb IS the row's corrected chance (p_cal) and it is a valid probability.
+  // NOTE (v7): the p_comb-vs-p_cal comparison below is a ROUNDING/SERIALISATION check only (p_cal is p_comb
+  // rounded to 4 dp on the same path, so it cannot catch a wrong value). The independent recompute of
+  // map(p_mkt) lives in Python (`p_comb_defect` in tools/hfpts_pool_v6.py, fail-closed: the leg is dropped
+  // before it reaches this row). The one part TS can redo itself, with no maps file: a row whose
+  // `p_hat_source` is the identity (BTTS/Multiscore) or the plain de-vigged price must have p_comb == p_mkt.
   if (sfpt.v6 === true) {
     const pCal = num("p_cal");
     if (pCal == null || Math.abs(pComb - pCal) > HFPTS_BLEND_TOL || !(pComb > 0 && pComb < 1)) {
       return `v6 p_comb ${pComb} is not the row's corrected chance p_cal ${pCal}`;
+    }
+    if (
+      (sfpt.p_hat_source === "identity_family" || sfpt.p_hat_source === "devig") &&
+      Math.abs(pComb - pMkt) > HFPTS_BLEND_TOL
+    ) {
+      return `v6 p_comb ${pComb} != p_mkt ${pMkt} although p_hat_source is ${String(sfpt.p_hat_source)}`;
     }
     return null;
   }

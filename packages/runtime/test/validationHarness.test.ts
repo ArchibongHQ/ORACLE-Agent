@@ -313,6 +313,31 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(hfptsRun(hfptsRow(v6({ p_cal: undefined }))).verdict).toBe("FAIL");
   });
 
+  it("V-1-HFPTS [v6]: an identity/devig-sourced row must have p_comb == p_mkt even when p_cal agrees with it", () => {
+    const row = (over: Record<string, unknown>) =>
+      sfpt({
+        v6: true,
+        p_mkt: 0.5,
+        p_stats: 0.5,
+        W: 0,
+        p_comb: 0.5,
+        p_cal: 0.5,
+        p_hat_source: "identity_family",
+        ...over,
+      });
+    expect(hfptsRun(hfptsRow(row({}))).verdict).toBe("PASS");
+    // corrupted p_comb that still equals p_cal: the old p_comb-vs-p_cal check passed this
+    const bad = hfptsRun(hfptsRow(row({ p_comb: 0.6, p_cal: 0.6 })));
+    expect(bad.verdict).toBe("FAIL");
+    expect(bad.checks.some((c) => c.code === "V-1-HFPTS" && !c.ok && c.scope === "board")).toBe(
+      true
+    );
+    // a map-sourced row legitimately differs from p_mkt
+    expect(hfptsRun(hfptsRow(row({ p_hat_source: "map", p_comb: 0.6, p_cal: 0.6 }))).verdict).toBe(
+      "PASS"
+    );
+  });
+
   it("V-1-HFPTS: a Corners Total row skips the 2-point gap but not stats-below-price", () => {
     const corner = (over: Record<string, unknown>) => sfpt({ fam: "Corners Total", ...over });
     // gap 0.0198 (the 2026-11-06 Gaziantep leg): waived for corner totals, still fails for goals
