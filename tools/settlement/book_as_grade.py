@@ -14,6 +14,7 @@ import re
 from typing import Any, Optional
 
 from tools import market_registry
+from tools.settlement import book_as_goal_rules as goal_rules
 from tools.settlement import grading
 
 _NUM = re.compile(r"[-+]?\d+(?:\.\d+)?")
@@ -97,6 +98,12 @@ def _grade_count(cm: dict, b: dict, r: grading.MatchResult) -> str:
 
 
 def _grade(b: dict, r: grading.MatchResult) -> str:
+    try:
+        owned = goal_rules.grade(b, r)          # half results, odd/even, exact goals, correct score, HT/FT, half combos
+    except goal_rules.GoalRuleError as err:
+        raise _NoRule(str(err)) from err
+    if owned is not None:
+        return owned
     mn = str(b.get("market_name") or "")
     sp = b.get("specifier") or ""
     low = str(b.get("selection_desc") or "").lower()

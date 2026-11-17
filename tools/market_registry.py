@@ -161,7 +161,17 @@ def _main(argv=None) -> int:
             ba = s.get("book_as") or {}
             if ba.get("market_name") and P._has_rule(ba["market_name"], ba.get("specifier") or "", ba["selection_desc"]):
                 n_ok[str(s["mid"])] += 1
-    rep = registry_report(events, probe_graded=lambda m: n_ok[m] > 0, priced_mids=n_sel)
+    from tools.settlement.book_as_grade import has_rule
+
+    own: dict = {}                      # mid -> every outcome of one example market has a settlement rule
+    for e in events:
+        for m in ((e.get("odds") or {}).get("allMarkets") or []):
+            mid = str(m["id"])
+            if mid in own or not m.get("outcomes"):
+                continue
+            own[mid] = all(has_rule({"market_name": m.get("name"), "specifier": m.get("specifier") or "",
+                                     "selection_desc": o.get("desc")}) for o in m["outcomes"])
+    rep = registry_report(events, probe_graded=lambda m: own.get(m, False) or n_ok[m] > 0, priced_mids=n_sel)
     by = collections.Counter()
     for r in rep["rows"]:
         by[(r["family"], "priced" if r["priced"] else "skipped")] += 1
