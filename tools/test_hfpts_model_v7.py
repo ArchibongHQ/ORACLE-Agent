@@ -297,6 +297,29 @@ def test_selection_scaling_grows_with_candidates_searched():
     assert M.selection_k_for(None, 5) == 1.0
 
 
+def test_value_correction_fits_on_the_value_set_and_grows_with_z():
+    # z in [0, 0.5): calibrated (claimed 60%, won 60%); z in [1, 1.5): claimed 60%, won 50% -> k = 0.5 / 0.4 = 1.25 raw
+    rows = [(0.2, 1.8, 0.60, i % 5 < 3) for i in range(1000)]
+    rows += [(1.2, 1.8, 0.60, i % 2 == 0) for i in range(1000)]
+    rows += [(-0.5, 1.8, 0.60, False)] * 50                       # z < 0: not a value candidate, ignored
+    c = M.fit_value_correction(rows)
+    assert c["z"]["0"]["n"] == 1000 and c["z"]["0"]["k_raw"] == pytest.approx(1.0)
+    assert c["z"]["2"]["k_raw"] == pytest.approx(1.25)
+    assert M.value_k_for(c, 1.2, 1.8) > M.value_k_for(c, 0.2, 1.8)
+    assert M.value_k_for(c, -1.0, 1.8) == 1.0 and M.value_k_for(None, 1.2, 1.8) == 1.0
+    assert M.value_k_for(c, 1.7, 1.8) == 1.0                      # z bucket with no history: no correction
+    assert c["cells"]["2|1"]["claimed"] == pytest.approx(0.60)    # band [1.5, 2.2) is index 1
+
+
+def test_leg_fields_uses_value_correction_when_given():
+    c = M.fit_value_correction([(z, 1.5, 0.75, i % 2 == 0) for i, z in enumerate([0.3, 0.8, 1.3, 1.8, 2.5, 4.0] * 200)])
+    plain = M.leg_fields(0.75, "sharp", 1.5, "goals")
+    fixed = M.leg_fields(0.75, "sharp", 1.5, "goals", value_corr=c)
+    assert fixed["selection_basis"] == "value" and plain["selection_basis"] == "candidates"
+    assert fixed["value_z"] == pytest.approx(plain["value_z"]) and fixed["value_z"] > 0
+    assert fixed["fair_chance"] < plain["fair_chance"] and fixed["edge"] < plain["edge"]
+
+
 # ------------------------------------------------------------------ 6. leg assembly
 
 def test_make_line_evidence_summary_skips_overlaps_and_caps_n():
@@ -511,7 +534,7 @@ def test_apply_model_matches_leg_fields():
         sig = {k: (None if not np.isfinite(a["sig"][i, j]) else a["sig"][i, j]) for j, k in enumerate(M.INPUTS)}
         f = M.leg_fields(a["anchor"][i], "grid", a["odds"][i], "totals", signals=sig, weights=w, fitted=fitted,
                          reliability=model["reliability"], scaling=M._scaling(model), n_searched=int(a["ns"][i]),
-                         fit_rmse=0.0, se_table=model["se"])
+                         fit_rmse=0.0, se_table=model["se"], value_corr=model.get("value_sel"))
         assert ap["p_fair"][i] == pytest.approx(f["fair_chance"], abs=1e-9)
         assert ap["unc"][i] == pytest.approx(f["uncertainty"], abs=1e-9)
 

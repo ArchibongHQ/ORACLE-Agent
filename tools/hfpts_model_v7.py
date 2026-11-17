@@ -738,6 +738,58 @@ def selection_k_for(scaling, n_cand):
     return float(cell["k"]) if cell else 1.0
 
 
+# Value-set correction (replaces the candidate-count k when the model carries "value_sel"). The candidate-count k was
+# fitted on each fixture's single best pick, which turned out calibrated, while the legs that PASS the value test
+# (edge >= k x uncertainty) over-claimed by 6-7 points in every price band. So the correction is fitted on exactly the
+# legs a value selector can see: every leg whose claimed edge is >= 0, keyed by z = edge / uncertainty (measured BEFORE
+# the correction) and price band. z-level k is shrunk toward 1, each (z, band) cell toward its z-level k.
+Z_BUCKETS = (0.5, 1.0, 1.5, 2.0, math.inf)
+VALUE_BANDS = (1.5, 2.2, 3.0, math.inf)
+VALUE_PRIOR_N = 200
+
+
+def _upper_index(x, edges):
+    for i, hi in enumerate(edges):
+        if x < hi:
+            return i
+    return len(edges) - 1
+
+
+def fit_value_correction(rows, prior_n=VALUE_PRIOR_N):
+    """rows: (z, odds, claimed_chance, won) for graded legs with z >= 0 (out-of-sample estimates only).
+    k_raw = lost / predicted lost. Returns {"z": {zi: cell}, "cells": {"zi|bi": cell}} with string keys (JSON-safe);
+    cell = {"k", "k_raw", "n", "won", "claimed"}."""
+    accz, accc = defaultdict(lambda: [0, 0.0, 0.0, 0.0]), defaultdict(lambda: [0, 0.0, 0.0, 0.0])
+    for z, odds, p, won in rows:
+        if z is None or not math.isfinite(z) or z < 0:
+            continue
+        zi, bi = _upper_index(z, Z_BUCKETS), _upper_index(float(odds), VALUE_BANDS)
+        for acc, key in ((accz, str(zi)), (accc, f"{zi}|{bi}")):
+            c = acc[key]
+            c[0] += 1
+            c[1] += 0.0 if won else 1.0
+            c[2] += 1.0 - p
+            c[3] += p
+
+    def cell(n, lost, pred, claimed, toward):
+        raw = lost / max(pred, 1e-9)
+        return {"k": toward + (raw - toward) * n / (n + prior_n), "k_raw": raw, "n": n, "won": 1 - lost / n,
+                "claimed": claimed / n}
+
+    zt = {k: cell(*v, 1.0) for k, v in accz.items()}
+    ct = {k: cell(*v, zt[k.split("|")[0]]["k"]) for k, v in accc.items()}
+    return {"z": zt, "cells": ct}
+
+
+def value_k_for(corr, z, odds):
+    """k for a leg whose pre-correction edge / uncertainty is z; 1.0 when z < 0 or there is no history for it."""
+    if not corr or z is None or not math.isfinite(z) or z < 0:
+        return 1.0
+    zi, bi = _upper_index(z, Z_BUCKETS), _upper_index(float(odds), VALUE_BANDS)
+    c = corr.get("cells", {}).get(f"{zi}|{bi}") or corr.get("z", {}).get(str(zi))
+    return float(c["k"]) if c else 1.0
+
+
 # ------------------------------------------------------------------ 6. leg assembly (fields Phase 4 reads)
 
 LINE_N_CAP = 20     # one line never counts for more than 20 matches (a league base rate over 339 games is not 339
@@ -766,7 +818,7 @@ def evidence_summary(lines):
 
 
 def leg_fields(p_fair, fair_source, odds, family, signals=None, weights=None, fitted=None, reliability=None,
-               scaling=None, n_searched=None, fit_rmse=None, evidence_lines=None, se_table=None):
+               scaling=None, n_searched=None, fit_rmse=None, evidence_lines=None, se_table=None, value_corr=None):
     """Assemble the fields Phase 4's selector reads for one leg.
 
     p_fair: price-anchored chance (sharp de-vig where available, else the fixture grid fitted to all its prices).
@@ -785,22 +837,27 @@ def leg_fields(p_fair, fair_source, odds, family, signals=None, weights=None, fi
     rel = reliability_cut(reliability, family, p_adj, odds) if reliability else \
         {"p_cut": p_adj, "measured": None, "n": 0, "source": "none", "text": "no comparable history"}
     p = rel["p_cut"]
-    k = selection_k_for(scaling, n_searched) if n_searched else 1.0
-    if k > 1.0:
-        p = 1.0 - min(1.0, (1.0 - p) * k)
-    p = float(np.clip(p, 0.01, 0.99))
     se_src, _ = se_for(se_table, fair_source, family, odds, fit_rmse)
     if se_table is None and fair_source == "grid":
         se_src = max(SE_GRID_FLOOR, float(fit_rmse or 0.0))
     m, n = rel["measured"], rel["n"]
     se_rel = math.sqrt(max(m * (1 - m), 0.01) / n) if (m is not None and n) else SE_NO_HISTORY
     se = math.sqrt(se_src ** 2 + se_rel ** 2)
+    z = (p * odds - 1.0) / (se * odds)
+    if value_corr:
+        k, basis = value_k_for(value_corr, z, odds), "value"
+    else:
+        k, basis = (selection_k_for(scaling, n_searched) if n_searched else 1.0), "candidates"
+    if k > 1.0:
+        p = 1.0 - min(1.0, (1.0 - p) * k)
+    p = float(np.clip(p, 0.01, 0.99))
     ew, en = evidence_summary(evidence_lines or [])
     return {"fair_chance": p, "fair_source": fair_source, "edge": p * odds - 1.0, "uncertainty": se * odds,
             "evidence_weight": ew, "evidence_n": en, "evidence_lines": list(evidence_lines or []),
             "reliability": {"won": m, "n": n, "flagged": rel["source"] != "own", "text": rel["text"]},
             "input_moves": [{"input": k_, "pts": round(v * 100, 3)} for k_, v in moves.items()],
-            "inputs_capped": capped, "selection_k": k, "n_searched": n_searched}
+            "inputs_capped": capped, "selection_k": k, "selection_basis": basis, "value_z": z,
+            "n_searched": n_searched}
 
 
 # ------------------------------------------------------------------ 7. live path: anchors, signals, annotate_legs
@@ -1235,8 +1292,8 @@ def signals_for_leg(event, leg, p_ref=None, model=None, fd=None):
 
 
 _FIELDS = ("fair_chance", "fair_source", "edge", "uncertainty", "evidence_weight", "evidence_n", "evidence_lines",
-           "reliability", "input_moves", "inputs_capped", "selection_k", "n_searched", "model_skip_reason",
-           "model_signals")
+           "reliability", "input_moves", "inputs_capped", "selection_k", "selection_basis", "value_z", "n_searched",
+           "model_skip_reason", "model_signals")
 
 
 def _group_weights(model, g):
@@ -1289,7 +1346,8 @@ def annotate_legs(event, legs, model):
                 w, fitted = _group_weights(m, group_of(leg))
                 f = leg_fields(r["p"], r["src"], leg.get("odds"), family_of(leg), signals=r["sig"], weights=w,
                                fitted=fitted, reliability=m.get("reliability"), scaling=_scaling(m),
-                               n_searched=n_s, fit_rmse=r["rmse"], evidence_lines=r["lines"], se_table=m.get("se"))
+                               n_searched=n_s, fit_rmse=r["rmse"], evidence_lines=r["lines"], se_table=m.get("se"),
+                               value_corr=m.get("value_sel"))
                 if f is None:
                     leg["model_skip_reason"] = "unusable_odds"
                     continue
@@ -1592,18 +1650,23 @@ def apply_model(model, a):
         se_src[i] = se_for(se_t, s, fams[i], odds[i], rmse[i])[0]
         if se_t is None and s == "grid":
             se_src[i] = max(SE_GRID_FLOOR, float(rmse[i]))
-    sc = _scaling(model)
-    k = np.array([selection_k_for(sc, c) if c else 1.0 for c in a["ns"]]) if sc else np.ones(n)
-    p_fair = np.clip(np.where(k > 1.0, 1.0 - np.minimum(1.0, (1.0 - p_cut) * k), p_cut), 0.01, 0.99)
     have = rel_n > 0
     se_rel = np.full(n, SE_NO_HISTORY)
     mm = np.nan_to_num(rel_m)
     se_rel[have] = np.sqrt(np.maximum(mm[have] * (1 - mm[have]), 0.01) / rel_n[have])
     se = np.sqrt(se_src ** 2 + se_rel ** 2)
+    z = (p_cut * odds - 1) / np.maximum(se * odds, 1e-12)
+    vc = model.get("value_sel")
+    sc = _scaling(model)
+    if vc:
+        k = np.array([value_k_for(vc, z[i], odds[i]) if ok[i] else 1.0 for i in range(n)])
+    else:
+        k = np.array([selection_k_for(sc, c) if c else 1.0 for c in a["ns"]]) if sc else np.ones(n)
+    p_fair = np.clip(np.where(k > 1.0, 1.0 - np.minimum(1.0, (1.0 - p_cut) * k), p_cut), 0.01, 0.99)
     nan = np.full(n, np.nan)
     return {"ok": ok, "p_adj": np.where(ok, p_adj, nan), "p_cut": np.where(ok, p_cut, nan),
             "p_fair": np.where(ok, p_fair, nan), "edge": np.where(ok, p_fair * odds - 1, nan),
-            "unc": np.where(ok, se * odds, nan)}
+            "unc": np.where(ok, se * odds, nan), "z": np.where(ok, z, nan)}
 
 
 def _lifts(model, a):
@@ -1636,7 +1699,9 @@ def _partials(a, ap, day):
     se = se_partial([("sharp" if a["src"][i] == 2 else "grid", a["fam"][i], a["odds"][i], ap["p_cut"][i],
                       a["won"][i] == 1.0, day, a["eid"][i]) for i in idx])
     sel = [(int(a["ns"][i]), float(ap["p_cut"][i]), bool(a["won"][i] == 1.0)) for i in _picked(a, ap)]
-    return {"rel": rel, "se": se, "sel": sel}
+    val = [(float(ap["z"][i]), float(a["odds"][i]), float(ap["p_cut"][i]), bool(a["won"][i] == 1.0))
+           for i in idx if ap["z"][i] >= 0]
+    return {"rel": rel, "se": se, "sel": sel, "val": val}
 
 
 def fit_model(days, applied, train, params, as_of, l2=50.0, kill_window=60, max_rows=400000):
@@ -1682,6 +1747,8 @@ def fit_model(days, applied, train, params, as_of, l2=50.0, kill_window=60, max_
     model["se"] = se if se["cells"] else None
     sel_rows = [r for p in parts for r in p["sel"]]
     model["selection"] = {str(k): v for k, v in fit_selection_scaling(sel_rows).items()} if sel_rows else {}
+    val_rows = [r for p in parts for r in p.get("val", [])]
+    model["value_sel"] = fit_value_correction(val_rows) if val_rows else None
     return model
 
 
@@ -1831,6 +1898,7 @@ def main(argv=None):
         rep["leagues_pooled"] = model.get("leagues_pooled")
         rep["count_disp"] = model.get("count_disp")
         rep["selection"] = model.get("selection")
+        rep["value_sel"] = model.get("value_sel")
         txt = json.dumps(rep, indent=1, default=str)
         if a.out:
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
