@@ -153,9 +153,9 @@ def test_no_maps_means_plain_devig_and_evidence_unchanged():
     ({"market_name": "Over/Under", "specifier": "total=2.5", "selection_desc": "Over 2.5"}, True),
     ({"market_name": "Goal Bounds", "specifier": "", "selection_desc": "1-5+"}, True),
     ({"market_name": "Goal Bounds", "specifier": "", "selection_desc": "3"}, False),
-    ({"market_name": "Multigoals", "specifier": "", "selection_desc": "1-3"}, False),
+    ({"market_name": "Multigoals", "specifier": "", "selection_desc": "1-3"}, True),         # v7 phase 2 rule
     ({"market_name": "Multiscores", "specifier": "", "selection_desc": "Draw"}, True),
-    ({"market_name": "1st Half - 1X2", "specifier": "", "selection_desc": "Home"}, False),
+    ({"market_name": "1st Half - 1X2", "specifier": "", "selection_desc": "Home"}, True),     # v7 phase 2 rule
     ({"market_name": "1X2", "specifier": "", "selection_desc": "Nobody"}, False),
     ({"market_name": "Draw No Bet", "specifier": "", "selection_desc": "Home"}, True),
     (None, False),
