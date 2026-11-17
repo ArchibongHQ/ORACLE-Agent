@@ -50,7 +50,8 @@ def test_half_markets_without_ht_are_unsettleable_with_reason():
 # ── finding 2: cards / offsides / fouls 1X2 (mirrors corners_1x2) ───────────
 
 def test_count_1x2_settle_like_corners_1x2():
-    r = MatchResult(2, 1, 1, 0, corners=(5, 5), cards=(3, 1), offsides=(2, 2), fouls=(10, 12))
+    r = MatchResult(2, 1, 1, 0, corners=(5, 5), cards=(3, 1), yellow=(3, 1), red=(0, 0), offsides=(2, 2),
+                    fouls=(10, 12))
     for stat, src in (("cards", (3, 1)), ("offsides", (2, 2)), ("fouls", (10, 12))):
         assert unsettled_reason(f"{stat}_1x2_home", r) is None
         want = "home" if src[0] > src[1] else ("away" if src[1] > src[0] else "draw")

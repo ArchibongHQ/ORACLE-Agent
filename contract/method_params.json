@@ -89,17 +89,17 @@
     "cards": {
       "status": "live",
       "slip_eligible": ["SPECIALS"],
-      "promotion_hold": "Cards count each yellow and each red (straight or yellow/red) as 1, so a two-yellow sending-off = 2 cards (Paddy Power / Sportsbet rule). SportyBet's indexed help text says its Bookings books weigh a yellow 1 and a red 2; do not promote until SportyBet's Bookings rule text is read verbatim and the count matches it."
+      "promotion_hold": "Bookings are graded as SportyBet's indexed help text states (2026-11-17, tools/settlement/grading.bookings_counts): a yellow 1, a red 2, the second yellow that leads to a red not counted, so a two-yellow sending-off = 3; first-half bookings only when no red was shown (the feed has no first-half colour split). Do not promote until SportyBet's Bookings rule text is read verbatim (login-gated) and confirms this."
     },
     "cards_1h": {
       "status": "live",
       "slip_eligible": ["SPECIALS"],
-      "promotion_hold": "Cards count each yellow and each red (straight or yellow/red) as 1, so a two-yellow sending-off = 2 cards (Paddy Power / Sportsbet rule). SportyBet's indexed help text says its Bookings books weigh a yellow 1 and a red 2; do not promote until SportyBet's Bookings rule text is read verbatim and the count matches it."
+      "promotion_hold": "Bookings are graded as SportyBet's indexed help text states (2026-11-17, tools/settlement/grading.bookings_counts): a yellow 1, a red 2, the second yellow that leads to a red not counted, so a two-yellow sending-off = 3; first-half bookings only when no red was shown (the feed has no first-half colour split). Do not promote until SportyBet's Bookings rule text is read verbatim (login-gated) and confirms this."
     },
     "cards_1x2": {
       "status": "live",
       "slip_eligible": ["SPECIALS"],
-      "promotion_hold": "Cards count each yellow and each red (straight or yellow/red) as 1, so a two-yellow sending-off = 2 cards (Paddy Power / Sportsbet rule). SportyBet's indexed help text says its Bookings books weigh a yellow 1 and a red 2; do not promote until SportyBet's Bookings rule text is read verbatim and the count matches it."
+      "promotion_hold": "Bookings are graded as SportyBet's indexed help text states (2026-11-17, tools/settlement/grading.bookings_counts): a yellow 1, a red 2, the second yellow that leads to a red not counted, so a two-yellow sending-off = 3; first-half bookings only when no red was shown (the feed has no first-half colour split). Do not promote until SportyBet's Bookings rule text is read verbatim (login-gated) and confirms this."
     },
     "points": {
       "status": "live",
