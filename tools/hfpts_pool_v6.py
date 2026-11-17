@@ -17,6 +17,7 @@ pool_reason, fav_side, dog_or_draw, evidence_of, evidence_ok, cost_of, p_hat_of,
 Pure apart from the read-only engine import; nothing here reads files or the clock.
 """
 import math
+import os
 from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -24,7 +25,9 @@ from functools import lru_cache
 from tools import hfpts_selection_engine as H
 from tools.hfpts_calibration import apply_map
 from tools.hfpts_devig import devig
+from tools import market_registry as registry
 from tools.hfpts_families import family_of_mid
+from tools.settlement.book_as_goal_rules import OWNED as _GOAL_RULE_NAMES
 from tools.settlement.book_as_grade import has_rule
 
 IDENTITY_FAMILIES = frozenset({"btts", "multiscore"})       # decision 22 + Multiscore until it has its own map
@@ -103,9 +106,47 @@ def multiscore_sels_v6(e):
     return out
 
 
+def v7_markets_on():
+    """v7 Phase 2 flag: ORACLE_V7_MARKETS=on adds every registry-gradeable market the engine does not price yet."""
+    return os.environ.get("ORACLE_V7_MARKETS", "off").strip().lower() in ("on", "1", "true")
+
+
+def registry_sels_v6(e, have_mids):
+    """Selections for every market whose outcomes ALL have a settlement rule and whose id the base builders skipped
+    (cards, shots, fouls, offsides, half corners, half results, odd/even, exact goals ...). Player and event-order
+    markets never qualify (no rule). Keys are '<mid>|<specifier>|<outcome>'; the group is the market instance, so
+    `market_group` still demands a complete, bounded market before a leg is pooled. Whole count lines are push-capable
+    and pooled only when the push model prices them."""
+    out, done = [], set()
+    for m in H.g(e, "odds", "allMarkets", default=[]) or []:
+        mid = str(m.get("id"))
+        if mid in have_mids or (mid, m.get("specifier")) in done:
+            continue
+        done.add((mid, m.get("specifier")))
+        outs = [(o.get("desc"), H.fl(o.get("odds"))) for o in m.get("outcomes") or []]
+        if len(outs) < 2 or any(not d or not (o and o > 1.0) for d, o in outs):
+            continue
+        sp = m.get("specifier") or ""
+        if not all(_has_rule(m.get("name"), sp, d) for d, _ in outs):
+            continue
+        ent = registry.classify(mid, m.get("name") or "", graded=True, priced=True)
+        if ent.get("hold"):
+            continue                        # rule text unconfirmed (markets.*.promotion_hold): graded, never pooled
+        line = H.spec_val(sp, "total")
+        push = ent["kind"] == "count_total" and line is not None and H.is_whole(line)
+        for d, o in outs:
+            s = _sel(ent["family"], f"{mid}|{sp}|{d}", f"{m.get('name')} {d}", m, d, o, f"{mid}|{sp}", push=push)
+            s["registry_family"], s["gradeable"] = ent["family"], True
+            out.append(s)
+    return out
+
+
 def selections_v6(e):
     """The engine's build_selections on a stats-free context, plus corners and Multiscore."""
-    return H.build_selections(_stub_ctx(e)) + corner_sels_v6(e) + multiscore_sels_v6(e)
+    base = H.build_selections(_stub_ctx(e)) + corner_sels_v6(e) + multiscore_sels_v6(e)
+    if v7_markets_on():
+        base += registry_sels_v6(e, {str(s.get("mid")) for s in base})
+    return base
 
 
 # ------------------------------------------------------------------ fixture facts
@@ -185,10 +226,20 @@ def fixture_of(e, now_cut=None, banned=(), ctx=None, fd=None, evidence=None, des
     }
 
 
+_LEGACY_COUNT_NAMES = frozenset({"Corners - Over/Under", "Home Team Total Corners", "Away Team Total Corners", "Corner Handicap"})
+_V7_ONLY_NAMES = _GOAL_RULE_NAMES | (frozenset(registry.COUNT_BY_NAME) - _LEGACY_COUNT_NAMES)
+
+
 # ------------------------------------------------------------------ predicate
 @lru_cache(maxsize=None)
-def _has_rule(mn, sp, desc):
+def _has_rule_cached(mn, sp, desc):
     return has_rule({"market_name": mn, "specifier": sp, "selection_desc": desc})
+
+
+def _has_rule(mn, sp, desc):
+    if mn in _V7_ONLY_NAMES and not v7_markets_on():
+        return False                        # settles fine, but stays out of the live pool until the flag is on
+    return _has_rule_cached(mn, sp, desc)   # the flag is read per call, never frozen inside the cache
 
 
 def _bookable(sel):
@@ -405,6 +456,8 @@ def _leg(sel, fx, grp, maps, costs):
         "thin": fx["thin"], "no_stats": fx["no_stats"], "senior": fx["senior"], "fav": fx["fav"], "fd": fx["fd"],
         "srcs": [], "W": 0.0, "sd": 0.0, "n_src": 0, "tier": fx["tier"], "synthetic": False,
         "push_capable": bool(sel.get("push")),
+        "registry_family": sel.get("registry_family") or registry.classify(sel["mid"], sel["book_as"].get("market_name"), graded=True)["family"],
+        "gradeable": True,                   # only legs with a settlement rule reach the pool (member_reason)
     }
     p_hat, src = p_hat_of(maps, family, p_mkt)
     pp = (fx.get("push") or {}).get(sel["key"]) if sel.get("push") else None
