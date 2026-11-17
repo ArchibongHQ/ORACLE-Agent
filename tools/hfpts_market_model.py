@@ -193,7 +193,30 @@ def _odds(sel):
     return o if math.isfinite(o) and o > 1.0 else None
 
 
-def _fit_groups(sels):
+def _target(ss, odds, devig_method_of):
+    """De-vigged target of one fit group. Proportional unless ``devig_method_of(first selection)`` names another
+    tools.hfpts_devig method (v7 plan 5.1: the method chosen per market family); any failure -> proportional."""
+    if devig_method_of is not None:
+        try:
+            method = devig_method_of(ss[0])
+            if method and method != 'proportional':
+                try:
+                    from tools import hfpts_devig as _hd
+                except ImportError:
+                    import hfpts_devig as _hd
+                p = _hd.devig(odds, method, 1)
+                if p is not None:
+                    return np.array(p)
+                DEVIG_FALLBACKS['unusable'] += 1
+        except Exception:
+            DEVIG_FALLBACKS['error'] += 1      # counted, never raised: one bad family must not lose the fixture
+    return np.array(_dv.devig_proportional(odds))
+
+
+DEVIG_FALLBACKS = {'unusable': 0, 'error': 0}   # groups that fell back to proportional (read by the v7 report)
+
+
+def _fit_groups(sels, devig_method_of=None):
     """Groups usable for the fit: list of dicts with W, P (n x 121), target (de-vigged, no-push), fam, keys."""
     by = {}
     for s in sels or []:
@@ -212,7 +235,7 @@ def _fit_groups(sels):
         if not np.all(((np.abs(sw - 1) < _EPS) & (sp < _EPS)) | ((sw < _EPS) & (np.abs(sp - n) < _EPS))):
             continue                           # not an exhaustive, mutually exclusive split of the scorelines
         out.append(dict(gid=gid, fam=ss[0].get('fam'), keys=[str(s.get('key')) for s in ss], W=W, P=P,
-                        odds=odds, target=np.array(_dv.devig_proportional(odds))))
+                        odds=odds, target=_target(ss, odds, devig_method_of)))
     return out
 
 
@@ -278,10 +301,11 @@ def _devig_1x2(sels):
     return prop, shin
 
 
-def fit_fixture(sels, *, rho=None, h1_share=None) -> FixtureFit | None:
+def fit_fixture(sels, *, rho=None, h1_share=None, devig_method_of=None) -> FixtureFit | None:
     """Fit (lh, la) to one fixture's real prices. None when there is too little data: the fit needs a 1X2 market or
-    at least one total-goals O/U line, and at least two usable groups in all."""
-    groups = _fit_groups(sels)
+    at least one total-goals O/U line, and at least two usable groups in all. ``devig_method_of`` (optional,
+    selection -> method name) picks the margin-removal method per group; default = proportional, as before."""
+    groups = _fit_groups(sels, devig_method_of)
     has_core = any(g['fam'] == '1X2' or g['fam'] == 'Goals O/U' for g in groups)
     if len(groups) < 2 or not has_core:
         return None
