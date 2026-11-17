@@ -55,6 +55,13 @@ COUNT_UNGRADEABLE = {
     "151": ("1st Half - Total Booking Points", "booking_points", "no first-half yellow/red split in the results feed"),
 }
 
+# Families whose counting rule on SportyBet is not yet confirmed (contract/method_params.json markets.cards / markets.points
+# `promotion_hold`): the grader still settles them, but the v7 builder does not pool them until the rule text is read verbatim.
+HELD = {
+    "cards": "promotion_hold: SportyBet may count a red card as 2 (yellow 1), the grader counts it as 1; rule text unread",
+    "booking_points": "promotion_hold: 10/25 booking-point weights confirmed only from indexed help text, not verbatim",
+}
+
 COUNT_BY_NAME = {v[0]: dict(mid=k, family=v[1], stat=v[2], side=v[3], half=v[4], kind=v[5])
                  for k, v in COUNT_MARKETS.items()}
 
@@ -78,7 +85,7 @@ def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = 
     mid = str(mid)
     if mid in COUNT_MARKETS:
         v = COUNT_MARKETS[mid]
-        return dict(mid=mid, family=v[1], gradeable=True, kind="count_" + v[5], reason=None,
+        return dict(mid=mid, family=v[1], gradeable=True, kind="count_" + v[5], reason=None, hold=HELD.get(v[1]),
                     price="count_total" if v[5] == "total" else "count_handicap")
     if mid in COUNT_UNGRADEABLE:
         v = COUNT_UNGRADEABLE[mid]
@@ -130,7 +137,7 @@ def registry_report(events: list, probe_graded=None, priced_mids: Optional[dict]
         ent = classify(mid, r["name"], graded=g, priced=bool(n_sel))
         ent.update(name=r["name"], markets=r["n"], selections=n_sel, priced=bool(n_sel))
         if not n_sel:
-            ent["skip_reason"] = ent["reason"] or "not built by the selection builder"
+            ent["skip_reason"] = ent.get("hold") or ent["reason"] or "not built by the selection builder"
         rows.append(ent)
     rows.sort(key=lambda x: -x["markets"])
     return dict(total=len(rows), priced=sum(1 for x in rows if x["priced"]),

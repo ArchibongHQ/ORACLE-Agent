@@ -23,16 +23,15 @@ def test_flag_off_by_default_changes_nothing(monkeypatch):
 def test_flag_on_adds_gradeable_markets_only(monkeypatch):
     monkeypatch.setenv("ORACLE_V7_MARKETS", "on")
     ks = keys(event(BASE + EXTRA))
-    assert {"139|total=3.5|Over 3.5", "900396|total=2.5|Under 2.5", "26||Odd"} <= ks
+    assert {"900396|total=2.5|Under 2.5", "26||Odd"} <= ks
     assert not any(k.startswith(("775|", "45|")) for k in ks)
 
 
 def test_flag_on_legs_carry_registry_family_and_gradeable(monkeypatch):
     monkeypatch.setenv("ORACLE_V7_MARKETS", "on")
     legs, _, _ = legs_of(event(BASE + EXTRA))
-    leg = legs["139|total=3.5|Over 3.5"]
-    assert leg["registry_family"] == "cards" and leg["gradeable"] is True
-    assert legs["900396|total=2.5|Under 2.5"]["registry_family"] == "offsides"
+    leg = legs["900396|total=2.5|Under 2.5"]
+    assert leg["registry_family"] == "offsides" and leg["gradeable"] is True
     assert legs["1|1"]["gradeable"] is True and legs["1|1"]["registry_family"] == "result"
 
 
@@ -44,3 +43,10 @@ def test_new_settlement_rules_do_not_widen_the_live_pool_while_the_flag_is_off(m
     monkeypatch.setenv("ORACLE_V7_MARKETS", "on")
     legs, _, _ = legs_of(event(BASE + [half]))
     assert any(k.startswith("60|") for k in legs)
+
+
+def test_cards_and_booking_points_are_held_until_the_rule_text_is_confirmed(monkeypatch):
+    monkeypatch.setenv("ORACLE_V7_MARKETS", "on")
+    pts = M("138", "Total Booking Points", [("Over 25.5", 1.9), ("Under 25.5", 1.9)], "total=25.5")
+    ks = keys(event(BASE + EXTRA + [pts]))
+    assert not any(k.startswith(("139|", "138|")) for k in ks)

@@ -130,6 +130,8 @@ def registry_sels_v6(e, have_mids):
         if not all(_has_rule(m.get("name"), sp, d) for d, _ in outs):
             continue
         ent = registry.classify(mid, m.get("name") or "", graded=True, priced=True)
+        if ent.get("hold"):
+            continue                        # rule text unconfirmed (markets.*.promotion_hold): graded, never pooled
         line = H.spec_val(sp, "total")
         push = ent["kind"] == "count_total" and line is not None and H.is_whole(line)
         for d, o in outs:
