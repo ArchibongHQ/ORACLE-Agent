@@ -14,8 +14,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tools import hfpts_selection_engine as H  # noqa: E402
-from tools.test_hfpts_selection_engine import (NOW, NOWT, _clean_state, make_event, mkrow, patrow,  # noqa: E402,F401
-                                               synthetic_snapshot, write_snap)
+from tools.test_hfpts_selection_engine import (NOW, NOWT, _clean_state, core_v1_params_path, make_event, mkrow,  # noqa: E402,F401
+                                               patrow, synthetic_snapshot, write_snap)
 
 SNAP_1104 = Path(__file__).resolve().parents[1] / '.tmp' / 'sportybet_2026-11-04_snapshot.json'
 
@@ -240,7 +240,8 @@ def test_lowconf_slip_is_booked_lower_confidence_and_safe(tmp_path, directive, m
             for o in m['outcomes']:
                 o['odds'] = f"{max(1.01, float(o['odds']) * 0.94):.2f}"
     p = write_snap(tmp_path / 's.json.gz', snap)
-    _s, _slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'off')
+    _s, _slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'off',
+                                        slip_params_path=core_v1_params_path(tmp_path))   # core-v1 rollback: "no Core" is LOWCONF_CORE == []
     lc = method['slips']['LOWCONF']
     assert lc, 'the tier should hold the fixtures the other slips left out'
     other = {l['eventId'] for k, v in method['slips'].items() if k not in ('LOWCONF', 'LOWCONF_CORE') for l in v}

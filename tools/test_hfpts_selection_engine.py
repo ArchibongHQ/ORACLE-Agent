@@ -27,6 +27,16 @@ FROZEN_SNAP = FROZEN / 'sportybet_2026-10-28_20261028T053700Z_ece9083baaa5.json.
 NOW = '2026-10-28T05:36:59.704Z'
 
 
+def core_v1_params_path(d):
+    """The live contract with slips.layout switched back to core-v1 (the documented rollback): for tests of core-v1
+    behaviour (Full + _CORE slips) now that the contract runs ladder-v1."""
+    p = json.loads((ROOT / 'contract' / 'method_params.json').read_text(encoding='utf-8'))
+    p['slips']['layout'] = 'core-v1'
+    out = Path(d) / 'method_params_core_v1.json'
+    out.write_text(json.dumps(p), encoding='utf-8')
+    return str(out)
+
+
 def _ref():
     spec = importlib.util.spec_from_file_location('sfpt_reference', REF_PATH)
     m = importlib.util.module_from_spec(spec)
@@ -318,17 +328,18 @@ def likelihood(monkeypatch):
     monkeypatch.setenv('HFPTS_RANK', 'likelihood')
 
 
-def test_top_best_40_exactly_40_one_per_fixture_and_never_padded(likelihood):
+def test_top_best_40_exactly_40_one_per_fixture_and_never_padded(likelihood, tmp_path):
+    P = H.load_slip_params(core_v1_params_path(tmp_path))                     # core-v1 rollback: the Core slip is checked too
     pool = [mkrow(f'e{i:03d}', p=0.6 + i * 0.003) for i in range(50)] + \
            [mkrow(f'e{i:03d}', key='29|Yes', fam='BTTS', p=0.5) for i in range(50)]
-    slips, cores, _ = H.build_slips(pool, params())
+    slips, cores, _ = H.build_slips(pool, P)
     top = slips['TOP39']
     assert len(top) == 40 and len({r['eventId'] for r in top}) == 40
     assert all(r['key'] == '18|O|2.5' for r in top)                           # each fixture's best leg
     assert [r['eventId'] for r in top] == [f'e{i:03d}' for i in range(49, 9, -1)]
-    slips2, _, _ = H.build_slips(pool[:25], params())
+    slips2, _, _ = H.build_slips(pool[:25], P)
     assert len(slips2['TOP39']) == 25                                          # never padded
-    meta = H.slips_meta_of(slips, cores, {}, params())
+    meta = H.slips_meta_of(slips, cores, {}, P)
     assert meta['TOP39']['max_legs'] == 40 and meta['TOP39']['cap_exempt'] and meta['TOP39']['label'] == 'Top best 40'
     assert len(cores['TOP39']) >= 2 and meta['TOP39_CORE']['core_of'] == 'TOP39'
 
@@ -507,7 +518,8 @@ def syn_run(tmp_path):
     inp = tmp_path / 'inputs.json'
     inp.write_text(json.dumps({'contractVersion': '1.0.0', 'date': '2026-10-28', 'nowUtc': NOW, 'bannedEventIds': ['sr:match:9013'],
                                'newsByTeam': {}, 'sidecarSha256': 'abc'}), encoding='utf-8')
-    spath, slate, method = H.run_pipeline('2026-10-28', str(inp), [p], NOW, tmp_path / 'out', 'off')
+    spath, slate, method = H.run_pipeline('2026-10-28', str(inp), [p], NOW, tmp_path / 'out', 'off',
+                                          slip_params_path=core_v1_params_path(tmp_path))     # this engine's own layout (rollback)
     return tmp_path, p, inp, spath, slate, method
 
 
@@ -626,7 +638,8 @@ def test_analyst_on_with_fake_call_fn_in_pipeline(tmp_path, monkeypatch):
         pk = _picks_of(prompt)
         return json.dumps({'verdicts': [{'pickId': pid, 'verdict': 'REMOVE' if i == 0 else 'KEEP',
                                          'evidence': ['model.sd'] if i == 0 else [], 'reason': 'THIN_SAMPLE'} for i, pid in enumerate(pk)]})
-    spath, slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'on', call_fn=fake)
+    spath, slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'on', call_fn=fake,
+                                          slip_params_path=core_v1_params_path(tmp_path))     # core-v1: no v6-mismatch warning
     a = method['analyst']
     assert a['status'] == 'on' and a['reviewed'] == a['shortlisted'] > 0 and slate['engineMeta']['warnings'] == []
     removed = {k for k, v in a['verdicts'].items() if v['verdict'] == 'REMOVE'}
@@ -1125,9 +1138,9 @@ def test_line_relative_z_lets_a_strong_over_25_compete_with_an_easy_line(monkeyp
     assert H.pat_rank('GOALS_ONLY', hx) > H.pat_score(hx)
 
 
-def test_goals_slip_holds_real_xg_fixtures_only_and_books_its_own_code(monkeypatch):
+def test_goals_slip_holds_real_xg_fixtures_only_and_books_its_own_code(monkeypatch, tmp_path):
     monkeypatch.delenv('HFPTS_RANK', raising=False)
-    P = params()
+    P = H.load_slip_params(core_v1_params_path(tmp_path))                     # core-v1 rollback: Goals keeps its own Core code
     real = patrow('xr', xg=True); real['xg_kind'] = 'real'
     proxy = patrow('xp', xg=True); proxy['xg_kind'] = 'proxy'
     for r in (real, proxy):

@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import hfpts_selection_engine as H  # noqa: E402
-from tools.test_hfpts_selection_engine import _clean_state, params, patrow  # noqa: E402,F401  (autouse fixture + helpers)
+from tools.test_hfpts_selection_engine import _clean_state, core_v1_params_path, params, patrow  # noqa: E402,F401  (autouse fixture + helpers)
 
 OK_KEYS = ['11|home', '11|away', '60200|Home', '8|1|Away', '854|2.5|Yes', '858|2.5|Yes', '68|O|0.5', '90|O|1.5', '18|O|1.5',
            '18|O|2', '18|O|2.5', '18|O|3', '450001|3-5+', '450001|2-5+', '450002|1-3+', '450003|1-3+', '50|Yes', '51|Yes',
@@ -496,11 +496,11 @@ def test_verifier_alternatives_offer_both_higher_and_lower_odds_and_the_prompt_s
     assert 'HIGHER or LOWER odds' in pr and 'fair_odds' in pr
 
 
-def test_core_ev_shadow_counts_the_legs_a_tighter_floor_would_drop_and_changes_nothing(monkeypatch):
+def test_core_ev_shadow_counts_the_legs_a_tighter_floor_would_drop_and_changes_nothing(monkeypatch, tmp_path):
     monkeypatch.delenv('HFPTS_RANK', raising=False)
     monkeypatch.delenv('HFPTS_CORE_EV_MIN', raising=False)
     monkeypatch.delenv('HFPTS_CORE_EV_SHADOW', raising=False)
-    P = params()
+    P = H.load_slip_params(core_v1_params_path(tmp_path))                 # the Core slip exists only under core-v1 (rollback)
     pool = [dict(patrow(f'c{i:02d}', key=('18|O|1.5', '18|O|2.5', '19|Yes', '90|O|1.5')[i % 4], ps=0.85, pm=0.7, xg=True),
                  ev=(-0.02 if i % 3 == 0 else 0.03)) for i in range(40)]
     slips, cores, _ = H.build_slips(pool, P)
