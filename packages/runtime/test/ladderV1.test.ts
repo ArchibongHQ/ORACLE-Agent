@@ -54,7 +54,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PARAMS = loadBookingSafetyParams(ROOT);
 const DROPPED = ["ELITE_BANKERS", "RANDOM_25", "LOWCONF"];
 
-function deps(method: Json, clockStep = 0): DirectiveBookingDeps {
+function deps(method: Json, clockStep = 0, priceFactor = 1): DirectiveBookingDeps {
   const live = (eventId: string): Json | null => {
     const rec = (method.records as Json[]).find((r) => r.eventId === eventId);
     if (!rec) return null;
@@ -69,7 +69,9 @@ function deps(method: Json, clockStep = 0): DirectiveBookingDeps {
           name: b.market_name,
           desc: b.market_name,
           specifier: b.specifier,
-          outcomes: [{ id: "o1", desc: b.selection_desc, odds: String(b.odds) }],
+          outcomes: [
+            { id: "o1", desc: b.selection_desc, odds: String(+(b.odds * priceFactor).toFixed(4)) },
+          ],
         },
       ],
     };
@@ -402,5 +404,40 @@ describe("[v6 phase 2] compact caption", () => {
       []
     );
     expect(formatCompactSlipLines(rows, order).join("\n")).not.toContain("Lottery");
+  });
+});
+
+describe("[v7 phase 1] v6 file legs carry the drift guard", () => {
+  // Every leg of a seven-flagged file skips the price window; only a v6 file also drops a leg
+  // whose live price fell below 0.96 x the analysed price (a fall of 5%).
+  const run = async (m: Json, factor: number) =>
+    bookDirectiveSlips({
+      method: m as MethodFileLike,
+      verify: null,
+      params: PARAMS,
+      deps: deps(m, 0, factor),
+      allowUnder: true,
+      budgetMs: 1e9,
+      onlyKinds: ["TOP39"],
+    });
+  const driftDrops = (o: Awaited<ReturnType<typeof run>>) =>
+    (o.tickets.find((t) => t.kind === "TOP39")?.safetyDrops ?? []).filter(
+      (d) => d.reason === "ODDS_DRIFT"
+    );
+  it("ladder-v1: a leg live at 0.95x is dropped ODDS_DRIFT, at 0.97x it is kept", async () => {
+    expect(driftDrops(await run(ladderMethod(), 0.95)).length).toBeGreaterThan(0);
+    expect(driftDrops(await run(ladderMethod(), 0.97))).toEqual([]);
+  });
+  it("selection v6 alone (no ladder layout) also arms the guard", async () => {
+    const m = ladderMethod();
+    delete m.slip_layout;
+    m.method = { seven: true, selection: "v6" };
+    expect(driftDrops(await run(m, 0.95)).length).toBeGreaterThan(0);
+  });
+  it("a seven file that is not v6 keeps every leg at 0.90x (legacy behaviour)", async () => {
+    const m = ladderMethod();
+    delete m.slip_layout;
+    m.method = { seven: true };
+    expect(driftDrops(await run(m, 0.9))).toEqual([]);
   });
 });

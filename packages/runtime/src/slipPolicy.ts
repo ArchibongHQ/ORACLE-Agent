@@ -958,7 +958,7 @@ export interface MethodFileLike {
   slips_meta?: Record<string, MethodSlipMeta | undefined>;
   records?: readonly MethodRecordLike[];
   seven?: boolean;
-  method?: { seven?: unknown; slip_layout?: unknown } | undefined;
+  method?: { seven?: unknown; slip_layout?: unknown; selection?: unknown } | undefined;
   /** [v6 phase 1] "core-v1" today; "ladder-v1" later. */
   slip_layout?: string;
   /** [v6 phase 1] Every slip key in booking / caption order. */

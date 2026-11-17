@@ -162,3 +162,35 @@ def test_features_for_slate_and_cli_round_trip(tmp_path, capsys):
     assert e1["fd_home"]["days_since_last"] == 2 and e1["fd_home"]["shots_for"] == 12.0
     assert e1["elo_p_home"] + e1["elo_p_draw"] + e1["elo_p_away"] == pytest.approx(1.0, abs=1e-3)
     assert not list(root.glob("*.tmp"))
+
+
+def test_refusals_are_counted_by_reason_in_the_features_file(tmp_path, capsys):
+    rows = [m("2026-10-01", "Arsenal", "Chelsea", 2, 0), m("2024-01-01", "Old Club", "Arsenal", 1, 0),
+            {**m("2026-10-02", "Ghost", "Arsenal", None, None), "played": True},
+            {**m("", "NoDate", "Arsenal", 1, 1), "date": None}]
+    root = tmp_path / "football_data_uk"
+    root.mkdir()
+    with gzip.open(root / "matches.jsonl.gz", "wt", encoding="utf-8") as f:
+        f.writelines(json.dumps(r) + "\n" for r in rows)
+    ev = lambda i, h, a, lg: {"eventId": i, "home": h, "away": a, "leagueId": lg}  # noqa: E731
+    events = [ev("a", "Arsenal", "Chelsea", "17"), ev("b", "Nobody", "Chelsea", "17"),
+              ev("c", "Old Club", "Chelsea", "17"), ev("d", "Arsenal", "Chelsea", "999")]
+    slate = tmp_path / "s.json"
+    slate.write_text(json.dumps({"events": events}))
+    assert F.main(["--data-root", str(tmp_path), "--slate", str(slate), "--as-of", "2026-10-10"]) == 0
+    out = json.loads((root / "features_2026-10-10.json").read_text())
+    assert out["refusals"]["by_reason"] == {"league not covered": 1, "no team": 1, "stale team": 1}
+    assert out["refusals"]["skipped_rows"] == {"no_date": 1, "no_score": 1}
+    assert "refused 3:" in capsys.readouterr().out
+
+
+def test_load_matches_safe_never_raises(tmp_path):
+    assert F.load_matches_safe(tmp_path)[0] == [] and "unusable" in F.load_matches_safe(tmp_path)[1]
+    (tmp_path / "football_data_uk").mkdir()
+    (tmp_path / "football_data_uk" / "matches.jsonl.gz").write_bytes(b"not gzip")
+    assert F.load_matches_safe(tmp_path)[0] == []
+
+
+
+def test_scottish_lower_tiers_are_mapped():
+    assert F.SR_TOURNAMENT["207"] == "SC2" and F.SR_TOURNAMENT["209"] == "SC3"

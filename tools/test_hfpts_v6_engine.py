@@ -336,3 +336,46 @@ def test_v6_rows_tag_their_sfpt_and_p_comb_is_the_corrected_chance(tmp_path, mon
         sf = r['sfpt']
         assert sf.get('v6') is True
         assert abs(sf['p_comb'] - sf['p_cal']) <= 0.005
+        assert sf['p_hat_source'] in ('identity_family', 'devig', 'map') and sf['family'] and sf['p_comb_check'] == 'ok'
+
+
+def test_p_comb_defect_catches_a_corrupted_p_comb_the_old_self_check_passed(monkeypatch):
+    from tools import hfpts_pool_v6 as pool
+    monkeypatch.setattr(pool, 'apply_map', lambda maps, fam, p: p * 0.9)
+    maps = {'as_of': DATE}
+    leg = {'family': 'totals', 'p_mkt': 0.80}
+    leg.update(odds=1.3)
+    pool.set_probs(leg, 0.72, 'map')
+    assert pool.p_comb_defect(leg, maps) is None
+    # corrupt p_comb AND p_hat together: p_comb == p_hat == p_cal still holds, so the old self-comparison passes
+    leg.update(p_comb=0.95, p_hat=0.95)
+    assert abs(leg['p_comb'] - leg['p_hat']) == 0
+    assert 'recomputed 0.720000' in pool.p_comb_defect(leg, maps)
+    # source contradicting the maps loaded now fails; a source the recompute cannot model is counted, not passed
+    leg.update(p_comb=0.72, p_hat=0.72, p_hat_source='devig')
+    assert 'imply' in pool.p_comb_defect(leg, maps)
+    leg.update(p_hat_source='something_else')
+    assert pool.p_comb_defect(leg, maps) == 'unchecked'
+    # identity family (btts) is checked against p_mkt itself
+    b = {'family': 'btts', 'p_mkt': 0.55, 'odds': 1.8}
+    pool.set_probs(b, 0.55, 'identity_family')
+    assert pool.p_comb_defect(b, maps) is None
+    b['p_comb'] = 0.6
+    assert pool.p_comb_defect(b, maps)
+
+
+def test_price_event_v6_drops_a_leg_whose_p_comb_fails_the_recompute(monkeypatch):
+    from tools import hfpts_pool_v6 as pool
+    from collections import Counter
+    good = {'key': 'a', 'family': 'btts', 'p_mkt': 0.5, 'odds': 2.0}
+    pool.set_probs(good, 0.5, 'identity_family')
+    bad = {'key': 'b', 'family': 'btts', 'p_mkt': 0.5, 'odds': 2.0}
+    pool.set_probs(bad, 0.5, 'identity_family')
+    bad.update(p_comb=0.9, p_hat=0.9)
+    odd = {'key': 'c', 'family': 'btts', 'p_mkt': 0.5, 'odds': 2.0}
+    pool.set_probs(odd, 0.5, 'weird')
+    monkeypatch.setattr(pool, 'pool_event_v6', lambda *a, **k: ([good, bad, odd], [], Counter()))
+    exc = Counter()
+    out = pool.price_event_v6({}, routing=False, excluded=exc)
+    assert [x['key'] for x in out] == ['a', 'c'] and exc['p_comb_mismatch'] == 1 and exc['p_comb_unchecked'] == 1
+    assert out[0]['p_comb_check'] == 'ok' and out[1]['p_comb_check'] == 'unchecked'

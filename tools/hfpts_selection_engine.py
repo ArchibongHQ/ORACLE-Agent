@@ -3154,7 +3154,9 @@ def sfpt_obj(r):
     fair_odds = (1 - r['push']) / r['p_win'] if r['p_win'] > 0 else None
     return {'key': r['key'], 'fam': r['fam'], 'selection': r['selection'],
             'p_mkt': r['p_mkt'], 'p_stats': r['p_stats'], 'p_comb': r['p_comb'], 'p_cal': round(cal_p(r), 4),
-            **({'v6': True} if r.get('p_hat_source') is not None else {}),
+            **({'v6': True, 'p_hat_source': r['p_hat_source'], 'family': r.get('family'),
+                'p_comb_check': r.get('p_comb_check')}
+               if r.get('p_hat_source') is not None else {}),
             'W': r['W'], 'sd': r['sd'],
             'n_src': r['n_src'], 'core_n_src': r.get('core_n_src', r['n_src']), 'core_W': r.get('core_W', r['W']),
             'push': r['push'], 'refund': r['push'], 'p_win': r['p_win'], 'ev': r['ev'], 'fair_odds': fair_odds,

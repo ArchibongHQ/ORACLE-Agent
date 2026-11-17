@@ -26,6 +26,7 @@ from scrape_fixtures import (
     apply_xg_proxy,
     entity_mismatch,
     merge_goals,
+    profile_entity_name,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,10 +107,41 @@ def test_apply_is_a_no_op_without_an_xg_block() -> None:
         ("Ajax", "Ajax", False),
         (None, "Ajax", False),
         ("Ajax U21", None, False),  # unknown stats entity - nothing to contradict
+        # [2026-11-16] whole-token markers: a word that merely STARTS with B/2/Res is not a reserve side
+        ("AC Bra", "Bra", False),
+        ("AS Bisceglie", "Bisceglie", False),
+        ("Igea Virtus Barcellona", "Barcellona", False),
+        ("Naestved BK", "Naestved", False),
+        ("Albacete Balompie", "Albacete", False),
+        ("CD Resende", "Resende", False),
+        # one-way on purpose: listings routinely omit the level the stats entity carries
+        ("Fulham Lfc", "Fulham Lfc Women", False),
+        ("France", "France U20", False),
+        ("Malmo FF", "Malmo FF Women", False),
+        ("FC Lorient U19", "FC Lorient U19", False),
+        ("Athletic Bilbao B", "Athletic Bilbao B Women", False),
+        ("Korona II Kielce SA", "Korona II", False),
+        ("Cultural Deportiva Leonesa B", "Jupiter Leones", True),
+        ("Burnley FC Women", "Burnley", True),
     ],
 )
 def test_entity_mismatch(listing, entity, want) -> None:
     assert entity_mismatch(listing, entity) is want
+
+
+@pytest.mark.parametrize(
+    "profile,want",
+    [
+        ({"name": "FC Lorient", "suffix": "U19"}, "FC Lorient U19"),
+        ({"name": "West Ham", "sex": "f"}, "West Ham Women"),
+        ({"name": "Arsenal Women", "sex": "f"}, "Arsenal Women"),
+        ({"name": "Croatia", "sex": "m"}, "Croatia"),
+        ({"sex": "f"}, None),
+        (None, None),
+    ],
+)
+def test_profile_entity_name(profile, want) -> None:
+    assert profile_entity_name(profile) == want
 
 
 # ── coverage on the frozen golden ────────────────────────────────────────────

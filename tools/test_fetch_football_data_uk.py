@@ -220,3 +220,11 @@ def test_budget_stops_new_requests_and_keeps_cache(tmp_path):
     n = len(fake.calls)
     st, ok = go(tmp_path, fake, budget_s=0)
     assert len(fake.calls) == n and st["checked"] == 0 and ok
+
+
+def test_parse_csv_counts_skipped_rows():
+    sk = {}
+    raw = ("Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,AvgH,AvgD,AvgA\n"
+           "E0,,A,B,1,0,,,\nE0,01/05/2027,,B,1,0,,,\nE0,01/05/2027,C,D,,,,,\nE0,01/05/2025,E,F,1,1,,,\n")
+    assert len(f.parse_csv(raw.encode(), "raw/2526/E0.csv", "2526", sk)) == 1
+    assert sk == {"no_date": 1, "no_team": 1, "no_result": 1}

@@ -140,8 +140,11 @@ def bfe_block(r):
     }
 
 
-def parse_csv(raw, source_file, season_hint=None):
-    """Normalise one raw CSV (bytes) into a list of match dicts."""
+def parse_csv(raw, source_file, season_hint=None, skipped=None):
+    """Normalise one raw CSV (bytes) into a list of match dicts.
+
+    Pass a dict as skipped to count the rows left out: no_team, no_date, no_result (unplayed, no odds).
+    """
     rows = csv.DictReader(io.StringIO(decode(raw)))
     out = []
     for r in rows:
@@ -150,12 +153,17 @@ def parse_csv(raw, source_file, season_hint=None):
         away = r.get("AwayTeam") or r.get("Away")
         date = parse_date(r.get("Date"))
         if not (home and away and date):
+            if skipped is not None:
+                k = "no_team" if not (home and away) else "no_date"
+                skipped[k] = skipped.get(k, 0) + 1
             continue
         fthg = whole(r.get("FTHG", r.get("HG")))
         ftag = whole(r.get("FTAG", r.get("AG")))
         played = fthg is not None and ftag is not None
         odds = odds_block(r)
         if not played and odds["close_1x2"]["h"] is None:
+            if skipped is not None:
+                skipped["no_result"] = skipped.get("no_result", 0) + 1
             continue
         div = r.get("Div") or source_file.rsplit("/", 1)[-1][:-4]
         m = {"source_file": source_file, "div": div,
@@ -280,11 +288,12 @@ def run(root, seasons, leagues, extra, force=False, fetch=http_fetch, sleep=time
     out = root / "matches.jsonl.gz"
     if st["downloaded"] or not out.exists() or man.get("parser") != PARSER:
         man["parser"] = PARSER
-        rows = []
+        rows, skipped = [], {}
         for rel in sorted(files):
             if (root / rel).exists():
                 season = rel.split("/")[1] if not rel.startswith("raw/new/") else None
-                rows += parse_csv((root / rel).read_bytes(), rel, season)
+                rows += parse_csv((root / rel).read_bytes(), rel, season, skipped)
+        man["rows_skipped"] = skipped  # rows with no team/date, or unplayed without odds
         def _write_gz(tmp):
             with gzip.open(tmp, "wt", encoding="utf-8") as f:
                 f.writelines(json.dumps(r, separators=(",", ":")) + "\n" for r in rows)
