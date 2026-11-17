@@ -260,7 +260,16 @@ def build_odds3(legs, cfg=None):
 
 def build_multiscore(legs, cfg=None):
     """MULTISCORE (booked as its Top 3 rung): not a value slip (the market margin is about 24%, flagged in the report). Uses the model
-    chance where present, else the v6 price chance, because it is a price product of its own."""
+    chance where present, else the v6 price chance, because it is a price product of its own. The 551 legs first go
+    through tools/hfpts_multiscore_v7 (score grid from all the fixture's goals data, capped near the price); a fixture
+    it cannot model, or a module error, keeps the price rule."""
     mc = _cfg(cfg, "multiscore")
+    MS = None
+    try:
+        from tools import hfpts_multiscore_v7 as MS
+        legs = MS.annotate(legs, dict(mc, k_required=_cfg(cfg, "k_required")))
+    except Exception:  # noqa: BLE001 - any model failure falls back to the price rule below
+        MS = None
     vs = [view(r, cfg) if has_evidence(r) else r for r in legs]
-    return S6.build_multiscore(vs, {"multiscore": mc})
+    out, reason = S6.build_multiscore(vs, {"multiscore": mc})
+    return out, (MS.slip_reason(out, reason) if MS else reason)
