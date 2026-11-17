@@ -584,3 +584,156 @@ def test_walk_forward_k_uses_earlier_days_only():
     assert audit["legs"]["TOP39"][-1][7] == pytest.approx(max(0.0, 1 - k * 0.1))
     rep = bt._audit_report(audit, 20, 1)["TOP39"]
     assert "corrected" in rep["legs"] and rep["slips"]["walk_forward_k"][0] == 1.0
+
+
+
+# ---------------------------------------------------------------- arm comparison and skipped days (v7 phase 0)
+def _audit_two_arms():
+    """Two days. TOP39: 4 legs at 1.25, 3 win. PATTERN40: 4 legs at 2.00, 1 win a day."""
+    from collections import defaultdict
+    audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
+    for d in ("2026-11-01", "2026-11-20"):
+        for i, o in enumerate(("win", "win", "win", "loss")):
+            audit["legs"]["TOP39"].append((d, f"t{i}", i + 1, 0.8, 0.0, 1.25, o, 0.8))
+        for i, o in enumerate(("win", "loss", "loss", "loss")):
+            audit["legs"]["PATTERN40"].append((d, f"p{i}", i + 1, 0.5, 0.0, 2.0, o, 0.5))
+    return audit
+
+
+def test_paired_report_arm_minus_price_only(monkeypatch):
+    monkeypatch.setattr(bt, "_fit_last_day", lambda: "2026-11-10")
+    rep = bt._paired_report(_audit_two_arms(), n_boot=50, seed=1)
+    assert rep["base"] == "TOP39" and "TOP39" not in {k for k, v in rep.items() if isinstance(v, dict)}
+    r = rep["PATTERN40"]
+    assert r["days"] == 2 and r["days_after_fit"] == 1 and r["after_fit_only"]["days"] == 1
+    b = r["bands"]["all"]
+    assert b["arm"]["win_rate"] == 0.25 and b["base"]["win_rate"] == 0.75
+    assert b["arm"]["legs_lost_per_day"] == 3 and b["base"]["legs_lost_per_day"] == 1
+    d = b["arm_minus_base"]
+    assert d["won_minus_q"]["diff"] == pytest.approx((0.25 - 0.5) - (0.75 - 0.8))
+    assert d["won_minus_price_needs"]["diff"] == pytest.approx((0.25 - 0.5) - (0.75 - 0.8))
+    assert d["return_per_leg"]["diff"] == pytest.approx((0.25 * 2 - 1) - (0.75 * 1.25 - 1))
+    lo, hi = d["return_per_leg"]["ci95_by_day"]
+    assert lo == pytest.approx(d["return_per_leg"]["diff"]) and hi == pytest.approx(lo)   # the two days are identical
+    # a price band holds only the legs priced inside it: neither band has legs of BOTH arms here
+    assert r["bands"]["1.20-1.50"] is None and r["bands"]["1.50-3.00"] is None
+    # PATTERN40 uses the fitted flag rule: only the one day after the fit counts toward the gate
+    g = r["d1_archived_gate"]
+    assert g["passes"] is False and g["countable_days"] == 1 and g["in_sample_days_excluded"] == 1
+    assert g["reasons"][0] == "1 countable paired days, needs 20" and len(g["reasons"]) == 3
+    assert r["uses_fitted_flag_rule"] is True and r["arm_days_without_a_graded_leg"] == []
+
+
+def _audit_days(n_days, arm_outcomes, base_outcomes=("win", "win", "loss", "loss"), odds=1.5):
+    from collections import defaultdict
+    audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
+    for n in range(n_days):
+        d = f"2026-12-{n + 1:02d}"
+        for i, o in enumerate(base_outcomes):
+            audit["legs"]["TOP39"].append((d, f"t{i}", i + 1, 0.5, 0.0, odds, o, 0.5))
+        for i, o in enumerate(arm_outcomes):
+            audit["legs"]["PATTERN40"].append((d, f"p{i}", i + 1, 0.5, 0.0, odds, o, 0.5))
+    return audit
+
+
+def test_paired_report_gate_needs_twenty_out_of_sample_days_and_a_clear_gain(monkeypatch):
+    win3 = ("win", "win", "win", "loss")
+    # fit date unknown: an arm that uses the fitted flag rule can never pass
+    monkeypatch.setattr(bt, "_fit_last_day", lambda: None)
+    g = bt._paired_report(_audit_days(20, win3), n_boot=200, seed=1)["PATTERN40"]["d1_archived_gate"]
+    assert g["passes"] is False and g["countable_days"] == 0 and "fit date is unknown" in g["reasons"][0]
+    # every day is on or before the fit: still nothing countable
+    monkeypatch.setattr(bt, "_fit_last_day", lambda: "2026-12-31")
+    g = bt._paired_report(_audit_days(20, win3), n_boot=200, seed=1)["PATTERN40"]["d1_archived_gate"]
+    assert g["passes"] is False and g["in_sample_days_excluded"] == 20
+    # 20 days after the fit and a clear gain: passes
+    monkeypatch.setattr(bt, "_fit_last_day", lambda: "2026-11-30")
+    r = bt._paired_report(_audit_days(20, win3), n_boot=200, seed=1)["PATTERN40"]
+    assert r["d1_archived_gate"] == {"passes": True, "reasons": [], "countable_days": 20, "in_sample_days_excluded": 0}
+    assert r["bands"]["1.50-3.00"]["arm"]["legs"] == 80 and r["bands"]["1.50-3.00"]["usable_resamples"] == 200
+    # 19 days: one short
+    g = bt._paired_report(_audit_days(19, win3), n_boot=200, seed=1)["PATTERN40"]["d1_archived_gate"]
+    assert g["passes"] is False and g["reasons"] == ["19 countable paired days, needs 20"]
+    # an arm not listed as flag-fitted counts every day
+    monkeypatch.setattr(bt, "FLAG_FITTED_ARMS", frozenset())
+    monkeypatch.setattr(bt, "_fit_last_day", lambda: None)
+    assert bt._paired_report(_audit_days(20, win3), n_boot=200, seed=1)["PATTERN40"]["d1_archived_gate"]["passes"]
+    # same results as price-only: no gain, fails on the return test only
+    g = bt._paired_report(_audit_days(20, ("win", "loss", "win", "loss")), n_boot=200, seed=1)["PATTERN40"]
+    assert g["d1_archived_gate"]["reasons"] == ["return per leg is not higher with the interval excluding 'worse'"]
+
+
+def test_paired_report_interval_has_width_and_blocks_a_noisy_gain(monkeypatch):
+    """The arm is better on average but loses badly on some days: the day-resampled interval reaches below 0."""
+    from collections import defaultdict
+    monkeypatch.setattr(bt, "FLAG_FITTED_ARMS", frozenset())
+    audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
+    for n in range(20):
+        d = f"2026-12-{n + 1:02d}"
+        for i, o in enumerate(("win", "loss")):
+            audit["legs"]["TOP39"].append((d, f"t{i}", i + 1, 0.5, 0.0, 2.0, o, 0.5))
+        outs = ("loss", "loss") if n % 3 == 0 else ("win", "win")
+        for i, o in enumerate(outs):
+            audit["legs"]["PATTERN40"].append((d, f"p{i}", i + 1, 0.5, 0.0, 2.0, o, 0.5))
+    r = bt._paired_report(audit, n_boot=400, seed=1)["PATTERN40"]
+    d = r["bands"]["all"]["arm_minus_base"]["return_per_leg"]
+    assert d["diff"] > 0 and d["ci95_by_day"][0] < 0 < d["ci95_by_day"][1]
+    assert r["d1_archived_gate"]["passes"] is False
+
+
+def test_paired_report_refunds_do_not_count_against_the_price(monkeypatch):
+    """Review finding: a refund is not a miss against 1/odds. Same return, same decided win rate -> no gap."""
+    monkeypatch.setattr(bt, "FLAG_FITTED_ARMS", frozenset())
+    audit = _audit_days(20, ("win", "push", "push", "loss"), base_outcomes=("win", "loss"), odds=2.0)
+    b = bt._paired_report(audit, n_boot=100, seed=1)["PATTERN40"]["bands"]["all"]
+    assert b["arm"]["decided"] == 40 and b["arm"]["legs"] == 80 and b["arm"]["win_rate"] == 0.5
+    assert b["arm_minus_base"]["won_minus_price_needs"]["diff"] == pytest.approx(0.0)
+    assert b["arm_minus_base"]["return_per_leg"]["diff"] == pytest.approx(0.0)
+
+
+def test_paired_report_counts_days_the_arm_built_nothing(monkeypatch):
+    from collections import defaultdict
+    monkeypatch.setattr(bt, "FLAG_FITTED_ARMS", frozenset())
+
+    class Mod:
+        MATHS_P_FIELD = {}
+
+    def leg(e, o):
+        return {"eventId": e, "p_win": 0.6, "p_hat": 0.6, "odds": 2.0, "outcome": o}
+    audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
+    for d in ("d1", "d2"):
+        bt._cmp_rows(audit, Mod, "TOP39", d, [leg("a", "win"), leg("b", "loss")])
+    bt._cmp_rows(audit, Mod, "PATTERN40", "d1", [leg("a", "loss"), leg("c", None)])
+    bt._cmp_rows(audit, Mod, "PATTERN40", "d2", [])
+    r = bt._paired_report(audit, n_boot=50, seed=1)["PATTERN40"]
+    assert r["days"] == 2 and r["arm_days_without_a_graded_leg"] == ["d2"]
+    assert r["ungraded_legs"] == {"arm": 1, "base": 0}
+    assert r["bands"]["all"]["arm"]["legs"] == 1 and r["bands"]["all"]["arm"]["legs_lost_per_day"] == 0.5
+    assert r["bands"]["all"]["arm_minus_base"]["return_per_leg"]["ci95_by_day"] == [None, None]   # thin: no interval
+
+
+def test_run_v6_reports_skipped_days_and_the_arm_comparison(tmp_path):
+    _write_v6(str(tmp_path), 9)
+    os.remove(os.path.join(str(tmp_path), "results", "results_2026-01-03.json"))
+    rep = bt.run_v6(str(tmp_path), routing=True, slips=True, n_boot=50)
+    assert rep["meta"]["skipped_days"] == {"2026-01-03": "no results file"}
+    assert rep["meta"]["days"] == 8 and rep["meta"]["test_days"] == 1
+    assert rep["meta"]["warmup_days"] == [d for d in sorted(rep["pool_per_day"]) if d != "2026-01-09"]
+    cmp_ = rep["arm_comparison"]
+    assert cmp_["base"] == "TOP39" and cmp_["PATTERN40"]["days"] == 1
+    assert cmp_["PATTERN40"]["d1_archived_gate"]["passes"] is False
+    assert sum(1 for x in rep["slips"]["TOP39"].values() if x) > 0
+    assert "arm_comparison" not in bt.run_v6(str(tmp_path), n_boot=50)
+
+
+def test_v6_days_reports_a_thin_day(tmp_path):
+    evs = [_event(f"e{i}") for i in range(5)]
+    _write(str(tmp_path), "2026-01-01", evs, [_res(e["eventId"]) for e in evs])
+    skipped = {}
+    assert list(bt._v6_days(str(tmp_path), skipped=skipped)) == []
+    assert skipped == {"2026-01-01": "only 5 graded senior fixtures (needs 60)"}
+
+
+def test_arms_are_one_list_and_every_audited_arm_is_in_it():
+    kinds = [k for k, _ in bt.ARMS]
+    assert bt.BASE_ARM in kinds and set(bt.AUDIT_KINDS) <= set(kinds) and len(kinds) == len(set(kinds))
