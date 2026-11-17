@@ -109,6 +109,17 @@ async def _scrape_url(ctx: BrowserContext, url: str, wait_ms: int) -> dict[str, 
         # walk). Staying well under the external deadline lets the graceful
         # asyncio path win normally instead of relying on the hard kill.
         await page.goto(url, wait_until="domcontentloaded", timeout=10000)
+        # EU/UK consent wall ("Before you continue to Google") replaces the whole
+        # page with cookie text, so the AI answer never renders — dismiss it first.
+        for label in ("Reject all", "Accept all"):
+            try:
+                btn = page.get_by_role("button", name=label)
+                if await btn.count():
+                    await btn.first.click(timeout=2000)
+                    await page.wait_for_load_state("domcontentloaded", timeout=4000)
+                    break
+            except Exception:
+                continue
         # Let client-side rendering settle (Google AI Mode + SPAs stream content in).
         await page.wait_for_timeout(min(wait_ms, 4000))
         try:

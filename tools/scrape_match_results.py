@@ -7,6 +7,8 @@ Implements CLAUDE.md §6 (no-data-blocker): missing/exhausted result APIs
 must never block resolution; search engines and live-score sites already
 have the score, so scrape it.
 
+[2026-11-17] SofaScore + Flashscore DISABLED (bot-blocked, see DISABLED_SOURCES);
+BetExplorer rewritten onto its per-day results page; TheSportsDB added.
 Sources (in priority order), mirroring scrape_live_odds.py's source set
 plus ESPN (structured JSON, already used for fixtures in scrape_fixtures.py)
 and Google AI Mode (scrape_google_ai.py) as a 5th cross-check:
@@ -32,6 +34,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import sys
 import urllib.parse
@@ -214,126 +217,200 @@ def scrape_espn(home: str, away: str, date_str: str, quiet: bool = False) -> Sco
     return ScoreResult(source="espn", status="no_match")
 
 
-# ── Flashscore (Playwright) ──────────────────────────────────────────────────────
+# ── Disabled sources (verified dead 2026-11-17 — logged, never faked) ───────────
+
+DISABLED_SOURCES: dict[str, str] = {
+    "flashscore": (
+        "no stable public search endpoint (search page 404s without JS, s.livesport.com "
+        "search API does not resolve) and the client-side day navigation only reaches +/-7 days"
+    ),
+    "sofascore": (
+        "api.sofascore.com and www.sofascore.com return 403 / 'Verifying you are human' "
+        "to plain HTTP and headless Chromium alike (bot challenge) — needs auth/solver"
+    ),
+}
+_logged_disabled: set[str] = set()
+
+
+def _disabled_result(source: str, quiet: bool = False) -> ScoreResult:
+    if not quiet and source not in _logged_disabled:
+        _logged_disabled.add(source)
+        print(f"[{source}] DISABLED: {DISABLED_SOURCES[source]}", file=sys.stderr)
+    return ScoreResult(source=source, status="unavailable")
+
 
 def scrape_flashscore_result(home: str, away: str, quiet: bool = False) -> ScoreResult:
-    if not HAS_PLAYWRIGHT:
-        return ScoreResult(source="flashscore", status="unavailable")
-
-    async def _scrape() -> ScoreResult:
-        try:
-            async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True, args=["--no-sandbox"])
-                context = await browser.new_context(user_agent=_CHROME_UA)
-                page = await context.new_page()
-                try:
-                    search_url = f"https://www.flashscore.com/search/?q={urllib.parse.quote(home + ' ' + away)}"
-                    await asyncio.wait_for(
-                        page.goto(search_url, wait_until="domcontentloaded"), timeout=SCRAPE_TIMEOUT
-                    )
-                    links = await page.query_selector_all("a[href*='/match/']")
-                    if not links:
-                        return ScoreResult(source="flashscore", status="no_match")
-                    match_url = await links[0].get_attribute("href")
-                    if match_url and not match_url.startswith("http"):
-                        match_url = "https://www.flashscore.com" + match_url
-                    await asyncio.wait_for(
-                        page.goto(match_url, wait_until="domcontentloaded"), timeout=SCRAPE_TIMEOUT
-                    )
-                    await page.wait_for_timeout(1500)
-                    score_text = await page.evaluate(
-                        """() => {
-                            const el = document.querySelector('[data-testid="wcl-scores-overline-05"], .detailScore__wrapper, .duelParticipant__score');
-                            return el ? el.textContent : null;
-                        }"""
-                    )
-                    if not score_text:
-                        return ScoreResult(source="flashscore", status="parse_error")
-                    m = re.search(r"(\d+)\D+(\d+)", score_text)
-                    if not m:
-                        return ScoreResult(source="flashscore", status="parse_error")
-                    return ScoreResult(
-                        source="flashscore", status="success",
-                        home_goals=int(m.group(1)), away_goals=int(m.group(2)),
-                    )
-                finally:
-                    await browser.close()
-        except asyncio.TimeoutError:
-            return ScoreResult(source="flashscore", status="network_error")
-        except Exception as e:
-            if not quiet:
-                print(f"[flashscore] Error: {e}", file=sys.stderr)
-            return ScoreResult(source="flashscore", status="network_error")
-
-    return asyncio.run(_scrape())
+    return _disabled_result("flashscore", quiet)
 
 
-# ── BetExplorer (requests + BeautifulSoup) ──────────────────────────────────────
+def scrape_sofascore_result(home: str, away: str, quiet: bool = False) -> ScoreResult:
+    return _disabled_result("sofascore", quiet)
 
-def scrape_betexplorer_result(home: str, away: str, quiet: bool = False) -> ScoreResult:
-    if not HAS_REQUESTS or not HAS_SOUP:
+
+# ── BetExplorer (per-day results page, requests only) ───────────────────────────
+# The old /search/?q= endpoint 404s. The per-day results page
+# /football/results/?year=&month=&day= lists every finished match worldwide
+# (incl. lower leagues) in one static HTML table, so we fetch it once per date
+# and look the fixture up in it.
+
+_BE_ROW_RE = re.compile(
+    r'<td class="table-main__tt">.*?<a href="[^"]*">(?P<teams>.*?)</a></td>\s*'
+    r'<td class="table-main__result">(?P<res>.*?)</td>\s*'
+    r'(?:<td class="table-main__partial"[^>]*>(?P<part>.*?)</td>)?',
+    re.S,
+)
+_be_day_cache: dict[str, str] = {}
+
+
+def _strip_tags(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s)).strip()
+
+
+def parse_betexplorer_day(html: str) -> list[dict[str, Any]]:
+    """Parse a BetExplorer day-results page into finished-match rows."""
+    rows: list[dict[str, Any]] = []
+    for m in _BE_ROW_RE.finditer(html):
+        res = _strip_tags(m.group("res"))
+        sm = re.fullmatch(r"(\d{1,2}):(\d{1,2})", res)
+        if not sm:
+            continue  # postponed / awarded / cancelled / not a plain final score
+        teams = _strip_tags(m.group("teams")).replace("&amp;", "&")
+        row: dict[str, Any] = {"teams": teams, "hg": int(sm.group(1)), "ag": int(sm.group(2)),
+                               "hg_ht": None, "ag_ht": None}
+        pm = re.match(r"\((\d{1,2}):(\d{1,2})", _strip_tags(m.group("part") or ""))
+        if pm:
+            row["hg_ht"], row["ag_ht"] = int(pm.group(1)), int(pm.group(2))
+        rows.append(row)
+    return rows
+
+
+def _split_teams(teams: str, home: str, away: str) -> Optional[tuple[str, str]]:
+    parts = teams.split(" - ")
+    for i in range(1, len(parts)):
+        h, a = " - ".join(parts[:i]), " - ".join(parts[i:])
+        if _names_match(home, h) and _names_match(away, a):
+            return h, a
+    return None
+
+
+def find_betexplorer_match(rows: list[dict[str, Any]], home: str, away: str) -> Optional[dict[str, Any]]:
+    """Exact-normalised team match wins; a fuzzy match is used only if unambiguous."""
+    exact, fuzzy = [], []
+    for r in rows:
+        sp = _split_teams(r["teams"], home, away)
+        if not sp:
+            continue
+        (exact if _norm(sp[0]) == _norm(home) and _norm(sp[1]) == _norm(away) else fuzzy).append(r)
+    if exact:
+        return exact[0]
+    return fuzzy[0] if len(fuzzy) == 1 else None
+
+
+def _fetch_betexplorer_day(date_str: str) -> str:
+    if date_str in _be_day_cache:
+        return _be_day_cache[date_str]
+    y, mo, d = date_str.split("-")
+    resp = _requests.get(
+        "https://www.betexplorer.com/football/results/",
+        params={"year": y, "month": int(mo), "day": int(d)},
+        headers={"User-Agent": _CHROME_UA}, timeout=SCRAPE_TIMEOUT,
+    )
+    resp.raise_for_status()
+    _be_day_cache[date_str] = resp.text
+    return resp.text
+
+
+def scrape_betexplorer_result(home: str, away: str, date_str: str = "", quiet: bool = False) -> ScoreResult:
+    if not HAS_REQUESTS:
         return ScoreResult(source="betexplorer", status="unavailable")
+    from datetime import timedelta
     try:
-        search_url = f"https://www.betexplorer.com/search/?q={urllib.parse.quote(home + ' ' + away)}"
-        headers = {"User-Agent": _CHROME_UA}
-        resp = _requests.get(search_url, headers=headers, timeout=SCRAPE_TIMEOUT)
-        resp.raise_for_status()
-        soup = BeautifulSoup(resp.content, "html.parser")
-        match_links = soup.find_all("a", href=re.compile(r"/soccer/.*?/\d+/"))
-        if not match_links:
-            return ScoreResult(source="betexplorer", status="no_match")
-        match_url = match_links[0]["href"]
-        if not match_url.startswith("http"):
-            match_url = "https://www.betexplorer.com" + match_url
-        resp = _requests.get(match_url, headers=headers, timeout=SCRAPE_TIMEOUT)
-        resp.raise_for_status()
-        soup = BeautifulSoup(resp.content, "html.parser")
-        score_el = soup.find(class_=re.compile(r"result__score|sc-result"))
-        if not score_el:
-            return ScoreResult(source="betexplorer", status="parse_error")
-        m = re.search(r"(\d+)\s*:\s*(\d+)", score_el.get_text())
-        if not m:
-            return ScoreResult(source="betexplorer", status="parse_error")
-        return ScoreResult(
-            source="betexplorer", status="success",
-            home_goals=int(m.group(1)), away_goals=int(m.group(2)),
-        )
+        base = datetime.strptime(date_str, "%Y-%m-%d")
+    except ValueError:
+        return ScoreResult(source="betexplorer", status="parse_error")
+    try:
+        # Site time zone can shift late kickoffs across midnight: try +/-1 day on a miss.
+        for delta in (0, 1, -1):
+            day = (base + timedelta(days=delta)).strftime("%Y-%m-%d")
+            hit = find_betexplorer_match(parse_betexplorer_day(_fetch_betexplorer_day(day)), home, away)
+            if hit:
+                return ScoreResult(
+                    source="betexplorer", status="success",
+                    home_goals=hit["hg"], away_goals=hit["ag"],
+                    home_goals_ht=hit["hg_ht"], away_goals_ht=hit["ag_ht"],
+                )
+        return ScoreResult(source="betexplorer", status="no_match")
     except Exception as e:
         if not quiet:
             print(f"[betexplorer] Error: {e}", file=sys.stderr)
         return ScoreResult(source="betexplorer", status="network_error")
 
 
-# ── SofaScore (public REST API) ──────────────────────────────────────────────────
+# ── TheSportsDB (free public JSON API, test key "123") ──────────────────────────
+# Replaces the dead SofaScore/Flashscore tier; covers lower leagues worldwide.
 
-def scrape_sofascore_result(home: str, away: str, quiet: bool = False) -> ScoreResult:
+def parse_thesportsdb(payload: dict[str, Any], home: str, away: str, date_str: str) -> Optional[ScoreResult]:
+    for ev in payload.get("event") or []:
+        if ev.get("dateEvent") != date_str and ev.get("dateEventLocal") != date_str:
+            continue
+        if not (_names_match(home, ev.get("strHomeTeam") or "") and _names_match(away, ev.get("strAwayTeam") or "")):
+            continue
+        try:
+            return ScoreResult(
+                source="thesportsdb", status="success",
+                home_goals=int(ev["intHomeScore"]), away_goals=int(ev["intAwayScore"]),
+            )
+        except (TypeError, ValueError, KeyError):
+            continue  # not finished / no score yet
+    return None
+
+
+def scrape_thesportsdb_result(home: str, away: str, date_str: str, quiet: bool = False) -> ScoreResult:
     if not HAS_REQUESTS:
-        return ScoreResult(source="sofascore", status="unavailable")
+        return ScoreResult(source="thesportsdb", status="unavailable")
     try:
-        headers = {"User-Agent": _CHROME_UA}
-        search_url = f"https://api.sofascore.com/api/v1/search/events?query={urllib.parse.quote(home + ' ' + away)}"
-        resp = _requests.get(search_url, headers=headers, timeout=SCRAPE_TIMEOUT)
-        resp.raise_for_status()
-        data = resp.json()
-        events = data.get("results") or data.get("events") or []
-        if not events:
-            return ScoreResult(source="sofascore", status="no_match")
-        event = events[0].get("entity", events[0])
-        home_score = event.get("homeScore", {}).get("current")
-        away_score = event.get("awayScore", {}).get("current")
-        if home_score is None or away_score is None:
-            return ScoreResult(source="sofascore", status="parse_error")
-        return ScoreResult(
-            source="sofascore", status="success",
-            home_goals=int(home_score), away_goals=int(away_score),
+        q = f"{home}_vs_{away}".replace(" ", "_")
+        resp = _requests.get(
+            "https://www.thesportsdb.com/api/v1/json/123/searchevents.php",
+            params={"e": q}, headers={"User-Agent": _CHROME_UA}, timeout=SCRAPE_TIMEOUT,
         )
+        resp.raise_for_status()
+        hit = parse_thesportsdb(resp.json(), home, away, date_str)
+        return hit or ScoreResult(source="thesportsdb", status="no_match")
     except Exception as e:
         if not quiet:
-            print(f"[sofascore] Error: {e}", file=sys.stderr)
-        return ScoreResult(source="sofascore", status="network_error")
+            print(f"[thesportsdb] Error: {e}", file=sys.stderr)
+        return ScoreResult(source="thesportsdb", status="network_error")
 
 
 # ── Google AI Mode (scrape_google_ai.py subprocess) ─────────────────────────────
+
+_GOOGLE_BLOCK_MARKERS = (
+    "unusual traffic from your computer network",
+    "before you continue to google",
+    "this page checks to see if it's really you",
+)
+
+
+def parse_google_score(text: str, home: str, away: str) -> Optional[tuple[int, int]]:
+    """Strict scoreline extraction tied to BOTH team names, home first.
+
+    Never falls back to a bare "N-M" in the prose: dates ("2026-11", "2026-10-24"),
+    times ("18:30"), odds ("1.85") and years are not scorelines. Separator is a
+    hyphen/en-dash only (a colon is a clock time) and digits may not touch other
+    digits or date/decimal punctuation.
+    """
+    sc = r"(?<![\d.:/-])(\d{1,2})\s*[-–]\s*(\d{1,2})(?![\d.:/-])"
+    h, a = re.escape(home), re.escape(away)
+    for pat in (
+        rf"{h}[^\d\n]{{0,15}}?{sc}[^\d\n]{{0,15}}?{a}",          # Arsenal 2-0 Everton
+        rf"{h}[^\d\n]{{0,40}}?{a}[^\d\n]{{0,25}}?{sc}",          # Arsenal beat Everton 2-0
+    ):
+        m = re.search(pat, text, re.IGNORECASE)
+        if m:
+            return int(m.group(1)), int(m.group(2))
+    return None
+
 
 def scrape_google_ai_result(home: str, away: str, league: str, date_str: str, quiet: bool = False) -> ScoreResult:
     import subprocess
@@ -342,7 +419,8 @@ def scrape_google_ai_result(home: str, away: str, league: str, date_str: str, qu
     try:
         result = subprocess.run(
             [sys.executable, str(script), "--query", query, "--wait-ms", "4000"],
-            capture_output=True, text=True, timeout=35,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=35,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
         if result.returncode != 0 or not result.stdout:
             return ScoreResult(source="google_ai_mode", status="network_error")
@@ -350,19 +428,14 @@ def scrape_google_ai_result(home: str, away: str, league: str, date_str: str, qu
         if not payload.get("ok") or not payload.get("result", {}).get("text"):
             return ScoreResult(source="google_ai_mode", status="no_match")
         text = payload["result"]["text"]
-        # Look for "Home 2-1 Away" / "Home 2 - 1 Away" / "2-1" near the team names.
-        m = re.search(
-            rf"{re.escape(home)}\D{{0,30}}?(\d+)\s*[-–:]\s*(\d+)\D{{0,30}}?{re.escape(away)}",
-            text, re.IGNORECASE,
-        )
-        if not m:
-            m = re.search(r"\b(\d+)\s*[-–:]\s*(\d+)\b", text)
-        if not m:
+        if any(mk in text.lower() for mk in _GOOGLE_BLOCK_MARKERS):
+            if not quiet:
+                print("[google_ai_mode] blocked (CAPTCHA / consent wall) — source unavailable", file=sys.stderr)
+            return ScoreResult(source="google_ai_mode", status="unavailable")
+        sc = parse_google_score(text, home, away)
+        if not sc:
             return ScoreResult(source="google_ai_mode", status="parse_error")
-        return ScoreResult(
-            source="google_ai_mode", status="success",
-            home_goals=int(m.group(1)), away_goals=int(m.group(2)),
-        )
+        return ScoreResult(source="google_ai_mode", status="success", home_goals=sc[0], away_goals=sc[1])
     except Exception as e:
         if not quiet:
             print(f"[google_ai_mode] Error: {e}", file=sys.stderr)
@@ -420,12 +493,11 @@ def scrape_consensus_result(
     with ThreadPoolExecutor(max_workers=5) as executor:
         futures = {
             executor.submit(scrape_espn, home, away, date_str, quiet): "espn",
-            executor.submit(scrape_betexplorer_result, home, away, quiet): "betexplorer",
-            executor.submit(scrape_sofascore_result, home, away, quiet): "sofascore",
+            executor.submit(scrape_betexplorer_result, home, away, date_str, quiet): "betexplorer",
+            executor.submit(scrape_thesportsdb_result, home, away, date_str, quiet): "thesportsdb",
             executor.submit(scrape_google_ai_result, home, away, league, date_str, quiet): "google_ai_mode",
         }
-        if use_playwright and HAS_PLAYWRIGHT:
-            futures[executor.submit(scrape_flashscore_result, home, away, quiet)] = "flashscore"
+        # flashscore / sofascore are disabled (see DISABLED_SOURCES) - not submitted.
 
         for future in as_completed(futures, timeout=SCRAPE_TIMEOUT * 3):
             try:
