@@ -310,6 +310,13 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-11-17 (v7 phases 0-2 tooling; docs only, no engine module changed)** — Outside
+   `packages/engine/src`, in `tools/`: `scoreboard.py` (`--booked`, `--slip-file`: grades
+   booked slips from `book_as`, claimed vs actual win chance), `backtest_v6.py` (walk-forward
+   replay, paired comparison with the price-only Top 40, the D1 gate) and `market_registry.py`
+   (every market id -> family and grading rule; new markets pool only with
+   `ORACLE_V7_MARKETS=on`, cards / booking points held by `promotion_hold`). Usage:
+   `workflows/hfpts_engine.md` ("v7 phases 0-2 tooling").
 - **2026-10-24 (SOT/shots vocabulary split — on-target is `sot_*`, real shots is `shots_*`)** —
    Close-out of review D1/D3/D7 + task_0010. `marketsV3/oracleBetMarketEngine.ts`: the
    SportyBet "Shots on Target" family (id 900393, lines 3.5–13.5) now emits `sot_*` end to
