@@ -14,7 +14,9 @@ CLI: ``python -m tools.market_registry --day 2026-11-17`` prints the registry re
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Optional
 
 # mid -> (market name, family, stat, side, half, kind)
@@ -55,12 +57,41 @@ COUNT_UNGRADEABLE = {
     "151": ("1st Half - Total Booking Points", "booking_points", "no first-half yellow/red split in the results feed"),
 }
 
-# Families whose counting rule on SportyBet is not yet confirmed (contract/method_params.json markets.cards / markets.points
-# `promotion_hold`): the grader still settles them, but the v7 builder does not pool them until the rule text is read verbatim.
-HELD = {
-    "cards": "promotion_hold: SportyBet may count a red card as 2 (yellow 1), the grader counts it as 1; rule text unread",
-    "booking_points": "promotion_hold: 10/25 booking-point weights confirmed only from indexed help text, not verbatim",
+# Families whose counting rule on SportyBet is unconfirmed. The source of truth is contract/method_params.json
+# (markets.<name>.promotion_hold): while that field holds text, the grader still settles the family but the v7 builder
+# does not pool it. Clearing the field after the rule text has been read verbatim (and the grader matches it) lifts the
+# hold with no code change. Read per call (cached by file mtime), never written here.
+HELD_CONTRACT_KEYS = {
+    "cards": ("cards", "cards_1h", "cards_1x2"),
+    "booking_points": ("points",),
 }
+_CONTRACT = Path(__file__).resolve().parent.parent / "contract" / "method_params.json"
+_hold_cache: dict = {}
+
+
+def _contract_markets() -> dict:
+    try:
+        mt = _CONTRACT.stat().st_mtime_ns
+        if _hold_cache.get("mt") != mt:
+            _hold_cache.update(mt=mt, markets=(json.loads(_CONTRACT.read_text(encoding="utf-8")).get("markets") or {}))
+        return _hold_cache["markets"]
+    except (OSError, ValueError):
+        return {}
+
+
+def hold_of(family: str) -> Optional[str]:
+    """Why this family is held out of the pool, or None. A missing/unreadable contract holds the families that have a
+    known open question (fail closed): the rule is only lifted by an explicit contract edit."""
+    keys = HELD_CONTRACT_KEYS.get(family)
+    if not keys:
+        return None
+    mk = _contract_markets()
+    if not mk:
+        return "promotion_hold: contract/method_params.json unreadable, held (fail closed)"
+    texts = [(mk.get(k) or {}).get("promotion_hold") for k in keys]
+    texts = [t for t in texts if t]
+    return ("promotion_hold: " + texts[0][:160]) if texts else None
+
 
 COUNT_BY_NAME = {v[0]: dict(mid=k, family=v[1], stat=v[2], side=v[3], half=v[4], kind=v[5])
                  for k, v in COUNT_MARKETS.items()}
@@ -85,7 +116,7 @@ def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = 
     mid = str(mid)
     if mid in COUNT_MARKETS:
         v = COUNT_MARKETS[mid]
-        return dict(mid=mid, family=v[1], gradeable=True, kind="count_" + v[5], reason=None, hold=HELD.get(v[1]),
+        return dict(mid=mid, family=v[1], gradeable=True, kind="count_" + v[5], reason=None, hold=hold_of(v[1]),
                     price="count_total" if v[5] == "total" else "count_handicap")
     if mid in COUNT_UNGRADEABLE:
         v = COUNT_UNGRADEABLE[mid]

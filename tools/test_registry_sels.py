@@ -50,3 +50,20 @@ def test_cards_and_booking_points_are_held_until_the_rule_text_is_confirmed(monk
     pts = M("138", "Total Booking Points", [("Over 25.5", 1.9), ("Under 25.5", 1.9)], "total=25.5")
     ks = keys(event(BASE + EXTRA + [pts]))
     assert not any(k.startswith(("139|", "138|")) for k in ks)
+
+
+def test_hold_lifts_when_the_contract_clears_promotion_hold(monkeypatch, tmp_path):
+    import json
+    from tools import market_registry as R
+    live = json.loads(R._CONTRACT.read_text(encoding="utf-8"))
+    assert R.hold_of("cards") and R.hold_of("booking_points")          # held while the contract says so
+    cleared = {"markets": {k: {"status": "live"} for k in ("cards", "cards_1h", "cards_1x2", "points")}}
+    f = tmp_path / "mp.json"
+    f.write_text(json.dumps(cleared), encoding="utf-8")
+    monkeypatch.setattr(R, "_CONTRACT", f)
+    monkeypatch.setattr(R, "_hold_cache", {})
+    assert R.hold_of("cards") is None and R.hold_of("booking_points") is None
+    f.write_text("{not json", encoding="utf-8")
+    monkeypatch.setattr(R, "_hold_cache", {})
+    assert "fail closed" in R.hold_of("cards")                          # unreadable contract never lifts a hold
+    assert live["markets"]["cards"].get("promotion_hold")               # the live contract is untouched
