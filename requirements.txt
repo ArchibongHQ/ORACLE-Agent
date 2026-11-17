@@ -18,5 +18,11 @@ markdown>=3.4.0
 pygments>=2.15.0
 python-docx>=1.1.0
 
+# [2026-11-17 v7 Phase 3] Dixon-Coles fitted goals model (tools/hfpts_model_v7.py). Only the fitted
+# DixonColesGoalModel is used, never its create_dixon_coles_grid helper (disagrees with the 1997 paper,
+# docs/evidence/PENALTYBLOG_EVALUATION_2026-10-04.md); the module falls back to its own scipy fit if absent.
+penaltyblog>=1.13.1
+scipy>=1.11
+
 # Pre-existing data/ML tools (install separately if using gbm_residual.py):
 # numpy, pandas, xgboost
