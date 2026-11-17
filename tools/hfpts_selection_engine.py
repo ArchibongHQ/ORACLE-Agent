@@ -168,6 +168,9 @@ SLIP_DEFAULTS = {
 }
 #: [v6 phase 2] extra base kinds of the ladder-v1 layout; their labels / max_legs are read only when that layout is set.
 V6_EXTRA_KINDS = ['PATTERN40', 'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR']
+#: [v7 phase 4] evidence-v1 adds EVIDENCE40; the layout ships inert (contract slips.layout stays ladder-v1).
+V7_EXTRA_KINDS = V6_EXTRA_KINDS + ['EVIDENCE40']
+V6_LAYOUTS = ('ladder-v1', 'evidence-v1')
 FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'MORNING_KO', 'EVENING_KO', 'RANDOM_25']
 SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'HALVES', 'RESULTS',
@@ -3251,9 +3254,9 @@ def load_slip_params(path=None):
         P['layout'] = sl['layout']
     if isinstance(sl.get('derived'), dict):
         P['derived'] = sl['derived']
-    if P['layout'] == 'ladder-v1':        # [v6] the extra kinds, kinds_by_layout and the v6 block (copy-through)
-        P['extra_kinds'] = list(V6_EXTRA_KINDS)
-        for k in ('kinds_by_layout', 'v6'):
+    if P['layout'] in V6_LAYOUTS:         # [v6] the extra kinds, kinds_by_layout and the v6 / v7 blocks (copy-through)
+        P['extra_kinds'] = list(V7_EXTRA_KINDS if P['layout'] == 'evidence-v1' else V6_EXTRA_KINDS)
+        for k in ('kinds_by_layout', 'v6', 'v7'):
             if isinstance(sl.get(k), dict):
                 P[k] = copy.deepcopy(sl[k])
     for k in ('labels', 'max_legs'):
@@ -3360,14 +3363,14 @@ def rank_mode():
 
 
 def v6_active(P):
-    """[v6] True only when HFPTS_RANK=v6 AND contract slips.layout=ladder-v1; either one off runs the legacy body."""
-    return (os.environ.get('HFPTS_RANK') or '').strip().lower() == 'v6' and P.get('layout') == 'ladder-v1'
+    """[v6] True only when HFPTS_RANK=v6 AND contract slips.layout is ladder-v1 or evidence-v1; either one off runs the legacy body."""
+    return (os.environ.get('HFPTS_RANK') or '').strip().lower() == 'v6' and P.get('layout') in V6_LAYOUTS
 
 
 def v6_mismatch_warnings(P):
     """[v6] One warning when exactly one of the two switches is set (the legacy body then runs)."""
     rk, lay = (os.environ.get('HFPTS_RANK') or 'pattern').strip().lower(), P.get('layout')
-    if (rk == 'v6') != (lay == 'ladder-v1'):
+    if (rk == 'v6') != (lay in V6_LAYOUTS):
         return [f'v6 disabled: HFPTS_RANK={rk} slips.layout={lay}']
     return []
 
