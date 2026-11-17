@@ -739,6 +739,9 @@ export interface SafetyLeg {
    *  drop, the live value re-check, the unverified-thin drop and the post-bind
    *  price check (the market/selection comparison still runs). */
   skipPriceGuard?: boolean;
+  /** [v7 phase 1] v6 legs: drop only when the live/bound price fell below
+   *  `repriceMinRatio` x the analysed price (no window, no fair-odds guard). */
+  driftGuard?: boolean;
   /** [sharp plan step 2, 2026-11-04] The engine's fair odds for the leg (`(1-push)/p_win`): the lowest price at which its own
    *  maths still likes the bet. Set on Core-slip legs ONLY (owner override); see `BookingSafetyParams.priceGuard`. */
   fairOdds?: number | null;
@@ -1858,6 +1861,19 @@ async function checkLegLive<L extends SafetyLeg>(
   // [§23] Seven-slip legs (skipPriceGuard) book at whatever live price exists:
   // no price-window drop and no live value re-check (market/selection binding
   // still verified; kickoff/unmappable/suspended drops still run).
+  if (leg.driftGuard === true && live < params.repriceMinRatio * leg.odds) {
+    return {
+      ok: false,
+      drop: {
+        ...base,
+        reason: "ODDS_DRIFT",
+        liveOdds: live,
+        detail:
+          `live ${live} < ${params.repriceMinRatio} x analysed ${leg.odds} ` +
+          `(ratio ${(live / leg.odds).toFixed(3)})`,
+      },
+    };
+  }
   if (leg.skipPriceGuard === true) return { ok: true, liveOdds: live };
   const win = priceWindowDrop(leg, live, params);
   if (win) return { ok: false, drop: { ...base, ...win, liveOdds: live } };
@@ -2071,6 +2087,19 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
       if (typeof bo === "number" && Number.isFinite(bo) && leg.skipPriceGuard !== true) {
         const w = priceWindowDrop(leg, bo, params);
         if (w) flag(leg, w.reason, `booked price: ${w.detail}`, bo);
+      } else if (
+        typeof bo === "number" &&
+        Number.isFinite(bo) &&
+        leg.driftGuard === true &&
+        bo < params.repriceMinRatio * leg.odds
+      ) {
+        flag(
+          leg,
+          "ODDS_DRIFT",
+          `booked price: ${bo} < ${params.repriceMinRatio} x analysed ${leg.odds} ` +
+            `(ratio ${(bo / leg.odds).toFixed(3)})`,
+          bo
+        );
       }
     }
     for (const u of out.unmatched) {

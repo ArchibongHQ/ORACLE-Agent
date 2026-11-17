@@ -88,7 +88,10 @@ function harness(opts: {
   fetchFails?: string[];
   mapping?: (market: string) => SafetyMapping | null;
   /** Override what the fake booker reports as bound, per eventId. */
-  bound?: (leg: Leg, round: number) => { sportyMarket?: string; selectionLabel?: string } | null;
+  bound?: (
+    leg: Leg,
+    round: number
+  ) => { sportyMarket?: string; selectionLabel?: string; boundOdds?: number } | null;
   unmatched?: (leg: Leg, round: number) => boolean;
   /** The booker silently leaves this leg out of BOTH lists (finding 9). */
   omit?: (leg: Leg, round: number) => boolean;
@@ -137,6 +140,7 @@ function harness(opts: {
           pick,
           selectionLabel: override.selectionLabel ?? m?.sportySelection ?? "",
           sportyMarket: override.sportyMarket ?? m?.sportyMarket ?? "",
+          ...(override.boundOdds !== undefined ? { boundOdds: override.boundOdds } : {}),
         });
       }
       return { code: `CODE${round}`, bookedLegs, unmatched, raw: `raw${round}` };
@@ -1722,6 +1726,69 @@ describe("bookSlipWithSafety — price guard on Core legs (sharp plan step 2)", 
     expect(priceGuardMode(" ON ")).toBe("on");
     expect(priceGuardMode("off")).toBe("off");
     expect(priceGuardMode("banana")).toBe("log");
+  });
+});
+
+describe("bookSlipWithSafety — v6 drift guard (v7 phase 1)", () => {
+  const dleg = (id: string, over: Partial<Leg> = {}): Leg => ({
+    ...leg(id),
+    skipPriceGuard: true,
+    driftGuard: true,
+    ...over,
+  });
+  const at = (ratio: number): LiveEvent => ({ live: +(1.9 * ratio).toFixed(4) });
+
+  it("drops a driftGuard leg live at 0.95x (ODDS_DRIFT) and refills from the next-ranked leg", async () => {
+    const legs = [dleg("1"), dleg("2")];
+    const h = harness({ pool: legs, limit: 1, live: { "sr:match:1": at(0.95) } });
+    const res = await bookSlipWithSafety([legs[0] as Leg], h.deps, PARAMS);
+    expect(res.drops[0]).toMatchObject({ reason: "ODDS_DRIFT", stage: "reprice" });
+    expect(res.legs.map((l) => l.eventId)).toEqual(["sr:match:2"]);
+  });
+
+  it("keeps a driftGuard leg live at 0.97x", async () => {
+    const legs = [dleg("1")];
+    const h = harness({ pool: legs, live: { "sr:match:1": at(0.97) } });
+    const res = await bookSlipWithSafety(legs, h.deps, PARAMS);
+    expect(res.drops).toEqual([]);
+  });
+
+  it("a skipPriceGuard-only leg at 0.90x is still kept (legacy seven-slip behaviour)", async () => {
+    const legs = [dleg("1", { driftGuard: undefined })];
+    const h = harness({ pool: legs, live: { "sr:match:1": at(0.9) } });
+    const res = await bookSlipWithSafety(legs, h.deps, PARAMS);
+    expect(res.drops).toEqual([]);
+  });
+
+  it("flags a driftGuard leg bound below 0.96x after booking and refills", async () => {
+    const legs = [dleg("1"), dleg("2")];
+    const h = harness({
+      pool: legs,
+      limit: 1,
+      bound: (l) => (l.eventId === "sr:match:1" ? { boundOdds: 1.9 * 0.9 } : null),
+    });
+    const res = await bookSlipWithSafety([legs[0] as Leg], h.deps, PARAMS);
+    expect(res.drops[0]).toMatchObject({ reason: "ODDS_DRIFT", stage: "booked" });
+    expect(res.legs.map((l) => l.eventId)).toEqual(["sr:match:2"]);
+  });
+
+  it("fetch fails (leg kept at the snapshot price), then binds at 0.90x: caught post-book", async () => {
+    const legs = [dleg("1"), dleg("2")];
+    const h = harness({
+      pool: legs,
+      limit: 1,
+      fetchFails: ["sr:match:1"],
+      bound: (l) => (l.eventId === "sr:match:1" ? { boundOdds: 1.9 * 0.9 } : null),
+    });
+    const res = await bookSlipWithSafety([legs[0] as Leg], h.deps, PARAMS);
+    expect(res.drops.map((d) => [d.stage, d.reason])).toContainEqual(["booked", "ODDS_DRIFT"]);
+  });
+
+  it("a skipPriceGuard-only leg bound at 0.90x is not flagged post-book", async () => {
+    const legs = [dleg("1", { driftGuard: undefined })];
+    const h = harness({ pool: legs, bound: () => ({ boundOdds: 1.9 * 0.9 }) });
+    const res = await bookSlipWithSafety(legs, h.deps, PARAMS);
+    expect(res.drops).toEqual([]);
   });
 });
 

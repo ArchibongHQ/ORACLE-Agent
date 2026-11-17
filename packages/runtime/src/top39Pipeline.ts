@@ -1177,6 +1177,8 @@ export async function bookDirectiveSlips(input: {
   const slips = methodSlipsOf(method);
   const slipMeta = methodSlipMetaOf(method);
   const metaMaths = usesMetaSlipMaths(method);
+  // [v7 phase 1] v6 file (file-level marker): its legs get the drift guard.
+  const isV6File = metaMaths || method.method?.selection === "v6";
   const legIndex = methodLegIndex(method);
   const binds = directiveBindIndex(method);
   const verifierDrops = verifierDropMap(verify);
@@ -1244,6 +1246,7 @@ export async function bookDirectiveSlips(input: {
           market: bookAsLabel(bind.bookAs),
           bookAs: bind.bookAs,
           bind,
+          ...(isV6File ? { driftGuard: true } : {}),
           ...(rules
             ? {
                 typeCapExempt: rules.typeCapExempt,
