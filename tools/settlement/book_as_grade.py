@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any, Optional
 
+from tools import market_registry
 from tools.settlement import grading
 
 _NUM = re.compile(r"[-+]?\d+(?:\.\d+)?")
@@ -56,6 +57,43 @@ def _hcp(a: int, b: int, line: Optional[float]):
     if out is None:
         raise _NoRule(f"handicap {line} is not a whole/half/quarter line")
     return out
+
+
+def _count_pair(stat: str, half: str, r: grading.MatchResult):
+    """(home, away) count for a registry count market, or _NoRule when the results feed lacks it."""
+    if stat == "booking_points":
+        if r.yellow is None or r.red is None:
+            raise _NoRule("booking points need the yellow/red split")
+        return (r.yellow[0] * 10 + r.red[0] * 25, r.yellow[1] * 10 + r.red[1] * 25)
+    if stat == "shots_on_target":
+        pair = grading._sot_counts(r)
+    elif stat == "corners":
+        pair = r.corners_1h if half == "1h" else r.corners
+    elif stat == "cards":
+        pair = r.cards_1h if half == "1h" else r.cards
+    else:
+        pair = getattr(r, stat, None)       # shots / fouls / offsides: full time only
+    if pair is None:
+        raise _NoRule(f"{stat} count absent")
+    return pair
+
+
+def _grade_count(cm: dict, b: dict, r: grading.MatchResult) -> str:
+    """Generic rule for every COUNT_MARKETS entry (corners, cards, shots, fouls, offsides, booking points)."""
+    pair = _count_pair(cm["stat"], cm["half"], r)
+    sel = str(b.get("selection_desc") or "")
+    low = sel.lower()
+    ln = _num(sel)
+    if cm["kind"] == "handicap":
+        if low.startswith("home"):
+            return _hcp(pair[0], pair[1], ln)
+        if low.startswith("away"):
+            return _hcp(pair[1], pair[0], ln)
+        raise _NoRule("unreadable handicap selection")
+    if not (low.startswith("over") or low.startswith("under")):
+        raise _NoRule("unreadable over/under selection")
+    value = pair[0] if cm["side"] == "home" else (pair[1] if cm["side"] == "away" else pair[0] + pair[1])
+    return _tot(low.startswith("over"), value, ln)
 
 
 def _grade(b: dict, r: grading.MatchResult) -> str:
@@ -245,15 +283,20 @@ def _grade(b: dict, r: grading.MatchResult) -> str:
         if out is None:
             raise _NoRule("unreadable Multiscores selection")
         return out
+    cm = market_registry.count_entry(mn)
+    if cm:
+        return _grade_count(cm, b, r)
     raise _NoRule(f"no book_as rule for market {mn!r}")
 
 
 #: Fixed results has_rule() grades a book_as on: every probe carries half-time and corners, so only a missing rule
 #: (or an unreadable selection text) can fail.
+_COUNTS = dict(corners_1h=(2, 1), cards=(2, 1), cards_1h=(1, 0), yellow=(2, 1), red=(0, 0), shots=(12, 9),
+               sot=(4, 3), offsides=(2, 1), fouls=(11, 10))
 _PROBES = (
-    grading.MatchResult(home_goals=1, away_goals=1, home_goals_ht=1, away_goals_ht=0, corners=(5, 4)),
-    grading.MatchResult(home_goals=0, away_goals=0, home_goals_ht=0, away_goals_ht=0, corners=(3, 2)),
-    grading.MatchResult(home_goals=2, away_goals=1, home_goals_ht=0, away_goals_ht=1, corners=(6, 6)),
+    grading.MatchResult(home_goals=1, away_goals=1, home_goals_ht=1, away_goals_ht=0, corners=(5, 4), **_COUNTS),
+    grading.MatchResult(home_goals=0, away_goals=0, home_goals_ht=0, away_goals_ht=0, corners=(3, 2), **_COUNTS),
+    grading.MatchResult(home_goals=2, away_goals=1, home_goals_ht=0, away_goals_ht=1, corners=(6, 6), **_COUNTS),
 )
 
 
