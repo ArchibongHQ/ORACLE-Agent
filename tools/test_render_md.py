@@ -24,7 +24,7 @@ def test_renders_headings_table_and_code(tmp_path):
     out = tmp_path / "out"
     r = render_md.render_one(src, out, "abc1234", "2026-10-13 00:00")
     assert not r.get("error"), r
-    page = (out / "doc.html").read_text(encoding="utf-8")
+    page = (out / r["out"]).read_text(encoding="utf-8")
     assert "Hello World" in page
     assert "<table>" in page
     assert "print" in page and "codehilite" in page
@@ -36,7 +36,7 @@ def test_empty_file_does_not_crash(tmp_path):
     out = tmp_path / "out"
     r = render_md.render_one(src, out, "abc1234", "2026-10-13 00:00")
     assert not r.get("error"), r
-    assert (out / "empty.html").exists()
+    assert (out / r["out"]).exists()
 
 
 def test_missing_local_image_is_warning_not_failure(tmp_path):
@@ -95,7 +95,7 @@ def test_docx_renders_headings_table_and_code(tmp_path):
     out = tmp_path / "out"
     r = render_md.render_one_docx(src, out, "abc1234", "2026-10-13 00:00")
     assert not r.get("error"), r
-    got = Document(str(out / "doc.docx"))
+    got = Document(str(out / r["out"]))
     texts = [p.text for p in got.paragraphs]
     assert any("Hello World" in t for t in texts)
     assert any("print(1)" in t for t in texts)
@@ -117,7 +117,7 @@ def test_pdf_renders_to_valid_pdf(tmp_path):
     out = tmp_path / "out"
     r = render_md.render_one_pdf(src, out, "abc1234", "2026-10-13 00:00")
     assert not r.get("error"), r
-    raw = (out / "doc.pdf").read_bytes()
+    raw = (out / r["out"]).read_bytes()
     assert raw.startswith(b"%PDF")
 
 
