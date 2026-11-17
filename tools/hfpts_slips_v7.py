@@ -148,6 +148,10 @@ def _qualified_by_fixture(legs, pred, cfg):
 
 
 def _short(name, legs, mx, what):
+    """v6's reason sentence, with the article dropped after "no " ("no leg ...", not "no a leg ...")."""
+    if not legs:
+        noun = what[2:] if what.startswith("a ") else what[3:] if what.startswith("an ") else what
+        return f"{name}: no {noun}"
     return S6._short(name, legs, mx, what)
 
 

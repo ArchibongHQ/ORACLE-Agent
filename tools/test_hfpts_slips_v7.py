@@ -188,3 +188,9 @@ def test_themed_slip_keeps_the_strongest_evidence_fixtures_then_orders_by_win_ch
     out, _ = S7.build_theme(legs, "BTTS_GG", {"max_legs": 6})
     assert sorted(r["eventId"] for r in out) == ["0", "1", "2", "3", "4", "5"]              # the weak-evidence 0.95s are cut
     assert [round(r["p_win"], 3) for r in out] == sorted((round(r["p_win"], 3) for r in out), reverse=True)
+
+
+def test_empty_reason_reads_naturally():
+    plain = leg(1, edge=-0.1)                       # has the model fields but fails the value test
+    why = S7.build_theme([plain], "BTTS_GG")[1]
+    assert "no a " not in why and "no leg in this theme that passes the value test" in why
