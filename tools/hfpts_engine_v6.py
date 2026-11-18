@@ -19,6 +19,7 @@ from tools import hfpts_pool_v6 as pool
 from tools import hfpts_selection_engine as H
 from tools import hfpts_slips_v6 as S
 from tools import hfpts_slips_v7 as S7
+from tools import hfpts_verifier_v7 as V
 from tools.hfpts_calibration import MAPS_PATH, load_maps
 
 try:                                     # [v7 phase 4] the Phase 3 model; evidence-v1 only, never on ladder-v1
@@ -288,6 +289,12 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         except Exception as err:
             slips[kind], reasons[kind] = [], f'{kind}: builder failed ({type(err).__name__}: {str(err)[:80]})'
             warnings.append(reasons[kind])
+    vmode, verifier = (os.environ.get('HFPTS_VERIFIER') or 'off').strip().lower(), V.empty_report('off')
+    if vmode != 'off':                 # Phase 5: web check on the shortlist; legs leave only on hard facts
+        slips, verifier = V.verify_shortlist(slips, now=now, date=date, mode=vmode)
+        if verifier['removals']:
+            warnings.append(f"verifier {verifier['mode']}: {len(verifier['removals'])} fixture(s) "
+                            f"{'would be ' if verifier['mode'] == 'dry' else ''}removed on hard facts")
     full_not_booked = set(((P.get('derived') or {}).get(layout) or {}).get('full_not_booked') or []) | (
         set() if S.LOTTERY_META.get('book_by_default', True) else {'LOTTERY'})
     mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
@@ -463,6 +470,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                                   'modelled_legs': n_ev}}
         if not n_ev:
             warnings.append('evidence-v1: no leg carries the v7 model fields, so every evidence slip is empty (never filled from the price)')
+    method['verifier'] = verifier
     rows = []
     for r in slips.get('TOP39') or []:
         row = H.slate_row(r)
