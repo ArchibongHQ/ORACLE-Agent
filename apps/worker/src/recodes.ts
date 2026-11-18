@@ -19,8 +19,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { recodesDay, type RecodesResult, renderTop39Html } from "@oracle/runtime";
 import { redeliveryReasonOk, sendTelegramDocument } from "@oracle/notify";
+import { type RecodesResult, recodesDay, renderTop39Html } from "@oracle/runtime";
 import { withBookingCodes } from "./captionCodes.js";
 import { truncateCaption } from "./dailyAcquisition.js";
 import { env, PYTHON_BIN, ROOT } from "./workerContext.js";

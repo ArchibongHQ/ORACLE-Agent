@@ -1,6 +1,6 @@
 """[v6 phase 1] Slip-key grammar and layout marker in tools/hfpts_selection_engine.py (no network, no Claude).
 
-core-v1 (the contract today) must write exactly today's slips / slips_meta plus the new fields; a ladder-v1 parameter set
+core-v1 (the rollback layout; the contract runs ladder-v1 since 2026-11-15) must write exactly today's slips / slips_meta plus the new fields; a ladder-v1 parameter set
 (passed in the test, never written to the contract) yields <KIND>_TOP3/5/10/20 rungs that are rank-order prefixes.
 
 Run: python -m pytest tools/test_hfpts_slip_layout.py -q
@@ -13,7 +13,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import hfpts_selection_engine as H  # noqa: E402
-from tools.test_hfpts_selection_engine import NOW, synthetic_snapshot, write_snap  # noqa: E402
+from tools.test_hfpts_selection_engine import NOW, core_v1_params_path, synthetic_snapshot, write_snap  # noqa: E402
 
 CONTRACT = Path(__file__).resolve().parents[1] / 'contract' / 'method_params.json'
 LADDER = [('TOP3', {'first': 3}), ('TOP5', {'first': 5}), ('TOP10', {'first': 10}), ('TOP20', {'first': 20})]
@@ -35,12 +35,14 @@ def _contract_slips():
 
 def test_contract_layout_and_delivery_order():
     sl = _contract_slips()
-    assert sl['layout'] == 'core-v1'
+    assert sl['layout'] == 'ladder-v1'                          # live since e9f13da4 (2026-11-15); core-v1 stays the rollback
     assert sl['derived']['core-v1'] == {'default': {'CORE': {'rule': 'core_of'}}}
     assert H.DELIVERY_ORDER == sl['kinds'] and sorted(H.DELIVERY_ORDER) == sorted(H.SLIP_KINDS)
     P = H.load_slip_params()
-    assert P['layout'] == 'core-v1' and P['derived'] == sl['derived'] and P['extra_kinds'] == []
-    assert all(H.derived_keys(k, P) == [('CORE', 'core_of')] for k in H.SLIP_KINDS)
+    assert P['layout'] == 'ladder-v1' and P['derived'] == sl['derived'] and P['extra_kinds'] == H.V6_EXTRA_KINDS
+    assert all(H.derived_keys(k, P) == LADDER for k in ('TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER'))
+    core = dict(P, layout='core-v1')                            # the rollback table still resolves every kind to its Core
+    assert all(H.derived_keys(k, core) == [('CORE', 'core_of')] for k in H.SLIP_KINDS)
 
 
 def test_unknown_layout_falls_back_to_core():
@@ -56,8 +58,9 @@ def test_ladder_table_resolves_multiscore_per_kind():
 
 def test_core_v1_run_keeps_todays_keys_and_adds_only_the_new_fields(tmp_path):
     p = write_snap(tmp_path / 's.json.gz', synthetic_snapshot(14))
-    _, slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'off')
-    today = [k for kind in H.SLIP_KINDS for k in (kind, kind + '_CORE')]
+    _, slate, method = H.run_pipeline('2026-10-28', None, [p], NOW, tmp_path / 'o', 'off',
+                                      slip_params_path=core_v1_params_path(tmp_path))      # pinned: the contract now runs ladder-v1
+    today =[k for kind in H.SLIP_KINDS for k in (kind, kind + '_CORE')]
     assert sorted(method['slips']) == sorted(today) and sorted(method['slips_meta']) == sorted(today)
     assert method['slip_layout'] == 'core-v1' and method['method']['slip_layout'] == 'core-v1'
     assert method['slip_order'] == [k for kind in H.DELIVERY_ORDER for k in (kind, kind + '_CORE')]

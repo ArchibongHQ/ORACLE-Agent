@@ -117,12 +117,12 @@ def test_derived_keys_empty_per_kind_has_no_rungs(tmp_path):
     assert H.derived_keys('LOTTERY', P) == [] and H.derived_keys('ODDS3', P) == []
     assert H.derived_keys('NONSENIOR', P) == [('TOP5', {'first': 5}), ('TOP10', {'first': 10})]
     assert H.derived_keys('GOALS_ONLY', P) == [(s, {'first': int(s[3:])}) for s in RUNGS]
-    core = H.load_slip_params()
+    core = H.load_slip_params(_params(tmp_path, 'core-v1'))          # the rollback layout: every kind (even LOTTERY) -> Core
     assert all(H.derived_keys(k, core) == [('CORE', 'core_of')] for k in H.SLIP_KINDS + ['LOTTERY'])
 
 
 def test_load_slip_params_copy_through(tmp_path):
-    core = H.load_slip_params()
+    core = H.load_slip_params(_params(tmp_path, 'core-v1'))          # core-v1 (rollback) copies none of the v6 blocks through
     assert core['extra_kinds'] == [] and 'v6' not in core and 'kinds_by_layout' not in core
     P = H.load_slip_params(_params(tmp_path, 'ladder-v1'))
     assert P['extra_kinds'] == H.V6_EXTRA_KINDS and P['kinds_by_layout']['ladder-v1'] == LADDER
@@ -136,7 +136,7 @@ def test_cal_p_reads_p_hat_only_on_v6_rows():
 
 def test_contract_slips_block():
     sl = json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']
-    assert sl['layout'] == 'core-v1' and sl['kinds'] == H.DELIVERY_ORDER
+    assert sl['layout'] == 'ladder-v1' and sl['kinds'] == H.DELIVERY_ORDER     # live since e9f13da4; kinds stays the core-v1 set
     assert sl['kinds_by_layout']['core-v1'] == sl['kinds'] and sl['kinds_by_layout']['ladder-v1'] == LADDER
     v6 = sl['v6']
     assert v6['top'] == {'leg_odds_min': 1.2, 'leg_odds_max': 3.0, 'max_legs': 40, 'N': 20, 'n': 10, 'min_agree': 3, 'max_red': 0,
