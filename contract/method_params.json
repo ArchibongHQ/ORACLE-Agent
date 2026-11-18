@@ -542,7 +542,7 @@
         "RESULTS": "Results & handicaps"
       }
     },
-    "layout": "ladder-v1",
+    "layout": "evidence-v1",
     "derived": {
       "core-v1": {
         "default": {
