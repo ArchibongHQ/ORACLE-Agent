@@ -118,6 +118,13 @@ def page():
     return {"m": m, "model": model, "html": html, "text": _text(html)}
 
 
+def test_ladder_self_audit_skips_the_directive_source_and_gap_checks(page):
+    """v7 18 Nov: a v6/v7 board ranks on price, so 'sources agree' and the 2-point gap always failed (false alarm)."""
+    assert page["model"]["ladder"]
+    ids = {i["id"] for i in rd.self_audit(page["model"])}
+    assert "flags" not in ids and "value_gates" not in ids
+
+
 def test_slip_keys_are_bases_with_rungs_grouped_in_slip_order(page):
     m, model = page["m"], page["model"]
     kinds = list(model["slip_order"])

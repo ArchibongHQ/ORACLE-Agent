@@ -321,7 +321,7 @@ before assuming it affects picks.
    in `packages/engine/src`. `hfpts_model_v7.py` (`annotate_legs` adds `fair_chance` / `edge` /
    `uncertainty` per leg; model file `.tmp/hfpts_model_v7.json`; nightly fit behind worker env
    `ORACLE_V7_MODEL_FIT`, default off), `hfpts_slips_v7.py` + `hfpts_multiscore_v7.py` (the
-   `evidence-v1` layout (LIVE since 18 Nov, PR #253), EVIDENCE40 and themed slips on a value test with no price band;
+   `evidence-v1` layout (LIVE since 18 Nov, PR #253), EVIDENCE40 and themed slips ranked on the model (value gate OFF since 18 Nov: `slips.v7.value_gate=false`), no price band;
    contract `slips.layout` = `evidence-v1`; rollback = set it back to `ladder-v1`), `hfpts_verifier_v7.py` (`HFPTS_VERIFIER`
    off|dry|on|replay, removes a fixture only on a hard fact from 2+ domains). Replay:
    `backtest_v6 --v7`. The 20-day walk-forward found no edge, so EVIDENCE40 must pass the D1

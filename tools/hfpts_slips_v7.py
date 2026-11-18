@@ -34,6 +34,7 @@ DEFAULTS = {
     "max_legs": 40,
     "family_cap_share": 0.30,       # a safety rail on the Evidence Top 40 only, applied to the FINAL slip size
     "family_cap_min": 3,            # a family may always hold this many legs, so a short slip is not collapsed
+    "value_gate": True,             # False (owner, 18 Nov): no edge test at all; a leg qualifies on being gradeable, priced and modelled
     "k_required": 1.0,              # required edge = k_required * uncertainty
     "min_edge": 0.0,                # value must also be non-negative on its own
     "exclude_dog_or_draw": False,   # D6: no price or side filter; the owner may switch this on
@@ -107,6 +108,8 @@ def qualifies(r, cfg=None):
     fc = _f(r["fair_chance"])
     if fc is None or not 0.0 < fc <= 1.0:
         return False
+    if not _cfg(cfg, "value_gate"):
+        return True            # ranked, not gated: strength_key still orders by evidence weight then margin
     return float(r["edge"]) >= max(float(_cfg(cfg, "min_edge")), required_edge(r, cfg)) - EPS
 
 

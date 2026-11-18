@@ -35,6 +35,17 @@ def test_edge_must_clear_k_times_uncertainty():
     assert not S7.qualifies(leg(1, edge=-0.01, unc=0.0))       # negative value never qualifies
 
 
+def test_value_gate_off_ranks_instead_of_gating():
+    """Owner 18 Nov: value_gate false = no edge test; any gradeable, priced, modelled leg qualifies."""
+    off = {"value_gate": False}
+    assert S7.qualifies(leg(1, edge=-0.20, unc=0.05), off)
+    assert not S7.qualifies(leg(1, edge=0.5, gradeable=False), off)      # ungradeable still out
+    assert not S7.qualifies(leg(1, odds=1.0), off)                       # unpriced still out
+    legs = [leg(i, edge=-0.05 * i, w=1.0) for i in range(1, 46)]
+    out, _ = S7.build_evidence40(legs, dict(off, family_cap_share=1.0))
+    assert len(out) == 40                                                 # max, one leg per fixture
+
+
 def test_missing_model_fields_never_fall_back_to_the_price():
     plain = {"eventId": "1", "key": "a", "odds": 1.5, "senior": True, "p_hat": 0.9, "p_win": 0.9, "p_notlose": 0.9,
              "ko": "2026-11-11T15:00:00Z", "fam": "BTTS", "theme_fam": "BTTS"}
