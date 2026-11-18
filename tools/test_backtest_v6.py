@@ -737,3 +737,69 @@ def test_v6_days_reports_a_thin_day(tmp_path):
 def test_arms_are_one_list_and_every_audited_arm_is_in_it():
     kinds = [k for k, _ in bt.ARMS]
     assert bt.BASE_ARM in kinds and set(bt.AUDIT_KINDS) <= set(kinds) and len(kinds) == len(set(kinds))
+
+
+
+# ---------------------------------------------------------------- v7 arm: Evidence Top 40 on model legs
+class _FakeV7:
+    """Stands in for _V7: every leg gets a model chance equal to its price chance plus 0.01 (so every leg passes a
+    zero-edge value test); the builder takes the 5 likeliest senior legs, one per fixture."""
+    instances = []
+
+    def __init__(self, data_root, cache_dir, window_days=60, log=None):
+        self.cfg, self.calls = {"max_legs": 5}, []
+        _FakeV7.instances.append(self)
+
+    def model_for(self, d):
+        return {"as_of": d}
+
+    def annotate(self, pairs, legs, model):
+        self.calls.append(model["as_of"])
+        for l in legs:
+            l["fair_chance"] = min(0.99, l["p_win"] + 0.01)
+        return len(legs)
+
+    def hook(self, legs):
+        best = {}
+        for r in legs:
+            if r["senior"] and r["outcome"] is not None and (r["eventId"] not in best
+                                                                or r["fair_chance"] > best[r["eventId"]]["fair_chance"]):
+                best[r["eventId"]] = r
+        return {"EVIDENCE40": (sorted(best.values(), key=lambda r: -r["fair_chance"])[:5], "")}
+
+
+def test_run_v6_v7_arm_is_audited_against_price_only(tmp_path, monkeypatch):
+    _write_v6(str(tmp_path), 9)
+    _FakeV7.instances.clear()
+    monkeypatch.setattr(bt, "_V7", _FakeV7)
+    rep = bt.run_v6(str(tmp_path), routing=True, slips=True, n_boot=50, v7=True)
+    fake = _FakeV7.instances[0]
+    assert fake.calls == ["2026-01-08", "2026-01-09"]                 # test days only, each with its own date's model
+    assert rep["meta"]["v7"]["days"]["2026-01-09"]["model"] is True and bt.V7_CAVEAT in rep["meta"]["caveats"]
+    ev = rep["arm_comparison"]["EVIDENCE40"]
+    assert ev["days"] == 2 and ev["uses_fitted_flag_rule"] is False
+    assert ev["bands"]["all"]["arm"]["legs"] == 10                    # 5 a day, every one graded
+    g = ev["d1_archived_gate"]
+    assert g["passes"] is False and g["countable_days"] == 2 and g["in_sample_days_excluded"] == 0
+    assert rep["slips"]["EVIDENCE40"]["built"] == 2
+    assert "EVIDENCE40" in rep["slip_audit"]
+    # without v7 nothing changes
+    plain = bt.run_v6(str(tmp_path), routing=True, slips=True, n_boot=50)
+    assert "EVIDENCE40" not in plain["arm_comparison"] and "v7" not in plain["meta"]
+
+
+def test_contract_v7_cfg_drops_the_doc():
+    cfg = bt._contract_v7_cfg()
+    assert "_doc" not in cfg and isinstance(cfg, dict)
+
+
+def test_run_v6_v7_real_modules_smoke(tmp_path):
+    """The real v7 model and builder run end to end on the synthetic archive (no assumption about how many legs the
+    model can price there): the arm is reported and the gate fails on 2 days."""
+    pytest.importorskip("tools.hfpts_model_v7")
+    pytest.importorskip("tools.hfpts_slips_v7")
+    _write_v6(str(tmp_path), 9)
+    rep = bt.run_v6(str(tmp_path), routing=True, slips=True, n_boot=50, v7=True, v7_cache_dir=str(tmp_path / "v7c"))
+    assert set(rep["meta"]["v7"]["days"]) == {"2026-01-08", "2026-01-09"}
+    assert "EVIDENCE40" in rep["slips"] and rep["arm_comparison"]["EVIDENCE40"]["d1_archived_gate"]["passes"] is False
+    json.dumps(rep, allow_nan=False)

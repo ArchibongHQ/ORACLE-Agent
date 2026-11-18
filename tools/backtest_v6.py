@@ -641,9 +641,73 @@ def _add_flags(legs, events):
             l.update(d=f.get("d"), r=f.get("r"), flags=f.get("flags"), n_agree=f.get("n_agree"), n_red=f.get("n_red"))
 
 
+#: v7 arm: the Evidence Top 40 (tools.hfpts_slips_v7) on legs annotated by the v7 model (tools.hfpts_model_v7). Run
+#: with run_v6(v7=True) / --v7. Not in FLAG_FITTED_ARMS: the model's weights, reliability and selection correction are
+#: refitted each day from earlier days only. Its design constants (priors, caps, k_required) were chosen while looking
+#: at this same archive, which the report states as a caveat.
+V7_ARMS = (("EVIDENCE40", "build_evidence40"),)
+V7_CAVEAT = ("caveat: the v7 model's design constants (prior weights, caps, k_required) were chosen while looking at "
+             "these archive days; its fitted parts are walk-forward")
+
+
+class _V7:
+    """Phase 3's walk-forward state, rebuilt once: model_for(D) is the model fitted on dates before D only (the same
+    fit_model call tools.hfpts_model_v7.walk makes for D, so it reproduces the model walk applied that day)."""
+
+    def __init__(self, data_root, cache_dir, window_days=60, log=None):
+        from tools import hfpts_model_v7 as M
+        from tools import hfpts_slips_v7 as S7
+        self.M, self.S7 = M, S7
+        quiet = log or (lambda *_a, **_k: None)
+        self.days = M.history(data_root, None, None, cache_dir, log=quiet)
+        _, self.applied = M.walk(self.days, window_days=window_days, log=quiet)
+        self.dates = sorted(self.days)
+        self.window_days = window_days
+        self.cfg = _contract_v7_cfg()
+
+    def model_for(self, d):
+        if d not in self.days:
+            return None
+        train = self.M._train_window(self.dates, d, self.window_days)
+        return self.M.fit_model(self.days, self.applied, train, self.days[d]["params"], d)
+
+    def annotate(self, pairs, legs, model):
+        """Annotate each fixture's legs in place (annotate_legs never raises); count the modelled legs."""
+        by = defaultdict(list)
+        for l in legs:
+            by[str(l["eventId"])].append(l)
+        for ev, _ in pairs:
+            ls = by.get(str(ev.get("eventId")))
+            if ls:
+                self.M.annotate_legs(ev, ls, model)
+        return sum(1 for l in legs if l.get("fair_chance") is not None)
+
+    def hook(self, legs):
+        out = {}
+        for kind, name in V7_ARMS:
+            try:
+                out[kind] = getattr(self.S7, name)(legs, self.cfg)
+            except Exception as err:
+                out[kind] = ([], f"error {type(err).__name__}: {err}")
+        return out
+
+
+def _contract_v7_cfg():
+    """The Evidence Top 40 settings the engine reads (contract slips.v7, without _doc); {} when absent."""
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "contract", "method_params.json")
+    try:
+        with open(p, encoding="utf-8") as f:
+            v7 = (json.load(f).get("slips") or {}).get("v7") or {}
+    except (OSError, ValueError):
+        v7 = {}
+    return {k: v for k, v in v7.items() if k != "_doc"}
+
+
 def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_train_days=7, window_days=120,
-           top_k=40, n_boot=2000, seed=7):
-    """Walk-forward replay of the v6 pool: maps and costs for day D are fitted on earlier days only."""
+           top_k=40, n_boot=2000, seed=7, v7=False, v7_cache_dir=None):
+    """Walk-forward replay of the v6 pool: maps and costs for day D are fitted on earlier days only. v7=True (needs
+    slips) also builds the Evidence Top 40 from legs annotated by the v7 model fitted on earlier days only, and audits
+    it against the price-only Top 40 like every other arm."""
     from tools import hfpts_calibration as hc
     from tools.hfpts_pool_v6 import reprice
     from tools.hfpts_routing import route
@@ -654,6 +718,12 @@ def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_tr
             from tools import hfpts_slips_v6 as smod
         except ImportError:
             smod = None
+    v7s, audited, v7_days = None, AUDIT_KINDS, {}
+    if v7 and smod is not None:
+        cache = v7_cache_dir or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".tmp",
+                                             "v7_replay_cache")
+        v7s = _V7(data_root, cache)
+        audited = AUDIT_KINDS + tuple(k for k, _ in V7_ARMS)
     train, per_day, rows, tops, rstat, pushes, slip_rows = {}, {}, [], [], [], [], defaultdict(list)
     audit = {"legs": defaultdict(list), "slips": defaultdict(list), "band": []}
     skipped = {}
@@ -700,8 +770,13 @@ def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_tr
                          _mean([1.0 if r["outcome"] == "win" else 0.0 for r in top]), len(top)))
         if smod is not None:
             _add_flags(final, {str(ev.get("eventId")): ev for ev, _ in pairs})
-            for kind, (sl, reason) in _slips_hook(smod, final).items():
-                if kind in AUDIT_KINDS:
+            hooks = _slips_hook(smod, final)
+            if v7s is not None:
+                model = v7s.model_for(date)
+                v7_days[date] = {"model": model is not None, "modelled_legs": v7s.annotate(pairs, final, model)}
+                hooks.update(v7s.hook(final))
+            for kind, (sl, reason) in hooks.items():
+                if kind in audited:
                     _cmp_rows(audit, smod, kind, date, sl)
                 if not sl:
                     slip_rows[kind].append({"date": date, "legs": 0, "reason": reason})
@@ -710,14 +785,17 @@ def run_v6(data_root, d_from=None, d_to=None, routing=False, slips=False, min_tr
                 pay = None if None in mult else math.prod(mult)
                 slip_rows[kind].append({"date": date, "legs": len(sl), "total_odds": math.prod(r["odds"] for r in sl),
                                         "payout": pay, "won": None if pay is None else pay > 0})
-                if kind in AUDIT_KINDS and pay is not None:
+                if kind in audited and pay is not None:
                     _audit_slip(audit, smod, kind, date, sl, pay)
     rep = _v6_report(per_day, rows, tops, rstat, pushes, slip_rows, smod, slips, routing, n_boot, seed)
     rep["meta"]["skipped_days"] = dict(sorted(skipped.items()))
     rep["meta"]["warmup_days"] = [d for d in sorted(per_day) if not per_day[d]["test_day"]]
+    if v7s is not None:
+        rep["meta"]["v7"] = {"days": v7_days, "cfg": v7s.cfg}
+        rep["meta"]["caveats"].append(V7_CAVEAT)
     if smod is not None:
-        rep["slip_audit"] = _audit_report(audit, n_boot, seed)
-        rep["arm_comparison"] = _paired_report(audit, n_boot=n_boot, seed=seed)
+        rep["slip_audit"] = _audit_report(audit, n_boot, seed, kinds=audited)
+        rep["arm_comparison"] = _paired_report(audit, n_boot=n_boot, seed=seed, kinds=audited)
     return rep
 
 
@@ -818,7 +896,7 @@ def _cmp_block(arm_rows, base_rows, dates, lo, hi, n_boot, seed):
     return {"days": len(dates), "arm": sa, "base": sb, "arm_minus_base": diff, "usable_resamples": usable}
 
 
-def _paired_report(audit, base=BASE_ARM, n_boot=2000, seed=7):
+def _paired_report(audit, base=BASE_ARM, n_boot=2000, seed=7, kinds=None):
     """Every audited arm against the price-only arm, on days when both built a slip: win rate, wins against
     the predicted chance (q) and against what the price needs (1/odds), flat return per leg and legs lost per
     day, by price band. Also the archived-days half of owner decision D1 (the arm may replace the price-only
@@ -832,7 +910,7 @@ def _paired_report(audit, base=BASE_ARM, n_boot=2000, seed=7):
            "note": "paired on every day the price-only arm had a graded leg; a day the arm built nothing counts "
                    "as zero legs. Days up to flag_rule_fitted_through are in-sample for arms that use the fitted "
                    "flag rule and do not count toward the D1 gate."}
-    for kind in AUDIT_KINDS:
+    for kind in kinds or AUDIT_KINDS:
         rows = src.get(kind) or []
         if kind == base or not base_rows:
             continue                    # an arm that never built a leg is still reported (and fails the gate)
@@ -931,7 +1009,7 @@ def _boot_days(dates, num, den, n_boot, seed):
     return [float(lo), float(hi)]
 
 
-def _audit_report(audit, n_boot, seed):
+def _audit_report(audit, n_boot, seed, kinds=None):
     out = {}
     bd = audit["band"]
     if bd:
@@ -940,7 +1018,7 @@ def _audit_report(audit, n_boot, seed):
                                 "win_rate": sum(x[2] for x in bd) / sum(x[3] for x in bd),
                                 "won_minus_pred_ci95": _boot_days([x[0] for x in bd], [x[2] - x[1] for x in bd],
                                                                   [x[3] for x in bd], n_boot, seed)}
-    for kind in AUDIT_KINDS:
+    for kind in kinds or AUDIT_KINDS:
         L = audit["legs"].get(kind) or []
         if not L:
             continue
@@ -1107,6 +1185,9 @@ def main(argv=None):
     ap.add_argument("--prob", default="market", choices=sorted(PROB_FNS) + ["v6"])
     ap.add_argument("--routing", action="store_true", help="--prob v6: best-price routing (tools/hfpts_routing)")
     ap.add_argument("--slips", choices=["v6"], help="--prob v6: build the tools/hfpts_slips_v6 slips if it imports")
+    ap.add_argument("--v7", action="store_true",
+                    help="--prob v6 --slips v6: also build the Evidence Top 40 from v7-model legs (walk-forward)")
+    ap.add_argument("--v7-cache-dir", help="--v7: per-day model-row cache (default <repo>/.tmp/v7_replay_cache)")
     ap.add_argument("--min-train-days", type=int, default=7,
                     help="--prob v6: earlier days needed before a day is scored (default 7)")
     ap.add_argument("--floors", default="1.0,1.05,1.10,1.15,1.20,1.30")
@@ -1129,7 +1210,7 @@ def main(argv=None):
         return rep
     if a.prob == "v6":
         rep = run_v6(a.data_root, a.d_from, a.d_to, routing=a.routing, slips=a.slips == "v6",
-                     min_train_days=a.min_train_days)
+                     min_train_days=a.min_train_days, v7=a.v7, v7_cache_dir=a.v7_cache_dir)
         if a.out:
             os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
             with open(a.out, "w", encoding="utf-8") as f:
