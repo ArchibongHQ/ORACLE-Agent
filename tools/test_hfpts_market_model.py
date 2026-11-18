@@ -125,6 +125,18 @@ def test_recovers_lambdas_with_dixon_coles_rho():
     assert abs(f.lh - 1.4) < 0.03 and abs(f.la - 1.0) < 0.03 and f.rho == -0.1
 
 
+def test_devig_method_hook_default_unchanged_and_shin_shifts_toward_favourite():
+    sels = _sels(_book(2.2, 0.7, margin=1.08))
+    base = M.fit_fixture(sels)
+    same = M.fit_fixture(sels, devig_method_of=lambda s: 'proportional')
+    assert (same.lh, same.la) == (base.lh, base.la)
+    shin = M.fit_fixture(sels, devig_method_of=lambda s: 'shin')
+    assert shin.lh - shin.la > base.lh - base.la                     # Shin gives the favourite more of the margin
+    before = dict(M.DEVIG_FALLBACKS)
+    bad = M.fit_fixture(sels, devig_method_of=lambda s: 1 / 0)       # a failing chooser falls back, counted
+    assert (bad.lh, bad.la) == (base.lh, base.la) and M.DEVIG_FALLBACKS['error'] > before['error']
+
+
 def test_scipy_free_grid_search_fallback(monkeypatch):
     monkeypatch.setattr(M, '_minimize', None)
     f = M.fit_fixture(_sels(_book(1.7, 1.1)))

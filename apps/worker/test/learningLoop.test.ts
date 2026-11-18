@@ -20,6 +20,8 @@ import {
   runLearningHealthCheck,
   runLearningLoop,
   runMethodClosingCapture,
+  V7_MODEL_FIT_FLAG,
+  v7ModelFitEnabled,
 } from "../src/learningLoop.js";
 
 const ROOT = "/repo";
@@ -158,6 +160,50 @@ describe("runLearningLoop", () => {
     expect(await runLearningLoop(["2026-10-09"], bad.deps)).toBe("ok");
     expect(logs.some((l) => l.includes("WARN team map FAILED"))).toBe(true);
     expect(logs.some((l) => l.includes("WARN v6 shadow FAILED"))).toBe(true);
+  });
+  it("runs the v7 model fit only when ORACLE_V7_MODEL_FIT=on, after the calibration refit, fail-open", async () => {
+    expect(v7ModelFitEnabled({})).toBe(false);
+    expect(v7ModelFitEnabled({ [V7_MODEL_FIT_FLAG]: "1" })).toBe(false);
+    expect(v7ModelFitEnabled({ [V7_MODEL_FIT_FLAG]: " ON " })).toBe(true);
+    const off = fakes({ now: () => NOW });
+    await runLearningLoop(["2026-10-09"], off.deps);
+    expect(off.calls.some((c) => c.args[0] === "tools.hfpts_model_v7")).toBe(false);
+    const logs: string[] = [];
+    const on = fakes({
+      now: () => NOW,
+      env: { [V7_MODEL_FIT_FLAG]: "on" },
+      log: (l) => logs.push(l),
+    });
+    expect(await runLearningLoop(["2026-10-09"], on.deps)).toBe("ok");
+    const mods = on.calls.filter((c) => c.script === "-m").map((c) => c.args);
+    const d = join(ROOT, ".tmp");
+    expect(mods.map((a) => a[0])).toEqual([
+      "tools.football_data_team_map",
+      "tools.hfpts_calibration",
+      "tools.hfpts_model_v7",
+      "tools.v6_shadow",
+      "tools.scoreboard",
+    ]);
+    expect(mods[2]).toEqual([
+      "tools.hfpts_model_v7",
+      "fit",
+      "--data-root",
+      d,
+      "--as-of",
+      "2026-10-09",
+      "--out",
+      join(d, "hfpts_model_v7.json"),
+      "--min-days",
+      "7",
+    ]);
+    const bad = fakes({
+      now: () => NOW,
+      env: { [V7_MODEL_FIT_FLAG]: "on" },
+      fail: (s) => s === "-m",
+      log: (l) => logs.push(l),
+    });
+    expect(await runLearningLoop(["2026-10-09"], bad.deps)).toBe("ok");
+    expect(logs.some((l) => l.includes("WARN v7 model fit FAILED"))).toBe(true);
   });
   it("settles each date that has a method file with --learning, then fits once", async () => {
     const { deps, calls } = fakes();
