@@ -310,6 +310,22 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-11-17 (v7 phases 0-2 tooling; docs only, no engine module changed)** — Outside
+   `packages/engine/src`, in `tools/`: `scoreboard.py` (`--booked`, `--slip-file`: grades
+   booked slips from `book_as`, claimed vs actual win chance), `backtest_v6.py` (walk-forward
+   replay, paired comparison with the price-only Top 40, the D1 gate) and `market_registry.py`
+   (every market id -> family and grading rule; new markets pool only with
+   `ORACLE_V7_MARKETS=on`, cards / booking points held by `promotion_hold`). Usage:
+   `workflows/hfpts_engine.md` ("v7").
+- **2026-11-17 (v7 phases 3-5; docs only, no engine module changed)** — All in `tools/`, none
+   in `packages/engine/src`. `hfpts_model_v7.py` (`annotate_legs` adds `fair_chance` / `edge` /
+   `uncertainty` per leg; model file `.tmp/hfpts_model_v7.json`; nightly fit behind worker env
+   `ORACLE_V7_MODEL_FIT`, default off), `hfpts_slips_v7.py` + `hfpts_multiscore_v7.py` (the
+   inert `evidence-v1` layout, EVIDENCE40 and themed slips on a value test with no price band;
+   contract `slips.layout` stays `ladder-v1`), `hfpts_verifier_v7.py` (`HFPTS_VERIFIER`
+   off|dry|on|replay, removes a fixture only on a hard fact from 2+ domains). Replay:
+   `backtest_v6 --v7`. The 20-day walk-forward found no edge, so EVIDENCE40 must pass the D1
+   gate before it replaces the price-only Top 40. Usage: `workflows/hfpts_engine.md` ("v7").
 - **2026-10-24 (SOT/shots vocabulary split — on-target is `sot_*`, real shots is `shots_*`)** —
    Close-out of review D1/D3/D7 + task_0010. `marketsV3/oracleBetMarketEngine.ts`: the
    SportyBet "Shots on Target" family (id 900393, lines 3.5–13.5) now emits `sot_*` end to
