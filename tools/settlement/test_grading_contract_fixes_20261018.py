@@ -84,11 +84,15 @@ def test_booking_points_second_yellow_is_35_for_that_player():
     assert grade_leg("booking_points_home_under_20_5", r, line=20.5).outcome == "win"
 
 
-def test_card_count_second_yellow_is_two_cards():
+def test_bookings_second_yellow_red_is_three():
+    # [2026-11-17] SportyBet Bookings: yellow 1, red 2, the second yellow behind the red not counted.
+    # home 2 yellows = 2; away 2 yellows + red = 2 + 2 = 4 (the sent-off player is 1 + 2 = 3); total 6.
     r = _cards()
-    assert grade_leg("cards_over_4_5", r, line=4.5).outcome == "win"        # 2 + 3 = 5
-    assert grade_leg("cards_away_under_3_5", r, line=3.5).outcome == "win"  # 3
+    assert grade_leg("cards_over_5_5", r, line=5.5).outcome == "win"        # 6
+    assert grade_leg("cards_under_6_5", r, line=6.5).outcome == "win"
+    assert grade_leg("cards_away_over_3_5", r, line=3.5).outcome == "win"   # 4
     assert grade_leg("cards_1x2_away", r).outcome == "win"
+    assert grade_leg("cards_over_5_5", _cards(yellow=None), line=5.5) is None   # no colour split: never guessed
 
 
 def test_booking_points_need_the_colour_split():

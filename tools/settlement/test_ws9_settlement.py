@@ -98,9 +98,10 @@ def test_recorded_counts_reach_match_result(monkeypatch):
 def test_every_new_market_settles_from_the_recorded_block():
     res = sd.read_recorded_results(RECORDED)[0]
     cases = [
-        ("cards_over_4_5", 4.5, "win"),                  # 5 cards
-        ("cards_under_5_5", 5.5, "win"),
-        ("cards_over_5_0", 5.0, "push"),                 # whole line
+        # bookings = yellow + 2 x red: (2 + 2, 1 + 2) = 7 (SportyBet rule, 2026-11-17)
+        ("cards_over_6_5", 6.5, "win"),
+        ("cards_under_7_5", 7.5, "win"),
+        ("cards_over_7_0", 7.0, "push"),                 # whole line
         ("bookings_over_45_5", 45.5, "win"),             # 80 booking points
         ("booking_points_over_79_5", 79.5, "win"),
         ("offsides_over_0_5", 0.5, "win"),

@@ -39,6 +39,7 @@ COUNT_MARKETS: dict[str, tuple] = {
     "900306": ("1st Half - Home Total Bookings", "cards", "cards", "home", "1h", "total"),
     "900307": ("1st Half - Away Total Bookings", "cards", "cards", "away", "1h", "total"),
     "138": ("Total Booking Points", "booking_points", "booking_points", "total", "ft", "total"),
+    "151": ("1st Half - Total Booking Points", "booking_points", "booking_points", "total", "1h", "total"),
     "900393": ("Shots on Target Over/Under", "shots_on_target", "shots_on_target", "total", "ft", "total"),
     "900546": ("Home Team Shots on Target O/U", "shots_on_target", "shots_on_target", "home", "ft", "total"),
     "900547": ("Away Team Shots on Target O/U", "shots_on_target", "shots_on_target", "away", "ft", "total"),
@@ -53,9 +54,7 @@ COUNT_MARKETS: dict[str, tuple] = {
     "900569": ("Away Offsides Over/Under", "offsides", "offsides", "away", "ft", "total"),
 }
 # Count markets that exist but cannot be settled from the results feed (reason is printed in the report).
-COUNT_UNGRADEABLE = {
-    "151": ("1st Half - Total Booking Points", "booking_points", "no first-half yellow/red split in the results feed"),
-}
+COUNT_UNGRADEABLE: dict[str, tuple] = {}   # 151 (1st-half booking points) graded since 2026-11-17 when no red was shown
 
 # Families whose counting rule on SportyBet is unconfirmed. The source of truth is contract/method_params.json
 # (markets.<name>.promotion_hold): while that field holds text, the grader still settles the family but the v7 builder

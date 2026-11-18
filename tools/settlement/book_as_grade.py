@@ -65,13 +65,22 @@ def _count_pair(stat: str, half: str, r: grading.MatchResult):
     if stat == "booking_points":
         if r.yellow is None or r.red is None:
             raise _NoRule("booking points need the yellow/red split")
+        if half == "1h":
+            # the feed's first-half count has no colours: with no red in the whole match every card was a yellow (10)
+            b = grading.bookings_counts(r, "1h")
+            if b is None:
+                raise _NoRule("first-half booking points need cards_1h and a match with no red card")
+            return (b[0] * 10, b[1] * 10)
         return (r.yellow[0] * 10 + r.red[0] * 25, r.yellow[1] * 10 + r.red[1] * 25)
     if stat == "shots_on_target":
         pair = grading._sot_counts(r)
     elif stat == "corners":
         pair = r.corners_1h if half == "1h" else r.corners
     elif stat == "cards":
-        pair = r.cards_1h if half == "1h" else r.cards
+        # SportyBet Bookings: yellow 1, red 2 (grading.bookings_counts); never a colour-blind card total
+        pair = grading.bookings_counts(r, half)
+        if pair is None:
+            raise _NoRule("bookings need the yellow/red split (and, for the first half, a match with no red card)")
     else:
         pair = getattr(r, stat, None)       # shots / fouls / offsides: full time only
     if pair is None:

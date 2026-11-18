@@ -88,23 +88,19 @@
     "cor_1h_1x2": { "status": "live", "slip_eligible": ["SPECIALS"] },
     "cards": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"],
-      "promotion_hold": "Cards count each yellow and each red (straight or yellow/red) as 1, so a two-yellow sending-off = 2 cards (Paddy Power / Sportsbet rule). SportyBet's indexed help text says its Bookings books weigh a yellow 1 and a red 2; do not promote until SportyBet's Bookings rule text is read verbatim and the count matches it."
+      "slip_eligible": ["SPECIALS"]
     },
     "cards_1h": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"],
-      "promotion_hold": "Cards count each yellow and each red (straight or yellow/red) as 1, so a two-yellow sending-off = 2 cards (Paddy Power / Sportsbet rule). SportyBet's indexed help text says its Bookings books weigh a yellow 1 and a red 2; do not promote until SportyBet's Bookings rule text is read verbatim and the count matches it."
+      "slip_eligible": ["SPECIALS"]
     },
     "cards_1x2": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"],
-      "promotion_hold": "Cards count each yellow and each red (straight or yellow/red) as 1, so a two-yellow sending-off = 2 cards (Paddy Power / Sportsbet rule). SportyBet's indexed help text says its Bookings books weigh a yellow 1 and a red 2; do not promote until SportyBet's Bookings rule text is read verbatim and the count matches it."
+      "slip_eligible": ["SPECIALS"]
     },
     "points": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"],
-      "promotion_hold": "Booking points = 10 x yellow + 25 x red, a two-yellow sending-off = 35 (decision 2026-10-18, §23.13 WS9-E). SportyBet's Football Markets help article states yellow 10 / red 25 / max 35 per player, but it is login-gated and was read only as indexed text; do not promote until the rule text is read verbatim on the market."
+      "slip_eligible": ["SPECIALS"]
     },
     "offsides": { "status": "live", "slip_eligible": ["SPECIALS"] },
     "fouls": { "status": "live", "slip_eligible": ["SPECIALS"] },

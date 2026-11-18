@@ -117,6 +117,7 @@ class MatchResult:
     # §23.13 (WS9-E): specials counts from match_details (all optional; None =
     # missing, never zero — "Missing ⇒ null + documented").
     corners_1h: Optional[tuple[int, int]] = None
+    # cards / cards_1h count every card as 1. Bookings markets do NOT read them directly: see bookings_counts().
     cards: Optional[tuple[int, int]] = None           # yellow + red, FT
     cards_1h: Optional[tuple[int, int]] = None        # yellow + red, 1H
     # yellow = cautions EXCLUDING a second yellow (Sportradar type 40); red =
@@ -145,6 +146,22 @@ class MatchResult:
         if self.home_goals_ht is None or self.away_goals_ht is None:
             return None
         return (self.home_goals_ht, self.away_goals_ht)
+
+
+def bookings_counts(result: MatchResult, half: str = "ft") -> Optional[tuple[int, int]]:
+    """(home, away) BOOKINGS as SportyBet counts them: a yellow card is 1 booking and a red card 2; the second yellow
+    that leads to a red is not counted on its own. SportyBet's Football Markets help article says so (login-gated; read
+    as indexed search text on 2026-11-17, matching a third-party SportyBet guide). `yellow` already excludes the second
+    yellow and `red` includes yellow/red, so a two-yellow sending-off is 1 + 2 = 3, a straight red alone 2.
+    First half: the results feed has only a colour-blind first-half total (`cards_1h`), so it is weighed only when no
+    red card was shown in the whole match (then every first-half card was a yellow). None = cannot be graded."""
+    if result.yellow is None or result.red is None:
+        return None
+    if half == "1h":
+        if result.cards_1h is None or tuple(result.red) != (0, 0):
+            return None
+        return result.cards_1h
+    return (result.yellow[0] + 2 * result.red[0], result.yellow[1] + 2 * result.red[1])
 
 
 def _sot_counts(result: MatchResult) -> Optional[tuple[int, int]]:
@@ -704,8 +721,10 @@ def unsettled_reason(
             src = {"sot": _sot_counts(result), "shots": result.shots,
                    "corners": result.corners_1h if mt.startswith("fh_") else result.corners,
                    "offsides": result.offsides,
-                   "cards": result.cards, "fouls": result.fouls}[stat]
+                   "cards": bookings_counts(result), "fouls": result.fouls}[stat]
             if src is None:
+                if stat == "cards":
+                    return "yellow/red cards count absent — bookings weigh a red as 2, a colour-blind card total cannot be used"
                 return f"{stat} count absent — no match_details for this fixture"
             return None
     if base.startswith("corners_") and "_1x2" not in base:
@@ -736,9 +755,14 @@ def unsettled_reason(
     # §23.13 WS9-E: the new specials / halves / defence rules below.
     if base.startswith(("cards", "offsides", "fouls")):
         attr = "cards" if base.startswith("cards") else ("offsides" if base.startswith("offsides") else "fouls")
-        if mt.startswith("fh_") and base.startswith("cards"):
-            if result.cards_1h is None:
-                return "first-half card count absent — match_details never supplied cards_1h"
+        if base.startswith("cards"):
+            if bookings_counts(result, "1h" if mt.startswith("fh_") else "ft") is None:
+                if result.yellow is None or result.red is None:
+                    return "yellow/red cards count absent — bookings weigh a red as 2, a colour-blind card total cannot be used"
+                if mt.startswith("fh_") and result.cards_1h is None:
+                    return "first-half card count absent — match_details never supplied cards_1h"
+                return ("a red card was shown and the first-half count has no colour split — "
+                        "first-half bookings cannot be weighed")
         elif getattr(result, attr) is None:
             return f"{attr} count absent — no match_details for this fixture"
         ln = line if line is not None else _count_line(base)
@@ -865,7 +889,7 @@ def _grade(mt: str, result: MatchResult, line: Optional[float]) -> Optional[Outc
             stat = _p.split("_1x2")[0]
             src = {"sot": _sot_counts(result), "shots": result.shots,
                    "corners": result.corners if not mt.startswith("fh_") else result.corners_1h,
-                   "offsides": result.offsides, "cards": result.cards, "fouls": result.fouls}[stat]
+                   "offsides": result.offsides, "cards": bookings_counts(result), "fouls": result.fouls}[stat]
             if src is None:
                 return None
             if src[0] > src[1]:
@@ -995,7 +1019,8 @@ def _grade_counts(mt: str, result: MatchResult, line: Optional[float]) -> Option
         if base.startswith(_stat):
             # §23.13 WS9-E: 1H cards grade on cards_1h (the same bug the corner
             # fix removes: stripping fh_ must not read the FULL-TIME count).
-            src = (result.cards_1h if half == "fh_" and _stat == "cards"
+            # [2026-11-17] cards markets are SportyBet Bookings: a red weighs 2 (bookings_counts).
+            src = (bookings_counts(result, "1h" if half == "fh_" else "ft") if _stat == "cards"
                    else getattr(result, _attr))
             if src is None:
                 return None
