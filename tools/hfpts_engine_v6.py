@@ -21,6 +21,13 @@ from tools import hfpts_slips_v6 as S
 from tools import hfpts_slips_v7 as S7
 from tools.hfpts_calibration import MAPS_PATH, load_maps
 
+try:                                     # [v7 phase 4] the Phase 3 model; evidence-v1 only, never on ladder-v1
+    from tools import hfpts_model_v7 as M
+except ImportError:                      # pragma: no cover - the module ships with the repo
+    M = None
+#: The nightly fit writes here (apps/worker/src/learningLoop.ts, ORACLE_V7_MODEL_FIT=on).
+MODEL_PATH = H.ROOT / '.tmp' / 'hfpts_model_v7.json'
+
 try:                                   # written by another set; every leg gets no data chance without it
     from tools import hfpts_flags as _F
 except ImportError:
@@ -167,7 +174,7 @@ def _maths(key, legs, maps):
 
 
 def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='off', workers=1, call_fn=None,
-                    slip_params_path=None, clock=None, maps_path=None, fd_path=None):
+                    slip_params_path=None, clock=None, maps_path=None, fd_path=None, model_path=None):
     """Same arguments and return value as hfpts_selection_engine.run_pipeline: (slate path, slate, method)."""
     clock = clock or time.monotonic
     t_start = clock()
@@ -213,6 +220,15 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         warnings.append('calibration maps missing or stale: q = the plain de-vigged price today (method.v6.calibration.fresh=false)')
     fdp = fd_path or fd_features_path(date)
     fd = load_fd_features(date, warnings, fdp)
+    # ---- v7 model (evidence-v1 only): None = priors only (no reliability table, no selection correction)
+    model, mpath7 = None, str(model_path or MODEL_PATH)
+    if evid:
+        if M is None:
+            warnings.append('evidence-v1: tools.hfpts_model_v7 missing, no leg gets a model chance')
+        else:
+            model = M.load_model(mpath7, today=date)
+            if model is None:
+                warnings.append(f'evidence-v1: v7 model file missing or stale ({mpath7}): priors only')
     # ---- status + pool
     status, legs, exc = {}, [], collections.Counter()
     fstats = {'status': 'on' if _F is not None else 'module missing', 'scored': 0, 'errors': 0}
@@ -233,6 +249,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         except Exception as err:      # one malformed fixture prices to nothing; it never aborts the run
             warnings.append(f'fixture {eid} not priced: {type(err).__name__}: {str(err)[:80]}')
             continue
+        if evid and M is not None:     # mutates in place, never raises; unmodelled legs carry model_skip_reason
+            M.annotate_legs(e, ev, model)
         for leg in ev:
             if _F is not None:              # decision 43: every leg carries its flags (shown on the Top best, gate on Pattern 40)
                 leg.update(_flags_of(e, leg, fd.get(eid), fstats))
@@ -439,7 +457,10 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         method['v7'] = {'layout': layout, 'rule': 'value-test-no-price-band',
                         'counts': {'priced': len(legs), 'with_model_chance': n_ev, 'searched': len(legs),
                                    'skipped': sum(exc.values()), 'skipped_by_reason': dict(exc),
-                                   'unknown_market_names': int(exc.get('unknown_market', 0))}}
+                                   'unknown_market_names': int(exc.get('unknown_market', 0))},
+                        'model': {'module': M is not None, 'loaded': model is not None, 'path': mpath7,
+                                  'as_of': (model or {}).get('as_of'), 'n_days': (model or {}).get('n_days'),
+                                  'modelled_legs': n_ev}}
         if not n_ev:
             warnings.append('evidence-v1: no leg carries the v7 model fields, so every evidence slip is empty (never filled from the price)')
     rows = []

@@ -33,6 +33,9 @@ def _env(monkeypatch):
     monkeypatch.delenv('HFPTS_FD_FEATURES', raising=False)
     monkeypatch.setattr(E, '_F', types.SimpleNamespace(
         flags_for_leg=lambda e, leg, fd=None: {'d': None, 'r': 0.0, 'flags': [], 'n_agree': 0, 'n_red': 0}, BLEND=(20, 10)))
+    # the v7 model is stubbed out here (the tests below inject its fields themselves); the real one has its own tests
+    monkeypatch.setattr(E, 'M', types.SimpleNamespace(load_model=lambda *a, **k: None,
+                                                      annotate_legs=lambda e, legs, model: legs))
     yield
     H.FIXES.clear(); H.FIXES.update(saved)
 
@@ -159,3 +162,36 @@ def test_unbooked_multiscore_keeps_its_rung_and_odds3_max_follows_v7(tmp_path, m
 def test_ladder_v1_method_file_is_unchanged(tmp_path):
     _, _, m = _run(tmp_path, 'ladder-v1')
     assert m['slip_layout'] == 'ladder-v1' and 'v7' not in m and 'EVIDENCE40' not in m['slips']
+
+
+# ---------------------------------------------------------------- the real Phase 3 model wired in (close-out)
+def _real_model(monkeypatch):
+    from tools import hfpts_model_v7 as real
+    monkeypatch.setattr(E, 'M', real)
+    return real
+
+
+def test_real_model_annotates_evidence_legs_and_the_method_is_strict_json(tmp_path, monkeypatch):
+    real = _real_model(monkeypatch)
+    calls = []
+    orig = real.annotate_legs
+    monkeypatch.setattr(real, 'annotate_legs', lambda e, legs, model: calls.append(model) or orig(e, legs, model))
+    _, slate, m = E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / 'out', 'off',
+                                    slip_params_path=_params(tmp_path, 'evidence-v1'),
+                                    fd_path=str(tmp_path / 'no_fd.json'), maps_path=str(tmp_path / 'no_maps.json'),
+                                    model_path=str(tmp_path / 'no_model.json'))
+    assert calls and all(c is None for c in calls)                       # no model file: priors only
+    mv = m['v7']['model']
+    assert mv['module'] is True and mv['loaded'] is False and mv['path'].endswith('no_model.json')
+    assert mv['modelled_legs'] > 0 and m['v7']['counts']['with_model_chance'] == mv['modelled_legs']
+    json.dumps(m, allow_nan=False)                                          # the method writer rejects NaN
+    meta = m['slips_meta'].get('EVIDENCE40') or {}
+    assert meta.get('selection_k', 1.0) == 1.0                              # the shrink lives in fair_chance only
+
+
+def test_ladder_v1_never_calls_the_model(tmp_path, monkeypatch):
+    real = _real_model(monkeypatch)
+    monkeypatch.setattr(real, 'annotate_legs', lambda *a, **k: (_ for _ in ()).throw(AssertionError('called')))
+    monkeypatch.setattr(real, 'load_model', lambda *a, **k: (_ for _ in ()).throw(AssertionError('called')))
+    _, _, m = _run(tmp_path, layout='ladder-v1')
+    assert m['slip_layout'] == 'ladder-v1' and 'v7' not in m
