@@ -18,7 +18,15 @@ from pathlib import Path
 from tools import hfpts_pool_v6 as pool
 from tools import hfpts_selection_engine as H
 from tools import hfpts_slips_v6 as S
+from tools import hfpts_slips_v7 as S7
 from tools.hfpts_calibration import MAPS_PATH, load_maps
+
+try:                                     # [v7 phase 4] the Phase 3 model; evidence-v1 only, never on ladder-v1
+    from tools import hfpts_model_v7 as M
+except ImportError:                      # pragma: no cover - the module ships with the repo
+    M = None
+#: The nightly fit writes here (apps/worker/src/learningLoop.ts, ORACLE_V7_MODEL_FIT=on).
+MODEL_PATH = H.ROOT / '.tmp' / 'hfpts_model_v7.json'
 
 try:                                   # written by another set; every leg gets no data chance without it
     from tools import hfpts_flags as _F
@@ -55,6 +63,20 @@ DESC = {
     'NONSENIOR': "Women's, youth & reserve: women's, youth, reserve, thin and no-stats fixtures, most likely first; heavier "
                  'bookmaker margin than senior fixtures; up to {n}',
 }
+#: [v7 phase 4] evidence-v1 descriptions (read only when the layout is evidence-v1); kinds not listed keep DESC.
+DESC_V7 = {
+    'EVIDENCE40': 'Evidence Top {n}: one leg per senior fixture, the market with the strongest weighted evidence that passes the value test '
+                  '(edge at least the required edge for its uncertainty), any price, no market family above 30% of the slip; ordered by '
+                  'chance to win; up to {n}, never padded',
+    'TOP39': 'Top best {n} (price only): the v6 price-ranked list, booked beside the Evidence Top 40 until the proving test is passed',
+    'MULTISCORE': "Multiscore: each senior fixture's likeliest score group (market 551); margin about 24%; the full list is not booked, only its Top 3",
+    'ODDS3': '3-odds: 3-5 value-qualified legs (one per fixture) whose odds multiply to about 3.00, highest joint chance',
+    'NONSENIOR': "Women's, youth & reserve: kept apart from the senior data; same evidence-and-value rule; up to {n}",
+}
+for _k in ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS', 'MORNING_KO', 'EVENING_KO'):
+    DESC_V7[_k] = DESC[_k].split(':')[0] + ': evidence-and-value rule inside this theme, senior fixtures, any price, ordered by chance to win; up to {n}'
+DESC_V7['CORNERS_OVER'] = 'Corners & match stats: corners, cards, shots, fouls and offsides; evidence-and-value rule, senior fixtures, any price; up to {n}'
+DESC_V7['RESULTS'] = 'Results & handicaps: double chance, draw-no-bet, handicaps and result combos; evidence-and-value rule, senior fixtures, any price; up to {n}'
 
 
 # ------------------------------------------------------------------ inputs
@@ -116,6 +138,8 @@ def _v6_fields(r, top=False, win=False, k=1.0):
                                  'p_push', 'p_win', 'p_notlose', 'family', 'theme_fam', 'ev', 'cost', 'route', 'evidence',
                                  'evidence_ok', 'dog_or_draw', 'senior', 'women', 'volatile', 'thin', 'no_stats', 'fd')}
     out['flags'] = list(r.get('flags') or [])
+    if r.get('v7'):                       # [v7 phase 4] the per-leg report (evidence-v1 slips only)
+        out['v7'] = r['v7']
     if win:
         out['q'] = S.p_win(r)
     if top:
@@ -132,6 +156,8 @@ def _v6_fields(r, top=False, win=False, k=1.0):
 def leg_v6(r, top=False, win=False, k=1.0):
     d = H.leg_of(r)
     d['v6'] = _v6_fields(r, top, win, k)
+    if r.get('v7'):                       # [v7 phase 4] the renderer reads the per-leg report at slip-leg level
+        d['v7'] = r['v7']
     return d
 
 
@@ -148,7 +174,7 @@ def _maths(key, legs, maps):
 
 
 def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='off', workers=1, call_fn=None,
-                    slip_params_path=None, clock=None, maps_path=None, fd_path=None):
+                    slip_params_path=None, clock=None, maps_path=None, fd_path=None, model_path=None):
     """Same arguments and return value as hfpts_selection_engine.run_pipeline: (slate path, slate, method)."""
     clock = clock or time.monotonic
     t_start = clock()
@@ -180,6 +206,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         warnings.append(f'snapshot stale: odds are {age_h:.1f}h old - re-check live prices before staking')
     P = H.load_slip_params(slip_params_path)
     cfg = v6_cfg(P)
+    layout = P.get('layout') or LAYOUT
+    evid = layout == 'evidence-v1'
+    cfg7 = {k: v for k, v in (P.get('v7') or {}).items() if k != '_doc'}
     tc = S._sub(cfg, 'top')
     # ---- calibration maps (stale / missing -> plain de-vigged price, never a skipped slip)
     mpath = maps_path or MAPS_PATH
@@ -191,6 +220,15 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         warnings.append('calibration maps missing or stale: q = the plain de-vigged price today (method.v6.calibration.fresh=false)')
     fdp = fd_path or fd_features_path(date)
     fd = load_fd_features(date, warnings, fdp)
+    # ---- v7 model (evidence-v1 only): None = priors only (no reliability table, no selection correction)
+    model, mpath7 = None, str(model_path or MODEL_PATH)
+    if evid:
+        if M is None:
+            warnings.append('evidence-v1: tools.hfpts_model_v7 missing, no leg gets a model chance')
+        else:
+            model = M.load_model(mpath7, today=date)
+            if model is None:
+                warnings.append(f'evidence-v1: v7 model file missing or stale ({mpath7}): priors only')
     # ---- status + pool
     status, legs, exc = {}, [], collections.Counter()
     fstats = {'status': 'on' if _F is not None else 'module missing', 'scored': 0, 'errors': 0}
@@ -211,6 +249,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         except Exception as err:      # one malformed fixture prices to nothing; it never aborts the run
             warnings.append(f'fixture {eid} not priced: {type(err).__name__}: {str(err)[:80]}')
             continue
+        if evid and M is not None:     # mutates in place, never raises; unmodelled legs carry model_skip_reason
+            M.annotate_legs(e, ev, model)
         for leg in ev:
             if _F is not None:              # decision 43: every leg carries its flags (shown on the Top best, gate on Pattern 40)
                 leg.update(_flags_of(e, leg, fd.get(eid), fstats))
@@ -234,32 +274,48 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                 'LOTTERY': lambda: S.build_lottery(legs, cfg), 'ODDS3': lambda: S.build_odds3(legs, cfg),
                 'NONSENIOR': lambda: S.build_nonsenior(legs, cfg)}
     builders.update({k: (lambda k=k: S.build_theme(legs, k, cfg)) for k in THEME_KINDS})
-    kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(LAYOUT) or LADDER_KINDS) if k in builders]
+    if evid:                              # [v7 phase 4] evidence-v1: model-chance builders; TOP39 stays the price-only list
+        builders = {'EVIDENCE40': lambda: S7.build_evidence40(legs, cfg7), 'TOP39': builders['TOP39'],
+                    'MORNING_KO': lambda: S7.build_ko(legs, 'MORNING_KO', med, cfg7),
+                    'EVENING_KO': lambda: S7.build_ko(legs, 'EVENING_KO', med, cfg7),
+                    'MULTISCORE': lambda: S7.build_multiscore(legs, cfg7), 'ODDS3': lambda: S7.build_odds3(legs, cfg7),
+                    'NONSENIOR': lambda: S7.build_nonsenior(legs, cfg7)}
+        builders.update({k: (lambda k=k: S7.build_theme(legs, k, cfg7)) for k in THEME_KINDS})
+    kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(layout) or LADDER_KINDS) if k in builders]
     for kind in kinds:
         try:
             slips[kind], reasons[kind] = builders[kind]()
         except Exception as err:
             slips[kind], reasons[kind] = [], f'{kind}: builder failed ({type(err).__name__}: {str(err)[:80]})'
             warnings.append(reasons[kind])
-    full_not_booked = set(((P.get('derived') or {}).get(LAYOUT) or {}).get('full_not_booked') or []) | (
+    full_not_booked = set(((P.get('derived') or {}).get(layout) or {}).get('full_not_booked') or []) | (
         set() if S.LOTTERY_META.get('book_by_default', True) else {'LOTTERY'})
     mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
              'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
              'ODDS3': int(S._sub(cfg, 'odds3')['max_legs']), 'NONSENIOR': S._num(cfg, 'nonsenior_max'),
              **{k: S._num(cfg, 'theme_max') for k in THEME_KINDS}}
+    if evid:                              # the same settings the v7 builders read (contract over S7.DEFAULTS)
+        mx7 = int(S7._cfg(cfg7, 'max_legs'))
+        mx_of.update({'EVIDENCE40': mx7, 'MULTISCORE': int(S7._cfg(cfg7, 'multiscore')['max_legs']),
+                      'ODDS3': int(S7._cfg(cfg7, 'odds3')['max_legs']),
+                      **{k: mx7 for k in ('MORNING_KO', 'EVENING_KO', 'NONSENIOR', *THEME_KINDS)}})
     m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
     for kind in kinds:
-        lab = P['labels'].get(kind, kind)
+        lab = (cfg7.get('labels') or {}).get(kind) if evid else None
+        lab = lab or P['labels'].get(kind, kind)
         mx = mx_of[kind]
         top, win = kind == 'PATTERN40', kind in WIN_KINDS      # PATTERN40 legs carry the blended win chance p and value
         full = slips[kind]
         for r in full:
             k = H.leg_id(r)
-            if k not in shipped or top:      # the Pattern 40 copy carries the blended-chance fields
+            # the Pattern 40 copy carries the blended-chance fields; the price-only TOP39 leg beats an evidence-v1
+            # model-chance view of the same leg, so its record pick matches its price-only slate row
+            if k not in shipped or top or (evid and kind == 'TOP39'):
                 shipped[k] = (r, top)
         bbd = kind not in full_not_booked
         maths = _maths(kind, full, maps)
-        desc = DESC[kind].format(n=mx, lo=float(tc['leg_odds_min']), hi=float(tc['leg_odds_max']), ag=tc['min_agree'], med=med)
+        desc = (DESC_V7.get(kind) if evid else None) or DESC[kind]
+        desc = desc.format(n=mx, lo=float(tc['leg_odds_min']), hi=float(tc['leg_odds_max']), ag=tc['min_agree'], med=med)
         m_slips[kind] = [leg_v6(r, top, win, maths['selection_k']) for r in full]
         slips_meta[kind] = dict(label=lab, max_legs=mx, legs=len(full), n_legs=len(full), **maths,
                                 honest_note=S.honest_note(maths), description=desc, reason=reasons.get(kind) or None,
@@ -271,7 +327,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             if rule == 'core_of':
                 continue
             n = rule['first']
-            if n >= len(full):               # a rung as long as the full slip would duplicate it: no code
+            # a rung as long as the full slip would duplicate it: no code; in evidence-v1 an unbooked full slip
+            # (Multiscore) keeps its rung, else a short list books nothing
+            if n >= len(full) and (bbd or not evid or not full):
                 dropped.append(f'{kind}_{sfx}')
                 continue
             key, dl = f'{kind}_{sfx}', full[:n]
@@ -387,13 +445,24 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         'METHOD_VERSION': H.METHOD_VERSION, 'NOW': now_iso, 'engine': H.ENGINE_ID, 'engineId': H.ENGINE_ID,
         'engineVersion': ENGINE_VERSION, 'profile': 'hfpts', 'seven': True, 'calibration': calibration,
         'method': {'seven': True, 'engine': H.ENGINE_ID, 'selection': 'v6', 'min_odds': float(tc['leg_odds_min']),
-                   'max_odds': float(tc['leg_odds_max']), 'buffer_min': H.CFG['buffer_min'], 'slip_layout': LAYOUT},
+                   'max_odds': float(tc['leg_odds_max']), 'buffer_min': H.CFG['buffer_min'], 'slip_layout': layout},
         'census': census, 'slips': m_slips, 'slips_meta': slips_meta, 'coverage_floor': None,
-        'slip_layout': LAYOUT, 'slip_order': order,
+        'slip_layout': layout, 'slip_order': order,
         'slip_policy': {'fill_order': list(kinds), 'extra_kinds': list(P.get('extra_kinds') or []),
                         'derived': json.loads(json.dumps(P['derived']))},
         'records': records, 'analyst': analyst, 'board': m_slips.get('TOP39') or [], 'v6': v6,
     }
+    if evid:                              # [v7 phase 4] run-level counts for the report header
+        n_ev = sum(1 for r in legs if S7.has_evidence(r))
+        method['v7'] = {'layout': layout, 'rule': 'value-test-no-price-band',
+                        'counts': {'priced': len(legs), 'with_model_chance': n_ev, 'searched': len(legs),
+                                   'skipped': sum(exc.values()), 'skipped_by_reason': dict(exc),
+                                   'unknown_market_names': int(exc.get('unknown_market', 0))},
+                        'model': {'module': M is not None, 'loaded': model is not None, 'path': mpath7,
+                                  'as_of': (model or {}).get('as_of'), 'n_days': (model or {}).get('n_days'),
+                                  'modelled_legs': n_ev}}
+        if not n_ev:
+            warnings.append('evidence-v1: no leg carries the v7 model fields, so every evidence slip is empty (never filled from the price)')
     rows = []
     for r in slips.get('TOP39') or []:
         row = H.slate_row(r)

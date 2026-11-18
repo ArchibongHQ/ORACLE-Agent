@@ -450,6 +450,20 @@
         "LOTTERY",
         "ODDS3",
         "NONSENIOR"
+      ],
+      "evidence-v1": [
+        "EVIDENCE40",
+        "TOP39",
+        "GOALS_ONLY",
+        "BTTS_GG",
+        "RESULTS",
+        "CORNERS_OVER",
+        "HALVES",
+        "ODDS3",
+        "MORNING_KO",
+        "EVENING_KO",
+        "NONSENIOR",
+        "MULTISCORE"
       ]
     },
     "v6": {
@@ -488,6 +502,49 @@
         "min_sources": 2
       },
       "booking_budget_s": 600
+    },
+    "v7": {
+      "_doc": "[v7 phase 4] evidence-v1 builder settings (tools/hfpts_slips_v7.py, tools/hfpts_engine_v6.py). Read only when HFPTS_RANK=v6 and slips.layout=evidence-v1 (the layout ships INERT: slips.layout stays ladder-v1 until the owner flips it). EVIDENCE40 = one leg per senior fixture, the market with the strongest weighted evidence that passes the value test (edge >= k_required x uncertainty, any price, D6), no family above family_cap_share of the final slip (never fewer than family_cap_min legs), up to max_legs, never padded. TOP39 is the price-only Top 40 booked beside it during the proving period (D1). A leg without the Phase 3 model fields is never a candidate (no fallback to the price).",
+      "max_legs": 40,
+      "family_cap_share": 0.3,
+      "family_cap_min": 3,
+      "k_required": 1.0,
+      "min_edge": 0.0,
+      "exclude_dog_or_draw": false,
+      "themes": {
+        "CORNERS_OVER": {
+          "registry_families": [
+            "corners",
+            "team_corners",
+            "half_corners",
+            "cards",
+            "booking_points",
+            "shots",
+            "shots_on_target",
+            "fouls",
+            "offsides"
+          ]
+        }
+      },
+      "odds3": {
+        "target": 3.0,
+        "lo": 2.85,
+        "hi": 3.15,
+        "min_legs": 3,
+        "max_legs": 5,
+        "leg_odds_min": 1.01,
+        "leg_odds_max": 3.0
+      },
+      "multiscore": {
+        "max_legs": 40,
+        "n_outcomes": 11
+      },
+      "labels": {
+        "EVIDENCE40": "Evidence Top 40",
+        "TOP39": "Top best 40 (price only)",
+        "CORNERS_OVER": "Corners & match stats",
+        "RESULTS": "Results & handicaps"
+      }
     },
     "layout": "ladder-v1",
     "derived": {
@@ -539,6 +596,27 @@
         "full_not_booked": [
           "MULTISCORE"
         ]
+      },
+      "evidence-v1": {
+        "default": {},
+        "per_kind": {
+          "EVIDENCE40": {
+            "TOP5": {
+              "first": 5
+            },
+            "TOP10": {
+              "first": 10
+            }
+          },
+          "MULTISCORE": {
+            "TOP3": {
+              "first": 3
+            }
+          }
+        },
+        "full_not_booked": [
+          "MULTISCORE"
+        ]
       }
     },
     "labels": {
@@ -557,7 +635,8 @@
       "MULTISCORE": "Multiscore",
       "LOTTERY": "Price-only Top best",
       "ODDS3": "3-odds",
-      "NONSENIOR": "Women's, youth & reserve"
+      "NONSENIOR": "Women's, youth & reserve",
+      "EVIDENCE40": "Evidence Top 40"
     },
     "max_legs": {
       "ELITE_BANKERS": 15,
@@ -575,7 +654,8 @@
       "MULTISCORE": 40,
       "LOTTERY": 40,
       "ODDS3": 5,
-      "NONSENIOR": 40
+      "NONSENIOR": 40,
+      "EVIDENCE40": 40
     },
     "book_all_by_default": true,
     "booked": {
@@ -594,7 +674,8 @@
       "PATTERN40": true,
       "MULTISCORE": true,
       "ODDS3": true,
-      "NONSENIOR": true
+      "NONSENIOR": true,
+      "EVIDENCE40": true
     },
     "display_only": {
       "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",

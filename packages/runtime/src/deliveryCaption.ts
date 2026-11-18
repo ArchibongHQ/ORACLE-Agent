@@ -105,7 +105,7 @@ export interface CaptionInput {
    * (display-only callers); the pipeline must pass it.
    */
   verifierStatus?: string | null;
-  /** [v6 phase 2] "ladder-v1": one compact line per base slip in `slipOrder` (rungs on the same
+  /** [v6 phase 2] "ladder-v1" (or [v7 phase 4] "evidence-v1"): one compact line per base slip in `slipOrder` (rungs on the same
    *  line), no best-value line, and an "odds as at" line. Absent = today's caption. */
   layout?: string | null;
   slipOrder?: readonly string[] | null;
@@ -150,6 +150,7 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   LOTTERY: "🎰",
   ODDS3: "💰",
   NONSENIOR: "👥",
+  EVIDENCE40: "🧭", // [v7 phase 4] evidence-v1
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -206,6 +207,14 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   LOTTERY: "Lottery",
   ODDS3: "3-odds",
   NONSENIOR: "Women/youth",
+  EVIDENCE40: "Evidence Top 40", // [v7 phase 4] evidence-v1
+};
+
+/** [v7 phase 4] evidence-v1 only: TOP39 is the price-only reference and CORNERS_OVER carries the other
+ *  match stats, so their ladder short names ("Top 40", "Corners") would be misleading beside Evidence Top 40. */
+export const EVIDENCE_V1_SHORT_NAMES: Readonly<Record<string, string>> = {
+  TOP39: "Top 40 (price only)",
+  CORNERS_OVER: "Corners & match stats",
 };
 
 function _slipLine(s: CaptionSlip, short = false): string {
@@ -249,7 +258,8 @@ const _odds = (v: number): string => (v >= 100 ? String(Math.round(v)) : _fmt(v)
  *  A key outside `slipOrder` is listed last. Telegram's 1024 characters fit 12 such lines. */
 export function formatCompactSlipLines(
   slips: readonly CaptionSlip[],
-  slipOrder: readonly string[]
+  slipOrder: readonly string[],
+  nameOverrides: Readonly<Record<string, string>> = {}
 ): string[] {
   const named = (k: string): boolean => Object.hasOwn(CAPTION_SHORT_NAMES, k);
   const split = (key: string): { base: string; n: number | null } => {
@@ -276,6 +286,7 @@ export function formatCompactSlipLines(
     const full = bySlip.get(base);
     const rungKeys = keys.filter((k) => k !== base && split(k).base === base);
     const name =
+      nameOverrides[base] ??
       CAPTION_SHORT_NAMES[base as CaptionSlipKind] ??
       (full?.label && full.label !== base ? full.label : base);
     const head = `${EMOJI[base as CaptionSlipKind] ?? "•"} ${name}:`;
@@ -382,7 +393,7 @@ export function formatDeliveryCaption(input: CaptionInput): string {
   const verifierLine = input.verifierStatus ? `Verifier: ${input.verifierStatus}` : null;
   // [v6 phase 2] ladder-v1: compact lines, the odds-as-at line, and no best-value line
   // (decision 15: a calibrated EV is not measured value).
-  if (input.layout === "ladder-v1") {
+  if (input.layout === "ladder-v1" || input.layout === "evidence-v1") {
     const asAt = `Odds as at ${input.oddsAsAt ?? "scrape time"} — booking codes load at current prices`;
     // the value / banker counts are core-v1 ideas; the short headline leaves room for 13 slip lines
     const ladderHead =
@@ -390,7 +401,11 @@ export function formatDeliveryCaption(input: CaptionInput): string {
       (input.singleEngine ? " · ⚠ single-engine day" : "");
     const required = [
       ladderHead,
-      ...formatCompactSlipLines(input.slips, input.slipOrder ?? []),
+      ...formatCompactSlipLines(
+        input.slips,
+        input.slipOrder ?? [],
+        input.layout === "evidence-v1" ? EVIDENCE_V1_SHORT_NAMES : {}
+      ),
       ...(verifierLine ? [verifierLine] : []),
       asAt,
     ];

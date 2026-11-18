@@ -116,6 +116,7 @@ import {
   derivedNameOf,
   goalRichOverFloorOf,
   isDerivedKind,
+  isEvidenceLayout,
   isLongShotKind,
   isPushCapableMarketType,
   isSevenKind,
@@ -4215,7 +4216,10 @@ export async function runTop39Pipeline(
     // [v6 phase 2] ladder-v1: compact lines in slip_order, no best-value line, odds "as at".
     ...(ladderOrder
       ? {
-          layout: "ladder-v1",
+          layout:
+            directiveMethodFile && isEvidenceLayout(directiveMethodFile)
+              ? "evidence-v1"
+              : "ladder-v1",
           slipOrder: ladderOrder,
           oddsAsAt: oddsAsAtOf(directiveMethodFile as { NOW?: unknown }),
         }

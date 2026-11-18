@@ -457,9 +457,14 @@ export type LegacySlipKind = (typeof SLIP_KINDS_LEGACY)[number];
 /** [v6 phase 2] The kinds only a ladder-v1 method file writes (`slip_policy.extra_kinds`); PATTERN40 is
  *  owner decision 43. Not in ALL_SLIP_KINDS (that list is the core-v1 caption order, pinned at 29). */
 export const SLIP_KINDS_V6 = ["PATTERN40", "MULTISCORE", "LOTTERY", "ODDS3", "NONSENIOR"] as const;
-export type V6SlipKind = (typeof SLIP_KINDS_V6)[number];
+/** [v7 phase 4] The kind only an evidence-v1 method file writes ("Evidence Top 40", ceiling 40). Kept apart
+ *  from SLIP_KINDS_V6 (the ladder-v1 list, pinned by its own tests) but treated as a v6 kind everywhere. */
+export const SLIP_KINDS_EVIDENCE = ["EVIDENCE40"] as const;
+export const EVIDENCE40_MAX_LEGS = 40;
+export type V6SlipKind = (typeof SLIP_KINDS_V6)[number] | (typeof SLIP_KINDS_EVIDENCE)[number];
 export const isV6Kind = (kind: string): kind is V6SlipKind =>
-  (SLIP_KINDS_V6 as readonly string[]).includes(kind);
+  (SLIP_KINDS_V6 as readonly string[]).includes(kind) ||
+  (SLIP_KINDS_EVIDENCE as readonly string[]).includes(kind);
 export type BookingCodeKind =
   | SevenSlipKind
   | ThemedSlipKind
@@ -495,7 +500,7 @@ export function derivedBaseOf(key: string, meta?: SlipMetaLookup): string | null
   )
     return d;
   const m = DERIVED_KEY_RE.exec(key);
-  return m?.[1] && CORE_ELIGIBLE.includes(m[1]) ? m[1] : null;
+  return m?.[1] && (CORE_ELIGIBLE.includes(m[1]) || m[1] === "EVIDENCE40") ? m[1] : null;
 }
 export const isDerivedKind = (key: string, meta?: SlipMetaLookup): boolean =>
   derivedBaseOf(key, meta) !== null;
@@ -521,11 +526,18 @@ export function derivedNameOf(key: string, meta?: SlipMetaLookup): string {
   return `${slipNameOf(base, meta)} (${top ? `Top ${top[1]}` : "Core"})`;
 }
 /** [v6 phase 1] Method file layout marker (`slip_layout`); a file without it is core-v1
- *  or older. Engine slip maths (`slips_meta`) are used only from ladder-v1 on. */
+ *  or older. Engine slip maths (`slips_meta`) are used only from ladder-v1 (and evidence-v1) on. */
 export const usesMetaSlipMaths = (file: {
   slip_layout?: unknown;
   method?: { slip_layout?: unknown } | undefined;
-}): boolean => /^ladder-v\d+$/.test(String(file.slip_layout ?? file.method?.slip_layout ?? ""));
+}): boolean =>
+  /^(?:ladder|evidence)-v\d+$/.test(String(file.slip_layout ?? file.method?.slip_layout ?? ""));
+/** [v7 phase 4] True for an evidence-v1 (or later evidence) method file: the ladder-style walk and
+ *  maths of `usesMetaSlipMaths`, with Evidence Top 40 first and Top best 40 as the price-only reference. */
+export const isEvidenceLayout = (file: {
+  slip_layout?: unknown;
+  method?: { slip_layout?: unknown } | undefined;
+}): boolean => /^evidence-v\d+$/.test(String(file.slip_layout ?? file.method?.slip_layout ?? ""));
 /** [v6 phase 1] Rollback switch: `ORACLE_SLIP_ORDER=off` ignores the file's `slip_order`. */
 export const SLIP_ORDER_ENV = "ORACLE_SLIP_ORDER";
 
@@ -590,6 +602,7 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   LOTTERY: "Lottery — 40 legs",
   ODDS3: "3-odds",
   NONSENIOR: "Women's, youth & reserve",
+  EVIDENCE40: "Evidence Top 40", // [v7 phase 4] evidence-v1 layout
 };
 
 /** [2026-11-01] The 50-leg ceiling (SportyBet accepts up to 50) — a MAXIMUM, never a quota. */
@@ -606,7 +619,9 @@ export function bookingMaxPicks(
 ): number {
   const fixed = Object.hasOwn(SLIP_MAX_LEGS, kind)
     ? (SLIP_MAX_LEGS[kind as keyof typeof SLIP_MAX_LEGS] ?? 0)
-    : 0;
+    : kind === "EVIDENCE40"
+      ? EVIDENCE40_MAX_LEGS // [v7 phase 4] a v6 kind with a fixed 40 (not in SLIP_MAX_LEGS: see SLIP_KINDS_EVIDENCE)
+      : 0;
   // [v6 phase 2] ladder-v1 passes the BASE kind and the key's meta max_legs; the result never
   // passes the 50-leg booking limit. The two-argument (core-v1) call is unchanged.
   if (metaMax === undefined) return Math.max(contractMax, fixed);

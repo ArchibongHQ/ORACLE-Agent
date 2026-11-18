@@ -207,8 +207,9 @@ def _slip_layout(method) -> str:
 
 
 def _meta_maths(method) -> bool:
-    """True when the layout is ladder-v1 or later: slip maths then come from `slips_meta`."""
-    m = re.fullmatch(r"ladder-v(\d+)", _slip_layout(method))
+    """True when the layout is ladder-v1 or later (or evidence-v1 or later, its v7 sibling): slip maths then
+    come from `slips_meta`."""
+    m = re.fullmatch(r"(?:ladder|evidence)-v(\d+)", _slip_layout(method))
     return bool(m) and int(m.group(1)) >= 1
 
 
@@ -235,6 +236,12 @@ SLIP_LABELS_V6 = {
     "LOTTERY": "Lottery — 40 legs",
     "ODDS3": "3-odds",
     "NONSENIOR": "Women's, youth & reserve",
+    "EVIDENCE40": "Evidence Top 40",   # [v7 phase 4] evidence-v1
+}
+#: [v7 phase 4] Fallback labels used only in an evidence-v1 file (the method's `slips_meta[k].label` wins).
+SLIP_LABELS_EVIDENCE = {
+    "TOP39": "Top best 40 (price only)",
+    "CORNERS_OVER": "Corners & match stats",
 }
 
 
@@ -1507,7 +1514,8 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             if base and base != k:
                 rung_of[k] = base
             lab = mk.get("label")
-            labels[k] = lab if isinstance(lab, str) and lab else SLIP_LABELS_V6.get(k, labels.get(k, k))
+            fb = {**SLIP_LABELS_V6, **(SLIP_LABELS_EVIDENCE if _slip_layout(method).startswith("evidence-") else {})}
+            labels[k] = lab if isinstance(lab, str) and lab else fb.get(k, labels.get(k, k))
             note = " ".join(x for x in (mk.get("description"), mk.get("honest_note")) if isinstance(x, str) and x)
             notes[k] = note or notes.get(k, "")
     top_meta = (method.get("slips_meta") or {}).get("TOP39")
@@ -3140,6 +3148,7 @@ def render_header(m: dict) -> str:
         f'<p class="sub cell">{esc(m["date"])} · clock {esc(meth.get("NOW"))} · '
         f'method {esc(meth.get("METHOD_VERSION"))} · profile {esc(meth.get("profile"))} · '
         f'renderer {esc(RENDERER_VERSION)}</p>'
+        + v7_counts_line(meth)
         + render_book_now(m)
         + "<p>ORACLE gives each match the market with the most support from the data. "
         f"Value is a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
@@ -3519,6 +3528,106 @@ def ladder_leg_line(leg: dict, c: dict) -> str:
     return f'<div class="mut cell" data-v6leg="1">{esc(" · ".join(parts))}</div>' if parts else ""
 
 
+def _v7_text(v) -> str:
+    """A short plain string for a free-text v7 field; empty for anything that is not text or a number."""
+    if isinstance(v, str):
+        return v.strip()
+    return f"{v:g}" if _is_num(v) else ""
+
+
+def _v7_leg_lines(v7) -> list:
+    """[v7 phase 4] The plain-English fragments of a leg's `v7` report, each already a string (not yet escaped).
+    Every field is optional; a missing, None or odd-typed value is skipped, never an error."""
+    if not isinstance(v7, dict):
+        return []
+    out = []
+    fc, src = v7.get("fair_chance"), v7.get("fair_source")
+    if _is_num(fc):
+        how = {"sharp": " (from a sharp bookmaker's price)",
+               "grid": " (fitted to SportyBet's own prices for this match)"}.get(src, "") if isinstance(src, str) else ""
+        out.append(f"our chance {pct(fc)}{how}")
+    edge, req = v7.get("edge"), v7.get("required_edge")
+    if _is_num(edge):
+        out.append(f"value {spct(edge)}" + (f" (needed {spct(req)})" if _is_num(req) else ""))
+    elif _is_num(req):
+        out.append(f"value needed {spct(req)}")
+    rel = v7.get("reliability")
+    if isinstance(rel, dict) and _is_num(rel.get("won")) and _is_num(rel.get("n")) and rel["won"] >= 0:
+        won = rel["won"]
+        # `won` is a measured win RATE (0-1); a whole number above 1 is read as a count of wins instead
+        if 0 <= won <= 1:
+            wtxt = f"{won:.0%}"
+        elif float(won).is_integer():
+            wtxt = str(int(won))
+        else:
+            wtxt = ""
+        if wtxt:
+            out.append(f"legs like this won {wtxt} of {int(rel['n'])}"
+                       + (" (thin history, borrowed from a nearby market)" if rel.get("flagged") is True else ""))
+    ev = v7.get("evidence_lines")
+    for e in ev if isinstance(ev, list) else []:
+        if not isinstance(e, dict):
+            continue
+        label, text = _v7_text(e.get("label")), _v7_text(e.get("text"))
+        if not (label or text):
+            continue
+        extra = ", ".join(x for x in (
+            f"weight {e['weight']:.2f}" if _is_num(e.get("weight")) else "",
+            f"n {e['n']:g}" if _is_num(e.get("n")) else "") if x)
+        out.append(": ".join(x for x in (label, text) if x) + (f" ({extra})" if extra else ""))
+    mv = v7.get("input_moves")
+    moves = [f"{_v7_text(x.get('input'))} {x['pts']:+.1f} pts" for x in (mv if isinstance(mv, list) else [])
+             if isinstance(x, dict) and _v7_text(x.get("input")) and _is_num(x.get("pts"))]
+    if moves:
+        out.append("inputs that moved it: " + ", ".join(moves))
+    ns = v7.get("n_searched")
+    if _is_num(ns) and ns > 0:
+        out.append(f"best of {int(ns)} markets searched for this fixture")
+    pc = v7.get("price_check")
+    if isinstance(pc, dict):
+        bits = [f"{lab} {_v7_text(pc.get(k))}" for k, lab in (("live", "live odds"), ("analysed", "analysed odds"))
+                if _v7_text(pc.get(k))]
+        if bits:
+            out.append("price check: " + ", ".join(bits))
+    elif _v7_text(pc):
+        out.append("price check: " + _v7_text(pc))
+    return out
+
+
+def v7_leg_block(leg) -> str:
+    """[v7 phase 4] A collapsed per-leg report under the leg, from `leg["v7"]`. Empty (so the page is
+    unchanged) when the leg has none or none of its fields is usable."""
+    lines = _v7_leg_lines(leg.get("v7")) if isinstance(leg, dict) else []
+    if not lines:
+        return ""
+    return (
+        '<details class="v7leg" data-v7leg="1"><summary class="mut cell">Why this leg</summary>'
+        + "".join(f'<div class="mut cell">{esc(x)}</div>' for x in lines)
+        + "</details>"
+    )
+
+
+def v7_counts_line(method) -> str:
+    """[v7 phase 4] One muted header line from `method["v7"]["counts"]`; empty when the file has none."""
+    v7 = method.get("v7") if isinstance(method, dict) else None
+    ct = v7.get("counts") if isinstance(v7, dict) else None
+    if not isinstance(ct, dict):
+        return ""
+    parts = []
+    if _is_num(ct.get("priced")):
+        parts.append(f"Markets analysed: {int(ct['priced'])}")
+    if _is_num(ct.get("skipped")):
+        sk = f"skipped: {int(ct['skipped'])}"
+        by = ct.get("skipped_by_reason")
+        reasons = sorted(((str(r), int(n)) for r, n in by.items() if _is_num(n)), key=lambda x: (-x[1], x[0])) if isinstance(by, dict) else []
+        if reasons:
+            sk += " (" + ", ".join(f"{r} {n}" for r, n in reasons) + ")"
+        parts.append(sk)
+    if _is_num(ct.get("unknown_market_names")):
+        parts.append(f"unknown names: {int(ct['unknown_market_names'])}")
+    return f'<p class="mut cell" data-v7counts="1">{esc(" · ".join(parts))}</p>' if parts else ""
+
+
 def _ladder_chance(leg: dict, c: dict, val, fair):
     """[v6 phase 2, decisions 32/44] A ladder-v1 leg's "Our chance" is its WIN chance (`p_win`), the same kind
     of number as the market's win-only `fair`, so the edge compares like with like. The refund chance
@@ -3572,7 +3681,7 @@ def render_slip_legs(m: dict) -> str:
             sub = f"<span class=\"lg cell\">{esc(rec.get('league'))} · </span>{esc(fmt_ko(rec.get('kickoff_utc') or leg.get('kickoff_utc')))}" if rec or leg.get("kickoff_utc") else ""
             sfpt = sfpt_chip(leg, c) if m.get("hfpts") else ""
             if lad:
-                sfpt += ladder_leg_line(leg, c)
+                sfpt += ladder_leg_line(leg, c) + v7_leg_block(leg)
             incode = ""
             if has_code:
                 incode = "yes" if (not ids or str(leg.get("eventId")) in ids) else "no"
