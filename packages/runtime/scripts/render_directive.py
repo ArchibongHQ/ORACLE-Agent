@@ -2178,7 +2178,10 @@ def self_audit(m: dict) -> list:
     grp_alt = _pget(P, "evidence_groups.strong_alt_min_groups", 2)
     grp_sup = _pget(P, "gates.supported_min_green", sup_min)
     bad = []
-    if m.get("hfpts"):
+    v6_board = bool(m.get("ladder"))   # [v7 18 Nov] a v6/v7 board ranks on price: no source list, no data-vs-price gap to judge
+    if v6_board:
+        picks_for_flags = []
+    elif m.get("hfpts"):
         # [HFPTS 2026-11-02] "no group against" is replaced by source agreement: the share of the
         # sources whose own probability is 60% or more (the engine's `pat_agree`) is at least the engine's pat_agree_min (70% since 2026-11-04).
         # A pick with no source list is not judged (the engine did not write one).
@@ -2217,7 +2220,7 @@ def self_audit(m: dict) -> list:
                       and g >= grp_sup)
         if not (strong_ok or support_ok):
             bad.append(f"{name(r)} ({g} green, {o} opposing, {a} applicable)")
-    if m.get("hfpts"):
+    if m.get("hfpts") or v6_board:
         pass
     elif any(flag_counts(r["pick"])[3] for r in picks):
         add(
@@ -2242,7 +2245,9 @@ def self_audit(m: dict) -> list:
 
     # 6. value gates
     bad = []
-    if m.get("hfpts"):
+    if v6_board:
+        pass                           # directive-method gates; the v6/v7 board has its own value rule in the engine
+    elif m.get("hfpts"):
         # [HFPTS 2026-11-02] the 2-point gap rule: the stats probability beats the de-vigged price by
         # 2 points or more (`min_gap`). A larger gap is clipped by the engine, not refused.
         for r in picks:

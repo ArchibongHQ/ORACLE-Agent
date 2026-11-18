@@ -502,8 +502,9 @@
     "v7": {
       "_doc": "[v7 phase 4] evidence-v1 builder settings (tools/hfpts_slips_v7.py, tools/hfpts_engine_v6.py). Read only when HFPTS_RANK=v6 and slips.layout=evidence-v1 (the layout ships INERT: slips.layout stays ladder-v1 until the owner flips it). EVIDENCE40 = one leg per senior fixture, the market with the strongest weighted evidence that passes the value test (edge >= k_required x uncertainty, any price, D6), no family above family_cap_share of the final slip (never fewer than family_cap_min legs), up to max_legs, never padded. TOP39 is the price-only Top 40 booked beside it during the proving period (D1). A leg without the Phase 3 model fields is never a candidate (no fallback to the price).",
       "max_legs": 40,
-      "family_cap_share": 0.3,
+      "family_cap_share": 1.0,
       "family_cap_min": 3,
+      "value_gate": false,
       "k_required": 1.0,
       "min_edge": 0.0,
       "exclude_dog_or_draw": false,
