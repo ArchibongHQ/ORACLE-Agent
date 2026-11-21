@@ -256,7 +256,10 @@ def _specials_fields(n: str) -> dict:
 
 def _player_shots_field(n: str) -> dict:
     """`{"player_shots": {...}}` from gismo `stats_match_stats/<n>` (structured source only; the Google AI Mode
-    fallback is `tools/fetch_player_shots.py`, too slow for a full slate), or `{}` on any failure or no players."""
+    fallback is `tools/fetch_player_shots.py`, too slow for a full slate), or `{}` on any failure or no players.
+    One extra gismo request per resolved fixture; `ORACLE_PLAYER_SHOTS=off` skips it."""
+    if os.environ.get("ORACLE_PLAYER_SHOTS", "on").strip().lower() == "off":
+        return {}
     try:
         sf = _sf()                      # also puts tools/ on sys.path
         from fetch_player_shots import parse_gismo_players  # noqa: PLC0415
