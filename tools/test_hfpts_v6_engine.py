@@ -126,7 +126,7 @@ def test_load_slip_params_copy_through(tmp_path):
     assert core['extra_kinds'] == [] and 'v6' not in core and 'kinds_by_layout' not in core
     P = H.load_slip_params(_params(tmp_path, 'ladder-v1'))
     assert P['extra_kinds'] == H.V6_EXTRA_KINDS and P['kinds_by_layout']['ladder-v1'] == LADDER
-    assert P['v6']['top']['leg_odds_max'] == 3.0 and P['labels']['MULTISCORE'] == 'Multiscore'
+    assert P['v6']['top']['leg_odds_max'] == 5.0 and P['band']['leg_odds_min'] == 1.3 and P['labels']['MULTISCORE'] == 'Multiscore'
     assert P['max_legs']['ODDS3'] == 5
 
 
@@ -139,10 +139,11 @@ def test_contract_slips_block():
     assert sl['layout'] == 'evidence-v1' and sl['kinds'] == H.DELIVERY_ORDER   # evidence-v1 live since 2026-11-18; kinds stays the core-v1 set
     assert sl['kinds_by_layout']['core-v1'] == sl['kinds'] and sl['kinds_by_layout']['ladder-v1'] == LADDER
     v6 = sl['v6']
-    assert v6['top'] == {'leg_odds_min': 1.2, 'leg_odds_max': 3.0, 'max_legs': 40, 'N': 20, 'n': 10, 'min_agree': 3, 'max_red': 0,
+    assert v6['top'] == {'leg_odds_min': 1.3, 'leg_odds_max': 5.0, 'max_legs': 40, 'N': 20, 'n': 10, 'min_agree': 3, 'max_red': 0,
                          'pattern_min_p_win': 0.6, 'value_check': True}
     assert v6['evidence']['rule'] == 'v6-interim-1' and v6['theme_max'] == 40 and v6['nonsenior_max'] == 40
-    assert v6['theme'] == {'leg_odds_min': 1.2, 'leg_odds_max': 3.0}
+    assert v6['theme'] == {'leg_odds_min': 1.3, 'leg_odds_max': 5.0}
+    assert sl['band']['leg_odds_min'] == 1.3 and sl['band']['leg_odds_max'] == 5.0   # owner 2026-11-21
     assert 'LOTTERY' not in sl['booked'] and sl['booked']['PATTERN40'] is True    # Lottery: meta book_by_default false only
 
 
@@ -246,7 +247,11 @@ def test_selection_k_missing_changes_nothing_present_lowers_the_joint(tmp_path, 
     k = _v6_with_maps(tmp_path, monkeypatch, {'as_of': DATE, 'selection_k': {'TOP39': 1.5, 'PATTERN40': 1.5}}, 'c')
     for key in ('TOP39', 'TOP39_TOP3', 'PATTERN40', 'PATTERN40_TOP3'):
         a, b = base['slips_meta'][key], k['slips_meta'][key]
-        assert b['selection_k'] == 1.5 and b['p_joint'] < a['p_joint'] and b['avg_return'] < a['avg_return']
+        assert b['selection_k'] == 1.5
+        if b['n_legs'] == a['n_legs']:      # Pattern 40's 0.60 chance floor can drop legs once k lowers their chance
+            assert b['p_joint'] < a['p_joint'] and b['avg_return'] < a['avg_return']
+        else:                               # (more often since the 1.30 floor, 2026-11-21): a shorter slip, never longer
+            assert key.startswith('PATTERN40') and b['n_legs'] < a['n_legs']
         for leg in k['slips'][key]:
             v = leg['v6']
             assert v['selection_k'] == 1.5 and v['p_win'] < v['p_win_raw']
@@ -255,10 +260,11 @@ def test_selection_k_missing_changes_nothing_present_lowers_the_joint(tmp_path, 
 
 
 def test_themed_slips_use_the_theme_band(tmp_path, monkeypatch, stub_flags):
-    """Decision 45: themed, kickoff and non-senior slips take legs priced within slips.v6.theme (1.20-3.00)."""
+    """Decision 45: themed, kickoff and non-senior slips take legs priced within slips.v6.theme (1.30-5.00 since the
+    owner directive of 2026-11-21)."""
     _, _, m = _v6(tmp_path, monkeypatch)
     for k in ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS', 'MORNING_KO', 'EVENING_KO', 'NONSENIOR'):
-        assert all(1.2 <= l['odds'] <= 3.0 for l in m['slips'][k]), k
+        assert all(1.3 <= l['odds'] <= 5.0 for l in m['slips'][k]), k
 
 
 def test_stale_maps_still_build_every_slip(tmp_path, monkeypatch, stub_flags):

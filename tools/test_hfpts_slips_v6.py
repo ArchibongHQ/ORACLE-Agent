@@ -249,7 +249,8 @@ def _total(legs):
 # ------------------------------------------------------------------ 3-odds
 def _odds3_brute(legs, cfg):
     oc = cfg["odds3"]
-    c = [r for r in legs if r["senior"] and r["evidence_ok"] and not r["dog_or_draw"] and 1.20 <= r["odds"] <= 1.80]
+    lo, hi = S._sub(cfg, "odds3")["leg_odds_min"], S._sub(cfg, "odds3")["leg_odds_max"]
+    c = [r for r in legs if r["senior"] and r["evidence_ok"] and not r["dog_or_draw"] and lo <= r["odds"] <= hi]
     best = None
     for k in range(oc["min_legs"], oc["max_legs"] + 1):
         for combo in itertools.combinations(c, k):

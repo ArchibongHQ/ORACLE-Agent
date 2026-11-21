@@ -103,7 +103,7 @@ export function contractSlipsFragment(): Json {
 const KO = (i: number): string => `2026-11-20T${String(10 + (i % 10)).padStart(2, "0")}:00:00Z`;
 
 function candidate(i: number): Json {
-  const odds = 1.2 + (i % 7) * 0.05;
+  const odds = 1.3 + (i % 7) * 0.05; // inside the 1.30-5.00 price band (owner 2026-11-21)
   return {
     type_key: "Over/Under Over 1.5",
     cat: "Over/Under",

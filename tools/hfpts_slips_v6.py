@@ -27,7 +27,7 @@ DEFAULTS = {
     "top": {"leg_odds_min": 1.20, "leg_odds_max": 3.00, "max_legs": 40, "N": 20.0, "n": 10.0,
             "min_agree": 3, "max_red": 0, "pattern_min_p_win": 0.60},   # decision 47: Pattern 40 chance floor
     "odds3": {"target": 3.0, "lo": 2.85, "hi": 3.15, "min_legs": 3, "max_legs": 5, "pool": 200,
-              "leg_odds_min": 1.20, "leg_odds_max": 1.80, "bucket": 0.05},
+              "leg_odds_min": 1.30, "leg_odds_max": 1.80, "bucket": 0.05},   # owner 2026-11-21: 1.30 floor
 }
 
 THEMES = {

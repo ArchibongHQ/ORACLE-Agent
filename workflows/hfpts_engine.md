@@ -158,6 +158,15 @@ Each step ships behind a flag, default off, shadow-tested first; one PR per step
 - **Honest result (20-day walk-forward, 2026-10-25 to 11-15, each day fitted on earlier days only):** no edge. Legs passing edge >= k x uncertainty lost at every k: -8.2% (k 0.5), -7.0% (k 1), -6.1% (k 1.5), -7.5% (k 2) per leg, winning 52-54% against a claimed 59-61%. A value Top 40 (k 1, odds 1.20 to 3.00) won 58.4% and returned -5.0% per leg [-16%, +11%], against -4.1% for the price-only Top 40 (79.75% won). The model beat the price on log-loss before the winner's-curse shrink (-0.0019), but almost all of that came from the price anchor; the fitted inputs add about nothing, and after the shrink it is no better than the price (+0.0002, interval covers 0). The kill switch fired on other/streak, other/shots, results/possession and corners/model.
 - **Replay of EVIDENCE40:** `python -m tools.backtest_v6 --prob v6 --routing --slips v6 --v7 [--v7-cache-dir D]` builds EVIDENCE40 from legs annotated by a model fitted on earlier days only (one model per day), audits it beside the price-only Top 40 and applies the D1 gate. The report states a caveat: the model's design constants (prior weights, caps, `k_required`) were chosen while looking at the same archive, so only the fitted parts are walk-forward.
 
+### Price band on every slip (owner directive, 21 Nov 2026)
+
+- **Why:** from 18 Nov the evidence-v1 slips shipped legs at 1.01-1.02. The value gate was off, there was no price band, and slips were sorted by win chance, so the shortest prices always came first.
+- **Rule:** contract `slips.band` = 1.30-5.00 for every v6/v7 slip leg. Correct Score / Multiscore (`cs_mids`, market 551) are 1.30-15.00. This overrides D6 ("no price band").
+- **Engine:** `tools/hfpts_engine_v6.py::band_filter` drops out-of-band legs from the pool before any slip is built. Multiscore keeps its whole market for the builder and is banded on the slip. A run warning counts the dropped legs.
+- **Booking:** `packages/runtime/src/reprice.ts::priceBandDrop` drops a skipPriceGuard / driftGuard leg whose live price, or price at the bind, is outside the band. The reasons are `ODDS_BELOW_MIN` and `ODDS_ABOVE_MAX`. Price-only legs still have no value re-check.
+- **Floors moved to 1.30:** TOP39, theme and ODDS3 leg floors (`slips.v6.top/theme`, `slips.v7.odds3`). The TOP39 and theme cap is now 5.00.
+- **Rollback:** delete `slips.band`. The floors in `slips.v6` / `slips.v7` still apply.
+
 ### The evidence-v1 layout (Phase 4; LIVE since 18 Nov 2026, PR #253)
 
 - **What it is:** a second v6 slip layout. `contract/method_params.json` `slips.kinds_by_layout["evidence-v1"]` lists 12 base slips: EVIDENCE40, TOP39 (the price-only Top best 40, kept beside it as the reference), GOALS_ONLY, BTTS_GG, RESULTS, CORNERS_OVER ("Corners & match stats"), HALVES, ODDS3, MORNING_KO, EVENING_KO, NONSENIOR, MULTISCORE. PATTERN40 and LOTTERY are not in it. The Multiscore full list is not booked; its Top 3 rung is. EVIDENCE40 books Top 5 and Top 10 rungs. (The plan said 13 slips; the contract and `EVIDENCE_V1_SLIP_KINDS` in `directiveGuard.ts` have 12.)

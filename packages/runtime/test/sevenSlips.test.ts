@@ -34,6 +34,7 @@ import {
   type BookingSafetyParams,
   bookSlipWithSafety,
   loadBookingSafetyParams,
+  priceBandDrop,
   type RepriceDeps,
   repriceBoardRows,
   type SafetyBookOutcome,
@@ -534,7 +535,7 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
 
   it("a leg whose price fell 30% still books, and the ticket records analysed / live / drift", async () => {
     const m = sevenMethod([
-      { n: 1, kind: "over25", slips: ["TOP39"], odds: 1.8, live: 1.26 }, // -30%
+      { n: 1, kind: "over25", slips: ["TOP39"], odds: 2.0, live: 1.4 }, // -30%
       { n: 2, kind: "btts", slips: ["TOP39"], odds: 1.9 },
     ]);
     const h = harness(m);
@@ -544,10 +545,10 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
     expect(top?.legCount).toBe(2);
     expect(top?.safetyDrops ?? []).toEqual([]);
     const leg = (top?.legs ?? []).find((l) => l.eventId === "sr:match:1") as Json;
-    expect(leg.oddsAnalysed).toBe(1.8);
-    expect(leg.oddsLive).toBeCloseTo(1.26, 9);
+    expect(leg.oddsAnalysed).toBe(2.0);
+    expect(leg.oddsLive).toBeCloseTo(1.4, 9);
     expect(leg.drift).toBeCloseTo(-0.3, 9);
-    // a price BELOW the old 1.25 floor is also booked (no floor anywhere)
+    // owner 2026-11-21: a live price under the 1.30 band floor is NOT booked (no 1.01/1.02 legs)
     const m2 = sevenMethod([{ n: 1, kind: "over15", slips: ["TOP39"], odds: 1.3, live: 1.02 }]);
     const out2 = await bookDirectiveSlips({
       method: m2,
@@ -555,17 +556,17 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
       params: PARAMS,
       deps: harness(m2).deps,
     });
-    expect(out2.tickets.find((t) => t.kind === "TOP39")?.legCount).toBe(1);
+    expect(out2.tickets.find((t) => t.kind === "TOP39")?.legCount ?? 0).toBe(0);
   });
 
-  it("REAL contract: 14 legs of one market type keep 14 (no per-type cap), sub-1.25 and Under 3.5 legs are kept", async () => {
+  it("REAL contract: 14 legs of one market type keep 14 (no per-type cap), an in-band leg under 1.25 x drift and Under 3.5 legs are kept", async () => {
     const specs: Spec[] = Array.from({ length: 14 }, (_, i) => ({
       n: i + 1,
       kind: "over25" as const,
       slips: ["TOP39", "GOALS_ONLY"],
       odds: 1.9,
     }));
-    specs.push({ n: 15, kind: "under35", slips: ["TOP39"], odds: 1.2, live: 1.05 });
+    specs.push({ n: 15, kind: "under35", slips: ["TOP39"], odds: 1.5, live: 1.32 });
     const m = sevenMethod(specs);
     const out = await bookDirectiveSlips({
       method: m,
@@ -693,12 +694,47 @@ describe("§23.8 bookSlipWithSafety honours skipPriceGuard", () => {
     return { d, booked };
   };
 
-  it("a seven leg survives a 30% live fall, a sub-1.25 price and a 30% fall at the bind", async () => {
-    const leg = mk("1", { skipPriceGuard: true, typeCapExempt: true });
-    const { d, booked } = deps({ live: 1.1, bound: 1.1 });
+  it("a seven leg survives a 30% live fall and a 30% fall at the bind while inside the price band", async () => {
+    const leg = mk("1", { skipPriceGuard: true, typeCapExempt: true, odds: 2.0 });
+    const { d, booked } = deps({ live: 1.4, bound: 1.4 });
     const res = await bookSlipWithSafety([leg], d, PARAMS);
     expect(res.drops).toEqual([]);
     expect(booked).toHaveLength(1);
+  });
+
+  it("owner 2026-11-21: a seven leg whose live price is under the 1.30 band floor is dropped (no 1.01 legs)", async () => {
+    expect(PARAMS.priceBand).toEqual({ min: 1.3, max: 5.0, csMax: 15.0 });
+    for (const live of [1.01, 1.1, 1.29]) {
+      const leg = mk("1", { skipPriceGuard: true, typeCapExempt: true });
+      const { d } = deps({ live, bound: live });
+      const res = await bookSlipWithSafety([leg], d, PARAMS);
+      expect(res.drops[0]?.reason).toBe("ODDS_BELOW_MIN");
+    }
+    const ok = mk("1", { skipPriceGuard: true, typeCapExempt: true });
+    const { d: d2, booked } = deps({ live: 1.3, bound: 1.3 });
+    expect((await bookSlipWithSafety([ok], d2, PARAMS)).drops).toEqual([]);
+    expect(booked).toHaveLength(1);
+  });
+
+  it("owner 2026-11-21: the band cap is 5.00, and 15.00 for Correct Score / Multiscore", () => {
+    const band = PARAMS.priceBand;
+    expect(priceBandDrop({ market: "Over 2.5" }, 5.0, band)).toBeNull();
+    expect(priceBandDrop({ market: "Over 2.5" }, 5.01, band)?.reason).toBe("ODDS_ABOVE_MAX");
+    expect(priceBandDrop({ market: "Multiscore 2-3 goals" }, 9.0, band)).toBeNull();
+    expect(
+      priceBandDrop(
+        {
+          market: "x",
+          bookAs: { market_name: "Correct Score", specifier: "", selection_desc: "1:0" },
+        },
+        14.0,
+        band
+      )
+    ).toBeNull();
+    expect(priceBandDrop({ market: "Multiscore 2-3 goals" }, 15.5, band)?.reason).toBe(
+      "ODDS_ABOVE_MAX"
+    );
+    expect(priceBandDrop({ market: "Over 2.5" }, 1.01, undefined)).toBeNull();
   });
 
   it("the same fall DOES drop a leg without the flag (eleven / legacy behaviour unchanged)", async () => {

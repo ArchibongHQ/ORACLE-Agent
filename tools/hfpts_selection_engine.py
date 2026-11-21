@@ -3256,7 +3256,7 @@ def load_slip_params(path=None):
         P['derived'] = sl['derived']
     if P['layout'] in V6_LAYOUTS:         # [v6] the extra kinds, kinds_by_layout and the v6 / v7 blocks (copy-through)
         P['extra_kinds'] = list(V7_EXTRA_KINDS if P['layout'] == 'evidence-v1' else V6_EXTRA_KINDS)
-        for k in ('kinds_by_layout', 'v6', 'v7'):
+        for k in ('kinds_by_layout', 'v6', 'v7', 'band'):
             if isinstance(sl.get(k), dict):
                 P[k] = copy.deepcopy(sl[k])
     for k in ('labels', 'max_legs'):

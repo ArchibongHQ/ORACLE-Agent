@@ -107,6 +107,37 @@ def load_fd_features(date, warnings=None, path=None):
         return {}
 
 
+def _band_of(band, mid):
+    """(lo, hi) for a leg's market: Correct Score / Multiscore (cs_mids) take cs_leg_odds_max (owner 2026-11-21)."""
+    lo = float(band['leg_odds_min'])
+    if str(mid) in {str(m) for m in (band.get('cs_mids') or [])}:
+        return lo, float(band.get('cs_leg_odds_max') or float('inf'))
+    return lo, float(band.get('leg_odds_max') or float('inf'))
+
+
+def _in_band(r, band):
+    try:
+        o = float(r.get('odds'))
+    except (TypeError, ValueError):
+        return False
+    lo, hi = _band_of(band, r.get('mid'))
+    return lo <= o <= hi
+
+
+def band_filter(legs, band, whole_market_mids=()):
+    """Owner directive 2026-11-21: every slip leg is priced within contract slips.band (1.30-5.00; Correct Score /
+    Multiscore 1.30-15.00). Legs of ``whole_market_mids`` (a builder needs the complete market, e.g. Multiscore) are
+    kept here and banded on the slip instead. Returns the kept legs and {lo, hi, dropped} (None when no band is set
+    or nothing was dropped)."""
+    if not isinstance(band, dict) or band.get('leg_odds_min') is None:
+        return legs, None
+    whole = {str(m) for m in whole_market_mids}
+    keep = [r for r in legs if str(r.get('mid')) in whole or _in_band(r, band)]
+    n = len(legs) - len(keep)
+    lo, hi = _band_of(band, None)
+    return keep, ({'lo': lo, 'hi': hi, 'dropped': n} if n else None)
+
+
 def v6_cfg(P):
     """The contract's slips.v6 block, with the flags module's fitted blend weights when it has them."""
     cfg = json.loads(json.dumps(P.get('v6') or {}))
@@ -264,6 +295,11 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     fstats.pop('last_error', None)
     if _F is None:
         warnings.append('flags module missing: no leg has a data chance, Pattern 40 is empty')
+    band = P.get('band')
+    legs, band_out = band_filter(legs, band, whole_market_mids=('551',))
+    if band_out:
+        warnings.append(f"price band {band_out['lo']:.2f}-{band_out['hi']:.2f}: {band_out['dropped']} legs out of band "
+                        f"left out of every slip (owner directive 2026-11-21)")
     analysed = [e for e in events if status.get(str(e.get('eventId')), ('',))[0] == 'ANALYZED']
     med = S.median_ko([e.get('kickoff_utc') for e in analysed])
     # ---- slips
@@ -289,6 +325,13 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         except Exception as err:
             slips[kind], reasons[kind] = [], f'{kind}: builder failed ({type(err).__name__}: {str(err)[:80]})'
             warnings.append(reasons[kind])
+    if isinstance(band, dict) and band.get('leg_odds_min') is not None:   # Multiscore legs, banded on the slip
+        for kind in kinds:
+            kept = [r for r in slips[kind] if _in_band(r, band)]
+            if len(kept) < len(slips[kind]):
+                n = len(slips[kind]) - len(kept)
+                slips[kind] = kept
+                reasons[kind] = (reasons[kind] + '; ' if reasons[kind] else '') + f'{n} legs outside the price band left out'
     vmode, verifier = (os.environ.get('HFPTS_VERIFIER') or 'off').strip().lower(), V.empty_report('off')
     if vmode != 'off':                 # Phase 5: web check on the shortlist; legs leave only on hard facts
         slips, verifier = V.verify_shortlist(slips, now=now, date=date, mode=vmode)
