@@ -156,6 +156,7 @@ def test_band_and_correct_score_band():
     assert S.band_of({"mid": "18"}, band) == (1.30, 5.00)
     assert S.band_of({"mid": "551"}, band) == (1.30, 15.00)
     assert S.band_of({"mid": "45", "story": "CORRECT_SCORE"}, band) == (1.30, 15.00)
+    assert S.band_of({"mid": "x", "story": "HALVES", "book_as": _ba("1st Half - Correct Score", "1:0")}, band) == (1.30, 15.00)
     assert not S.in_band({"mid": "18", "odds": 1.29}, band) and S.in_band({"mid": "18", "odds": 5.0}, band)
 
 

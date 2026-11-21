@@ -83,8 +83,11 @@ def _cfg(cfg):
 
 
 def band_of(leg, band):
-    """(lo, hi) for a leg: Correct Score / Multiscore (cs_mids or the CORRECT_SCORE story) up to cs_leg_odds_max."""
-    cs_leg = str(leg.get("mid")) in {str(m) for m in band.get("cs_mids") or []} or leg.get("story") == "CORRECT_SCORE"
+    """(lo, hi) for a leg: Correct Score / Multiscore (cs_mids, the CORRECT_SCORE story, or any correct-score market
+    by name, e.g. '1st Half - Correct Score' in HALVES; owner 21 Nov) up to cs_leg_odds_max."""
+    mn = str((leg.get("book_as") or {}).get("market_name") or "")
+    cs_leg = (str(leg.get("mid")) in {str(m) for m in band.get("cs_mids") or []} or leg.get("story") == "CORRECT_SCORE"
+              or re.search(r"multiscore|correct score", mn, re.IGNORECASE) is not None)
     return float(band["leg_odds_min"]), float(band["cs_leg_odds_max"] if cs_leg else band["leg_odds_max"])
 
 

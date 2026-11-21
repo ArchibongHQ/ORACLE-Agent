@@ -12,6 +12,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -107,10 +108,14 @@ def load_fd_features(date, warnings=None, path=None):
         return {}
 
 
-def _band_of(band, mid):
-    """(lo, hi) for a leg's market: Correct Score / Multiscore (cs_mids) take cs_leg_odds_max (owner 2026-11-21)."""
+CS_MARKET_RX = re.compile(r'multiscore|correct score', re.IGNORECASE)   # same rule as reprice.ts CS_MARKET_RX
+
+
+def _band_of(band, mid, market_name=''):
+    """(lo, hi) for a leg's market: Correct Score / Multiscore (cs_mids, or any correct-score market by name such as
+    '1st Half - Correct Score') take cs_leg_odds_max (owner 2026-11-21)."""
     lo = float(band['leg_odds_min'])
-    if str(mid) in {str(m) for m in (band.get('cs_mids') or [])}:
+    if str(mid) in {str(m) for m in (band.get('cs_mids') or [])} or CS_MARKET_RX.search(market_name or ''):
         return lo, float(band.get('cs_leg_odds_max') or float('inf'))
     return lo, float(band.get('leg_odds_max') or float('inf'))
 
@@ -120,7 +125,7 @@ def _in_band(r, band):
         o = float(r.get('odds'))
     except (TypeError, ValueError):
         return False
-    lo, hi = _band_of(band, r.get('mid'))
+    lo, hi = _band_of(band, r.get('mid'), (r.get('book_as') or {}).get('market_name') or r.get('market_name'))
     return lo <= o <= hi
 
 

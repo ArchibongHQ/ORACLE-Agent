@@ -124,6 +124,8 @@ def test_band_filter_unit():
     cs = [{'odds': o, 'mid': '551'} for o in (1.20, 9.0, 16.0)]
     assert [r['odds'] for r in E.band_filter(cs, band)[0]] == [9.0]                # Correct Score cap 15.00
     assert len(E.band_filter(cs, band, whole_market_mids=('551',))[0]) == 3       # whole market kept for the builder
+    h1 = [{'odds': o, 'mid': '999', 'book_as': {'market_name': '1st Half - Correct Score'}} for o in (6.0, 16.0)]
+    assert [r['odds'] for r in E.band_filter(h1, band)[0]] == [6.0]                 # any correct-score market by name
 
 
 def test_every_evidence_leg_carries_the_report_and_the_model_chance(tmp_path, monkeypatch):
