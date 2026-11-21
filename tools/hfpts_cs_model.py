@@ -162,7 +162,8 @@ def cs_pick(grid, cs_legs, k=1.0, lo=1.30, hi=15.0, s1=H1_SHARE):
     """Value pick in one correct-score / Multiscore book (plan PR 3c): power de-vig of the WHOLE book (cs_legs = every
     outcome of one market), skip cells where |log(p / p_mkt)| > log 1.5, score = p*odds - 1 - k*odds*se_p (se_p: half
     the spread of the three de-vig methods with half the model-vs-market gap, floor SE_FLOOR) among legs priced lo..hi;
-    ties -> higher p. Returns (leg copy with cs_* fields, None) or (None, 'no value: ...')."""
+    ties -> higher p. No value gate (owner 21 Nov): a negative score still picks. Returns (leg copy with cs_* fields,
+    None) or (None, 'no value: ...') only when no cell is in band and within x1.5 of the market."""
     try:
         odds = [float(l["odds"]) for l in cs_legs]
     except (KeyError, TypeError, ValueError):
@@ -188,9 +189,8 @@ def cs_pick(grid, cs_legs, k=1.0, lo=1.30, hi=15.0, s1=H1_SHARE):
     if best is None:
         return None, "no value: no correct-score cell in band within x1.5 of the market"
     score, p, i, se = best
-    if score <= 0:
-        return None, (f"no value: best cell {(cs_legs[i].get('book_as') or {}).get('selection_desc')} scores "
-                      f"{score:+.3f} after the k*odds*se penalty (book margin {sum(1 / o for o in odds) - 1:.0%})")
+    # Owner 21 Nov: no EV gate on Correct Score either - the best-ranked cell is picked even when its score is <= 0;
+    # value shows only as the +EV badge downstream.
     return dict(cs_legs[i], cs_score=score, cs_p=p, cs_p_mkt=pw[i], cs_se=se), None
 
 

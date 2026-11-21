@@ -166,10 +166,10 @@ def test_cs_pick_finds_value_in_a_fair_book_and_respects_the_band():
     assert pick2 is None or pick2["odds"] <= 5.0
 
 
-def test_cs_pick_reports_no_value_on_a_high_margin_book_and_skips_disagreements():
+def test_cs_pick_has_no_value_gate_on_a_high_margin_book_and_skips_disagreements():
     G = C.di_grid(1.4, 1.1, -0.1)
-    pick, why = C.cs_pick(G, _book(G, 0.30))
-    assert pick is None and why.startswith("no value")
+    pick, why = C.cs_pick(G, _book(G, 0.30))                          # owner 21 Nov: no EV gate, still picks
+    assert why is None and pick["cs_score"] <= 0 and 1.30 <= pick["odds"] <= 15.0
     far = C.di_grid(3.5, 0.3, -0.1)                                    # model disagrees > x1.5 with every cell
     pick, why = C.cs_pick(far, _book(G, 0.03))
     assert pick is None or abs(math.log(pick["cs_p"] / pick["cs_p_mkt"])) <= C.CS_DISAGREE

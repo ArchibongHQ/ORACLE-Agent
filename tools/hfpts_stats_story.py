@@ -19,7 +19,8 @@ built only from matches before kickoff) and the fixture's priced v6 pool legs:
    line has the larger delta_p. A story without an in-band line falls through to the next.
 5. Line pick (decision 9): highest p_stats in the band (slips.band; Correct Score / Multiscore up to cs_leg_odds_max);
    within line_tie_pts the larger delta_p. CORRECT_SCORE uses hfpts_cs_model.cs_pick (research rule: power de-vig of
-   the whole book, value score with a k*odds*se penalty), so a CS book with no value yields no CS line.
+   the whole book, value score with a k*odds*se penalty) to rank cells; no value gate (owner 21 Nov), so a CS
+   line exists whenever a cell is in band and within x1.5 of the market.
 6. Combos and order-of-events markets are priced/logged only, never picked. Fewer than min_venue_n venue matches on
    either side -> NO BET "insufficient stats" (the caller runs the data fallbacks first; nothing here does I/O).
 
