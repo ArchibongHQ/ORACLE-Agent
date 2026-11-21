@@ -41,7 +41,7 @@ from pathlib import Path
 BASE = "https://www.football-data.co.uk"
 UA = "oracle-data-fetch/1.0"
 GAP = 1.5  # minimum seconds between requests
-PARSER = 3  # bump when parse_csv output changes: matches.jsonl.gz is rebuilt from cached raw files
+PARSER = 4  # bump when parse_csv output changes: matches.jsonl.gz is rebuilt from cached raw files
 MAIN_LEAGUES = ("E0 E1 E2 E3 EC SC0 SC1 SC2 SC3 D1 D2 I1 I2 SP1 SP2 F1 F2 N1 B1 P1 T1 G1").split()
 EXTRA_LEAGUES = "ARG AUT BRA CHN DNK FIN IRL JPN MEX NOR POL ROU RUS SWE SWZ USA".split()
 COUNTRY = {"E": "England", "EC": "England", "SC": "Scotland", "D": "Germany", "I": "Italy", "SP": "Spain",
@@ -72,7 +72,7 @@ CAH = [("Pinnacle", "AHCh", "PCAHH", "PCAHA"), ("Betfair-ex-close", "AHCh", "BFE
 AVG = [("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA")]
 MAX = [("MaxCH", "MaxCD", "MaxCA"), ("MaxH", "MaxD", "MaxA")]
 STATS = {"hs": "HS", "as_": "AS", "hst": "HST", "ast": "AST", "hc": "HC", "ac": "AC",
-         "hy": "HY", "ay": "AY", "hr": "HR", "ar": "AR"}
+         "hy": "HY", "ay": "AY", "hr": "HR", "ar": "AR", "hf": "HF", "af": "AF"}
 
 
 def num(v):
@@ -175,6 +175,7 @@ def parse_csv(raw, source_file, season_hint=None, skipped=None):
         for key, col in STATS.items():
             m[key] = whole(r.get(col))
         m["hxg"], m["axg"] = num(r.get("HxG")), num(r.get("AxG"))  # new in 2026/27 files
+        m["referee"] = r.get("Referee") or None
         m["odds"] = odds
         m.update(bfe_block(r))
         out.append(m)

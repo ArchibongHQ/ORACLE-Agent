@@ -30,11 +30,12 @@ CLI: python -m tools.football_data_features --data-root DIR --slate FILE --as-of
 """
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import re
 from collections import deque
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from tools.lib.team_names import normalise_team
@@ -275,16 +276,264 @@ def format_refusals(summary):
     return txt + (f"; {summary['load']}" if summary.get("load") else "")
 
 
+# ---------------------------------------------------------------- venue-split layer (PR 2, logged only)
+# Leakage-safe per-fixture features.  Cut = kickoff DATETIME: a historical match counts only when its
+# kickoff instant is strictly before the fixture's.  football-data "Time" is UK local time (Europe/London)
+# and is converted to UTC; a match with no Time counts as the END of its day (so a same-day match of
+# unknown time is excluded, never leaked).  Without tzdata the London offset falls back to UTC, which can
+# only make a match look later, i.e. more likely excluded.  The DB holds league matches only: cup and
+# European fixtures are missing, so rest/congestion understate the real load (see COVERAGE_NOTE).
+try:
+    from zoneinfo import ZoneInfo
+    _LONDON = ZoneInfo("Europe/London")
+except Exception:  # pragma: no cover - tzdata missing
+    _LONDON = timezone.utc
+VENUE_WINDOW, SHARE_MIN_N, CONGESTION_DAYS = 10, 8, 14
+PROXY_MIN_ROWS, PROXY_DEFAULT = 50, (0.30, 0.03)  # (a, b): xG = a*SoT + b*(Shots-SoT)
+YELLOW_PTS, RED_PTS = 10, 25  # same booking-points weights as tools/settlement/grading.py
+COVERAGE_NOTE = "league matches only: cup and European matches are not in the football-data DB"
+_REFEREE_CARDS = Path(__file__).resolve().parent.parent / ".tmp" / "oracle-store" / "referee_cards.json"
+MEANS = ("gf", "ga", "xg_for", "xg_against", "shots_for", "shots_against", "sot_for", "sot_against",
+         "corners_for", "corners_against", "fouls_committed", "fouls_drawn", "yellow_for", "yellow_against",
+         "red_for", "red_against", "bp_for", "bp_against")
+
+
+def _gt(x, y, line):
+    return None if x is None or y is None else float(x + y > line)
+
+
+def _two(r, f):
+    return None if r["gf"] is None or r["ga"] is None else float(f(r["gf"], r["ga"]))
+
+
+# share name -> 1.0 / 0.0 / None (unknown) for one match record
+SHARES = {"over_1_5": lambda r: _gt(r["gf"], r["ga"], 1.5), "over_2_5": lambda r: _gt(r["gf"], r["ga"], 2.5),
+          "over_3_5": lambda r: _gt(r["gf"], r["ga"], 3.5),
+          "btts": lambda r: _two(r, lambda f, a: f > 0 and a > 0),
+          "clean_sheet": lambda r: None if r["ga"] is None else float(r["ga"] == 0),
+          "win": lambda r: _two(r, lambda f, a: f > a),
+          "team_scored": lambda r: None if r["gf"] is None else float(r["gf"] > 0),
+          "match_corners_over_8_5": lambda r: _gt(r["corners_for"], r["corners_against"], 8.5),
+          "match_corners_over_9_5": lambda r: _gt(r["corners_for"], r["corners_against"], 9.5),
+          "match_corners_over_10_5": lambda r: _gt(r["corners_for"], r["corners_against"], 10.5),
+          "team_corners_over_4_5": lambda r: None if r["corners_for"] is None else float(r["corners_for"] > 4.5),
+          "match_cards_over_3_5": lambda r: None if r["cards"] is None else float(r["cards"] > 3.5),
+          "match_cards_over_4_5": lambda r: None if r["cards"] is None else float(r["cards"] > 4.5),
+          "first_half_goals_over_0_5": lambda r: None if r["ht_goals"] is None else float(r["ht_goals"] > 0.5)}
+
+
+def _utc(value):
+    """'2026-06-07T15:00:00Z' (or a datetime) -> aware UTC datetime; None when unusable."""
+    try:
+        d = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+def match_datetime(m):
+    """Kickoff instant (UTC) of a football-data row; end of day when it has no usable Time."""
+    d = date.fromisoformat(m["date"])
+    try:
+        hh, mm = (int(x) for x in str(m.get("time")).split(":")[:2])
+        naive = datetime(d.year, d.month, d.day, hh, mm)
+    except (TypeError, ValueError):
+        naive = datetime(d.year, d.month, d.day, 23, 59, 59)
+    return naive.replace(tzinfo=_LONDON).astimezone(timezone.utc)
+
+
+def _pts(y, r):
+    return None if y is None or r is None else y * YELLOW_PTS + r * RED_PTS
+
+
+def fit_xg_proxy(matches, as_of):
+    """{div: (a, b, n_rows), "*": (a, b, 0)}: per-division least squares of real xG on SoT and (Shots-SoT),
+    no intercept, over team-sides dated before as_of that have real xG, shots and SoT.  A division with
+    fewer than PROXY_MIN_ROWS such rows, or a fit with a negative coefficient, uses PROXY_DEFAULT."""
+    import numpy as np
+    as_of, rows = date.fromisoformat(str(as_of)).isoformat(), {}
+    for m in matches:
+        if not (m.get("played") and m.get("date") and m["date"] < as_of):
+            continue
+        for xg, sh, st in ((m.get("hxg"), m.get("hs"), m.get("hst")), (m.get("axg"), m.get("as_"), m.get("ast"))):
+            if None not in (xg, sh, st) and sh >= st:
+                rows.setdefault(m["div"], []).append((st, sh - st, xg))
+    out = {"*": (*PROXY_DEFAULT, 0)}
+    for div, rs in rows.items():
+        coef = PROXY_DEFAULT
+        if len(rs) >= PROXY_MIN_ROWS:
+            arr = np.asarray(rs, dtype=float)
+            sol = np.linalg.lstsq(arr[:, :2], arr[:, 2], rcond=None)[0]
+            if (sol >= 0).all():
+                coef = (float(sol[0]), float(sol[1]))
+        out[div] = (*coef, len(rs))
+    return out
+
+
+def _xg(real, shots, sot, coef):
+    """(value, src): real xG when present, else the shot proxy, else (None, "none")."""
+    if real is not None:
+        return real, "real"
+    if shots is not None and sot is not None and shots >= sot:
+        return round(coef[0] * sot + coef[1] * (shots - sot), 3), "proxy_shots"
+    return None, "none"
+
+
+def _record(m, side, coef):
+    """One team-side view of a match (own = the team, opp = its opponent)."""
+    o, p = ("h", "a") if side == 0 else ("a", "h")
+    sh = {"h": m.get("hs"), "a": m.get("as_")}
+    st = {"h": m.get("hst"), "a": m.get("ast")}
+    gf, ga = (m.get("fthg"), m.get("ftag")) if side == 0 else (m.get("ftag"), m.get("fthg"))
+    xf, sf = _xg(m.get(o + "xg"), sh[o], st[o], coef)
+    xa, sa = _xg(m.get(p + "xg"), sh[p], st[p], coef)
+    yf, ya, rf, ra = m.get(o + "y"), m.get(p + "y"), m.get(o + "r"), m.get(p + "r")
+    ht = None if m.get("hthg") is None or m.get("htag") is None else m["hthg"] + m["htag"]
+    return {"dt": match_datetime(m), "date": m["date"], "season": m.get("season"),
+            "venue": "home" if side == 0 else "away", "gf": gf, "ga": ga,
+            "xg_for": xf, "xg_against": xa, "xg_src": (sf, sa),
+            "shots_for": sh[o], "shots_against": sh[p], "sot_for": st[o], "sot_against": st[p],
+            "corners_for": m.get(o + "c"), "corners_against": m.get(p + "c"),
+            "fouls_committed": m.get(o + "f"), "fouls_drawn": m.get(p + "f"),
+            "yellow_for": yf, "yellow_against": ya, "red_for": rf, "red_against": ra,
+            "bp_for": _pts(yf, rf), "bp_against": _pts(ya, ra),
+            "cards": None if None in (yf, ya, rf, ra) else yf + ya + rf + ra, "ht_goals": ht}
+
+
+def data_sha(matches, data_root=None):
+    """Short sha256 of manifest.json when present (it records every raw file's sha256), else of the matches file,
+    else of the matches themselves."""
+    if data_root is not None:
+        for name in ("manifest.json", "matches.jsonl.gz"):
+            try:
+                return hashlib.sha256((Path(data_root) / "football_data_uk" / name).read_bytes()).hexdigest()[:12]
+            except OSError:
+                continue
+    return hashlib.sha256(json.dumps(matches, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:12]
+
+
+def load_referee_cards(path=None):
+    """(byKey, leagueMeans) from tools.compute_referee_cards output; ({}, {}) when missing/corrupt."""
+    try:
+        d = _load_json(path or _REFEREE_CARDS)
+        return (d.get("byKey") or {}), (d.get("leagueMeans") or {})
+    except (OSError, ValueError, EOFError, AttributeError):
+        return {}, {}
+
+
+def build_context(matches, as_of, data_root=None, referee_cards_path=None):
+    """Index played matches per (div, team) in kickoff order for build_fixture_features.
+
+    data_root: folder holding football_data_uk/ (manifest.json), used for the watermark hash.
+    The xG proxy is fitted once, on matches dated before as_of only.
+    """
+    coefs = fit_xg_proxy(matches, as_of)
+    hist = {}
+    for m in matches:
+        if not (m.get("played") and m.get("date") and m.get("fthg") is not None and m.get("ftag") is not None):
+            continue
+        coef = coefs.get(m["div"], coefs["*"])[:2]
+        for side, team in ((0, m["home"]), (1, m["away"])):
+            hist.setdefault((m["div"], team), []).append(_record(m, side, coef))
+    for recs in hist.values():
+        recs.sort(key=lambda r: r["dt"])
+    return {"hist": hist, "proxy": coefs, "data_sha": data_sha(matches, data_root),
+            "referee": load_referee_cards(referee_cards_path)}
+
+
+def referee_factor(name, div, ref_tables):
+    """Shrunk card-rate factor vs the league mean (1.0 = average), reusing tools.compute_referee_cards'
+    name key and shrinkage; {"factor": 1.0, "ref_src": "none"} when no name or no table row."""
+    none = {"referee": name or None, "factor": 1.0, "ref_src": "none"}
+    try:
+        from tools import compute_league_baselines as clb
+        from tools.compute_referee_cards import normalise_referee
+    except ImportError:
+        return none
+    by_key, means = ref_tables
+    league = clb.FDCO_TO_NAME.get(div)
+    mean = means.get(league)
+    if not name or not league or not isinstance(mean, (int, float)) or mean <= 0:
+        return none
+    ent = by_key.get(f"{league}|{normalise_referee(name)}")
+    if isinstance(ent, dict) and isinstance(ent.get("shrunkRate"), (int, float)):
+        return {"referee": name, "factor": round(ent["shrunkRate"] / mean, 4), "ref_src": "empirical",
+                "shrunk_rate": ent["shrunkRate"], "league_mean": mean, "n": ent.get("n")}
+    return none
+
+
+def _agg(recs):
+    """{stat: mean, stat_n: n, ..., xg_src, xg_src_counts} over match records (None when no value)."""
+    out = {}
+    for k in MEANS:
+        out[k], out[k + "_n"] = _mean([r[k] for r in recs])
+    counts = {"real": 0, "proxy_shots": 0, "none": 0}
+    for r in recs:
+        for src in r["xg_src"]:
+            counts[src] += 1
+    out["xg_src_counts"] = counts
+    # any proxied match makes the average a proxy; "none" only when no match had xG or shots
+    out["xg_src"] = ("none" if not (counts["real"] or counts["proxy_shots"])
+                     else "proxy_shots" if counts["proxy_shots"] else "real")
+    return out
+
+
+def _consistency(recs):
+    share, ns = {}, {}
+    for name, fn in SHARES.items():
+        vals = [v for v in (fn(r) for r in recs) if v is not None]
+        ns[name] = len(vals)
+        share[name] = round(sum(vals) / len(vals), 3) if len(vals) >= SHARE_MIN_N else None
+    return {"n": len(recs), "min_n": SHARE_MIN_N, "share": share, "share_n": ns}
+
+
+def _team_block(ctx, div, team, venue, kickoff):
+    """Venue-split numbers for one team from matches strictly before kickoff."""
+    prior = [r for r in ctx["hist"].get((div, team), []) if r["dt"] < kickoff]
+    at_venue = [r for r in prior if r["venue"] == venue]
+    last10 = at_venue[-VENUE_WINDOW:]
+    season = [r for r in at_venue if r["season"] == prior[-1]["season"]]
+    rest = {"days_since_last": round((kickoff - prior[-1]["dt"]).total_seconds() / 86400.0, 2) if prior else None,
+            "matches_prev_14d": sum(1 for r in prior if r["dt"] >= kickoff - timedelta(days=CONGESTION_DAYS)),
+            "note": COVERAGE_NOTE}
+    return {"venue": venue, "n": len(last10), "last10": _agg(last10),
+            "season": {"n": len(season), **_agg(season)}, "consistency": _consistency(last10), "rest": rest,
+            "last_match_date": prior[-1]["date"] if prior else None}
+
+
+def build_fixture_features(ctx, h_row, a_row, kickoff, event=None):
+    """New per-fixture keys (venue splits, consistency, rest, referee, watermark), all strictly pre-kickoff.
+
+    kickoff: aware datetime or ISO string.  Returns {} when it cannot be read, so a fixture without a
+    trustworthy cut gets no venue features rather than leaky ones.
+    """
+    ko = _utc(kickoff)
+    if ko is None:
+        return {}
+    home = _team_block(ctx, h_row["div"], h_row["team"], "home", ko)
+    away = _team_block(ctx, a_row["div"], a_row["team"], "away", ko)
+    dates = [d for d in (home["last_match_date"], away["last_match_date"]) if d]
+    latest = max(dates) if dates else None
+    ev = event or {}
+    ref = ev.get("referee") or (ev.get("stats") or {}).get("referee")
+    name = ref.get("name") if isinstance(ref, dict) else ref
+    return {"venue_home": home, "venue_away": away, "kickoff_cutoff_utc": ko.isoformat(),
+            "referee": referee_factor(name if isinstance(name, str) else None, h_row["div"], ctx["referee"]),
+            "data_sha": ctx["data_sha"], "latest_match_date": latest,
+            "data_version": f"{ctx['data_sha']}@{latest}"}
+
+
 def _side(row, as_of):
     out = {k: v for k, v in row.items() if k not in ("div", "key", "country")}
     out["days_since_last"] = (date.fromisoformat(as_of) - date.fromisoformat(row["last_date"])).days
     return out
 
 
-def features_for_slate(events, table, refusals=None, team_map=None):
+def features_for_slate(events, table, refusals=None, team_map=None, ctx=None):
     """{eventId: features} for fixtures matched with confidence; others are left out.
 
-    Pass a dict as refusals to collect {eventId: reason} for the fixtures left out.
+    Pass a dict as refusals to collect {eventId: reason} for the fixtures left out.  Pass ctx (build_context)
+    to add the venue-split / consistency / rest / referee / watermark keys (see build_fixture_features).
     """
     out = {}
     for e in events:
@@ -305,6 +554,8 @@ def features_for_slate(events, table, refusals=None, team_map=None):
             "elo_home": h["elo"], "elo_away": a["elo"], "elo_p_home": round(ph, 4),
             "elo_p_draw": round(pd, 4), "elo_p_away": round(pa, 4),
             "fd_home": _side(h, table["as_of"]), "fd_away": _side(a, table["as_of"])}
+        if ctx is not None:
+            out[e["eventId"]].update(build_fixture_features(ctx, h, a, e.get("kickoff_utc") or table["as_of"], e))
     return out
 
 
@@ -341,7 +592,8 @@ def main(argv=None):
     table = build_team_table(matches, a.as_of)
     refusals = {}
     team_map = load_team_map_file(Path(a.data_root) / "football_data_uk" / "team_map.json")
-    feats = features_for_slate(events, table, refusals, team_map)
+    ctx = build_context(matches, a.as_of, a.data_root)
+    feats = features_for_slate(events, table, refusals, team_map, ctx)
     covered = sum(1 for e in events if _div_for(str(e.get("leagueId") or "").rsplit(":", 1)[-1], team_map))
     out = Path(a.out or Path(a.data_root) / "football_data_uk" / f"features_{a.as_of}.json")
     out.parent.mkdir(parents=True, exist_ok=True)
