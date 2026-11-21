@@ -254,6 +254,19 @@ def _specials_fields(n: str) -> dict:
         return {}
 
 
+def _player_shots_field(n: str) -> dict:
+    """`{"player_shots": {...}}` from gismo `stats_match_stats/<n>` (structured source only; the Google AI Mode
+    fallback is `tools/fetch_player_shots.py`, too slow for a full slate), or `{}` on any failure or no players."""
+    try:
+        sf = _sf()                      # also puts tools/ on sys.path
+        from fetch_player_shots import parse_gismo_players  # noqa: PLC0415
+        players = parse_gismo_players(sf._gismo_doc(f"stats_match_stats/{n}"))
+        return {"player_shots": players} if players else {}
+    except Exception as e:  # noqa: BLE001 (never lose a score over player stats)
+        print(f"[fetch_results] stats_match_stats {n} failed: {e}", file=sys.stderr)
+        return {}
+
+
 def _kickoff_in_future(iso: Any, now: datetime) -> bool:
     try:
         dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
@@ -348,7 +361,7 @@ def fetch_results(
             "source": SOURCE, "matched_by": "match _id",
             # §23.13 WS9-E: cards/offsides/fouls/shots/SOT/1H corners. Absent
             # (never zero-filled) when the match_details fetch failed.
-            **_specials_fields(n),
+            **_specials_fields(n), **_player_shots_field(n),
         }, "0"
 
     counts = {"fixtures": len(records), "resolved": 0, "unplayed": 0, "errors": 0}

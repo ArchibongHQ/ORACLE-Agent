@@ -220,6 +220,7 @@ def grade_row(
         fouls=getattr(result, "fouls", None),
         shots=getattr(result, "shots", None),
         sot=getattr(result, "sot", None),
+        player_shots=getattr(result, "player_shots", None),
         source=result.source,
     )
     grade = grading.grade_leg(contract.market_type, mr,

@@ -11,6 +11,7 @@ Never guesses: an unknown market, or a missing half-time / corner count, returns
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Optional
 
 from tools import market_registry
@@ -104,6 +105,65 @@ def _grade_count(cm: dict, b: dict, r: grading.MatchResult) -> str:
         raise _NoRule("unreadable over/under selection")
     value = pair[0] if cm["side"] == "home" else (pair[1] if cm["side"] == "away" else pair[0] + pair[1])
     return _tot(low.startswith("over"), value, ln)
+
+
+# "<Name> (<Team>) <N>+" is the only shape SportyBet 776/777 emit (tools/testdata/v6_engine_2026-11-12.json.gz); an
+# "Over/Under <n.5>" tail is accepted too. Name is "Surname, First" or "First Surname".
+_PLAYER_SEL = re.compile(r"^(.+?)\s*(?:\(([^)]*)\))?\s*(?:(\d+)\+|(over|under)\s+(\d+(?:\.\d+)?))$", re.I)
+
+
+def _name_tokens(name: str) -> list[str]:
+    plain = unicodedata.normalize("NFKD", str(name)).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z ]", " ", plain.replace("-", " ")).split()
+
+
+def _name_match(want: list[str], have: list[str]) -> int:
+    """2 = same name tokens, 1 = every token of the shorter name is in the other (a single letter is an initial), else 0."""
+    if sorted(want) == sorted(have):
+        return 2
+    short, long_ = sorted((want, have), key=len)
+    full = [t for t in short if len(t) > 1]
+    if not full or not all(t in long_ for t in full):
+        return 0
+    rest = list(long_)
+    for t in full:
+        rest.remove(t)
+    return 1 if all(any(x.startswith(t) for x in rest) for t in short if len(t) == 1) else 0
+
+
+def _find_player(players: dict, name: str) -> Optional[dict]:
+    """The one player record matching `name`; an unknown or ambiguous name is _NoRule, never a guess."""
+    want = _name_tokens(name)
+    scored = [(_name_match(want, _name_tokens(k)), v) for k, v in players.items()]
+    for level in (2, 1):
+        hit = [v for sc, v in scored if sc == level]
+        if len(hit) == 1:
+            return hit[0]
+        if len(hit) > 1:
+            raise _NoRule(f"player name {name!r} matches {len(hit)} players in the feed")
+    raise _NoRule(f"player {name!r} is not in the player-stats feed")
+
+
+def _player_sel(sel: str):
+    m = _PLAYER_SEL.match(sel.strip())
+    if not m or not _name_tokens(m.group(1)):
+        raise _NoRule("unreadable player-shots selection")
+    return m.group(1), m.group(3), m.group(4), m.group(5)
+
+
+def _grade_player_shots(stat: str, sel: str, r: grading.MatchResult) -> str:
+    name, plus, side, line = _player_sel(sel)
+    if not r.player_shots:
+        raise _NoRule("player shots absent")
+    rec = _find_player(r.player_shots, name)
+    if rec.get("played") is False:
+        return "push"                           # the feed says he did not play: stake refunded
+    n = rec.get(stat)
+    if n is None:
+        raise _NoRule(f"player {stat} count absent")
+    if plus:
+        return "win" if n >= int(plus) else "loss"
+    return "win" if (n > float(line)) == (side.lower() == "over") else "loss"
 
 
 def _grade(b: dict, r: grading.MatchResult) -> str:
@@ -302,6 +362,9 @@ def _grade(b: dict, r: grading.MatchResult) -> str:
     cm = market_registry.count_entry(mn)
     if cm:
         return _grade_count(cm, b, r)
+    ps = market_registry.player_shots_entry(mn)
+    if ps:
+        return _grade_player_shots(ps["stat"], sel, r)
     raise _NoRule(f"no book_as rule for market {mn!r}")
 
 
@@ -321,6 +384,12 @@ def has_rule(book_as: Any) -> bool:
     Read-only helper for the v6 pool (it never changes how a leg is graded)."""
     if not isinstance(book_as, dict) or not book_as.get("market_name"):
         return False
+    if market_registry.player_shots_entry(str(book_as["market_name"])):
+        try:                                    # needs per-player data no probe result carries: the text must be readable
+            _player_sel(str(book_as.get("selection_desc") or ""))
+        except _NoRule:
+            return False
+        return True
     try:
         for r in _PROBES:
             _grade(book_as, r)

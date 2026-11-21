@@ -166,6 +166,7 @@ class FixtureResult:
     fouls: Optional[tuple[int, int]] = None
     shots: Optional[tuple[int, int]] = None
     sot: Optional[tuple[int, int]] = None
+    player_shots: Optional[dict] = None     # {name: {shots, sot, played}} from tools/fetch_player_shots.py; None = no feed
     source: str = "unknown"
     matched_by: str = ""
 
@@ -411,6 +412,7 @@ def read_recorded_results(blob: dict) -> list[FixtureResult]:
                 fouls=_pair(r.get("fouls")),
                 shots=_pair(r.get("shots")),
                 sot=_pair(r.get("sot")),
+                player_shots=r.get("player_shots") or None,
                 source=str(r.get("source") or "recorded"),
                 matched_by=str(r.get("matched_by") or "recorded-file"),
             )
@@ -973,6 +975,7 @@ def settle_leg(
         fouls=result.fouls,
         shots=result.shots,
         sot=result.sot,
+        player_shots=result.player_shots,
         source=result.source,
     )
     grade = grading.grade_leg(leg.market_type, mr, odds=leg.odds, line=leg.line)
@@ -1175,6 +1178,7 @@ def _orient_to_leg(res: Optional[FixtureResult], leg: Leg) -> Optional[FixtureRe
         fouls=res.fouls[::-1] if res.fouls else None,
         shots=res.shots[::-1] if res.shots else None,
         sot=res.sot[::-1] if res.sot else None,
+        player_shots=res.player_shots,
         matched_by=res.matched_by + "+swapped",
     )
 
