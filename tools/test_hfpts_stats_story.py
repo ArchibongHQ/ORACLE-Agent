@@ -69,7 +69,7 @@ def _ba(mn, sel, sp=""):
     ("Corners - Over/Under", "corners", "CORNERS"), ("Odd/Even Corners", "odd_even", "CORNERS"),
     ("Total Booking Points", "booking_points", "CARDS"), ("Shots on Target Over/Under", "shots_on_target", "SHOTS"),
     ("Fouls Over/Under", "fouls", "FOULS"), ("Offsides Over/Under", "offsides", "OFFSIDES"),
-    ("Player shots", "player_prop", "PLAYER_SHOTS"),
+    ("Player shots", "player_prop", "PLAYER_SHOTS"), ("Player shots", "player_shots", "PLAYER_SHOTS"),
 ])
 def test_story_of_maps_markets_to_the_twelve_stories(mn, fam, story):
     assert S.story_of({"book_as": _ba(mn, "x"), "registry_family": fam}) == (story, None)
@@ -179,6 +179,15 @@ def test_insufficient_stats_is_no_bet(snapshot):
     assert all(l.get("stats_skip_reason") for l in out["legs"])
     out = S.analyse_fixture(e, legs, None, CONTRACT)
     assert out["chosen"] is None and "insufficient stats" in out["no_bet_reason"]
+
+
+def test_none_event_and_unusable_odds_do_not_crash(snapshot):
+    e, legs = snapshot[2]
+    out = S.analyse_fixture(None, [], row(), CONTRACT)
+    assert out["chosen"] is None and out["no_bet_reason"]
+    bad = [dict(l, odds=o) for l, o in zip(legs[:3], (None, "-", 1.0))]
+    out = S.analyse_fixture(e, bad, row(), CONTRACT)
+    assert all(l.get("stats_skip_reason") for l in out["legs"])
 
 
 def test_fixture_with_only_combo_legs_is_no_bet(snapshot):

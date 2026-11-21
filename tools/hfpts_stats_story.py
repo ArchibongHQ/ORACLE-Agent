@@ -116,7 +116,7 @@ def story_of(leg):
         return None, "combo: priced and logged only, never picked"
     if fam == "goal_order":
         return None, "order-of-events market: no event timeline to grade it"
-    if fam == "player_prop":
+    if fam in ("player_prop", "player_shots"):
         if re.search(r"shot|\bsot\b", mn, re.IGNORECASE):
             return "PLAYER_SHOTS", None
         return None, "player market: priced and logged only (D3)"
@@ -373,7 +373,7 @@ def coverage(event, legs):
     by_mid = defaultdict(list)
     for leg in legs:
         by_mid[str(leg.get("mid"))].append(leg)
-    rep = registry.registry_report([event], probe_graded=lambda m: m in by_mid,
+    rep = registry.registry_report([event or {}], probe_graded=lambda m: m in by_mid,
                                    priced_mids={m: len(v) for m, v in by_mid.items()})
     scored, logged = {}, {}
     for r in rep["rows"]:
@@ -408,10 +408,14 @@ def _cs_line(legs, event, G, s1, band, k):
         book = [{"odds": o.get("odds"), "book_as": {"market_name": m.get("name"), "specifier": grp[1],
                                                      "selection_desc": o.get("desc")}} for o in m.get("outcomes") or []]
         lo, hi = band_of({"mid": grp[0], "story": "CORRECT_SCORE"}, band)
-        pick, why = cs.cs_pick(G, book, k, lo, hi, s1) if book else (None, "no value: correct-score book not in the odds")
+        allowed = {(l.get("book_as") or {}).get("selection_desc") for l in legs if str(l["mid"]) == grp[0]
+                   and ((l.get("book_as") or {}).get("specifier") or "") == grp[1]}
+        pick, why = (cs.cs_pick(G, book, k, lo, hi, s1, allowed) if book
+                     else (None, "no value: correct-score book not in the odds"))
         if pick:
             desc = pick["book_as"]["selection_desc"]
             leg = next((l for l in legs if str(l["mid"]) == grp[0]
+                        and ((l.get("book_as") or {}).get("specifier") or "") == grp[1]
                         and (l.get("book_as") or {}).get("selection_desc") == desc), None)
             if leg:
                 leg["cs_score"], leg["cs_se"] = round(pick["cs_score"], 6), round(pick["cs_se"], 6)
@@ -480,11 +484,18 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
             leg["stats_skip_reason"] = f"unpriced: {why or 'always refunded'}"
             continue
         p_win, p_push = pr
+        try:
+            odds = float(leg["odds"])
+        except (KeyError, TypeError, ValueError):
+            odds = None
+        if odds is None or not odds > 1.0:
+            leg["stats_skip_reason"] = "unpriced: unusable odds"
+            continue
         p_stats = p_win / (1 - p_push)
         p_fair, method = p_fair_of(leg, idx)
         leg.update(p_stats=_r6(p_stats), p_stats_win=_r6(p_win), p_stats_push=_r6(p_push), p_fair=_r6(p_fair),
                    devig_method=method, delta_p=_r6(None if p_fair is None else p_stats - p_fair),
-                   ev=_r6(float(leg["odds"]) * p_win + p_push - 1))
+                   ev=_r6(odds * p_win + p_push - 1))
     refs = ((((cs_params or {}).get("leagues") or {}).get(str(div)) or {}).get("ref")) or {}
     signals = story_signals(row, avg, float(G.max()), s1, metrics.get("offsides"))
     scores, unscored = story_scores(signals, row, refs, sc.get("story_weights") or {})

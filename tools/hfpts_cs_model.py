@@ -49,7 +49,6 @@ from tools.settlement import grading
 from tools.settlement.book_as_grade import grade_book_as
 
 M = 10                                  # goals 0..10 per team
-HALF_M = 5                              # goals 0..5 per team per half on the half tensor
 DIAG = ((0, 0), (1, 1), (2, 2))
 M0 = {"c0": 0.0, "c_h": 0.0, "beta": 1.0, "rho": -0.13, "p": 0.0, "theta": [1 / 3] * 3}
 P_MAX, RHO_LO, RHO_HI = 0.15, -0.3, 0.1
@@ -94,7 +93,9 @@ def grid_for(lh_s, la_s, prm=None):
 
 
 _FT_CELLS = [(h, a) for h in range(M + 1) for a in range(M + 1)]
-_HALF_CELLS = list(itertools.product(range(HALF_M + 1), repeat=4))           # (h1, a1, h2, a2)
+# (h1, a1, h2, a2) with h1 + h2 <= M and a1 + a2 <= M: every split of every full-time grid cell, no truncation
+_HALF_CELLS = [(h1, a1, h2, a2) for h1, a1, h2, a2 in itertools.product(range(M + 1), repeat=4)
+               if h1 + h2 <= M and a1 + a2 <= M]
 _HC = np.array(_HALF_CELLS)
 _H_FT, _A_FT = _HC[:, 0] + _HC[:, 2], _HC[:, 1] + _HC[:, 3]
 
@@ -158,11 +159,11 @@ def price_goal(G, book_as, s1=H1_SHARE):
     return (float(W @ g), float(P @ g)), None
 
 
-def cs_pick(grid, cs_legs, k=1.0, lo=1.30, hi=15.0, s1=H1_SHARE):
+def cs_pick(grid, cs_legs, k=1.0, lo=1.30, hi=15.0, s1=H1_SHARE, allowed=None):
     """Value pick in one correct-score / Multiscore book (plan PR 3c): power de-vig of the WHOLE book (cs_legs = every
     outcome of one market), skip cells where |log(p / p_mkt)| > log 1.5, score = p*odds - 1 - k*odds*se_p (se_p: half
     the spread of the three de-vig methods with half the model-vs-market gap, floor SE_FLOOR) among legs priced lo..hi;
-    ties -> higher p. No value gate (owner 21 Nov): a negative score still picks. Returns (leg copy with cs_* fields,
+    ties -> higher p. allowed (selection_desc set) limits the candidates, not the de-vig. No value gate (owner 21 Nov): a negative score still picks. Returns (leg copy with cs_* fields,
     None) or (None, 'no value: ...') only when no cell is in band and within x1.5 of the market."""
     try:
         odds = [float(l["odds"]) for l in cs_legs]
@@ -176,6 +177,8 @@ def cs_pick(grid, cs_legs, k=1.0, lo=1.30, hi=15.0, s1=H1_SHARE):
     for i, leg in enumerate(cs_legs):
         pr, _ = price_goal(grid, leg.get("book_as") or {}, s1)
         o = odds[i]
+        if allowed is not None and (leg.get("book_as") or {}).get("selection_desc") not in allowed:
+            continue                                          # not a usable pool leg; still counted in the de-vig
         if pr is None or not lo <= o <= hi or pr[0] <= 0:
             continue
         p = pr[0]
@@ -262,13 +265,16 @@ def _nll(th, d, model):
     tau = np.where(d["01"], 1 + lh * rho, tau)
     tau = np.where(d["10"], 1 + la * rho, tau)
     tau = np.where(d["11"], 1 - rho, tau)
+    # di_grid clips a negative Dixon-Coles cell to 0, so the fit must not go there: penalise any match whose
+    # 0-0 / 0-1 / 1-0 factor would be negative at these rates (smooth, so L-BFGS-B steers back)
+    neg = np.maximum(0.0, -np.minimum(np.minimum(1 - lh * la * rho, 1 + lh * rho), 1 + la * rho))
     logp = x * np.log(lh) - lh - d["gx"] + y * np.log(la) - la - d["gy"]
     # Dixon-Coles tau leaves the grid total unchanged, so the 0..M normaliser is the two truncated Poisson masses
     base = np.exp(logp) * np.maximum(tau, 1e-10) / (pdtr(M, lh) * pdtr(M, la))
     pr = (1 - prm["p"]) * base
     for k, key in enumerate(("00", "11", "22")):
         pr = pr + prm["p"] * prm["theta"][k] * d[key]
-    return -float(np.sum(d["w"] * np.log(np.maximum(pr, 1e-300)))) / d["wsum"]
+    return (-float(np.sum(d["w"] * np.log(np.maximum(pr, 1e-300)))) + 1e3 * float(np.sum(d["w"] * neg))) / d["wsum"]
 
 
 def _as_of(as_of):
@@ -406,20 +412,27 @@ def history_rows(matches):
     seen = defaultdict(list)
     lg = defaultdict(lambda: deque(maxlen=LEAGUE_WINDOW))
     out = []
-    for m in played:
-        dt, div = fdf.match_datetime(m), m["div"]
-        row = {"div": div, "league_avg": league_avg_of(lg[div])}
-        for side, team, vn in ((0, m["home"], "home"), (1, m["away"], "away")):
-            recs, prior = list(venue[(div, team, vn)]), seen[(div, team)]
-            rest = {"days_since_last": round((dt - prior[-1]).total_seconds() / 86400.0, 2) if prior else None,
-                    "matches_prev_14d": sum(1 for t in prior[-8:] if t >= dt - timedelta(days=fdf.CONGESTION_DAYS))}
-            row["venue_" + vn] = {"venue": vn, "n": len(recs), "last10": fdf._agg(recs),
-                                  "consistency": fdf._consistency(recs), "rest": rest}
-        out.append((m, row))
-        for side, team, vn in ((0, m["home"], "home"), (1, m["away"], "away")):
-            venue[(div, team, vn)].append(fdf._record(m, side, fdf.PROXY_DEFAULT))
-            seen[(div, team)].append(dt)
-        lg[div].append(_league_rec(m))
+    # matches sharing a kickoff (or a whole day when the time is missing) are built from earlier groups only,
+    # then all of the group's results are added together
+    for dt, group in itertools.groupby(played, key=fdf.match_datetime):
+        group = list(group)
+        for m in group:
+            div = m["div"]
+            row = {"div": div, "league_avg": league_avg_of(lg[div])}
+            for side, team, vn in ((0, m["home"], "home"), (1, m["away"], "away")):
+                recs, prior = list(venue[(div, team, vn)]), seen[(div, team)]
+                rest = {"days_since_last": round((dt - prior[-1]).total_seconds() / 86400.0, 2) if prior else None,
+                        "matches_prev_14d": sum(1 for t in prior[-8:]
+                                                if t >= dt - timedelta(days=fdf.CONGESTION_DAYS))}
+                row["venue_" + vn] = {"venue": vn, "n": len(recs), "last10": fdf._agg(recs),
+                                      "consistency": fdf._consistency(recs), "rest": rest}
+            out.append((m, row))
+        for m in group:
+            div = m["div"]
+            for side, team, vn in ((0, m["home"], "home"), (1, m["away"], "away")):
+                venue[(div, team, vn)].append(fdf._record(m, side, fdf.PROXY_DEFAULT))
+                seen[(div, team)].append(dt)
+            lg[div].append(_league_rec(m))
     return out
 
 

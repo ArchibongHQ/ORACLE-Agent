@@ -131,13 +131,10 @@ def test_half_markets_use_the_binomial_half_split_of_the_full_time_grid():
     G, s1 = C.di_grid(1.5, 1.2, -0.1, 0.05, (0.5, 0.3, 0.2)), 0.44
     T = C.half_tensor(G, s1)
     assert T.sum() == pytest.approx(1.0)
-    over = sum(G[h, a] * binom.pmf(h1, h, s1) * binom.pmf(a1, a, s1)
-               for h in range(11) for a in range(11) for h1 in range(min(h, 5) + 1) for a1 in range(min(a, 5) + 1)
-               if h - h1 <= 5 and a - a1 <= 5 and h1 + a1 > 0.5)
+    over = sum(G[h, a] * binom.pmf(h1, h, s1) * binom.pmf(a1, a, s1)      # exact split, no truncation
+               for h in range(11) for a in range(11) for h1 in range(h + 1) for a1 in range(a + 1) if h1 + a1 > 0)
     (w, q), why = C.price_goal(G, _ba("1st Half - Over/Under", "Over 0.5", "total=0.5"), s1)
-    assert why is None and q == 0 and w == pytest.approx(over / sum(
-        G[h, a] * binom.pmf(h1, h, s1) * binom.pmf(a1, a, s1) for h in range(11) for a in range(11)
-        for h1 in range(min(h, 5) + 1) for a1 in range(min(a, 5) + 1) if h - h1 <= 5 and a - a1 <= 5), abs=1e-9)
+    assert why is None and q == 0 and w == pytest.approx(over, abs=1e-9)
     (hh, _), _ = C.price_goal(G, _ba("Halftime/Fulltime", "Home/Home"), s1)
     assert 0 < hh < G[I > J].sum()
 
@@ -217,6 +214,32 @@ def test_history_rows_use_only_earlier_matches():
     late = by[("2025-08-17", "D")]
     assert late["venue_home"]["n"] == 8 and late["venue_home"]["last10"]["gf"] == pytest.approx(3.5)
     assert late["venue_home"]["rest"]["days_since_last"] == pytest.approx(5 / 24, abs=0.01)
+
+
+def test_history_rows_same_kickoff_matches_do_not_see_each_other():
+    ms = [_fd_match("E0", "2024-08-10", h, a, 5 if h == "A" else 1, 5 if h == "A" else 0)
+          for h, a in (("A", "B"), ("C", "D"), ("E", "F"), ("G", "H"))]
+    avgs = {r["league_avg"]["goals_home"] for _, r in C.history_rows(ms)}
+    assert len(avgs) == 1                                   # nobody saw the 5-5 played at the same 15:00 kickoff
+    nt = [dict(m, time=None) for m in ms]                   # no kickoff time -> whole day is one group
+    assert len({r["league_avg"]["goals_home"] for _, r in C.history_rows(nt)}) == 1
+
+
+def test_half_tensor_keeps_the_full_time_grid_exactly():
+    G = C.di_grid(3.5, 1.0, -0.1)
+    t = C.half_tensor(G)
+    ft = np.zeros_like(G)
+    np.add.at(ft, (C._H_FT, C._A_FT), t)
+    assert np.allclose(ft, G, atol=1e-12)
+
+
+def test_fit_stays_where_the_dixon_coles_cells_are_non_negative():
+    d = {"llh": np.log([4.2]), "lla": np.log([0.9]), "x": np.array([0.0]), "y": np.array([1.0]),
+         "gx": np.zeros(1), "gy": np.zeros(1), "w": np.ones(1), "wsum": 1.0, "n": 1,
+         "00": np.zeros(1), "01": np.ones(1), "10": np.zeros(1), "11": np.zeros(1), "22": np.zeros(1)}
+    th_bad = np.array([0.0, 0.0, 1.0, -10.0])               # rho ~ -0.3: 1 + 4.2 * rho < 0
+    th_ok = np.array([0.0, 0.0, 1.0, 2.0])
+    assert C._nll(th_bad, d, "M1") > C._nll(th_ok, d, "M1") + 100
 
 
 def test_stats_lambdas_shrink_blend_and_rest_cap():
