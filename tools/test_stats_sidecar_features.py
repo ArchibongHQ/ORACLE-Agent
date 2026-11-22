@@ -42,7 +42,7 @@ def event(**kw):
     return e
 
 
-def test_sidecar_row_venue_split_from_25_rows_and_e10_hygiene():
+def test_sidecar_row_venue_split_from_25_rows_and_no_age_cut():
     r = F.sidecar_row(event(), "2026-11-22T05:00:00Z", NOW)
     h = r["venue_home"]
     assert h["venue_split"] is True and h["n"] == 10            # 3 + 8 home rows within 120 days -> last 10 at home
@@ -50,9 +50,23 @@ def test_sidecar_row_venue_split_from_25_rows_and_e10_hygiene():
     old = event()
     for side in ("home", "away"):
         for m in old["stats"]["recentMatchDetails_goals_long"][side]:
-            m["date"] = "01/01/25"                                # stale (> 120 days): dropped
-    h2 = F.sidecar_row(old, None, NOW)["venue_home"]
+            m["date"] = "01/01/25"                                # old rows are still used (owner 22 Nov: no age cut)
+    assert F.sidecar_row(old, None, NOW)["venue_home"]["n"] == 10
+    short = event()
+    short["stats"].pop("recentMatchDetails_goals_long")
+    h2 = F.sidecar_row(short, None, NOW)["venue_home"]
     assert h2["n"] == 5 and h2["venue_split"] is False          # 3 home rows < 5 -> last 5 of any venue
+
+
+def test_team_season_figures_when_there_are_no_match_rows():
+    e = event()
+    e["stats"].pop("recentMatchDetails"); e["stats"].pop("recentMatchDetails_goals_long")
+    e["stats"]["scoringConceding"] = {"home": {"matches": 4, "scored_avg": 1.75, "conceded_avg": 0.5}}
+    e["stats"]["standings"] = {"away": {"played": 8, "gf": 6, "ga": 12, "points": 7}}
+    r = F.sidecar_row(e, None, NOW)
+    h, a = r["venue_home"], r["venue_away"]
+    assert (h["n"], h["last10"]["gf"], h["goals_src"]) == (4, 1.75, "season scoringConceding")
+    assert (a["n"], a["last10"]["ga"], a["goals_src"]) == (8, 1.5, "season standings")
 
 
 def test_counts_prefer_specials_then_fallbacks():

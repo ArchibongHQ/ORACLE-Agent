@@ -33,6 +33,7 @@ def _env(monkeypatch):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv('HFPTS_FD_FEATURES', raising=False)
     monkeypatch.delenv('ORACLE_V7_MARKETS', raising=False)
+    monkeypatch.setenv('HFPTS_FD_DATA_ROOT', '/nonexistent-fd-root')   # never the machine's own football-data DB
     # [PR 4b] never read the machine's own gate state / calibration maps from .tmp
     monkeypatch.setenv('HFPTS_STATS_STATE', str(Path(__file__).parent / 'no_such_stats_story_state.json'))
     monkeypatch.setenv('HFPTS_STATS_CALIBRATION', str(Path(__file__).parent / 'no_such_stats_calibration.json'))
@@ -254,3 +255,26 @@ def test_stats_engine_failure_on_one_fixture_is_no_bet_not_a_crash(tmp_path, mon
     rec = next(r for r in m['records'] if r['eventId'] == first['eid'])
     assert rec['status'] == 'NO_BET' and 'stats engine failed' in rec['no_bet']['detail']
     assert any('stats engine failed' in w for w in slate['engineMeta']['warnings'])
+
+
+def test_local_football_data_db_fills_fixtures_the_features_file_misses(tmp_path, monkeypatch):
+    import gzip as _gz
+    from tools import football_data_features as FDF
+    events = [{'eventId': 'a'}, {'eventId': 'b'}]
+    calls = {}
+    monkeypatch.setattr(FDF, 'load_matches_safe', lambda root: ([{'m': 1}], None))
+    monkeypatch.setattr(FDF, 'build_team_table', lambda m, d: {'as_of': d})
+    monkeypatch.setattr(FDF, 'load_team_map_file', lambda p: {})
+    monkeypatch.setattr(FDF, 'build_context', lambda m, d, root: {'root': root})
+
+    def fake(todo, table, refusals, team_map, ctx):
+        calls['todo'] = [e['eventId'] for e in todo]
+        return {e['eventId']: {'div': 'E0'} for e in todo}
+    monkeypatch.setattr(FDF, 'features_for_slate', fake)
+    w = []
+    got = E.fd_features_local(events, '2026-11-22', {'a'}, w, data_root=str(tmp_path))
+    assert calls['todo'] == ['b'] and got == {'b': {'div': 'E0'}} and 'local DB' in w[0]
+    assert E.fd_features_local(events, '2026-11-22', {'a', 'b'}, w) == {}         # nothing to do: the DB is not read
+    monkeypatch.setattr(FDF, 'load_matches_safe', lambda root: ([], 'matches file unusable'))
+    w = []
+    assert E.fd_features_local(events, '2026-11-22', set(), w) == {} and 'not used' in w[0]

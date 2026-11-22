@@ -49,7 +49,7 @@ from tools.settlement import grading
 STORIES = ("GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS", "SHOTS",
            "FOULS", "OFFSIDES", "PLAYER_SHOTS")
 DEFAULT_STATS = {"story_weights": {}, "arbitration_lead": 0.10, "line_tie_pts": 0.03, "badge_value_dp": 0.04,
-                 "badge_ev_tiers": {"main": 0.03, "niche": 0.04, "player": 0.07}, "min_venue_n": 5,
+                 "badge_ev_tiers": {"main": 0.03, "niche": 0.04, "player": 0.07}, "min_venue_n": 1,
                  "cs_model": "M2", "cs_k": 1.0, "live_stories": [], "availability_adjust": True,
                  "availability_cap": [0.90, 1.10]}
 DEFAULT_BAND = {"leg_odds_min": 1.26, "leg_odds_max": 5.00, "cs_mids": ["551"], "cs_leg_odds_max": 15.0}

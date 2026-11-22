@@ -6,15 +6,16 @@ The stats-story engine (tools/hfpts_stats_story) reads a features row shaped lik
 sidecar (scraper blocks plus the gap-fill enrichments). `sidecar_row(event)` builds the same row shape from those
 blocks, porting the legacy HFPTS engine's input rules (tools/hfpts_selection_engine DATA_LEDGER):
 
-- goals: `recentMatchDetails` (5 rows) + `recentMatchDetails_goals_long` (rows 6-25), E10 hygiene (rows dated more than
-  120 days before the cut are dropped). Venue split as the directive asks: the home side's last 10 HOME matches and
-  the away side's last 10 AWAY matches when there are at least `min_n` of them, else its last 10 matches (`venue_split`
-  false).
+- goals: `recentMatchDetails` (5 rows) + `recentMatchDetails_goals_long` (rows 6-25), every row used (owner 22 Nov:
+  no age cut, the legacy E10 120-day rule is NOT ported). Venue split as the directive asks: the home side's last 10
+  HOME matches and the away side's last 10 AWAY matches when there are at least VENUE_SPLIT_MIN (5) of them, else its
+  last 10 matches (`venue_split` false). A side with no match rows uses its season `scoringConceding` averages, else
+  its table goals for / against (`standings`), so each team's own stats are always consumed.
 - xG (E9 / E5): `event.xg`; npxG pair preferred; a real understat / fotmob pair blends with goals at the usual 0.5,
   a proxy pair at 0.25 and a mirrored proxy pair (home xgf == away xga) at 0.125 (the legacy 1.0 / 0.5 / 0.25 weights);
   venue xG (venueXgf / venueXga, venueN >= 3) replaces the season pair for a real pair.
 - counts: `specialsRecent` (last 10 match details: corners, shots, sot, fouls, yellow, red, for and against), else
-  corners from `recentMatchDetails_long` (cf / ca rows, E10 365-day cut, last 10) or `recentCorners(Against)`, shots /
+  corners from `recentMatchDetails_long` (cf / ca rows, last 10, no age cut) or `recentCorners(Against)`, shots /
   shots on target for from `possessionValue`, yellow / red for from `disciplinary`.
 - pattern shares: from the rows used (goals, half-time goals, corners), else the season `overunder` /
   `scoringConceding` rates.
@@ -23,7 +24,7 @@ blocks, porting the legacy HFPTS engine's input rules (tools/hfpts_selection_eng
   matches, else the league goals_p1_avg / goals_ft_avg (clamped 0.38-0.50, the legacy build_ctx rule).
 - rest: `congestion.rest_days`. E12: a real entity mismatch (the stats belong to another team) refuses the row.
 
-All of it is scraped before kickoff from matches already played (leakage-safe; E10 cut at `now`). Pure: no I/O.
+All of it is scraped before kickoff from matches already played (leakage-safe). Pure: no I/O.
 `pick_row(fd_row, event, min_n)`: the sidecar row is the PRIMARY input for every fixture; the football-data.co.uk row
 (local DB, refreshed daily, `tools/football_data_features`) is blended in when the fixture is matched there
 (`merge_rows`: n-weighted rates and shares, the better-provenance xG pair, the FD league `div` for the fitted league
@@ -36,7 +37,7 @@ import datetime as dt
 REAL_XG = ("fotmob", "understat", "google_ai", "fbref", "real")
 SHARE_MIN_N = 5
 VENUE_WINDOW = 10
-STALE_DAYS, STALE_LONG_DAYS = 120, 365          # legacy E10
+VENUE_SPLIT_MIN = 5                             # venue-only rows needed for a venue split
 XG_W = {"real": 0.5, "proxy_shots": 0.25, "mirrored": 0.125}
 HOME_SHARE = 1.45 / (1.45 + 1.20)               # home share of league goals when stats.league has no venue split
 
@@ -69,14 +70,6 @@ def _date(s):
     return None
 
 
-def _fresh(rows, now, days):
-    """E10: rows dated more than `days` before now are dropped (undated rows kept)."""
-    if now is None:
-        return rows
-    cut = now - dt.timedelta(days=days)
-    return [r for r in rows if (_date(r.get("date")) or now) >= cut]
-
-
 def _xg_kind(src):
     s = str(src or "").strip().lower()
     if not s or s == "none":
@@ -97,12 +90,12 @@ def _goal_rows(stats, side, now):
             hg, ha = _f(m.get("htGf")), _f(m.get("htGa"))
             rows.append({"venue": m.get("venue"), "gf": gf, "ga": ga, "date": m.get("date"),
                          "ht": None if hg is None or ha is None else hg + ha})
-    return _fresh(rows, now, STALE_DAYS)        # newest first (the scraper's order)
+    return rows                                  # newest first (the scraper's order); no age cut (owner 22 Nov)
 
 
-def _venue_rows(rows, venue, min_n):
+def _venue_rows(rows, venue):
     at = [r for r in rows if r.get("venue") == venue]
-    if len(at) >= min_n:
+    if len(at) >= VENUE_SPLIT_MIN:
         return at[:VENUE_WINDOW], True
     return rows[:VENUE_WINDOW], False
 
@@ -110,7 +103,7 @@ def _venue_rows(rows, venue, min_n):
 def _corner_rows(stats, side, now):
     rows = [m for m in _d(stats.get("recentMatchDetails_long")).get(side) or []
             if isinstance(m, dict) and _f(m.get("cf")) is not None and _f(m.get("ca")) is not None]
-    return _fresh(rows, now, STALE_LONG_DAYS)[:VENUE_WINDOW]
+    return rows[:VENUE_WINDOW]
 
 
 # ------------------------------------------------------------------ shares
@@ -171,13 +164,24 @@ def _xg(event, side):
 
 
 # ------------------------------------------------------------------ blocks
-def _block(event, side, now, min_n):
+def _block(event, side, now, min_n=1):
     st = _d(event.get("stats"))
-    rows, split = _venue_rows(_goal_rows(st, side, now), side, min_n)
+    rows, split = _venue_rows(_goal_rows(st, side, now), side)
     n = len(rows)
     lt = {}
     lt["gf"], lt["gf_n"] = _mean([r["gf"] for r in rows])
     lt["ga"], lt["ga_n"] = _mean([r["ga"] for r in rows])
+    goals_src = "matches"
+    if lt["gf"] is None or lt["ga"] is None:      # no match rows: the team's own season figures
+        sc = _d(_d(st.get("scoringConceding")).get(side))
+        sd = _d(_d(st.get("standings")).get(side))
+        scn, pl = int(_f(sc.get("matches")) or 0), _f(sd.get("played"))
+        if scn and _f(sc.get("scored_avg")) is not None and _f(sc.get("conceded_avg")) is not None:
+            lt.update(gf=_f(sc["scored_avg"]), gf_n=scn, ga=_f(sc["conceded_avg"]), ga_n=scn)
+            n, goals_src = scn, "season scoringConceding"
+        elif pl and pl > 0 and _f(sd.get("gf")) is not None and _f(sd.get("ga")) is not None:
+            lt.update(gf=round(_f(sd["gf"]) / pl, 4), gf_n=int(pl), ga=round(_f(sd["ga"]) / pl, 4), ga_n=int(pl))
+            n, goals_src = int(pl), "season standings"
     xf, xa, xn, kind, w = _xg(event, side)
     lt.update(xg_for=xf, xg_for_n=xn if xf is not None else 0, xg_against=xa, xg_against_n=xn if xa is not None else 0,
               xg_src="none" if kind == "none" else ("proxy_shots" if kind == "mirrored" else kind), xg_kind=kind, xg_w=w)
@@ -219,7 +223,7 @@ def _block(event, side, now, min_n):
     rest = _d(_d(st.get("congestion")).get(side))
     dates = [_date(r.get("date")) for r in rows]
     latest = max((d for d in dates if d), default=None)
-    return {"venue": side, "n": n, "src": "sidecar", "venue_split": split, "last10": lt,
+    return {"venue": side, "n": n, "src": "sidecar", "venue_split": split, "goals_src": goals_src, "last10": lt,
             "consistency": {"n": n, "min_n": SHARE_MIN_N, "share": share, "share_n": share_n},
             "rest": {"days_since_last": _f(rest.get("rest_days")), "matches_prev_14d": None,
                      "note": "sidecar congestion block"},

@@ -174,10 +174,12 @@ def test_story_scores_are_between_zero_and_one_and_weights_apply():
 
 
 # ------------------------------------------------------------------ analyse_fixture
-def test_insufficient_stats_is_no_bet(snapshot):
+def test_insufficient_stats_is_no_bet_only_without_any_team_data(snapshot):
     e, legs = snapshot[2]
-    out = S.analyse_fixture(e, legs, row(nh=3), CONTRACT)
+    out = S.analyse_fixture(e, legs, row(nh=0), CONTRACT)
     assert out["chosen"] is None and out["no_bet_reason"].startswith("insufficient stats")
+    few = S.analyse_fixture(e, legs, row(nh=3, na=2), CONTRACT)      # owner 22 Nov: a small sample is still analysed
+    assert not (few["no_bet_reason"] or "").startswith("insufficient stats")
     assert all(l.get("stats_skip_reason") for l in out["legs"])
     out = S.analyse_fixture(e, legs, None, CONTRACT)
     assert out["chosen"] is None and "insufficient stats" in out["no_bet_reason"]
@@ -226,7 +228,7 @@ def test_integration_every_fixture_has_a_pick_or_a_reason_and_band_holds(snapsho
     band = S._cfg(CONTRACT)[1]
     n_chosen = 0
     for k, (e, legs) in enumerate(snapshot):
-        r = row(nh=3 if k == 0 else 10)
+        r = row(nh=0 if k == 0 else 10)
         out = S.analyse_fixture(e, legs, r, CONTRACT)
         assert (out["chosen"] is None) != (out["no_bet_reason"] is None)
         if k == 0:

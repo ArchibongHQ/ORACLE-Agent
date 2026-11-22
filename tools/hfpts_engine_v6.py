@@ -126,6 +126,40 @@ def load_fd_features(date, warnings=None, path=None):
         return {}
 
 
+def fd_data_root():
+    return os.environ.get('HFPTS_FD_DATA_ROOT') or str(H.ROOT / '.tmp')
+
+
+def fd_features_local(events, date, have, warnings=None, data_root=None):
+    """{eventId: features} built in-process from the LOCAL football-data.co.uk DB (<data_root>/football_data_uk/
+    matches.jsonl.gz, refreshed daily by the worker's 05:30 WAT fetch; nothing is downloaded here) for the events the
+    day's features file does not cover (`have`). The same leakage-safe builder as `python -m tools.football_data_features`
+    (only matches strictly before each kickoff). {} (plus one warning) when the DB is missing."""
+    todo = [e for e in events if str(e.get('eventId')) not in have]
+    if not todo:
+        return {}
+    root = data_root or fd_data_root()
+    try:
+        from tools import football_data_features as FDF
+        matches, note = FDF.load_matches_safe(root)
+        if not matches:
+            if warnings is not None:
+                warnings.append(f'football-data local DB not used ({note or "no matches"}: {root}/football_data_uk)')
+            return {}
+        table = FDF.build_team_table(matches, date)
+        team_map = FDF.load_team_map_file(Path(root) / 'football_data_uk' / 'team_map.json')
+        ctx = FDF.build_context(matches, date, root)
+        feats = FDF.features_for_slate(todo, table, {}, team_map, ctx)
+    except Exception as err:                 # the local DB is an extra input: a failure never stops the run
+        if warnings is not None:
+            warnings.append(f'football-data local DB not used ({type(err).__name__}: {str(err)[:80]})')
+        return {}
+    if warnings is not None:
+        warnings.append(f'football-data local DB: {len(feats)} of {len(todo)} fixtures not in the features file matched '
+                        f'in-process ({root}/football_data_uk)')
+    return {str(k): v for k, v in feats.items()}
+
+
 CS_MARKET_RX = re.compile(r'multiscore|correct score', re.IGNORECASE)   # same rule as reprice.ts CS_MARKET_RX
 
 
@@ -303,6 +337,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         warnings.append('calibration maps missing or stale: q = the plain de-vigged price today (method.v6.calibration.fresh=false)')
     fdp = fd_path or fd_features_path(date)
     fd = load_fd_features(date, warnings, fdp)
+    if stats:                             # [stats-v1] the local football-data DB for fixtures the features file misses
+        fd.update(fd_features_local(events, date, set(fd), warnings))
     # ---- v7 model (evidence-v1 only): None = priors only (no reliability table, no selection correction)
     model, mpath7 = None, str(model_path or MODEL_PATH)
     if evid:
