@@ -604,7 +604,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         cov = [a['coverage'] for a in analyses.values() if a.get('coverage')]
         method['stats'] = {
             'layout': layout, 'rule': 'stats-story-one-line-per-fixture', 'live_stories': live,
-            'cs_model': {'path': cs_file, 'loaded': cs_params is not None, 'rung': cfg_s.get('cs_model')},
+            'cs_model': {'path': cs_file, 'loaded': cs_params is not None, 'rung': cfg_s.get('cs_model'),
+                         'as_of': (cs_params or {}).get('as_of')},
             'counts': {'analysed': len(analyses), 'chosen': len(chosen), 'no_bet': sum(nb.values()),
                        'no_bet_by_reason': dict(nb), 'story_mix': dict(collections.Counter(r['story'] for r in chosen)),
                        'badge_value': sum(1 for r in chosen if r.get('badge_value')),
