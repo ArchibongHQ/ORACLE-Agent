@@ -4,7 +4,8 @@ Per fixture, from the PR 2 football-data features row (tools/football_data_featu
 built only from matches before kickoff) and the fixture's priced v6 pool legs:
 
 1. Expected metrics. Goals: lh / la = venue attack x opponent venue defence x league average (goals 50/50 with hybrid
-   xG, shrunk by n/(n+6), rest factor capped +/-5%) -> the DC-DI grid (tools/hfpts_cs_model; fitted params when
+   xG, shrunk by n/(n+6), rest factor capped +/-5%, then the Phase 2 injury/suspension factor of
+   tools/hfpts_availability capped 0.90-1.10) -> the DC-DI grid (tools/hfpts_cs_model; fitted params when
    .tmp/cs_model.json exists, else M0). Counts (corners, cards / booking points x referee factor, shots, shots on
    target, fouls): negative-binomial means from won-vs-conceded venue rates; offsides only from the sidecar's
    specialsRecent block (football-data has no offsides column).
@@ -36,6 +37,7 @@ from functools import cache
 
 import numpy as np
 
+from tools import hfpts_availability as availability
 from tools import hfpts_cs_model as cs
 from tools import hfpts_pool_v6 as pool
 from tools import market_registry as registry
@@ -48,7 +50,8 @@ STORIES = ("GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_
            "FOULS", "OFFSIDES", "PLAYER_SHOTS")
 DEFAULT_STATS = {"story_weights": {}, "arbitration_lead": 0.10, "line_tie_pts": 0.03, "badge_value_dp": 0.04,
                  "badge_ev_tiers": {"main": 0.03, "niche": 0.04, "player": 0.07}, "min_venue_n": 5,
-                 "cs_model": "M2", "cs_k": 1.0, "live_stories": []}
+                 "cs_model": "M2", "cs_k": 1.0, "live_stories": [], "availability_adjust": True,
+                 "availability_cap": [0.90, 1.10]}
 DEFAULT_BAND = {"leg_odds_min": 1.26, "leg_odds_max": 5.00, "cs_mids": ["551"], "cs_leg_odds_max": 15.0}
 TIER_OF = {"GOALS": "main", "BTTS": "main", "RESULT_HANDICAP": "main", "PLAYER_SHOTS": "player"}   # else niche
 SIGNAL_CV = 0.25            # default league spread of a ratio signal (no fitted reference): pct = Phi((r - 1) / 0.25)
@@ -462,6 +465,10 @@ def evidence_lines(story, row, event, lam, metrics, G):
         ref = row.get("referee") or {}
         if story == "CARDS" and ref.get("ref_src") not in (None, "none"):
             out.append(f"Referee {ref.get('referee')}: card factor {float(ref.get('factor') or 1.0):.2f}")
+    av_line = availability.evidence_text(metrics.get("availability"), home, away) \
+        if story in ("GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE") else None
+    if av_line:
+        out.append(av_line)
     return out
 
 
@@ -594,10 +601,17 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
             leg.setdefault("stats_skip_reason", reason)
         result.update(no_bet_reason=reason, coverage=coverage(event, out_legs))
         return result
+    # Phase 2: injuries / suspensions as a small capped factor on each expected-goals rate (tools/hfpts_availability)
+    avail = availability.availability_factors(event, sc.get("availability_cap")) \
+        if sc.get("availability_adjust", True) else {"applied": False, "off": True}
+    if avail.get("applied"):
+        avail["goals_before"] = [round(lam_s[0], 4), round(lam_s[1], 4)]
+        lam_s = (lam_s[0] * avail["home"], lam_s[1] * avail["away"], lam_s[2])
     G, lam = cs.grid_for(lam_s[0], lam_s[1], cs.params_for(cs_params, div, sc["cs_model"]))
     s1 = _h1_of(cs_params, row)
     metrics = expected_metrics(row, event, avg, min_n)
-    metrics.update(goals=lam, goals_stats=lam_s[:2], rest=lam_s[2], cs_model=sc["cs_model"], h1_share=s1)
+    metrics.update(goals=lam, goals_stats=lam_s[:2], rest=lam_s[2], cs_model=sc["cs_model"], h1_share=s1,
+                   availability=avail)
     pctx = player_ctx(event, row, avg)
     ctx = {"grid": G, "s1": s1, "metrics": metrics, "disp": (cs_params or {}).get("count_disp") or {}, "player": pctx}
     idx = _market_index(event)
