@@ -120,6 +120,7 @@ import {
   isLongShotKind,
   isPushCapableMarketType,
   isSevenKind,
+  isStatsLayout,
   isThemedKind,
   isV6Kind,
   legBookingRules,
@@ -4219,7 +4220,9 @@ export async function runTop39Pipeline(
           layout:
             directiveMethodFile && isEvidenceLayout(directiveMethodFile)
               ? "evidence-v1"
-              : "ladder-v1",
+              : directiveMethodFile && isStatsLayout(directiveMethodFile)
+                ? "stats-v1"
+                : "ladder-v1",
           slipOrder: ladderOrder,
           oddsAsAt: oddsAsAtOf(directiveMethodFile as { NOW?: unknown }),
         }

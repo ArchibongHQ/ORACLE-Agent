@@ -373,11 +373,10 @@ def run(data_root, d_from=None, d_to=None, prob="market", floors=(1.0, 1.05, 1.1
 
 
 def _match_result(r):
-    from tools.settlement.grading import MatchResult
-    c = r.get("corners") or {}
-    cc = (c.get("home"), c.get("away")) if isinstance(c, dict) else (None, None)
-    return MatchResult(home_goals=r["home_goals"], away_goals=r["away_goals"], home_goals_ht=r.get("home_goals_ht"),
-                       away_goals_ht=r.get("away_goals_ht"), corners=None if None in cc else cc)
+    """results_<D>.json row -> grading.MatchResult with every count stat (corners, cards, shots, shots on target,
+    fouls, offsides) and player shots, so stats-v1 count and player legs settle too (tools/v6_shadow.match_result)."""
+    from tools.v6_shadow import match_result
+    return match_result(r)
 
 
 def grade_v6(leg, mr):
@@ -468,14 +467,14 @@ def _graded_pool(pairs, maps=None, costs=None):
         legs, members, exc = pool_event_v6(ev, None, maps, None, costs=costs)
         mr = _match_result(res)
         for x in legs + members:
-            x["outcome"] = grade_v6(x, mr)
+            x["outcome"] = grade_v6(x, mr) if mr is not None else None
         out.append((legs, members, exc))
     return out
 
 
 #: Per-day cache of graded v6 legs (nightly refit): only days not yet cached (or whose snapshot, results file or
 #: pool / grader / push code changed) are graded again. Bump CACHE_FORMAT when the cached fields change.
-CACHE_FORMAT = 2
+CACHE_FORMAT = 3   # 2026-11-22: count stats + player shots now graded
 _CACHE_SOURCES = ("hfpts_pool_v6.py", "hfpts_selection_engine.py", "hfpts_push.py", "hfpts_market_model.py",
                   "hfpts_families.py", "hfpts_devig.py", "hfpts_routing.py", "hfpts_flags.py",
                   os.path.join("settlement", "book_as_grade.py"), os.path.join("settlement", "grading.py"))

@@ -79,9 +79,10 @@ def test_dispatch_accepts_evidence_layout(tmp_path):
     assert H.v6_mismatch_warnings(H.load_slip_params(_params(tmp_path, 'evidence-v1'))) == []
 
 
-def test_evidence_layout_is_live_in_the_contract():
-    # owner switched it on 2026-11-18; rollback = set slips.layout back to ladder-v1
-    assert json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']['layout'] == 'evidence-v1'
+def test_evidence_layout_is_the_rollback_in_the_contract():
+    # evidence-v1 was live 2026-11-18..21; stats-v1 replaced it on 2026-11-22 (owner) and evidence-v1 is the rollback
+    sl = json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']
+    assert sl['layout'] == 'stats-v1' and sl['kinds_by_layout']['evidence-v1'] == EVIDENCE
 
 
 def test_evidence_method_file_layout_keys_and_rungs(tmp_path, monkeypatch):
@@ -101,6 +102,31 @@ def test_evidence_method_file_layout_keys_and_rungs(tmp_path, monkeypatch):
     assert 'MULTISCORE' not in m['slip_order'] and 'EVIDENCE40' in m['slip_order']
     assert m['slip_order'].index('EVIDENCE40') < m['slip_order'].index('TOP39')
     assert slate['top39'] and all(r['stakePct'] == 0 for r in slate['top39'])      # the slate stays the price-only list
+
+
+def test_no_slip_leg_outside_the_owner_price_band(tmp_path, monkeypatch):
+    """Owner directive 2026-11-21: 1.01/1.02 legs must disappear from every slip; every leg is priced 1.30-5.00 (floor >1.25, i.e. 1.26, since 2026-11-22),
+    with the value gate off (the live setting) and on."""
+    _inject(monkeypatch, weight=lambda r: 10.0 * float(r['p_win']))      # strongest evidence = the shortest price
+    for v7 in ({}, {'value_gate': True}):
+        _, slate, m = _run(tmp_path, v7=v7)
+        legs = [l for k, sl in m['slips'].items() for l in sl]
+        bad = [l for l in legs if not 1.26 <= float(l['odds']) <= (15.0 if str(l.get('mid')) == '551' else 5.00)]
+        assert legs and not bad, sorted({float(l['odds']) for l in bad})
+        assert any('price band 1.26-5.00' in w for w in slate['engineMeta']['warnings'])
+
+
+def test_band_filter_unit():
+    legs = [{'odds': o} for o in (1.01, 1.29, 1.30, 2.5, 5.0, 5.01, None, 'x')]
+    band = {'leg_odds_min': 1.30, 'leg_odds_max': 5.00, 'cs_mids': ['551'], 'cs_leg_odds_max': 15.0}
+    keep, out = E.band_filter(legs, band)
+    assert [r['odds'] for r in keep] == [1.30, 2.5, 5.0] and out['dropped'] == 5
+    assert E.band_filter(legs, None) == (legs, None)
+    cs = [{'odds': o, 'mid': '551'} for o in (1.20, 9.0, 16.0)]
+    assert [r['odds'] for r in E.band_filter(cs, band)[0]] == [9.0]                # Correct Score cap 15.00
+    assert len(E.band_filter(cs, band, whole_market_mids=('551',))[0]) == 3       # whole market kept for the builder
+    h1 = [{'odds': o, 'mid': '999', 'book_as': {'market_name': '1st Half - Correct Score'}} for o in (6.0, 16.0)]
+    assert [r['odds'] for r in E.band_filter(h1, band)[0]] == [6.0]                 # any correct-score market by name
 
 
 def test_every_evidence_leg_carries_the_report_and_the_model_chance(tmp_path, monkeypatch):

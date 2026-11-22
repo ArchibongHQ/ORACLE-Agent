@@ -461,10 +461,32 @@ export const SLIP_KINDS_V6 = ["PATTERN40", "MULTISCORE", "LOTTERY", "ODDS3", "NO
  *  from SLIP_KINDS_V6 (the ladder-v1 list, pinned by its own tests) but treated as a v6 kind everywhere. */
 export const SLIP_KINDS_EVIDENCE = ["EVIDENCE40"] as const;
 export const EVIDENCE40_MAX_LEGS = 40;
-export type V6SlipKind = (typeof SLIP_KINDS_V6)[number] | (typeof SLIP_KINDS_EVIDENCE)[number];
+/** [stats-v1] The kinds only a stats-v1 method file writes: Stats Best and one slip per statistical story
+ *  (tools/hfpts_slips_stats.py), each up to 40 legs. Treated as v6 kinds everywhere (meta maths, band). */
+export const SLIP_KINDS_STATS = [
+  "STATS_BEST",
+  "STATS_GOALS",
+  "STATS_BTTS",
+  "STATS_TEAM_GOALS",
+  "STATS_RESULT_HANDICAP",
+  "STATS_HALVES",
+  "STATS_CORRECT_SCORE",
+  "STATS_CORNERS",
+  "STATS_CARDS",
+  "STATS_SHOTS",
+  "STATS_FOULS",
+  "STATS_OFFSIDES",
+  "STATS_PLAYER_SHOTS",
+] as const;
+export const STATS_MAX_LEGS = 40;
+export type V6SlipKind =
+  | (typeof SLIP_KINDS_V6)[number]
+  | (typeof SLIP_KINDS_EVIDENCE)[number]
+  | (typeof SLIP_KINDS_STATS)[number];
 export const isV6Kind = (kind: string): kind is V6SlipKind =>
   (SLIP_KINDS_V6 as readonly string[]).includes(kind) ||
-  (SLIP_KINDS_EVIDENCE as readonly string[]).includes(kind);
+  (SLIP_KINDS_EVIDENCE as readonly string[]).includes(kind) ||
+  (SLIP_KINDS_STATS as readonly string[]).includes(kind);
 export type BookingCodeKind =
   | SevenSlipKind
   | ThemedSlipKind
@@ -500,7 +522,9 @@ export function derivedBaseOf(key: string, meta?: SlipMetaLookup): string | null
   )
     return d;
   const m = DERIVED_KEY_RE.exec(key);
-  return m?.[1] && (CORE_ELIGIBLE.includes(m[1]) || m[1] === "EVIDENCE40") ? m[1] : null;
+  return m?.[1] && (CORE_ELIGIBLE.includes(m[1]) || m[1] === "EVIDENCE40" || m[1] === "STATS_BEST")
+    ? m[1]
+    : null;
 }
 export const isDerivedKind = (key: string, meta?: SlipMetaLookup): boolean =>
   derivedBaseOf(key, meta) !== null;
@@ -531,13 +555,21 @@ export const usesMetaSlipMaths = (file: {
   slip_layout?: unknown;
   method?: { slip_layout?: unknown } | undefined;
 }): boolean =>
-  /^(?:ladder|evidence)-v\d+$/.test(String(file.slip_layout ?? file.method?.slip_layout ?? ""));
+  /^(?:ladder|evidence|stats)-v\d+$/.test(
+    String(file.slip_layout ?? file.method?.slip_layout ?? "")
+  );
 /** [v7 phase 4] True for an evidence-v1 (or later evidence) method file: the ladder-style walk and
  *  maths of `usesMetaSlipMaths`, with Evidence Top 40 first and Top best 40 as the price-only reference. */
 export const isEvidenceLayout = (file: {
   slip_layout?: unknown;
   method?: { slip_layout?: unknown } | undefined;
 }): boolean => /^evidence-v\d+$/.test(String(file.slip_layout ?? file.method?.slip_layout ?? ""));
+/** [stats-v1] True for a stats-v1 (or later stats) method file: the ladder-style walk and maths, Stats Best
+ *  first, one slip per statistical story, Top best 40 built as the price-only benchmark (not booked). */
+export const isStatsLayout = (file: {
+  slip_layout?: unknown;
+  method?: { slip_layout?: unknown } | undefined;
+}): boolean => /^stats-v\d+$/.test(String(file.slip_layout ?? file.method?.slip_layout ?? ""));
 /** [v6 phase 1] Rollback switch: `ORACLE_SLIP_ORDER=off` ignores the file's `slip_order`. */
 export const SLIP_ORDER_ENV = "ORACLE_SLIP_ORDER";
 
@@ -603,6 +635,20 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   ODDS3: "3-odds",
   NONSENIOR: "Women's, youth & reserve",
   EVIDENCE40: "Evidence Top 40", // [v7 phase 4] evidence-v1 layout
+  // [stats-v1] fallback names; the method's own `slips_meta[kind].label` is shown first
+  STATS_BEST: "Stats Best 40",
+  STATS_GOALS: "Stats: Goals",
+  STATS_BTTS: "Stats: BTTS",
+  STATS_TEAM_GOALS: "Stats: Team goals",
+  STATS_RESULT_HANDICAP: "Stats: Result & handicap",
+  STATS_HALVES: "Stats: Halves",
+  STATS_CORRECT_SCORE: "Stats: Correct score",
+  STATS_CORNERS: "Stats: Corners",
+  STATS_CARDS: "Stats: Cards",
+  STATS_SHOTS: "Stats: Shots",
+  STATS_FOULS: "Stats: Fouls",
+  STATS_OFFSIDES: "Stats: Offsides",
+  STATS_PLAYER_SHOTS: "Stats: Player shots",
 };
 
 /** [2026-11-01] The 50-leg ceiling (SportyBet accepts up to 50) — a MAXIMUM, never a quota. */
@@ -621,7 +667,9 @@ export function bookingMaxPicks(
     ? (SLIP_MAX_LEGS[kind as keyof typeof SLIP_MAX_LEGS] ?? 0)
     : kind === "EVIDENCE40"
       ? EVIDENCE40_MAX_LEGS // [v7 phase 4] a v6 kind with a fixed 40 (not in SLIP_MAX_LEGS: see SLIP_KINDS_EVIDENCE)
-      : 0;
+      : (SLIP_KINDS_STATS as readonly string[]).includes(kind)
+        ? STATS_MAX_LEGS // [stats-v1] Stats Best and every story slip: up to 40
+        : 0;
   // [v6 phase 2] ladder-v1 passes the BASE kind and the key's meta max_legs; the result never
   // passes the 50-leg booking limit. The two-argument (core-v1) call is unchanged.
   if (metaMax === undefined) return Math.max(contractMax, fixed);

@@ -35,13 +35,13 @@ def _contract_slips():
 
 def test_contract_layout_and_delivery_order():
     sl = _contract_slips()
-    assert sl['layout'] == 'evidence-v1'                        # live since 2026-11-18 (owner); ladder-v1 / core-v1 stay the rollbacks
+    assert sl['layout'] == 'stats-v1'                           # live since 2026-11-22 (owner); evidence-v1 / ladder-v1 / core-v1 stay the rollbacks
     assert sl['derived']['core-v1'] == {'default': {'CORE': {'rule': 'core_of'}}}
     assert H.DELIVERY_ORDER == sl['kinds'] and sorted(H.DELIVERY_ORDER) == sorted(H.SLIP_KINDS)
     P = H.load_slip_params()
-    assert P['layout'] == 'evidence-v1'
+    assert P['layout'] == 'stats-v1'
     P = dict(P, layout='ladder-v1')                             # the ladder rollback table still resolves every kind
-    assert P['derived'] == sl['derived'] and P['extra_kinds'] == H.V7_EXTRA_KINDS   # evidence-v1 adds EVIDENCE40
+    assert P['derived'] == sl['derived'] and P['extra_kinds'] == H.STATS_EXTRA_KINDS   # stats-v1 adds STATS_BEST + the story kinds
     assert all(H.derived_keys(k, P) == LADDER for k in ('TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER'))
     core = dict(P, layout='core-v1')                            # the rollback table still resolves every kind to its Core
     assert all(H.derived_keys(k, core) == [('CORE', 'core_of')] for k in H.SLIP_KINDS)

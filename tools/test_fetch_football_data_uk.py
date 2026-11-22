@@ -211,7 +211,7 @@ def test_bfe_close_fields_explicit_even_when_pinnacle_preferred():
     assert r[0]["bfe_close_ou25"] == {"over": 1.7, "under": 2.2}
     assert r[0]["bfe_close_ah"] == {"line": -1.0, "home": 2.0, "away": 1.9}
     assert r[1]["bfe_close_1x2"] is None and r[1]["bfe_close_ou25"] is None and r[1]["bfe_close_ah"] is None
-    assert f.PARSER == 3
+    assert f.PARSER == 4
 
 
 def test_budget_stops_new_requests_and_keeps_cache(tmp_path):
@@ -228,3 +228,13 @@ def test_parse_csv_counts_skipped_rows():
            "E0,,A,B,1,0,,,\nE0,01/05/2027,,B,1,0,,,\nE0,01/05/2027,C,D,,,,,\nE0,01/05/2025,E,F,1,1,,,\n")
     assert len(f.parse_csv(raw.encode(), "raw/2526/E0.csv", "2526", sk)) == 1
     assert sk == {"no_date": 1, "no_team": 1, "no_result": 1}
+
+
+def test_fouls_and_referee_parsed_and_missing_are_none():
+    raw = ("Div,Date,Time,HomeTeam,AwayTeam,FTHG,FTAG,Referee,HF,AF\n"
+           "E0,15/08/2025,20:00,Liverpool,Bournemouth,4,2,A Taylor,11,9\n"
+           "E0,16/08/2025,15:00,Villa,Newcastle,0,0,,,\n")
+    a, b = one(raw)
+    assert (a["hf"], a["af"], a["referee"]) == (11, 9, "A Taylor")
+    assert (b["hf"], b["af"], b["referee"]) == (None, None, None)
+    assert one(FUTURE)[0]["hf"] is None and one(FUTURE)[0]["referee"] is None  # columns absent altogether

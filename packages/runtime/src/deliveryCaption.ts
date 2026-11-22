@@ -105,7 +105,7 @@ export interface CaptionInput {
    * (display-only callers); the pipeline must pass it.
    */
   verifierStatus?: string | null;
-  /** [v6 phase 2] "ladder-v1" (or [v7 phase 4] "evidence-v1"): one compact line per base slip in `slipOrder` (rungs on the same
+  /** [v6 phase 2] "ladder-v1" (or [v7 phase 4] "evidence-v1", or "stats-v1"): one compact line per base slip in `slipOrder` (rungs on the same
    *  line), no best-value line, and an "odds as at" line. Absent = today's caption. */
   layout?: string | null;
   slipOrder?: readonly string[] | null;
@@ -151,6 +151,20 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   ODDS3: "💰",
   NONSENIOR: "👥",
   EVIDENCE40: "🧭", // [v7 phase 4] evidence-v1
+  // [stats-v1]
+  STATS_BEST: "📊",
+  STATS_GOALS: "🔥",
+  STATS_BTTS: "⚽",
+  STATS_TEAM_GOALS: "🥅",
+  STATS_RESULT_HANDICAP: "🏁",
+  STATS_HALVES: "⏱",
+  STATS_CORRECT_SCORE: "🎯",
+  STATS_CORNERS: "🚩",
+  STATS_CARDS: "🟨",
+  STATS_SHOTS: "👟",
+  STATS_FOULS: "🛑",
+  STATS_OFFSIDES: "🚧",
+  STATS_PLAYER_SHOTS: "🧍",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -208,6 +222,25 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   ODDS3: "3-odds",
   NONSENIOR: "Women/youth",
   EVIDENCE40: "Evidence Top 40", // [v7 phase 4] evidence-v1
+  // [stats-v1] story slips: the story name alone (the stats-v1 caption has no other slip of that name)
+  STATS_BEST: "Stats Best",
+  STATS_GOALS: "Goals",
+  STATS_BTTS: "BTTS",
+  STATS_TEAM_GOALS: "Team goals",
+  STATS_RESULT_HANDICAP: "Result & AH",
+  STATS_HALVES: "Halves",
+  STATS_CORRECT_SCORE: "Correct score",
+  STATS_CORNERS: "Corners",
+  STATS_CARDS: "Cards",
+  STATS_SHOTS: "Shots",
+  STATS_FOULS: "Fouls",
+  STATS_OFFSIDES: "Offsides",
+  STATS_PLAYER_SHOTS: "Player shots",
+};
+
+/** [stats-v1] stats-v1 only: TOP39 is the price-only benchmark beside Stats Best. */
+export const STATS_V1_SHORT_NAMES: Readonly<Record<string, string>> = {
+  TOP39: "Top 40 (price only)",
 };
 
 /** [v7 phase 4] evidence-v1 only: TOP39 is the price-only reference and CORNERS_OVER carries the other
@@ -393,7 +426,11 @@ export function formatDeliveryCaption(input: CaptionInput): string {
   const verifierLine = input.verifierStatus ? `Verifier: ${input.verifierStatus}` : null;
   // [v6 phase 2] ladder-v1: compact lines, the odds-as-at line, and no best-value line
   // (decision 15: a calibrated EV is not measured value).
-  if (input.layout === "ladder-v1" || input.layout === "evidence-v1") {
+  if (
+    input.layout === "ladder-v1" ||
+    input.layout === "evidence-v1" ||
+    input.layout === "stats-v1"
+  ) {
     const asAt = `Odds as at ${input.oddsAsAt ?? "scrape time"} — booking codes load at current prices`;
     // the value / banker counts are core-v1 ideas; the short headline leaves room for 13 slip lines
     const ladderHead =
@@ -404,7 +441,11 @@ export function formatDeliveryCaption(input: CaptionInput): string {
       ...formatCompactSlipLines(
         input.slips,
         input.slipOrder ?? [],
-        input.layout === "evidence-v1" ? EVIDENCE_V1_SHORT_NAMES : {}
+        input.layout === "evidence-v1"
+          ? EVIDENCE_V1_SHORT_NAMES
+          : input.layout === "stats-v1"
+            ? STATS_V1_SHORT_NAMES
+            : {}
       ),
       ...(verifierLine ? [verifierLine] : []),
       asAt,

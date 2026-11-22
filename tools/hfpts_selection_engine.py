@@ -170,7 +170,11 @@ SLIP_DEFAULTS = {
 V6_EXTRA_KINDS = ['PATTERN40', 'MULTISCORE', 'LOTTERY', 'ODDS3', 'NONSENIOR']
 #: [v7 phase 4] evidence-v1 adds EVIDENCE40; the layout ships inert (contract slips.layout stays ladder-v1).
 V7_EXTRA_KINDS = V6_EXTRA_KINDS + ['EVIDENCE40']
-V6_LAYOUTS = ('ladder-v1', 'evidence-v1')
+#: [stats-v1] Stats Best plus one slip per story (tools/hfpts_slips_stats.KIND_OF; owner decision 5).
+STATS_EXTRA_KINDS = ['STATS_BEST'] + [f'STATS_{s}' for s in ('GOALS', 'BTTS', 'TEAM_GOALS', 'RESULT_HANDICAP', 'HALVES',
+                                                              'CORRECT_SCORE', 'CORNERS', 'CARDS', 'SHOTS', 'FOULS',
+                                                              'OFFSIDES', 'PLAYER_SHOTS')]
+V6_LAYOUTS = ('ladder-v1', 'evidence-v1', 'stats-v1')
 FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'MORNING_KO', 'EVENING_KO', 'RANDOM_25']
 SLIP_KINDS = ['ELITE_BANKERS', 'TOP39', 'BTTS_GG', 'GOALS_ONLY', 'CORNERS_OVER', 'HALVES', 'RESULTS',
@@ -3160,6 +3164,9 @@ def sfpt_obj(r):
             **({'v6': True, 'p_hat_source': r['p_hat_source'], 'family': r.get('family'),
                 'p_comb_check': r.get('p_comb_check')}
                if r.get('p_hat_source') is not None else {}),
+            # [stats-v1] a stats-slip leg carries the STATS chance in p_hat (hfpts_slips_stats.view), so p_cal is that
+            # chance, not p_comb; the harness checks p_cal == p_stats for these rows
+            **({'stats_v1': True} if isinstance(r.get('stats'), dict) and r.get('p_hat') is not None else {}),
             'W': r['W'], 'sd': r['sd'],
             'n_src': r['n_src'], 'core_n_src': r.get('core_n_src', r['n_src']), 'core_W': r.get('core_W', r['W']),
             'push': r['push'], 'refund': r['push'], 'p_win': r['p_win'], 'ev': r['ev'], 'fair_odds': fair_odds,
@@ -3255,8 +3262,8 @@ def load_slip_params(path=None):
     if isinstance(sl.get('derived'), dict):
         P['derived'] = sl['derived']
     if P['layout'] in V6_LAYOUTS:         # [v6] the extra kinds, kinds_by_layout and the v6 / v7 blocks (copy-through)
-        P['extra_kinds'] = list(V7_EXTRA_KINDS if P['layout'] == 'evidence-v1' else V6_EXTRA_KINDS)
-        for k in ('kinds_by_layout', 'v6', 'v7'):
+        P['extra_kinds'] = list({'evidence-v1': V7_EXTRA_KINDS, 'stats-v1': STATS_EXTRA_KINDS}.get(P['layout'], V6_EXTRA_KINDS))
+        for k in ('kinds_by_layout', 'v6', 'v7', 'band', 'stats'):
             if isinstance(sl.get(k), dict):
                 P[k] = copy.deepcopy(sl[k])
     for k in ('labels', 'max_legs'):
@@ -3363,7 +3370,7 @@ def rank_mode():
 
 
 def v6_active(P):
-    """[v6] True only when HFPTS_RANK=v6 AND contract slips.layout is ladder-v1 or evidence-v1; either one off runs the legacy body."""
+    """[v6] True only when HFPTS_RANK=v6 AND contract slips.layout is ladder-v1, evidence-v1 or stats-v1; either one off runs the legacy body."""
     return (os.environ.get('HFPTS_RANK') or '').strip().lower() == 'v6' and P.get('layout') in V6_LAYOUTS
 
 

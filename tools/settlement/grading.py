@@ -132,6 +132,9 @@ class MatchResult:
     # Goal-order hook (no results feed carries goal minutes/order yet): (home_ever_led, away_ever_led) from a goal
     # timeline. Only "1X2 - 1UP" reads it; None = goal order unknown.
     ever_led: Optional[tuple[bool, bool]] = None
+    # Per-player counts {name: {"shots": int|None, "sot": int|None, "played": bool|None}} (tools/fetch_player_shots.py).
+    # None = no player feed for this match; a player absent from the dict is unknown, never zero.
+    player_shots: Optional[dict] = None
     source: str = "unknown"
 
     @property

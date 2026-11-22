@@ -22,7 +22,7 @@
  *  holds and is why the slot floor moved with the chain to 06:00.
  *  All analysis/fixture/report logic lives in @oracle/runtime; this file only schedules. */
 
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sendBoardWithheldNotice, sendPuntPrompt } from "@oracle/bot";
 import {
@@ -38,6 +38,7 @@ import { dayProvenEmpty } from "./acquisitionStatus.js";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
 import { loadCatalogOverlay } from "./catalogOverlay.js";
 import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
+import { CS_FIT_TIMEOUT_MS, csFitMaxAgeDays, shouldRefitCsModel } from "./csFit.js";
 import {
   ACQUIRE_CHAIN_TIMEOUT_MS,
   acquireDailyJob,
@@ -65,6 +66,7 @@ import {
   runStatsGapFill,
   statsGapFillStateForToday,
 } from "./statsGapFill.js";
+import { runStatsStoryGate, STATS_GATE_CRON, STATS_GATE_NAME } from "./statsStoryGate.js";
 // [Audit 2026] BatchTriggerPolicy extraction (deferred item #8) — the shared
 // slot-floor/6h-repeat/crash-loop gate for both back-online triggers below.
 import { TriggerGate } from "./triggerGate.js";
@@ -563,6 +565,42 @@ async function runFootballDataFetch(): Promise<void> {
     if (r.err) process.stderr.write(`[fd-fetch] FAILED - ${r.err.message}\n`);
   } catch (err) {
     process.stderr.write(`[fd-fetch] FAILED - ${String(err)}\n`);
+  }
+}
+
+/** DC-DI correct-score refit right after the football-data fetch, only when .tmp/cs_model.json is missing or older
+ *  than ORACLE_CS_FIT_DAYS (default 7). Fail-open: logs only; 20 min cap; the 06:00 chain never waits on it. */
+async function runCsModelFit(today: string): Promise<void> {
+  try {
+    const out = join(ROOT, ".tmp", "cs_model.json");
+    let mtimeMs: number | null = null;
+    try {
+      mtimeMs = statSync(out).mtimeMs;
+    } catch {
+      mtimeMs = null;
+    }
+    if (!shouldRefitCsModel(mtimeMs, Date.now(), csFitMaxAgeDays(process.env.ORACLE_CS_FIT_DAYS)))
+      return;
+    const r = await runPythonScript(
+      PYTHON_BIN,
+      "-m",
+      [
+        "tools.hfpts_cs_model",
+        "fit",
+        "--as-of",
+        today,
+        "--out",
+        out,
+        "--data-root",
+        join(ROOT, ".tmp"),
+      ],
+      { cwd: ROOT, timeoutMs: CS_FIT_TIMEOUT_MS }
+    );
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) process.stderr.write(`[cs-fit] FAILED - ${r.err.message}\n`);
+  } catch (err) {
+    process.stderr.write(`[cs-fit] FAILED - ${String(err)}\n`);
   }
 }
 
@@ -1306,6 +1344,22 @@ async function runGbmRevalidation(): Promise<void> {
   writeGbmRevalidationState();
 }
 
+/** [PR 4b] Nightly stats-story gate (./statsStoryGate.ts): suspension state + calibration maps, one
+ *  Telegram summary line per story. Fail-open; never throws. */
+async function statsStoryGateJob(): Promise<void> {
+  const { sendTelegramText } = await import("@oracle/notify");
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chat = env.TELEGRAM_CHAT_ID;
+  const status = await runStatsStoryGate({
+    root: ROOT,
+    python: PYTHON_BIN,
+    env: { ...env, ...process.env },
+    runPython: (python, script, args, opts) => runPythonScript(python, script, args, opts),
+    send: token && chat ? (text) => sendTelegramText(token, chat, text) : undefined,
+  });
+  process.stdout.write(`[stats-gate] ${status}\n`);
+}
+
 // Cron daemon — skipped entirely in one-shot CLI mode (see IS_ONE_SHOT above) so a
 // single --run-* invocation exits cleanly instead of being held open by these timers.
 if (!IS_ONE_SHOT) {
@@ -1353,9 +1407,17 @@ if (!IS_ONE_SHOT) {
   // The batch FALLBACK below moves with it, 10 minutes later, so the "chain
   // first, fallback second" ordering the paragraphs above depend on stays
   // structural rather than a race on one clock minute.
-  cron.schedule("30 5 * * *", () => logJob("fd-fetch@05:30-WAT", runFootballDataFetch), {
-    timezone: WAT_TZ,
-  });
+  cron.schedule(
+    "30 5 * * *",
+    () =>
+      logJob("fd-fetch@05:30-WAT", async () => {
+        await runFootballDataFetch();
+        await runCsModelFit(watDateString());
+      }),
+    {
+      timezone: WAT_TZ,
+    }
+  );
   cron.schedule("0 6 * * *", () => logJob("daily-run@06:00-WAT", runDailyChain), {
     timezone: WAT_TZ,
   });
@@ -1565,6 +1627,11 @@ if (!IS_ONE_SHOT) {
   // verdict vs the +0.002 accept gate. NEVER auto-enables ORACLE_V3_RATINGS or
   // any other flag — see the loud warning on runGbmRevalidation itself.
   cron.schedule("0 3 * * 0", () => logJob("gbm-revalidation@sun-03:00-WAT", runGbmRevalidation), {
+    timezone: WAT_TZ,
+  });
+
+  // 11. [PR 4b] stats-v1 story gate — 10:50 WAT, after the learning loop's results fetch + settle.
+  cron.schedule(STATS_GATE_CRON, () => logJob(STATS_GATE_NAME, statsStoryGateJob), {
     timezone: WAT_TZ,
   });
 }

@@ -17,6 +17,8 @@ Run:  python -m tools.scoreboard --data-root DIR [--store FILE]
           (live booked slips graded from book_as: claimed win chance vs actual, by price band and market)
       python -m tools.scoreboard --data-root DIR --slip-file FILE [--date DATE] [--out FILE]
           (the same for any slip file, e.g. tools/fixtures/session_slips_2026-11-15.json)
+      A stats-v1 method file also gets `all_days.stats`: by story and by badge (+EV / +VALUE / none), with TOP39
+      (the price-only benchmark) beside them: legs, wins, hit rate, mean claimed chance, flat return, mean CLV.
 Writes nothing except --out. Output is deterministic (fixed seeds).
 """
 import argparse
@@ -461,7 +463,11 @@ def grade_leg(leg, results, claim_has_refund=True):
     if res is None:
         row["why"] = "no final score in the results files"
         return row
-    g, why = grade_book_as(b, _match_result(res), row["odds"])
+    mr = _match_result(res)
+    if mr is None:
+        row["why"] = "no final score in the results files"
+        return row
+    g, why = grade_book_as(b, mr, row["odds"])
     if g is None:
         row["why"] = why
         return row
@@ -539,6 +545,7 @@ def slips_report(slips, results, claim_has_refund=True):
 def booked_report(data_root, lo, hi):
     """Live booked slips of every method file in [lo, hi], graded from book_as: per day and all days pooled."""
     by_date, pooled, used = {}, [], []
+    sp, tp = [], []                                              # stats-v1 days only: stats legs and TOP39 legs
     for d, p in method_files(data_root, lo, hi):
         with open(p, encoding="utf-8") as f:
             m = json.load(f)
@@ -548,18 +555,92 @@ def booked_report(data_root, lo, hi):
         gc.collect()
         if not slips:
             continue
-        rep = slips_report(slips, load_results(data_root, d), claim_has_refund=hf)
+        results = load_results(data_root, d)
+        rep = slips_report(slips, results, claim_has_refund=hf)
+        if str(layout or "").startswith("stats-v"):
+            from tools.settlement.closing_odds import latest_closing, read_rows
+            cl = {k: float(r["odds_closing"]) for k, r in
+                  latest_closing(read_rows(Path(data_root, "closing_odds", f"{d}.jsonl"))).items()}
+            a, b = stats_rows(slips, results, cl, claim_has_refund=hf)
+            sp += [dict(r, eventId=f"{d}|{r['eventId']}") for r in a]
+            tp += [dict(r, eventId=f"{d}|{r['eventId']}") for r in b]
         for r in rep.pop("_rows"):
             pooled.append(dict(r, eventId=f"{d}|{r['eventId']}"))
         by_date[d] = dict(rep, slip_layout=layout)
         used.append(d)
-    return {"meta": {"from": lo, "to": hi, "method_files_used": used,
-                     "claimed": "leg p (the printed win chance), given no refund",
-                     "source": "live booked slips, graded from book_as and the results files"},
-            "all_days": {"distinct_legs": claimed_vs_actual(pooled), "by_price_band": _by(pooled, _band),
-                         "by_market": _by(pooled, lambda r: r["market"]),
-                         "by_family": _by(pooled, lambda r: r["family"])},
-            "by_date": by_date}
+    rep = {"meta": {"from": lo, "to": hi, "method_files_used": used,
+                    "claimed": "leg p (the printed win chance), given no refund",
+                    "source": "live booked slips, graded from book_as and the results files"},
+           "all_days": {"distinct_legs": claimed_vs_actual(pooled), "by_price_band": _by(pooled, _band),
+                        "by_market": _by(pooled, lambda r: r["market"]),
+                        "by_family": _by(pooled, lambda r: r["family"])},
+           "by_date": by_date}
+    if sp or tp:
+        rep["all_days"]["stats"] = stats_breakdown(sp, tp)
+    return rep
+
+
+# ===================================================================== stats-v1: by story and badge, TOP39 beside
+def _badge(st):
+    """+EV beats +VALUE: a leg with both badges counts once, under +EV."""
+    return "+EV" if st.get("badge_ev") else ("+VALUE" if st.get("badge_value") else "none")
+
+
+def stats_line(rows):
+    """legs, wins, hit rate, mean claimed chance, flat return per settled leg, mean CLV (log, legs with a close)."""
+    c = claimed_vs_actual(rows)
+    clv = [r["clv"] for r in rows if r.get("clv") is not None]
+    out = {k: c[k] for k in ("legs", "settled", "decided", "won", "win_rate", "claimed", "return")}
+    out.update(mean_clv=R(mean(clv)), clv_n=len(clv))
+    return out
+
+
+def stats_rows(slips, results, closing, claim_has_refund=True):
+    """(stats legs, TOP39 legs) of one stats-v1 day, each distinct and graded. A stats leg is a leg with a `stats`
+    report in any slip but TOP39; TOP39 is every leg of that slip. `closing` is {(eventId, type_key): closing odds}."""
+    from tools.settlement.clv import clv_log
+    seen = {}
+
+    def row(leg):
+        k = _leg_key(leg)
+        if k not in seen:
+            r = grade_leg(leg, results, claim_has_refund)
+            st = leg.get("stats") if isinstance(leg.get("stats"), dict) else {}
+            r.update(story=st.get("story"), badge=_badge(st),
+                     clv=clv_log(r["odds"], closing.get((str(leg.get("eventId")), str(leg.get("type_key"))))))
+            seen[k] = r
+        return seen[k]
+    stats, top = {}, {}
+    for name, legs in slips.items():
+        if not isinstance(legs, list):
+            continue
+        for leg in legs:
+            if not isinstance(leg, dict):
+                continue
+            if name == "TOP39":
+                top[_leg_key(leg)] = row(leg)
+            elif isinstance(leg.get("stats"), dict) and leg["stats"].get("story"):
+                stats[_leg_key(leg)] = row(leg)
+    return list(stats.values()), list(top.values())
+
+
+def stats_breakdown(stats, top39):
+    """Per story and per badge, with TOP39 (the price-only benchmark) and all stats legs beside them."""
+    def grp(key):
+        g = defaultdict(list)
+        for r in stats:
+            g[r[key]].append(r)
+        return {k: stats_line(v) for k, v in sorted(g.items())}
+    return {"all_stats": stats_line(stats), "top39": stats_line(top39), "by_story": grp("story"),
+            "by_badge": grp("badge")}
+
+
+def stats_summary(sb):
+    named = [("stats legs", sb["all_stats"]), ("TOP39 (price-only benchmark)", sb["top39"])]
+    named += [(f"story {k}", c) for k, c in sb["by_story"].items()]
+    named += [(f"badge {k}", c) for k, c in sb["by_badge"].items()]
+    return [f"{n}: legs {c['legs']} won {c['won']}/{c['decided']} hit {c['win_rate']} claimed {c['claimed']} "
+            f"return/leg {c['return']} mean_clv {c['mean_clv']} (n={c['clv_n']})" for n, c in named]
 
 
 def slip_file_report(data_root, path, date=None):
@@ -598,6 +679,8 @@ def booked_summary(rep):
         for k, c in (a.get(sec) or {}).items():
             if c["decided"] >= 10 or sec in ("by_price_band", "by_tier"):
                 lines.append(_cva_line(f"{sec[3:]} {k}", c))
+    if a.get("stats"):
+        lines += stats_summary(a["stats"])
     for k, c in (rep.get("slips") or {}).items():
         lines.append(_cva_line(f"slip {k}", c) + f" all_won {c['all_won']}")
     for u in rep.get("unsettled") or []:

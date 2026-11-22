@@ -218,8 +218,12 @@ def mean_clv(
     *,
     require_usable: bool = True,
     field: str = "clv_log",
+    settled_only: bool = True,
 ) -> dict:
     """Mean CLV over `rows`, with the denominator published beside it.
+
+    * `settled_only=False` counts rows with no result yet (CLV is a fact about two
+      prices, known before the match ends); the default keeps the old behaviour.
 
     * `field` names the per-row value to average. Defaults to `clv_log` (the
       plan's log form). Pass `field="clv"` to average the ratio form.
@@ -240,7 +244,7 @@ def mean_clv(
     considered = 0
     for row in rows or []:
         taken, close, settled = _row_prices(row)
-        if not settled:
+        if settled_only and not settled:
             continue
         considered += 1
         if require_usable and row.get("clv_suspect"):

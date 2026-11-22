@@ -279,7 +279,7 @@ def build_rows(
             cards_1h=getattr(res, "cards_1h", None), yellow=getattr(res, "yellow", None),
             red=getattr(res, "red", None), offsides=getattr(res, "offsides", None),
             fouls=getattr(res, "fouls", None), shots=getattr(res, "shots", None),
-            sot=getattr(res, "sot", None), source=res.source,
+            sot=getattr(res, "sot", None), player_shots=getattr(res, "player_shots", None), source=res.source,
         )
         for cand in cands:
             row = _cand_row(rec, cand, date, method, picks)

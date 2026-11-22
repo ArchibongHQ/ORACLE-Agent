@@ -90,7 +90,7 @@ def match_result(r):
         cards=_pair(r.get("cards")), yellow=_pair((r.get("cards") or {}).get("yellow")),
         red=_pair((r.get("cards") or {}).get("red")), offsides=_pair(r.get("offsides")),
         fouls=_pair(r.get("fouls")), shots=_pair(r.get("shots")), sot=_pair(r.get("sot")),
-        source=r.get("source") or "unknown")
+        player_shots=r.get("player_shots") or None, source=r.get("source") or "unknown")
 
 
 def day_legs(m):

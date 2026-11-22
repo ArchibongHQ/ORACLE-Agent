@@ -313,6 +313,29 @@ describe("validationHarness — E10 v3 G-10", () => {
     expect(hfptsRun(hfptsRow(v6({ p_cal: undefined }))).verdict).toBe("FAIL");
   });
 
+  it("V-1-HFPTS [stats-v1]: a stats-slip leg's p_cal is its stats chance, not p_comb (live 2026-11-22 withhold)", () => {
+    const st = (over: Record<string, unknown> = {}) =>
+      sfpt({
+        v6: true,
+        stats_v1: true,
+        p_mkt: 0.74,
+        p_stats: 0.986,
+        W: 0,
+        p_comb: 0.778,
+        p_cal: 0.986,
+        ...over,
+      });
+    expect(hfptsRun(hfptsRow(st())).verdict).toBe("PASS");
+    // without the stats-v1 marker the same row is the defect the live harness withheld the board on
+    expect(hfptsRun(hfptsRow(st({ stats_v1: undefined }))).verdict).toBe("FAIL");
+    // a stats-v1 row whose p_cal is not its stats chance still fails closed
+    const bad = hfptsRun(hfptsRow(st({ p_cal: 0.9 })));
+    expect(bad.verdict).toBe("FAIL");
+    expect(bad.checks.some((c) => c.code === "V-1-HFPTS" && !c.ok && c.scope === "board")).toBe(
+      true
+    );
+  });
+
   it("V-1-HFPTS [v6]: an identity/devig-sourced row must have p_comb == p_mkt even when p_cal agrees with it", () => {
     const row = (over: Record<string, unknown>) =>
       sfpt({

@@ -451,6 +451,48 @@ export interface BookingSafetyParams {
   /** [sharp plan step 2] ORACLE_PRICE_GUARD: "off" ignores fair odds, "log" (default) logs a Core leg whose live price is under
    *  its fair odds, "on" drops it (PRICE_BELOW_FAIR). Core legs only. */
   priceGuard?: "off" | "log" | "on";
+  /** Owner directive 2026-11-21 (`slips.band`): v6/v7/seven legs (skipPriceGuard / driftGuard) must book at a live
+   *  price inside [min, max]; Correct Score / Multiscore legs inside [min, csMax]. Absent = no band. */
+  priceBand?: PriceBand;
+}
+
+/** `slips.band` of the contract. */
+export interface PriceBand {
+  min: number;
+  max: number;
+  /** Upper bound for Correct Score / Multiscore legs (default `max`). */
+  csMax: number;
+}
+
+const CS_MARKET_RX = /multiscore|correct score/i;
+
+/** The band's verdict on a live (or bound) price: null = inside. Correct Score / Multiscore legs (by market text or
+ *  book-as market name) take `csMax` as their upper bound. Pure. */
+export function priceBandDrop(
+  leg: Pick<SafetyLeg, "market" | "bookAs">,
+  live: number,
+  band: PriceBand | undefined
+): { reason: "ODDS_BELOW_MIN" | "ODDS_ABOVE_MAX"; detail: string } | null {
+  if (!band) return null;
+  const cs =
+    CS_MARKET_RX.test(leg.market ?? "") || CS_MARKET_RX.test(leg.bookAs?.market_name ?? "");
+  const hi = cs ? band.csMax : band.max;
+  if (live < band.min)
+    return { reason: "ODDS_BELOW_MIN", detail: `live ${live} < price band floor ${band.min}` };
+  if (live > hi) return { reason: "ODDS_ABOVE_MAX", detail: `live ${live} > price band cap ${hi}` };
+  return null;
+}
+
+/** `slips.band` -> PriceBand, or undefined when absent / malformed. */
+function loadPriceBand(slips: Record<string, unknown> | undefined): PriceBand | undefined {
+  const b = slips?.band as Record<string, unknown> | undefined;
+  const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  if (!b || !fin(b.leg_odds_min) || !fin(b.leg_odds_max)) return undefined;
+  return {
+    min: b.leg_odds_min,
+    max: b.leg_odds_max,
+    csMax: fin(b.cs_leg_odds_max) ? b.cs_leg_odds_max : b.leg_odds_max,
+  };
 }
 
 /** [§16.11] Constants of the live value re-check, all from the contract. */
@@ -544,6 +586,7 @@ export function loadBookingSafetyParams(repoRoot: string = DEFAULT_REPO_ROOT): B
         : LOW_FLOOR_SURVIVAL_MIN,
     liveValue: loadLiveValueParams(repoRoot, raw),
     ...(slipRules ? { slipRules } : {}),
+    ...(loadPriceBand(raw.slips) ? { priceBand: loadPriceBand(raw.slips) } : {}),
     // absent = "log" (the default); only an explicit off / on is carried
     ...(priceGuardMode(process.env.ORACLE_PRICE_GUARD) !== "log"
       ? { priceGuard: priceGuardMode(process.env.ORACLE_PRICE_GUARD) }
@@ -1874,6 +1917,11 @@ async function checkLegLive<L extends SafetyLeg>(
       },
     };
   }
+  if (leg.skipPriceGuard === true || leg.driftGuard === true) {
+    // Owner directive 2026-11-21: no 1.01 legs. The band is the only price rule on these legs.
+    const band = priceBandDrop(leg, live, params.priceBand);
+    if (band) return { ok: false, drop: { ...base, ...band, liveOdds: live } };
+  }
   if (leg.skipPriceGuard === true) return { ok: true, liveOdds: live };
   const win = priceWindowDrop(leg, live, params);
   if (win) return { ok: false, drop: { ...base, ...win, liveOdds: live } };
@@ -2084,7 +2132,15 @@ export async function bookSlipWithSafety<L extends SafetyLeg, R>(
       // [§23] Seven-slip legs skip the post-bind price check (the market /
       // selection comparison above still runs: WRONG MARKET BOUND).
       const bo = bl.boundOdds;
-      if (typeof bo === "number" && Number.isFinite(bo) && leg.skipPriceGuard !== true) {
+      const bandAtBind =
+        typeof bo === "number" &&
+        Number.isFinite(bo) &&
+        (leg.skipPriceGuard === true || leg.driftGuard === true)
+          ? priceBandDrop(leg, bo, params.priceBand)
+          : null;
+      if (bandAtBind) {
+        flag(leg, bandAtBind.reason, `booked price: ${bandAtBind.detail}`, bo);
+      } else if (typeof bo === "number" && Number.isFinite(bo) && leg.skipPriceGuard !== true) {
         const w = priceWindowDrop(leg, bo, params);
         if (w) flag(leg, w.reason, `booked price: ${w.detail}`, bo);
       } else if (

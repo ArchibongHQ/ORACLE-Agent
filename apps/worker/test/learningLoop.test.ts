@@ -16,10 +16,12 @@ import {
   methodFilePath,
   type PythonResult,
   parseSettleSummary,
+  parseStatsClvAlerts,
   resultsFilePath,
   runLearningHealthCheck,
   runLearningLoop,
   runMethodClosingCapture,
+  runStatsClvStep,
   V7_MODEL_FIT_FLAG,
   v7ModelFitEnabled,
 } from "../src/learningLoop.js";
@@ -97,6 +99,46 @@ describe("runMethodClosingCapture", () => {
     expect(none.calls).toHaveLength(0);
     const bad = fakes({ fail: () => true });
     expect(await runMethodClosingCapture("2026-10-09", bad.deps, NOW)).toBe("failed");
+  });
+});
+
+describe("runStatsClvStep (stats-v1 PR 5)", () => {
+  it("runs tools.stats_clv for the date and returns its ALERT lines", async () => {
+    const calls: string[][] = [];
+    const { deps } = fakes({
+      runPython: async (_py, _script, args): Promise<PythonResult> => {
+        calls.push(args);
+        return {
+          err: null,
+          stdout: "stats CLV overall: legs 120\nALERT: stats-v1 CLV below 0: GOALS -1.20%\n",
+          stderr: "",
+        };
+      },
+    });
+    expect(parseStatsClvAlerts("a\nALERT: x y\nb")).toEqual(["x y"]);
+    expect(await runStatsClvStep("2026-10-09", deps)).toEqual([
+      "stats-v1 CLV below 0: GOALS -1.20%",
+    ]);
+    expect(calls[0]).toEqual([
+      "tools.stats_clv",
+      "--data-root",
+      join(ROOT, ".tmp"),
+      "--as-of",
+      "2026-10-09",
+    ]);
+  });
+  it("is fail-open: a Python failure or throw logs a warning and returns no alerts", async () => {
+    const logs: string[] = [];
+    const bad = fakes({ fail: () => true, log: (l) => logs.push(l) });
+    expect(await runStatsClvStep("2026-10-09", bad.deps)).toEqual([]);
+    const thrown = fakes({
+      log: (l) => logs.push(l),
+      runPython: async () => {
+        throw new Error("spawn");
+      },
+    });
+    expect(await runStatsClvStep("2026-10-09", thrown.deps)).toEqual([]);
+    expect(logs.filter((l) => l.includes("WARN stats CLV FAILED")).length).toBe(2);
   });
 });
 

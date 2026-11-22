@@ -95,6 +95,12 @@ def hold_of(family: str) -> Optional[str]:
 COUNT_BY_NAME = {v[0]: dict(mid=k, family=v[1], stat=v[2], side=v[3], half=v[4], kind=v[5])
                  for k, v in COUNT_MARKETS.items()}
 
+# Player shots markets the grader settles from per-player counts (tools/fetch_player_shots.py). Outcomes are
+# "<Name> (<Team>) <N>+". id -> (SportyBet market name, count key in MatchResult.player_shots). The other player
+# shot ids (800231 outside box, 800233/800234 foot, 800261/800285 half) need data no source carries: log-only.
+PLAYER_SHOTS: dict[str, tuple] = {"776": ("Player shots", "shots"), "777": ("Player shots on goal", "sot")}
+PLAYER_SHOTS_BY_NAME = {v[0]: dict(mid=k, stat=v[1]) for k, v in PLAYER_SHOTS.items()}
+
 # Player / throw-in markets: priced and logged only (owner decision D3), never picked.
 _PLAYER_RE = re.compile(
     r"player|goalscorer|to score|to be carded|sent off|assist|^h2h|first to score|any player|to be sent|"
@@ -109,9 +115,14 @@ def count_entry(name: str) -> Optional[dict]:
     return COUNT_BY_NAME.get(name)
 
 
-def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = False) -> dict:
+def player_shots_entry(name: str) -> Optional[dict]:
+    return PLAYER_SHOTS_BY_NAME.get(name)
+
+
+def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = False, stats_story: bool = False) -> dict:
     """Registry entry for one market id. ``graded`` is the result of a live `has_rule` probe over the market's
-    own outcomes (None = not probed); it decides ``gradeable`` for non-count markets."""
+    own outcomes (None = not probed); it decides ``gradeable`` for non-count markets. ``stats_story`` lifts the
+    player_shots hold (only the stats-v1 PLAYER_SHOTS story selects those markets)."""
     mid = str(mid)
     if mid in COUNT_MARKETS:
         v = COUNT_MARKETS[mid]
@@ -120,6 +131,9 @@ def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = 
     if mid in COUNT_UNGRADEABLE:
         v = COUNT_UNGRADEABLE[mid]
         return dict(mid=mid, family=v[1], gradeable=False, kind="count_total", reason=v[2], price="none")
+    if mid in PLAYER_SHOTS:     # graded; only the stats-v1 PLAYER_SHOTS story selects it, the hold keeps it out of every other pool
+        return dict(mid=mid, family="player_shots", gradeable=True, kind="player_shots", reason=None, price="none",
+                    hold=None if stats_story else "player_shots: graded, no selection story yet")
     nm = name or ""
     if _PLAYER_RE.search(nm) and not graded:   # a team market the grader settles (e.g. Home To Score In Both Halves) is not a player prop
         return dict(mid=mid, family="player_prop", gradeable=False, kind="player", price="log_only",

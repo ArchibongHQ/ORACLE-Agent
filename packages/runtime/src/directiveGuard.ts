@@ -33,7 +33,28 @@ export const LADDER_V1_SLIP_KINDS: readonly string[] = [
   "NONSENIOR",
 ];
 /** [v6 phase 2] The slip layouts the runtime can deliver (contract `slips.layout`). */
-export const SLIP_LAYOUTS: readonly string[] = ["core-v1", "ladder-v1", "evidence-v1"];
+export const SLIP_LAYOUTS: readonly string[] = ["core-v1", "ladder-v1", "evidence-v1", "stats-v1"];
+/** [stats-v1] The sixteen base slips of the stats-v1 layout, in delivery order (contract
+ *  `slips.kinds_by_layout["stats-v1"]`): Stats Best, one slip per statistical story, Morning / Evening KO,
+ *  and TOP39 last (the price-only benchmark, built and graded, not booked). Live since 2026-11-22. */
+export const STATS_V1_SLIP_KINDS: readonly string[] = [
+  "STATS_BEST",
+  "STATS_GOALS",
+  "STATS_BTTS",
+  "STATS_TEAM_GOALS",
+  "STATS_RESULT_HANDICAP",
+  "STATS_HALVES",
+  "STATS_CORRECT_SCORE",
+  "STATS_CORNERS",
+  "STATS_CARDS",
+  "STATS_SHOTS",
+  "STATS_FOULS",
+  "STATS_OFFSIDES",
+  "STATS_PLAYER_SHOTS",
+  "MORNING_KO",
+  "EVENING_KO",
+  "TOP39",
+];
 /** [v7 phase 4] The twelve base slips of the evidence-v1 layout, in delivery order (contract
  *  `slips.kinds_by_layout["evidence-v1"]`). EVIDENCE40 leads, TOP39 is the price-only reference;
  *  PATTERN40 (retired) and LOTTERY are not in it. Ships inert: the contract layout stays ladder-v1. */
@@ -254,6 +275,15 @@ export function checkDirectiveContract(params: unknown): string[] {
   )
     out.push(
       `slips.kinds_by_layout["evidence-v1"] is not the ${EVIDENCE_V1_SLIP_KINDS.length} evidence-v1 kinds (${EVIDENCE_V1_SLIP_KINDS.join(", ")})`
+    );
+  // [stats-v1] checked only when the contract lists it.
+  if (
+    byLayout !== undefined &&
+    Object.hasOwn((byLayout ?? {}) as object, "stats-v1") &&
+    !sameSet((byLayout as Record<string, unknown>)["stats-v1"], STATS_V1_SLIP_KINDS)
+  )
+    out.push(
+      `slips.kinds_by_layout["stats-v1"] is not the ${STATS_V1_SLIP_KINDS.length} stats-v1 kinds (${STATS_V1_SLIP_KINDS.join(", ")})`
     );
   const layout = p.slips?.layout;
   if (layout !== undefined && !SLIP_LAYOUTS.includes(String(layout)))

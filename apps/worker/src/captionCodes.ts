@@ -220,8 +220,9 @@ const kindRank = (kind: string): number => {
  *  as slipPolicy.slipKindsOf detects it from a method file: a §23.5 kind means
  *  the current seven (+ the four themed), an §18 kind the twelve, else legacy.
  *  An artifact that names no known kind gets no fill (fail-open, no invention). */
-/** [v6 phase 2] The booking artifact's `slipLayout` is ladder-v1 or later ([v7 phase 4] or evidence-v1). */
-const isLadderLayout = (v: unknown): boolean => /^(?:ladder|evidence)-v\d+$/.test(String(v ?? ""));
+/** [v6 phase 2] The booking artifact's `slipLayout` is ladder-v1 or later ([v7 phase 4] or evidence-v1, or stats-v1). */
+const isLadderLayout = (v: unknown): boolean =>
+  /^(?:ladder|evidence|stats)-v\d+$/.test(String(v ?? ""));
 
 function deliverySetOf(kinds: readonly string[]): readonly string[] {
   const has = (set: readonly string[]): boolean => kinds.some((k) => set.includes(k));

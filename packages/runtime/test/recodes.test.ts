@@ -24,8 +24,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   mergeRecodedArtifact,
   missingCodeKinds,
-  recodesDay,
   type RecodesOpts,
+  recodesDay,
 } from "../src/recodes.js";
 import type { DirectiveBookingOutcome } from "../src/top39Pipeline.js";
 
