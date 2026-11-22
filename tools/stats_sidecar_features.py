@@ -276,7 +276,12 @@ def h2h_of(event, now=None):
 
         def when(m):
             u = _f(m.get("uts"))
-            return dt.datetime.fromtimestamp(u, dt.timezone.utc) if u else _date(m.get("date"))
+            if u:
+                try:   # epoch + timedelta, not fromtimestamp: that raises OSError on Windows for pre-1970 (negative) uts
+                    return dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc) + dt.timedelta(seconds=u)
+                except (OverflowError, ValueError):  # junk uts (ms epoch): fall back to the date string
+                    pass
+            return _date(m.get("date"))
         ms = [m for m in ms if (when(m) or now) >= cut and (when(m) or now) <= now]
     ms = ms[:H2H_MAX]
     if len(ms) < 3:

@@ -147,3 +147,20 @@ def test_entity_mismatch_refuses_the_sidecar_stats():
         assert src == "entity_mismatch" and "E12" in row["no_stats_reason"]
         row, src = F.pick_row(_fd(), bad, 5, None, NOW)
         assert src == "football-data"
+
+
+def test_h2h_of_survives_junk_uts():
+    """A meeting with an out-of-range uts (ms epoch) must fall back to its date, not raise OSError (replay 2026-11-14)."""
+    now = dt.datetime(2026, 11, 14, tzinfo=dt.timezone.utc)
+    ms = [{"home_goals": 2, "away_goals": 1, "uts": 1.7e12, "date": "2026-05-01"} for _ in range(3)]
+    assert F.h2h_of({"stats": {"h2h": {"matches": ms}}}, now).get("n") == 3
+
+
+def test_h2h_of_negative_uts_is_old_not_recent():
+    """Live 2026-11-14 data: Austria v Ireland carried uts=-196239600 (13/10/1963). Windows fromtimestamp raises OSError on
+    negative values; the meeting must be read as 1963 (older than H2H_YEARS, dropped), never as 'now'."""
+    now = dt.datetime(2026, 11, 14, tzinfo=dt.timezone.utc)
+    old = {"home_goals": 9, "away_goals": 9, "uts": -196239600, "date": "13/10/63"}
+    recent = [{"home_goals": 2, "away_goals": 1, "uts": 1.76e9, "date": "2025-11-01"} for _ in range(3)]
+    h = F.h2h_of({"stats": {"h2h": {"matches": [old] + recent}}}, now)
+    assert h.get("n") == 3 and h["share"]["over_2_5"] == 1.0   # the 18-goal 1963 game would have made n=4 / skewed shares
