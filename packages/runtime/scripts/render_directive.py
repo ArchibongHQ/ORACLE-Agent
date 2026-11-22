@@ -207,9 +207,9 @@ def _slip_layout(method) -> str:
 
 
 def _meta_maths(method) -> bool:
-    """True when the layout is ladder-v1 or later (or evidence-v1 or later, its v7 sibling): slip maths then
-    come from `slips_meta`."""
-    m = re.fullmatch(r"(?:ladder|evidence)-v(\d+)", _slip_layout(method))
+    """True when the layout is ladder-v1 or later (or evidence-v1 / stats-v1 or later, its siblings): slip maths
+    then come from `slips_meta`."""
+    m = re.fullmatch(r"(?:ladder|evidence|stats)-v(\d+)", _slip_layout(method))
     return bool(m) and int(m.group(1)) >= 1
 
 
@@ -237,6 +237,20 @@ SLIP_LABELS_V6 = {
     "ODDS3": "3-odds",
     "NONSENIOR": "Women's, youth & reserve",
     "EVIDENCE40": "Evidence Top 40",   # [v7 phase 4] evidence-v1
+    # [stats-v1] Stats Best plus one slip per story
+    "STATS_BEST": "Stats Best 40",
+    "STATS_GOALS": "Stats: Goals",
+    "STATS_BTTS": "Stats: BTTS",
+    "STATS_TEAM_GOALS": "Stats: Team goals",
+    "STATS_RESULT_HANDICAP": "Stats: Result & handicap",
+    "STATS_HALVES": "Stats: Halves",
+    "STATS_CORRECT_SCORE": "Stats: Correct score",
+    "STATS_CORNERS": "Stats: Corners",
+    "STATS_CARDS": "Stats: Cards",
+    "STATS_SHOTS": "Stats: Shots",
+    "STATS_FOULS": "Stats: Fouls",
+    "STATS_OFFSIDES": "Stats: Offsides",
+    "STATS_PLAYER_SHOTS": "Stats: Player shots",
 }
 #: [v7 phase 4] Fallback labels used only in an evidence-v1 file (the method's `slips_meta[k].label` wins).
 SLIP_LABELS_EVIDENCE = {
@@ -1514,7 +1528,7 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             if base and base != k:
                 rung_of[k] = base
             lab = mk.get("label")
-            fb = {**SLIP_LABELS_V6, **(SLIP_LABELS_EVIDENCE if _slip_layout(method).startswith("evidence-") else {})}
+            fb = {**SLIP_LABELS_V6, **(SLIP_LABELS_EVIDENCE if _slip_layout(method).startswith(("evidence-", "stats-")) else {})}
             labels[k] = lab if isinstance(lab, str) and lab else fb.get(k, labels.get(k, k))
             note = " ".join(x for x in (mk.get("description"), mk.get("honest_note")) if isinstance(x, str) and x)
             notes[k] = note or notes.get(k, "")
@@ -3154,6 +3168,7 @@ def render_header(m: dict) -> str:
         f'method {esc(meth.get("METHOD_VERSION"))} · profile {esc(meth.get("profile"))} · '
         f'renderer {esc(RENDERER_VERSION)}</p>'
         + v7_counts_line(meth)
+        + stats_counts_line(meth)
         + render_book_now(m)
         + "<p>ORACLE gives each match the market with the most support from the data. "
         f"Value is a test. It does not set the rank. The number {m['ceiling']} is a maximum, not a target.</p>"
@@ -3633,6 +3648,91 @@ def v7_counts_line(method) -> str:
     return f'<p class="mut cell" data-v7counts="1">{esc(" · ".join(parts))}</p>' if parts else ""
 
 
+def _stats_of(leg) -> dict:
+    """[stats-v1] A leg's story report: `leg["stats"]`, else `leg["v6"]["stats"]`; {} when it has none."""
+    if not isinstance(leg, dict):
+        return {}
+    st = leg.get("stats")
+    if not isinstance(st, dict):
+        st = (leg.get("v6") or {}).get("stats") if isinstance(leg.get("v6"), dict) else None
+    return st if isinstance(st, dict) else {}
+
+
+def stats_leg_block(leg) -> str:
+    """[stats-v1] Under a stats leg: the story tag, the +EV / +VALUE badges, the stats chance against the de-vigged
+    book (delta_p, EV) and the one-line statistical story; the other story lines, why this story won and the data
+    stamp sit in a collapsed block. Empty (so the page is unchanged) for a leg without a story report."""
+    st = _stats_of(leg)
+    story = _v7_text(st.get("story"))
+    if not story:
+        return ""
+    tags = [_chip(story.replace("_", " ").title(), "", data=True)]
+    if st.get("badge_ev") is True:
+        tags.append(_chip("+EV", "good", data=True))
+    if st.get("badge_value") is True:
+        tags.append(_chip("+VALUE", "good", data=True))
+    nums = []
+    if _is_num(st.get("p_stats")):
+        nums.append(f"stats {pct(st['p_stats'])}" + (f" vs book {pct(st['p_fair'])}" if _is_num(st.get("p_fair")) else ""))
+    if _is_num(st.get("delta_p")):
+        nums.append(f"Δp {pts(st['delta_p'])} pts")
+    if _is_num(st.get("ev")):
+        nums.append(f"EV {spct(st['ev'])}")
+    lines = [x for x in (st.get("evidence_lines") if isinstance(st.get("evidence_lines"), list) else []) if _v7_text(x)]
+    head = " ".join(tags) + (f' <span class="mut cell">{esc(" · ".join(nums))}</span>' if nums else "")
+    out = f'<div class="cell" data-statsleg="1">{head}</div>'
+    if lines:
+        out += f'<div class="mut cell" data-statsline="1">{esc(_v7_text(lines[0]))}</div>'
+    more = [_v7_text(x) for x in lines[1:]]
+    sc = st.get("story_scores")
+    if isinstance(sc, dict):
+        top = sorted(((str(k), v) for k, v in sc.items() if _is_num(v)), key=lambda x: -x[1])[:3]
+        if top:
+            more.append("story scores: " + ", ".join(f"{k.replace('_', ' ').title()} {v:.2f}" for k, v in top)
+                        + (f" (lead {st['story_lead']:.2f})" if _is_num(st.get("story_lead")) else ""))
+    if _v7_text(st.get("chosen_by")):
+        more.append("picked by: " + _v7_text(st["chosen_by"]))
+    if _v7_text(st.get("data_version")):
+        more.append("data: " + _v7_text(st["data_version"]))
+    if more:
+        out += ('<details class="v7leg" data-statsmore="1"><summary class="mut cell">The statistical story</summary>'
+                + "".join(f'<div class="mut cell">{esc(x)}</div>' for x in more) + "</details>")
+    return out
+
+
+def stats_counts_line(method) -> str:
+    """[stats-v1] One muted header line from `method["stats"]`: fixtures analysed, picked and NO BET (by reason),
+    the story mix, the badges and the market coverage census. Empty when the file has none."""
+    st = method.get("stats") if isinstance(method, dict) else None
+    ct = st.get("counts") if isinstance(st, dict) else None
+    if not isinstance(ct, dict):
+        return ""
+    parts = []
+    if _is_num(ct.get("analysed")):
+        parts.append(f"Fixtures analysed: {int(ct['analysed'])}")
+    if _is_num(ct.get("chosen")):
+        parts.append(f"picked: {int(ct['chosen'])}")
+    if _is_num(ct.get("no_bet")):
+        nb = f"no bet: {int(ct['no_bet'])}"
+        by = ct.get("no_bet_by_reason")
+        reasons = sorted(((str(r), int(n)) for r, n in by.items() if _is_num(n)), key=lambda x: (-x[1], x[0])) if isinstance(by, dict) else []
+        if reasons:
+            nb += " (" + ", ".join(f"{r} {n}" for r, n in reasons) + ")"
+        parts.append(nb)
+    mix = ct.get("story_mix")
+    if isinstance(mix, dict) and mix:
+        parts.append("stories: " + ", ".join(f"{str(k).replace('_', ' ').title()} {int(v)}"
+                                             for k, v in sorted(mix.items(), key=lambda x: -x[1]) if _is_num(v)))
+    for k, lab in (("badge_ev", "+EV"), ("badge_value", "+VALUE")):
+        if _is_num(ct.get(k)):
+            parts.append(f"{lab} {int(ct[k])}")
+    cov = st.get("coverage")
+    if isinstance(cov, dict) and _is_num(cov.get("market_ids")):
+        parts.append(f"markets {int(cov['market_ids'])}: scored {int(cov.get('scored') or 0)}, "
+                     f"logged only {int(cov.get('logged_only') or 0)}")
+    return f'<p class="mut cell" data-statscounts="1">{esc(" · ".join(parts))}</p>' if parts else ""
+
+
 def _ladder_chance(leg: dict, c: dict, val, fair):
     """[v6 phase 2, decisions 32/44] A ladder-v1 leg's "Our chance" is its WIN chance (`p_win`), the same kind
     of number as the market's win-only `fair`, so the edge compares like with like. The refund chance
@@ -3686,7 +3786,7 @@ def render_slip_legs(m: dict) -> str:
             sub = f"<span class=\"lg cell\">{esc(rec.get('league'))} · </span>{esc(fmt_ko(rec.get('kickoff_utc') or leg.get('kickoff_utc')))}" if rec or leg.get("kickoff_utc") else ""
             sfpt = sfpt_chip(leg, c) if m.get("hfpts") else ""
             if lad:
-                sfpt += ladder_leg_line(leg, c) + v7_leg_block(leg)
+                sfpt += ladder_leg_line(leg, c) + v7_leg_block(leg) + stats_leg_block(leg)
             incode = ""
             if has_code:
                 incode = "yes" if (not ids or str(leg.get("eventId")) in ids) else "no"

@@ -67,6 +67,10 @@ V6_SLIP_KINDS: tuple[str, ...] = ("PATTERN40", "MULTISCORE", "LOTTERY", "ODDS3",
 #: [v7 phase 4] the kind only an evidence-v1 method file writes (appended after the v6 kinds; kept apart from
 #: V6_SLIP_KINDS so that tuple, and so a ladder-v1 file's known kinds, stay exactly as they were).
 V7_SLIP_KINDS: tuple[str, ...] = ("EVIDENCE40",)
+#: [stats-v1] the kinds only a stats-v1 method file writes (Stats Best plus one slip per story).
+STATS_SLIP_KINDS: tuple[str, ...] = ("STATS_BEST",) + tuple(f"STATS_{s}" for s in (
+    "GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS", "SHOTS", "FOULS",
+    "OFFSIDES", "PLAYER_SHOTS"))
 
 
 def _layout_of(method: Optional[dict]) -> str:
@@ -77,15 +81,17 @@ def _layout_of(method: Optional[dict]) -> str:
 
 def _is_ladder(method: Optional[dict]) -> bool:
     """True when the method file's `slip_layout` (top level, then `method.slip_layout`) is ladder-v1 or later,
-    or evidence-v1 or later (the ladder-style layout of the v7 engine)."""
-    return bool(re.fullmatch(r"(?:ladder|evidence)-v\d+", _layout_of(method)))
+    or evidence-v1 or later (the ladder-style layout of the v7 engine), or stats-v1 or later."""
+    return bool(re.fullmatch(r"(?:ladder|evidence|stats)-v\d+", _layout_of(method)))
 
 
 def method_slip_kinds(method: Optional[dict] = None) -> tuple[str, ...]:
     """The known slip kinds of this method file, in report order: METHOD_SLIP_KINDS, plus the v6 kinds in a
-    ladder file, plus the v7 kinds in an evidence file."""
+    ladder file, plus the v7 kinds in an evidence file, plus the stats kinds in a stats file."""
     if not _is_ladder(method):
         return METHOD_SLIP_KINDS
+    if re.fullmatch(r"stats-v\d+", _layout_of(method)):
+        return METHOD_SLIP_KINDS + V6_SLIP_KINDS + V7_SLIP_KINDS + STATS_SLIP_KINDS
     if re.fullmatch(r"evidence-v\d+", _layout_of(method)):
         return METHOD_SLIP_KINDS + V6_SLIP_KINDS + V7_SLIP_KINDS
     return METHOD_SLIP_KINDS + V6_SLIP_KINDS
@@ -131,6 +137,20 @@ SLIP_LABELS: dict[str, str] = {
     "NONSENIOR": "Women's, youth & reserve",
     # [v7 phase 4] evidence-v1 kind (rungs read "<label> (Top N)")
     "EVIDENCE40": "Evidence Top 40",
+    # [stats-v1] kinds (rungs read "<label> (Top N)")
+    "STATS_BEST": "Stats Best 40",
+    "STATS_GOALS": "Stats: Goals",
+    "STATS_BTTS": "Stats: BTTS",
+    "STATS_TEAM_GOALS": "Stats: Team goals",
+    "STATS_RESULT_HANDICAP": "Stats: Result & handicap",
+    "STATS_HALVES": "Stats: Halves",
+    "STATS_CORRECT_SCORE": "Stats: Correct score",
+    "STATS_CORNERS": "Stats: Corners",
+    "STATS_CARDS": "Stats: Cards",
+    "STATS_SHOTS": "Stats: Shots",
+    "STATS_FOULS": "Stats: Fouls",
+    "STATS_OFFSIDES": "Stats: Offsides",
+    "STATS_PLAYER_SHOTS": "Stats: Player shots",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).
