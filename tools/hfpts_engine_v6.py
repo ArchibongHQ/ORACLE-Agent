@@ -24,6 +24,7 @@ from tools import hfpts_slips_v6 as S
 from tools import hfpts_slips_v7 as S7
 from tools import hfpts_stats_story as STY
 from tools import stats_sidecar_features as SSF
+from tools import stats_story_gate as SG
 from tools import hfpts_verifier_v7 as V
 from tools.hfpts_calibration import MAPS_PATH, load_maps
 
@@ -268,6 +269,15 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     stats = layout == 'stats-v1'          # [stats-v1] the stats-story engine picks each fixture's line
     cfg_s = {k: v for k, v in (P.get('stats') or {}).items() if k != '_doc'}
     live = [s for s in (cfg_s.get('live_stories') or []) if s in STY.STORIES]
+    # [PR 4b] the nightly gate (tools/stats_story_gate) suspends stories in .tmp/stats_story_state.json; the
+    # contract is never edited: a suspended story leaves `live` here, so its slip is built but not booked
+    st_path = str(os.environ.get('HFPTS_STATS_STATE') or SG.STATE_PATH)
+    st_state = SG.load_state(st_path, today=date) if stats else None
+    suspended = {s: str((v or {}).get('reason') or '') for s, v in ((st_state or {}).get('suspended') or {}).items()
+                 if s in live}
+    live = [s for s in live if s not in suspended]
+    cal_path = str(os.environ.get('HFPTS_STATS_CALIBRATION') or SG.CALIB_PATH)
+    story_cal = SG.load_calibration(cal_path, today=date) if stats else None
     cfg7 = {k: v for k, v in (P.get('v7') or {}).items() if k != '_doc'}
     tc = S._sub(cfg, 'top')
     # ---- calibration maps (stale / missing -> plain de-vigged price, never a skipped slip)
@@ -339,7 +349,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             row = dict(row or {}, **SSF.extras(e, ko))
             stats_src[src] += 1
             try:
-                an = STY.analyse_fixture(e, ev, row, P, cs_params)
+                an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal)
                 an['stats_src'] = src
             except Exception as err:
                 an = {'chosen': None, 'no_bet_reason': f'stats engine failed: {type(err).__name__}: {str(err)[:80]}'}
@@ -610,8 +620,15 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                        'badge_value': sum(1 for r in chosen if r.get('badge_value')),
                        'badge_ev': sum(1 for r in chosen if r.get('badge_ev'))},
             'stats_src': dict(stats_src),
+            'gate': {'state_path': st_path, 'state_as_of': (st_state or {}).get('as_of'), 'suspended': suspended,
+                     'calibration_path': cal_path, 'calibration_loaded': story_cal is not None,
+                     'calibrated_legs': sum(1 for r in chosen if r.get('p_stats_raw') is not None)},
             'coverage': {'market_ids': sum(c['total'] for c in cov), 'scored': sum(c['n_scored'] for c in cov),
                          'logged_only': sum(c['n_logged_only'] for c in cov)}}
+        if suspended:
+            warnings.append(f"stats-v1: {len(suspended)} stor{'y' if len(suspended) == 1 else 'ies'} suspended by the "
+                            f"PR 4b gate (state {(st_state or {}).get('as_of')}): "
+                            + '; '.join(f'{s} ({r})' for s, r in sorted(suspended.items())))
         if not live:
             warnings.append('stats-v1: slips.stats.live_stories is empty, so no stats slip is booked (shadow only)')
     method['verifier'] = verifier
