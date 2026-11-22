@@ -79,9 +79,10 @@ def test_dispatch_accepts_evidence_layout(tmp_path):
     assert H.v6_mismatch_warnings(H.load_slip_params(_params(tmp_path, 'evidence-v1'))) == []
 
 
-def test_evidence_layout_is_live_in_the_contract():
-    # owner switched it on 2026-11-18; rollback = set slips.layout back to ladder-v1
-    assert json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']['layout'] == 'evidence-v1'
+def test_evidence_layout_is_the_rollback_in_the_contract():
+    # evidence-v1 was live 2026-11-18..21; stats-v1 replaced it on 2026-11-22 (owner) and evidence-v1 is the rollback
+    sl = json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']
+    assert sl['layout'] == 'stats-v1' and sl['kinds_by_layout']['evidence-v1'] == EVIDENCE
 
 
 def test_evidence_method_file_layout_keys_and_rungs(tmp_path, monkeypatch):

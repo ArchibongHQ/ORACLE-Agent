@@ -310,6 +310,13 @@ before assuming it affects picks.
 
 ## Changelog
 
+- **2026-11-22 (stats-v1 layout LIVE; docs only, no engine module changed)** — All in `tools/`, none in
+   `packages/engine/src`. `hfpts_stats_story.py` (per-fixture story scores, DC-DI / negative-binomial chances,
+   one in-band line per fixture, +EV / +VALUE badges), `hfpts_cs_model.py` (DC-DI correct-score ladder),
+   `hfpts_slips_stats.py` (STATS_BEST, one slip per story, Morning/Evening; TOP39 = unbooked price-only
+   benchmark). Contract `slips.layout` = `stats-v1`, `slips.stats.live_stories` = all twelve; band 1.30-5.00
+   (CS 15.00). Rollback = `evidence-v1`. Usage: `workflows/hfpts_engine.md` ("The stats-v1 layout").
+
 - **2026-11-17 (v7 phases 0-2 tooling; docs only, no engine module changed)** — Outside
    `packages/engine/src`, in `tools/`: `scoreboard.py` (`--booked`, `--slip-file`: grades
    booked slips from `book_as`, claimed vs actual win chance), `backtest_v6.py` (walk-forward

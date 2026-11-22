@@ -136,7 +136,7 @@ def test_cal_p_reads_p_hat_only_on_v6_rows():
 
 def test_contract_slips_block():
     sl = json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']
-    assert sl['layout'] == 'evidence-v1' and sl['kinds'] == H.DELIVERY_ORDER   # evidence-v1 live since 2026-11-18; kinds stays the core-v1 set
+    assert sl['layout'] == 'stats-v1' and sl['kinds'] == H.DELIVERY_ORDER   # stats-v1 live since 2026-11-22; kinds stays the core-v1 set
     assert sl['kinds_by_layout']['core-v1'] == sl['kinds'] and sl['kinds_by_layout']['ladder-v1'] == LADDER
     v6 = sl['v6']
     assert v6['top'] == {'leg_odds_min': 1.3, 'leg_odds_max': 5.0, 'max_legs': 40, 'N': 20, 'n': 10, 'min_agree': 3, 'max_red': 0,

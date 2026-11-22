@@ -460,6 +460,24 @@
         "EVENING_KO",
         "NONSENIOR",
         "MULTISCORE"
+      ],
+      "stats-v1": [
+        "STATS_BEST",
+        "STATS_GOALS",
+        "STATS_BTTS",
+        "STATS_TEAM_GOALS",
+        "STATS_RESULT_HANDICAP",
+        "STATS_HALVES",
+        "STATS_CORRECT_SCORE",
+        "STATS_CORNERS",
+        "STATS_CARDS",
+        "STATS_SHOTS",
+        "STATS_FOULS",
+        "STATS_OFFSIDES",
+        "STATS_PLAYER_SHOTS",
+        "MORNING_KO",
+        "EVENING_KO",
+        "TOP39"
       ]
     },
     "v6": {
@@ -551,7 +569,7 @@
       "cs_leg_odds_max": 15.0
     },
     "stats": {
-      "_doc": "Stats-first story engine (plan PR 3, tools/hfpts_stats_story.py): shadow only, not wired into any slip yet (PR 4). story_weights = weight of each signal inside its story score (equal). A lead >= arbitration_lead picks the top story, else the larger delta_p of the top two. Line pick: highest stats chance in slips.band, within line_tie_pts the larger delta_p. Badges only (owner decisions 6-7): badge_value at delta_p >= badge_value_dp, badge_ev at EV >= its tier bar. min_venue_n venue matches per side or NO BET. cs_model: DC-DI ladder rung (tools/hfpts_cs_model.py; M0 when .tmp/cs_model.json is absent). live_stories empty = every story is shadow (PR 4b go-live gate).",
+      "_doc": "Stats-first story engine (plan PR 3, tools/hfpts_stats_story.py), the stats-v1 layout (PR 4: tools/hfpts_slips_stats.py). Owner 2026-11-22: stats-v1 is the live layout and every story is live and booked from today (live_stories lists all twelve; this overrides the 21 Nov shadow-first rollout, and the PR 4b gate later only suspends a story by removing it from live_stories). A story slip is booked only while its story is in live_stories; Stats Best and Morning/Evening KO draw only from live stories. TOP39 is built and graded as the price-only benchmark, never booked (owner decision 4). Rollback: slips.layout = evidence-v1. story_weights = weight of each signal inside its story score (equal). A lead >= arbitration_lead picks the top story, else the larger delta_p of the top two. Line pick: highest stats chance in slips.band, within line_tie_pts the larger delta_p. Badges only (owner decisions 6-7): badge_value at delta_p >= badge_value_dp, badge_ev at EV >= its tier bar. min_venue_n venue matches per side or NO BET. cs_model: DC-DI ladder rung (tools/hfpts_cs_model.py; M0 when .tmp/cs_model.json is absent). live_stories empty = every story is shadow (PR 4b go-live gate).",
       "story_weights": {
         "GOALS": {"combined_xg": 1.0, "xga_weakness": 1.0, "shot_pace": 1.0},
         "BTTS": {"both_xg": 1.0, "both_concede": 1.0},
@@ -571,9 +589,29 @@
       "badge_ev_tiers": {"main": 0.03, "niche": 0.04, "player": 0.07},
       "min_venue_n": 5,
       "cs_model": "M2",
-      "live_stories": []
+      "max_legs": 40,
+      "live_stories": ["GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS",
+                       "SHOTS", "FOULS", "OFFSIDES", "PLAYER_SHOTS"],
+      "labels": {
+        "STATS_BEST": "Stats Best 40",
+        "STATS_GOALS": "Stats: Goals",
+        "STATS_BTTS": "Stats: BTTS",
+        "STATS_TEAM_GOALS": "Stats: Team goals",
+        "STATS_RESULT_HANDICAP": "Stats: Result & handicap",
+        "STATS_HALVES": "Stats: Halves",
+        "STATS_CORRECT_SCORE": "Stats: Correct score",
+        "STATS_CORNERS": "Stats: Corners",
+        "STATS_CARDS": "Stats: Cards",
+        "STATS_SHOTS": "Stats: Shots",
+        "STATS_FOULS": "Stats: Fouls",
+        "STATS_OFFSIDES": "Stats: Offsides",
+        "STATS_PLAYER_SHOTS": "Stats: Player shots",
+        "MORNING_KO": "Morning kickoffs",
+        "EVENING_KO": "Evening kickoffs",
+        "TOP39": "Top best 40 (price only)"
+      }
     },
-    "layout": "evidence-v1",
+    "layout": "stats-v1",
     "derived": {
       "core-v1": {
         "default": {
@@ -643,6 +681,22 @@
         },
         "full_not_booked": [
           "MULTISCORE"
+        ]
+      },
+      "stats-v1": {
+        "default": {},
+        "per_kind": {
+          "STATS_BEST": {
+            "TOP5": {
+              "first": 5
+            },
+            "TOP10": {
+              "first": 10
+            }
+          }
+        },
+        "full_not_booked": [
+          "TOP39"
         ]
       }
     },
