@@ -1051,51 +1051,23 @@ export async function sendDailyFixtureReport(
           harnessState.placeholderDate === today &&
           harnessState.placeholderReason === "harness-fail";
         const alertText =
-          `ORACLE — V-HARNESS FAIL for ${today} — the board was NOT rendered. ` +
-          `Codes: ${failed}. ` +
+          `ORACLE — V-HARNESS FAIL for ${today} — the board was WITHHELD: no slips, ` +
+          `no booking codes and no HTML were sent. ` +
+          `${notOk.length} failing check(s). Codes: ${failed}. ` +
           (firstBoardReason ? `Cause: ${firstBoardReason.slice(0, 900)}. ` : "") +
-          `Inspect .tmp/top39_final_${today}.json → validationHarness.checks`;
-        // [2026-10-25 "a failure card is still a card"] The owner asked for the
-        // HTML every morning; on 2026-10-25 a blocked board delivered a text line
-        // and nothing else. The pipeline now renders a WITHHELD card for exactly
-        // this case, so the alert ships AS A DOCUMENT (the caption carries the
-        // codes and the cause). The text alert remains the fallback for the case
-        // where the document cannot be built or sent. The ledger slot is
-        // `notice`, never `document`: this page is not the day's board, and a
-        // later retry that produces a real board must still be deliverable.
+          `Withheld board: .tmp/top39_withheld_${today}.json (checks: validationHarness.checks)`;
+        // [2026-11-22 harness-fail leak] A FAIL sends ONE short text notice and
+        // nothing else. The 2026-10-25 "withheld card" shipped the rendered HTML
+        // as a document, and that page still carried the day's slips and every
+        // booking code (the renderer reads them from the booking artifact, not
+        // from the emptied rows): on 2026-11-22 message 2700 delivered 12
+        // unchecked codes under a "withheld" caption. No document on a FAIL.
         if (hasCreds && !harnessFlagged) {
-          let docDelivered = false;
-          if (pipeline.htmlPath) {
-            docDelivered = await sendTelegramDocument(
-              env.TELEGRAM_BOT_TOKEN as string,
-              env.TELEGRAM_CHAT_ID as string,
-              pipeline.htmlPath,
-              truncateCaption(
-                `${alertText}\n\n[attachment: withheld card — the board this gate refused is deliberately absent]`
-              ),
-              { deliveryDate: today, ledgerRoot: ROOT, ledgerKind: "notice" }
-            );
-          }
-          if (docDelivered) {
-            process.stdout.write(
-              `[fixture-report] V-HARNESS: withheld card DELIVERED for ${today} (${failed})\n`
-            );
-            writeHeartbeat("fixtureReportWithheldDelivered", {
-              at: new Date().toISOString(),
-              date: today,
-              document: pipeline.htmlPath,
-              codes: failed,
-            });
-          } else {
-            process.stderr.write(
-              `[fixture-report] V-HARNESS: withheld card not delivered for ${today} — sending the text alert instead\n`
-            );
-            await sendTelegramText(
-              env.TELEGRAM_BOT_TOKEN as string,
-              env.TELEGRAM_CHAT_ID as string,
-              alertText
-            );
-          }
+          await sendTelegramText(
+            env.TELEGRAM_BOT_TOKEN as string,
+            env.TELEGRAM_CHAT_ID as string,
+            alertText
+          );
         }
         if (!harnessFlagged) {
           writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "harness-fail" });

@@ -650,8 +650,11 @@ export function withheldBoardView(
     "board withheld by the validation harness" +
     (codes.length > 0 ? ` (${codes.join(", ")})` : "") +
     (boardFailures[0]?.detail ? `: ${boardFailures[0].detail}` : "");
+  // [2026-11-22] The booked slips are dropped too: a withheld view must never
+  // carry booking codes the gate refused to certify.
+  const { slipPolicy: _withheldSlips, ...rest } = payload;
   return {
-    ...payload,
+    ...rest,
     selectedTop39: [],
     top39: [],
     strengthIndex: [],
@@ -3980,7 +3983,13 @@ export async function runTop39Pipeline(
     }
   }
   const htmlPartPaths: string[] = [];
-  if (!opts.skipRender) {
+  // [2026-11-22 harness-fail leak] ...but the WITHHELD page is no longer
+  // rendered. The renderer reads the booking artifact on its own, so the
+  // "withheld" page still printed every slip and booking code (2026-11-22,
+  // message 2700), and it overwrote the day's real board file. A FAIL returns
+  // htmlPath null; the worker sends a short text notice. The withheld JSON
+  // above stays on disk as the diagnostic record.
+  if (!opts.skipRender && !harnessFailed) {
     // [2026-11-11] Renderer block extracted to `renderTop39Html` so the `--recodes`
     // recovery tool re-renders a delivered day from the artifact on disk with the
     // EXACT same prep (stats manifest + staking plan), split and gzip policy.

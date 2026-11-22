@@ -46,6 +46,16 @@ describe("withheldBoardView", () => {
     expect(view.date).toBe("2026-10-25");
   });
 
+  it("[2026-11-22] never carries the booked slips or their codes", () => {
+    const withSlips = {
+      ...payload,
+      slipPolicy: { mode: "on", codes: [{ kind: "STATS_BEST", code: "Y780P4", legs: [] }] },
+    };
+    const view = withheldBoardView(withSlips, [{ code: "V-1-HFPTS" }]);
+    expect(view).not.toHaveProperty("slipPolicy");
+    expect(JSON.stringify(view)).not.toContain("Y780P4");
+  });
+
   it("names the harness generically when a failure carries no code", () => {
     const view = withheldBoardView(payload, []);
     expect(view.noBetCause).toBe("board withheld by the validation harness");

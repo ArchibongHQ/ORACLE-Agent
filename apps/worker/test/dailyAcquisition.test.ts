@@ -740,68 +740,117 @@ describe("sendDailyFixtureReport — preserved board (empty re-run kept the good
   });
 });
 
-describe("[2026-10-25] a blocked board still delivers a document", () => {
+/** [2026-11-22 harness-fail leak] A harness FAIL used to ship the rendered
+ *  "withheld card" as a document, and that page still carried every slip and
+ *  booking code (message 2700). A FAIL now sends ONE short text notice and no
+ *  document, whatever the pipeline result carries. */
+describe("[2026-11-22] a harness FAIL sends no board document", () => {
   beforeEach(() => {
     heartbeat = {};
     lakeFreshForToday = true;
     writeHeartbeatCallOrder = [];
     sendTelegramTextMock.mockClear();
     sendTelegramDocumentMock.mockReset();
+    sendTelegramDocumentMock.mockResolvedValue(true);
     runPythonScriptMock.mockClear();
     generateAndWriteFixtureWorkbookMock.mockReset();
+    runTop39PipelineMock.mockReset();
   });
 
-  it("sends the withheld card in the ledger's `notice` slot, not the day's `document` slot", async () => {
-    runTop39PipelineMock.mockResolvedValue({
-      harnessFailed: true,
-      htmlPath: ".tmp/reports/oracle-top39-bets-2026-07-15.html",
-      harness: {
-        checks: [
-          {
-            code: "V2-STATUS",
-            ok: false,
-            scope: "board",
-            detail: "fixtureReports (0) ≠ scraped fixtures (819)",
-          },
-        ],
-        quarantine: [],
-      },
-    });
-    sendTelegramDocumentMock.mockResolvedValue(true);
-    const outSpy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const CODES = ["Y780P4", "KQKFZB", "G3L2VY"];
+  const failingResult = (htmlPath: string | null) => ({
+    harnessFailed: true,
+    htmlPath,
+    htmlPartPaths: htmlPath ? [htmlPath] : [],
+    // what a booked day's caption looks like — must never reach the notice
+    caption: `40 picks today\n${CODES.map((c) => `🎟 Stats Best 40 — ${c}`).join("\n")}`,
+    harness: {
+      checks: [
+        {
+          code: "V-1-HFPTS",
+          ok: false,
+          scope: "board",
+          detail: "v6 p_comb 0.778 is not the row's corrected chance p_cal 0.986 for A|B",
+        },
+        { code: "V-1-HFPTS", ok: false, scope: "board", detail: "second row" },
+        { code: "V1-TALLY", ok: false, scope: "board", detail: "0/40 exact-matched" },
+        { code: "V2-STATUS", ok: true, scope: "board" },
+      ],
+      quarantine: [],
+    },
+  });
+
+  it("FAIL with a rendered page on disk: no document, one text notice naming codes + count", async () => {
+    runTop39PipelineMock.mockResolvedValue(
+      failingResult(".tmp/reports/oracle-top39-bets-2026-07-15.html")
+    );
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     try {
       await sendDailyFixtureReport();
     } finally {
-      outSpy.mockRestore();
+      errSpy.mockRestore();
     }
-    expect(sendTelegramDocumentMock).toHaveBeenCalledTimes(1);
-    const [token, chat, path, caption, opts] = sendTelegramDocumentMock.mock.calls[0] as [
-      string,
-      string,
-      string,
-      string,
-      Record<string, unknown>,
-    ];
-    expect(token).toBe("test-token");
-    expect(chat).toBe("test-chat");
-    expect(path).toContain("oracle-top39-bets-2026-07-15.html");
-    expect(caption).toContain("V-HARNESS FAIL");
-    expect(caption).toContain("V2-STATUS");
-    expect(caption).toContain("fixtureReports (0) ≠ scraped fixtures (819)");
-    // A notice must not burn the date's single delivery slot: a later retry that
-    // produces a real board still has to be deliverable.
-    expect(opts).toMatchObject({ ledgerKind: "notice", deliveryDate: "2026-07-15" });
-    // The document IS the alert; the text line is only the fallback.
-    expect(sendTelegramTextMock).not.toHaveBeenCalled();
-    expect(writeHeartbeatCallOrder).toContain("fixtureReportWithheldDelivered");
+    expect(sendTelegramDocumentMock).not.toHaveBeenCalled();
+    expect(sendTelegramTextMock).toHaveBeenCalledTimes(1);
+    const text = String(sendTelegramTextMock.mock.calls[0]?.[2]);
+    expect(text).toContain("V-HARNESS FAIL");
+    expect(text).toContain("WITHHELD");
+    expect(text).toContain("3 failing check(s)");
+    expect(text).toContain("V-1-HFPTS ×2, V1-TALLY");
+    expect(text).toMatch(/\.tmp\/top39_withheld_\d{4}-\d{2}-\d{2}\.json/);
+    expect(writeHeartbeatCallOrder).not.toContain("fixtureReportWithheldDelivered");
+    expect(writeHeartbeatCallOrder).not.toContain("fixtureReportDelivered");
     // Still retryable: the placeholder keeps the hourly back-online trigger alive.
-    expect(heartbeat.fixtureReportPlaceholder).toEqual({
-      date: "2026-07-15",
-      reason: "harness-fail",
-    });
+    expect(heartbeat.fixtureReportPlaceholder).toMatchObject({ reason: "harness-fail" });
   });
 
-  it("falls back to the text alert when no withheld card exists", async () => {
+  it("the notice never leaks a booking code or slip line", async () => {
+    runTop39PipelineMock.mockResolvedValue(
+      failingResult(".tmp/reports/oracle-top39-bets-2026-07-15.html")
+    );
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await sendDailyFixtureReport();
+    } finally {
+      errSpy.mockRestore();
+    }
+    const text = String(sendTelegramTextMock.mock.calls[0]?.[2]);
+    for (const code of CODES) expect(text).not.toContain(code);
+    expect(text).not.toContain("🎟");
+    expect(text.length).toBeLessThan(4096);
+  });
+
+  it("a retry of the same failed day sends no second notice (placeholder dedupe)", async () => {
+    runTop39PipelineMock.mockResolvedValue(
+      failingResult(".tmp/reports/oracle-top39-bets-2026-07-15.html")
+    );
+    const errSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await sendDailyFixtureReport();
+      await sendDailyFixtureReport();
+    } finally {
+      errSpy.mockRestore();
+    }
+    expect(runTop39PipelineMock).toHaveBeenCalledTimes(2);
+    expect(sendTelegramTextMock).toHaveBeenCalledTimes(1);
+    expect(sendTelegramDocumentMock).not.toHaveBeenCalled();
+  });
+
+  it("PASS still delivers the board document", async () => {
+    runTop39PipelineMock.mockResolvedValue({
+      htmlPath: "does-not-exist.html",
+      caption: "39 picks today",
+      boardPreserved: false,
+      selectedCount: 39,
+      viableCount: 61,
+      harnessFailed: false,
+    });
+    await sendDailyFixtureReport();
+    expect(sendTelegramDocumentMock).toHaveBeenCalledTimes(1);
+    expect(String(sendTelegramTextMock.mock.calls[0]?.[2] ?? "")).not.toContain("V-HARNESS FAIL");
+  });
+
+  it("sends the text alert when no page was rendered either", async () => {
     runTop39PipelineMock.mockResolvedValue({
       harnessFailed: true,
       htmlPath: null,
