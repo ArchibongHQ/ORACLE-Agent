@@ -73,6 +73,8 @@ PHRASE = {"over_2_5": "saw over 2.5 goals", "btts": "saw both teams score", "tea
           "clean_sheet": "kept a clean sheet", "win": "won", "first_half_goals_over_0_5": "saw a first-half goal",
           "match_corners_over_9_5": "saw over 9.5 corners", "team_corners_over_4_5": "won over 4.5 corners",
           "match_cards_over_3_5": "saw over 3.5 cards", "match_cards_over_4_5": "saw over 4.5 cards"}
+#: [PR 4b] a story's recalibration map component (tools/stats_story_gate) is applied only from this many settled legs
+CAL_MIN_N = 300
 _HALF_RX = re.compile(r"1st Half|2nd Half|^HT\b|^1st H\b", re.IGNORECASE)
 _TEAM_RX = re.compile(r"^(Home|Away)\b|Home Team|Away Team|- (Home|Away)\b", re.IGNORECASE)
 
@@ -147,6 +149,33 @@ def story_of(leg):
     if fam in ("result", "handicap"):
         return "RESULT_HANDICAP", None
     return None, f"unrecognised market family {fam!r}: logged only"
+
+
+# ------------------------------------------------------------------ recalibration (PR 4b)
+def three_way(leg):
+    """True for a 1X2 (three-way) leg: temperature-scaled; every other leg is two-way (isotonic)."""
+    mn = str((leg.get("book_as") or {}).get("market_name") or "")
+    return "1X2" in mn and "&" not in mn
+
+
+def calibrate(p, leg, story_map):
+    """(calibrated p, kind) from the story's map (tools/stats_story_gate), or None: no map, or the leg's component
+    (two-way isotonic / 1X2 temperature) has fewer than CAL_MIN_N settled legs or cannot be read."""
+    comp = (story_map or {}).get("three_way" if three_way(leg) else "two_way")
+    if not isinstance(comp, dict) or int(comp.get("n") or 0) < CAL_MIN_N:
+        return None
+    try:
+        if comp.get("kind") == "isotonic":
+            from tools.hfpts_calibration import _eval_base
+            q = float(_eval_base(comp, np.array([p], float))[0])
+        elif comp.get("kind") == "temperature" and float(comp["T"]) > 0:
+            z = math.log(min(max(p, 1e-6), 1 - 1e-6) / (1 - min(max(p, 1e-6), 1 - 1e-6)))
+            q = 1 / (1 + math.exp(-z / float(comp["T"])))
+        else:
+            return None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    return (min(max(q, 1e-4), 0.995), comp["kind"]) if math.isfinite(q) else None
 
 
 # ------------------------------------------------------------------ expected metrics
@@ -533,9 +562,11 @@ def _r6(x):
     return None if x is None else round(float(x), 6)
 
 
-def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
+def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
     """{"chosen", "no_bet_reason", "story_scores", "story_unscored", "story_lead", "coverage", "legs", ...} for one
-    fixture. `legs` are its priced v6 pool legs (pool.price_event_v6); they are returned as annotated copies."""
+    fixture. `legs` are its priced v6 pool legs (pool.price_event_v6); they are returned as annotated copies.
+    `calib` = {story: map} (tools/stats_story_gate.load_calibration): p_stats is recalibrated (p_stats_raw kept)
+    where the leg's map component has >= CAL_MIN_N settled legs; None = no change."""
     sc, band = _cfg(cfg)
     row = features_row or {}
     H, A = row.get("venue_home") or {}, row.get("venue_away") or {}
@@ -586,6 +617,10 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
             leg["stats_skip_reason"] = "unpriced: unusable odds"
             continue
         p_stats = p_win / (1 - p_push)
+        cal = calibrate(p_stats, leg, (calib or {}).get(leg.get("story"))) if calib else None
+        if cal is not None:               # [PR 4b] the story's nightly map; the model's own chance stays as p_stats_raw
+            leg.update(p_stats_raw=_r6(p_stats), calibration=cal[1])
+            p_stats, p_win = cal[0], cal[0] * (1 - p_push)
         p_fair, method = p_fair_of(leg, idx)
         leg.update(p_stats=_r6(p_stats), p_stats_win=_r6(p_win), p_stats_push=_r6(p_push), p_fair=_r6(p_fair),
                    devig_method=method, delta_p=_r6(None if p_fair is None else p_stats - p_fair),

@@ -33,6 +33,9 @@ def _env(monkeypatch):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv('HFPTS_FD_FEATURES', raising=False)
     monkeypatch.delenv('ORACLE_V7_MARKETS', raising=False)
+    # [PR 4b] never read the machine's own gate state / calibration maps from .tmp
+    monkeypatch.setenv('HFPTS_STATS_STATE', str(Path(__file__).parent / 'no_such_stats_story_state.json'))
+    monkeypatch.setenv('HFPTS_STATS_CALIBRATION', str(Path(__file__).parent / 'no_such_stats_calibration.json'))
     monkeypatch.setattr(E, '_F', types.SimpleNamespace(
         flags_for_leg=lambda e, leg, fd=None: {'d': None, 'r': 0.0, 'flags': [], 'n_agree': 0, 'n_red': 0}, BLEND=(20, 10)))
     yield
