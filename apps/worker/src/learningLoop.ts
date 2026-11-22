@@ -250,6 +250,40 @@ async function runV6ShadowSteps(deps: LoopDeps, log: (line: string) => void): Pr
   );
 }
 
+/** [stats-v1, PR 5] Alert lines in `tools.stats_clv` stdout: `ALERT: <text>`. */
+export function parseStatsClvAlerts(stdout: string): string[] {
+  return stdout
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("ALERT: "))
+    .map((l) => l.slice("ALERT: ".length));
+}
+
+/** Per-leg CLV roll-up per story for `date` (`python -m tools.stats_clv`, runs after the closing snapshots
+ *  and settlement). Returns the alert texts (rolling 100-leg CLV below 0); alert only, nothing is suspended.
+ *  Fail-open: a Python failure is logged and returns []. */
+export async function runStatsClvStep(date: string, deps: LoopDeps): Promise<string[]> {
+  const log = deps.log ?? ((l: string) => process.stdout.write(l));
+  try {
+    const r = await deps.runPython(
+      deps.python,
+      "-m",
+      ["tools.stats_clv", "--data-root", join(deps.root, ".tmp"), "--as-of", date],
+      { cwd: deps.root, timeoutMs: SCOREBOARD_TIMEOUT_MS }
+    );
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) {
+      log(`[learning] WARN stats CLV FAILED — ${r.err.message}\n`);
+      return [];
+    }
+    if (r.stdout.trim()) log(r.stdout.endsWith("\n") ? r.stdout : `${r.stdout}\n`);
+    return parseStatsClvAlerts(r.stdout);
+  } catch (e) {
+    log(`[learning] WARN stats CLV FAILED — ${e instanceof Error ? e.message : String(e)}\n`);
+    return [];
+  }
+}
+
 export type LearningStatus = "disabled" | "ok" | "partial" | "failed";
 
 /** The nightly settle -> fit chain. `dates` are board dates (newest first), each settled
