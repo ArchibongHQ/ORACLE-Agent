@@ -65,6 +65,7 @@ import {
   runStatsGapFill,
   statsGapFillStateForToday,
 } from "./statsGapFill.js";
+import { runStatsStoryGate, STATS_GATE_CRON, STATS_GATE_NAME } from "./statsStoryGate.js";
 // [Audit 2026] BatchTriggerPolicy extraction (deferred item #8) — the shared
 // slot-floor/6h-repeat/crash-loop gate for both back-online triggers below.
 import { TriggerGate } from "./triggerGate.js";
@@ -1306,6 +1307,22 @@ async function runGbmRevalidation(): Promise<void> {
   writeGbmRevalidationState();
 }
 
+/** [PR 4b] Nightly stats-story gate (./statsStoryGate.ts): suspension state + calibration maps, one
+ *  Telegram summary line per story. Fail-open; never throws. */
+async function statsStoryGateJob(): Promise<void> {
+  const { sendTelegramText } = await import("@oracle/notify");
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chat = env.TELEGRAM_CHAT_ID;
+  const status = await runStatsStoryGate({
+    root: ROOT,
+    python: PYTHON_BIN,
+    env: { ...env, ...process.env },
+    runPython: (python, script, args, opts) => runPythonScript(python, script, args, opts),
+    send: token && chat ? (text) => sendTelegramText(token, chat, text) : undefined,
+  });
+  process.stdout.write(`[stats-gate] ${status}\n`);
+}
+
 // Cron daemon — skipped entirely in one-shot CLI mode (see IS_ONE_SHOT above) so a
 // single --run-* invocation exits cleanly instead of being held open by these timers.
 if (!IS_ONE_SHOT) {
@@ -1565,6 +1582,11 @@ if (!IS_ONE_SHOT) {
   // verdict vs the +0.002 accept gate. NEVER auto-enables ORACLE_V3_RATINGS or
   // any other flag — see the loud warning on runGbmRevalidation itself.
   cron.schedule("0 3 * * 0", () => logJob("gbm-revalidation@sun-03:00-WAT", runGbmRevalidation), {
+    timezone: WAT_TZ,
+  });
+
+  // 11. [PR 4b] stats-v1 story gate — 10:50 WAT, after the learning loop's results fetch + settle.
+  cron.schedule(STATS_GATE_CRON, () => logJob(STATS_GATE_NAME, statsStoryGateJob), {
     timezone: WAT_TZ,
   });
 }
