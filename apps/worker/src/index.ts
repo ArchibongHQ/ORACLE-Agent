@@ -22,7 +22,7 @@
  *  holds and is why the slot floor moved with the chain to 06:00.
  *  All analysis/fixture/report logic lives in @oracle/runtime; this file only schedules. */
 
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sendBoardWithheldNotice, sendPuntPrompt } from "@oracle/bot";
 import {
@@ -38,6 +38,7 @@ import { dayProvenEmpty } from "./acquisitionStatus.js";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
 import { loadCatalogOverlay } from "./catalogOverlay.js";
 import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
+import { CS_FIT_TIMEOUT_MS, csFitMaxAgeDays, shouldRefitCsModel } from "./csFit.js";
 import {
   ACQUIRE_CHAIN_TIMEOUT_MS,
   acquireDailyJob,
@@ -563,6 +564,42 @@ async function runFootballDataFetch(): Promise<void> {
     if (r.err) process.stderr.write(`[fd-fetch] FAILED - ${r.err.message}\n`);
   } catch (err) {
     process.stderr.write(`[fd-fetch] FAILED - ${String(err)}\n`);
+  }
+}
+
+/** DC-DI correct-score refit right after the football-data fetch, only when .tmp/cs_model.json is missing or older
+ *  than ORACLE_CS_FIT_DAYS (default 7). Fail-open: logs only; 20 min cap; the 06:00 chain never waits on it. */
+async function runCsModelFit(today: string): Promise<void> {
+  try {
+    const out = join(ROOT, ".tmp", "cs_model.json");
+    let mtimeMs: number | null = null;
+    try {
+      mtimeMs = statSync(out).mtimeMs;
+    } catch {
+      mtimeMs = null;
+    }
+    if (!shouldRefitCsModel(mtimeMs, Date.now(), csFitMaxAgeDays(process.env.ORACLE_CS_FIT_DAYS)))
+      return;
+    const r = await runPythonScript(
+      PYTHON_BIN,
+      "-m",
+      [
+        "tools.hfpts_cs_model",
+        "fit",
+        "--as-of",
+        today,
+        "--out",
+        out,
+        "--data-root",
+        join(ROOT, ".tmp"),
+      ],
+      { cwd: ROOT, timeoutMs: CS_FIT_TIMEOUT_MS }
+    );
+    if (r.stdout) process.stdout.write(r.stdout);
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.err) process.stderr.write(`[cs-fit] FAILED - ${r.err.message}\n`);
+  } catch (err) {
+    process.stderr.write(`[cs-fit] FAILED - ${String(err)}\n`);
   }
 }
 
@@ -1353,9 +1390,17 @@ if (!IS_ONE_SHOT) {
   // The batch FALLBACK below moves with it, 10 minutes later, so the "chain
   // first, fallback second" ordering the paragraphs above depend on stays
   // structural rather than a race on one clock minute.
-  cron.schedule("30 5 * * *", () => logJob("fd-fetch@05:30-WAT", runFootballDataFetch), {
-    timezone: WAT_TZ,
-  });
+  cron.schedule(
+    "30 5 * * *",
+    () =>
+      logJob("fd-fetch@05:30-WAT", async () => {
+        await runFootballDataFetch();
+        await runCsModelFit(watDateString());
+      }),
+    {
+      timezone: WAT_TZ,
+    }
+  );
   cron.schedule("0 6 * * *", () => logJob("daily-run@06:00-WAT", runDailyChain), {
     timezone: WAT_TZ,
   });
