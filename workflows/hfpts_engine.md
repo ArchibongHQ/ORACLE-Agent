@@ -173,9 +173,23 @@ Each step ships behind a flag, default off, shadow-tested first; one PR per step
 - **Slips (contract `slips.kinds_by_layout["stats-v1"]`, 16 base kinds):** STATS_BEST (every chosen leg of a live story, ranked by stats chance then delta_p; Top 5 / Top 10 rungs), one STATS_<STORY> slip per story (GOALS, BTTS, TEAM_GOALS, RESULT_HANDICAP, HALVES, CORRECT_SCORE, CORNERS, CARDS, SHOTS, FOULS, OFFSIDES, PLAYER_SHOTS), MORNING_KO / EVENING_KO (Stats Best split at the median kickoff) and TOP39 (the price-only Top best 40, built and graded as the benchmark, never booked). Up to 40 legs each, one per fixture, never padded; an empty slip carries its reason and gets no booking code.
 - **Live stories:** `slips.stats.live_stories`. Owner 22 Nov: all twelve are live and booked from day one (overrides the shadow-first rollout). A story outside the list is still built and graded, but its slip is not booked and its legs leave Stats Best and Morning/Evening. The PR 4b gate will remove a story from the list to suspend it.
 - **Pool:** stats-v1 always prices every registry-gradeable market (cards, shots, fouls, offsides...), whatever `ORACLE_V7_MARKETS` says (`pool.selections_v6(e, all_markets=True)`).
+- **Stats inputs (owner 22 Nov):** each fixture's OWN sidecar stats are the primary input, with the football-data.co.uk local DB (refreshed daily at 05:30 WAT) blended in when the fixture is matched there (`tools/stats_sidecar_features.py::pick_row` / `merge_rows`). The sidecar row ports the legacy engine's DATA_LEDGER rules:
+  - goals rows 1-25 (`recentMatchDetails` + `_goals_long`), dropping rows older than 120 days (E10)
+  - a venue split: the last 10 home matches at home, the last 10 away matches away
+  - corner rows (`recentMatchDetails_long`, 365-day cut)
+  - `specialsRecent` counts (for / against), with `possessionValue` / `recentCorners` / `disciplinary` fallbacks
+  - pattern shares, then season `overunder` / `scoringConceding`
+  - `stats.league` averages
+  - first-half share (E7): `seasonHalves`, else league p1/ft
+  - xG weight (E9): real 0.5, proxy 0.25, mirrored 0.125; npxG; venue xG (E5)
+  - `congestion` rest days
+  - E12 entity-mismatch gate
+  - head-to-head, last 5 meetings within 6 years (E11): counts in GOALS / BTTS consistency
+  - table points per game: a RESULT_HANDICAP signal
+  The merge uses n-weighted rates and shares, the better-provenance xG pair, the FD league `div` and FD referee factor, and keeps the sidecar's rest days. `records[].stats.stats_src` / `method.stats.stats_src` say which source(s) fed each fixture.
 - **NO BET:** fewer than `min_venue_n` (5) venue matches per side ("insufficient stats"), no in-band line in any story, or an engine error on that fixture. The reason is on the record (`records[].no_bet.detail`, `records[].stats.no_bet_reason`) and in the report. A TOP39-only fixture is not a pick.
 - **Report:** each leg shows its story tag, `+EV` (EV >= tier bar: 0.03 main, 0.04 niche, 0.07 player) and `+VALUE` (delta_p >= 0.04) badges, the stats chance vs the de-vigged book, and its one-line statistical story; `method.stats` holds run counts, story mix, badges and the market coverage census (scored + logged only = market ids).
-- **Known gaps:** PLAYER_SHOTS stays unscored (no per-player shots-per-90 source wired yet), so its slip is empty. OFFSIDES needs the sidecar's `specialsRecent` block. The football-data venue blocks are the only goals/stats source; a fixture outside the football-data leagues is NO BET "insufficient stats" (the sidecar / AI-Mode fallback for thin venue data is not wired yet). Correct-score fit file `.tmp/cs_model.json`: the worker refits it right after the 05:30 WAT football-data fetch (`runCsModelFit`, `python -m tools.hfpts_cs_model fit --as-of <today>`) when the file is missing or older than `ORACLE_CS_FIT_DAYS` (default 7); fail-open (log `[cs-fit]`), 20 min timeout (fit runtime not yet measured on a full DB, check the first real run), never blocks the 06:00 chain. The engine reports the file's `as_of` in `method.stats.cs_model.as_of`; if the file is still missing the M0 grid is used and the run warns.
+- **Known gaps:** PLAYER_SHOTS stays unscored (no per-player shots-per-90 source wired yet), so its slip is empty. OFFSIDES needs the sidecar's `specialsRecent` block. Correct-score fit file `.tmp/cs_model.json`: the worker refits it right after the 05:30 WAT football-data fetch (`runCsModelFit`, `python -m tools.hfpts_cs_model fit --as-of <today>`) when the file is missing or older than `ORACLE_CS_FIT_DAYS` (default 7); fail-open (log `[cs-fit]`), 20 min timeout (fit runtime not yet measured on a full DB, check the first real run), never blocks the 06:00 chain. The engine reports the file's `as_of` in `method.stats.cs_model.as_of`; if the file is still missing the M0 grid is used and the run warns.
 - **Rollback:** contract `slips.layout` = `evidence-v1` (the 21 Nov price band stays).
 
 **CLV and scoreboard (PR 5):**
