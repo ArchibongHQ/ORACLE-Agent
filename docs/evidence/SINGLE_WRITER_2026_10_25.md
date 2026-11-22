@@ -1,5 +1,8 @@
 # 2026-10-25 â€” one writer, one `lastBatch`, a card that always arrives
 
+> **SUPERSEDED 2026-11-22 (PR #259).** The 'withheld card' document described below (P0 row 6: a WITHHELD page delivered in the ledger's `notice` slot) is gone. On 22 Nov that page turned out to carry the full booked slips and codes (Telegram message 2700 went out unchecked). A harness FAIL now sends ONE text notice only (check codes + counts + the `.tmp/top39_withheld_<date>.json` path) and never an HTML document, slips or booking codes; `withheldBoardView` drops `slipPolicy` and the render is skipped when the harness fails. The rest of this record is kept as history.
+
+
 Owner-approved convergence of the two "report writers". This file is the evidence
 record; the live tracker (`HANDOFF.md`) was left untouched because it carries
 uncommitted edits from the CI-runner-health session, and mixing another author's
