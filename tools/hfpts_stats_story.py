@@ -31,6 +31,7 @@ fit_refs (used by `python -m tools.hfpts_cs_model fit`).
 from __future__ import annotations
 
 import math
+import os
 import re
 from collections import defaultdict
 from functools import cache
@@ -161,9 +162,19 @@ def three_way(leg):
     return "1X2" in mn and "&" not in mn
 
 
+def calibration_enabled():
+    """True only when ORACLE_STATS_CALIBRATION=on. Default off: the 1-21 Nov 2026 walk-forward found no map that
+    beats the de-vigged price, and the isotonic map was worse than the raw chance on log-loss
+    (docs/method/stats_v1_calibration_2026-11.md), so a map must never switch on by itself at CAL_MIN_N."""
+    return os.environ.get("ORACLE_STATS_CALIBRATION", "").strip().lower() == "on"
+
+
 def calibrate(p, leg, story_map):
-    """(calibrated p, kind) from the story's map (tools/stats_story_gate), or None: no map, or the leg's component
-    (two-way isotonic / 1X2 temperature) has fewer than CAL_MIN_N settled legs or cannot be read."""
+    """(calibrated p, kind) from the story's map (tools/stats_story_gate), or None: the flag is off (default), no
+    map, or the leg's component (two-way isotonic / 1X2 temperature) has fewer than CAL_MIN_N settled legs or
+    cannot be read."""
+    if not calibration_enabled():
+        return None
     comp = (story_map or {}).get("three_way" if three_way(leg) else "two_way")
     if not isinstance(comp, dict) or int(comp.get("n") or 0) < CAL_MIN_N:
         return None

@@ -673,6 +673,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             'stats_src': dict(stats_src),
             'gate': {'state_path': st_path, 'state_as_of': (st_state or {}).get('as_of'), 'suspended': suspended,
                      'calibration_path': cal_path, 'calibration_loaded': story_cal is not None,
+                     'calibration_enabled': STY.calibration_enabled(),
                      'calibrated_legs': sum(1 for r in chosen if r.get('p_stats_raw') is not None)},
             'coverage': {'market_ids': sum(c['total'] for c in cov), 'scored': sum(c['n_scored'] for c in cov),
                          'logged_only': sum(c['n_logged_only'] for c in cov)}}
