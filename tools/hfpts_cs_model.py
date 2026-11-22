@@ -211,14 +211,17 @@ def rest_factor(rest):
 
 
 def blended(block, goals_key, xg_key):
-    """(rate, n): goals mean, 50/50 with the hybrid xG mean when the block has xG (xg_src != 'none')."""
+    """(rate, n): goals mean blended with the hybrid xG mean when the block has xG (xg_src != 'none'). The xG weight
+    is the block's `xg_w` (the sidecar rows: 0.5 real, 0.25 proxy, 0.125 mirrored proxy; legacy E9), else 0.5."""
     lt = (block or {}).get("last10") or {}
     g, n = lt.get(goals_key), lt.get(goals_key + "_n") or 0
     if g is None:
         return None, 0
     x = lt.get(xg_key)
     if x is not None and lt.get("xg_src", "none") != "none":
-        g = 0.5 * g + 0.5 * x
+        w = lt.get("xg_w")
+        w = 0.5 if not isinstance(w, (int, float)) else min(1.0, max(0.0, float(w)))
+        g = (1.0 - w) * g + w * x
     return g, n
 
 

@@ -574,7 +574,7 @@
         "GOALS": {"combined_xg": 1.0, "xga_weakness": 1.0, "shot_pace": 1.0},
         "BTTS": {"both_xg": 1.0, "both_concede": 1.0},
         "TEAM_GOALS": {"side_edge": 1.0},
-        "RESULT_HANDICAP": {"xg_diff": 1.0, "home_defence": 1.0},
+        "RESULT_HANDICAP": {"xg_diff": 1.0, "home_defence": 1.0, "table_edge": 1.0},
         "HALVES": {"goal_volume": 1.0, "first_half_share": 1.0},
         "CORRECT_SCORE": {"top_cell": 1.0},
         "CORNERS": {"corners_volume": 1.0, "shot_volume": 1.0},

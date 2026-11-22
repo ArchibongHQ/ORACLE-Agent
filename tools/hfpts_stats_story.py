@@ -61,6 +61,8 @@ KMAX = {"corners": 25, "cards": 12, "booking_points": 12, "shots": 45, "shots_on
 HALF_SHARE = {"corners": 0.45, "cards": 0.40, "booking_points": 0.40}   # first-half share of a count (not fitted)
 STORY_OF_STAT = {"corners": "CORNERS", "cards": "CARDS", "booking_points": "CARDS", "shots": "SHOTS",
                  "shots_on_target": "SHOTS", "fouls": "FOULS", "offsides": "OFFSIDES"}
+#: head-to-head shares (row["h2h"]["share"], tools/stats_sidecar_features.h2h_of) counted in a story's consistency
+H2H_SHARES_OF = {"GOALS": ("over_2_5",), "BTTS": ("btts",), "CORRECT_SCORE": ("over_2_5", "btts")}
 SHARES_OF = {"GOALS": ("over_2_5",), "BTTS": ("btts",), "TEAM_GOALS": ("team_scored", "clean_sheet"),
              "RESULT_HANDICAP": ("win",), "HALVES": ("first_half_goals_over_0_5",), "CORRECT_SCORE": ("over_2_5", "btts"),
              "CORNERS": ("match_corners_over_9_5", "team_corners_over_4_5"),
@@ -157,13 +159,16 @@ def _rate(block, key):
 
 
 def count_means(row, avg, stat):
-    """(mu_home, mu_away) for a count stat: shrunk own 'for' rate x opponent's 'against' rate / league rate."""
+    """(mu_home, mu_away) for a count stat: shrunk own 'for' rate x opponent's 'against' rate / league rate. Both
+    'for' rates are needed; a missing 'against' rate (a sidecar block with only the team's own counts) is taken as
+    the league rate, i.e. an average opponent."""
     H, A = row.get("venue_home") or {}, row.get("venue_away") or {}
     fk, ak = COUNT_KEYS[stat]
     lg = avg[stat]
     vals = [_rate(H, fk), _rate(A, ak), _rate(A, fk), _rate(H, ak)]
-    if any(v is None for v, _ in vals):
+    if vals[0][0] is None or vals[2][0] is None:
         return None
+    vals = [v if v[0] is not None else (lg, 0) for v in vals]
     hf, aa, af, ha = (shrunk_rate(v, n, lg, cs.SHRINK_N) for v, n in vals)
     return count_lambda(hf, aa, lg), count_lambda(af, ha, lg)
 
@@ -189,7 +194,7 @@ def expected_metrics(row, event, avg, min_n=5):
     for stat in COUNT_KEYS:
         out[stat] = count_means(row, avg, stat)
         if out[stat] is None:
-            why[stat] = f"no {stat} rates in the football-data venue blocks"
+            why[stat] = f"no {stat} rates in the venue blocks ({row.get('stats_src') or 'football-data'})"
     ref = float(((row.get("referee") or {}).get("factor")) or 1.0)
     if out["cards"]:
         out["cards"] = (out["cards"][0] * ref, out["cards"][1] * ref)
@@ -287,7 +292,10 @@ def story_signals(row, avg, top_p, h1_share, offsides=None):
                  "both_concede": min(dh / ga, da / gh) if goals_ok else None},
         "TEAM_GOALS": {"side_edge": max(ah * da / gh ** 2, aa * dh / ga ** 2) if goals_ok else None},
         "RESULT_HANDICAP": {"xg_diff": 1 + ((ah - dh) - (aa - da)) / (gh + ga) if goals_ok else None,
-                            "home_defence": _ratio(ga, dh)},
+                            "home_defence": _ratio(ga, dh),
+                            # legacy E-signals (d): points per game gap from the table (3 pts = a full win apart)
+                            "table_edge": (1 + ((row.get("ppg") or {}).get("diff")) / 3.0)
+                            if isinstance((row.get("ppg") or {}).get("diff"), (int, float)) else None},
         "HALVES": {"goal_volume": combined, "first_half_share": h1_share / cs.H1_SHARE},
         "CORRECT_SCORE": {"top_cell": top_p / TOP_CELL_TYPICAL},
         "CORNERS": {"corners_volume": _ratio(_sum(r(H, "corners_for"), r(H, "corners_against"), r(A, "corners_for"),
@@ -310,11 +318,14 @@ def percentile(value, ref=None):
 
 
 def consistency(row, story):
-    """Mean of max(share, 1 - share) over the story's venue patterns (both sides); 0.5 when none is known."""
+    """Mean of max(share, 1 - share) over the story's venue patterns (both sides) and its head-to-head patterns (the
+    legacy E-signals (b) meetings); 0.5 when none is known."""
     vals = []
     for side in ("venue_home", "venue_away"):
         sh = (((row.get(side) or {}).get("consistency") or {}).get("share") or {})
         vals += [max(sh[k], 1 - sh[k]) for k in SHARES_OF.get(story, ()) if sh.get(k) is not None]
+    hh = ((row.get("h2h") or {}).get("share") or {})
+    vals += [max(hh[k], 1 - hh[k]) for k in H2H_SHARES_OF.get(story, ()) if hh.get(k) is not None]
     return sum(vals) / len(vals) if vals else 0.5
 
 
@@ -346,13 +357,22 @@ def _share_line(team, block, key, venue):
     s, n = (c.get("share") or {}).get(key), (c.get("share_n") or {}).get(key)
     if s is None or not n:
         return None
-    return f"{team} {PHRASE[key]} in {round(s * n)} of last {n} {venue} games"
+    where = f"{venue} " if (block or {}).get("venue_split", True) else ""
+    return f"{team} {PHRASE[key]} in {round(s * n)} of last {n} {where}games"
 
 
 def evidence_lines(story, row, event, lam, metrics, G):
     home, away = (event or {}).get("home") or "Home", (event or {}).get("away") or "Away"
     out = [x for key in SHARES_OF.get(story, ()) for x in (_share_line(home, row.get("venue_home"), key, "home"),
                                                              _share_line(away, row.get("venue_away"), key, "away")) if x]
+    hh = row.get("h2h") or {}
+    for key in H2H_SHARES_OF.get(story, ()) if story != "CORRECT_SCORE" else ():
+        s, n = (hh.get("share") or {}).get(key), hh.get("n") or 0
+        if s is not None and n:
+            out.append(f"Head to head: {PHRASE[key].replace('saw ', '')} in {round(s * n)} of the last {n} meetings")
+    if story == "RESULT_HANDICAP" and isinstance((row.get("ppg") or {}).get("diff"), (int, float)):
+        p = row["ppg"]
+        out.append(f"Table: {home} {p['home']:.2f} pts/game, {away} {p['away']:.2f}")
     if story in ("GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES"):
         out.append(f"Expected goals: {home} {lam[0]:.2f}, {away} {lam[1]:.2f}")
     elif story == "CORRECT_SCORE":
@@ -440,6 +460,28 @@ def arbitrate(ranked, lead, lines, lead_min):
     return order
 
 
+def _fitted(cs_params, div):
+    return str(div) in (((cs_params or {}).get("leagues")) or {})
+
+
+def _avg_of(cs_params, row):
+    """League averages: the fit file's league entry; for a league it has not fitted, the row's own league block
+    (the sidecar's stats.league, tools/stats_sidecar_features) over the defaults."""
+    avg = cs.league_avg(cs_params, row.get("div"))
+    if not _fitted(cs_params, row.get("div")) and isinstance(row.get("league_avg"), dict):
+        avg.update({k: float(v) for k, v in row["league_avg"].items() if k in avg and isinstance(v, (int, float)) and v > 0})
+    return avg
+
+
+def _h1_of(cs_params, row):
+    """First-half share: the fit file's league value; for an unfitted league the row's own (E7 seasonHalves / league
+    p1 over ft), else the default."""
+    if not _fitted(cs_params, row.get("div")) and isinstance(row.get("h1_share"), (int, float)) \
+            and 0.2 <= row["h1_share"] <= 0.7:
+        return float(row["h1_share"])
+    return cs.h1_share_for(cs_params, row.get("div"))
+
+
 def _r6(x):
     return None if x is None else round(float(x), 6)
 
@@ -451,7 +493,7 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
     row = features_row or {}
     H, A = row.get("venue_home") or {}, row.get("venue_away") or {}
     xg_src = {"home": ((H.get("last10") or {}).get("xg_src")), "away": ((A.get("last10") or {}).get("xg_src"))}
-    stamp = {"data_version": row.get("data_version"), "xg_src": xg_src}
+    stamp = {"data_version": row.get("data_version"), "xg_src": xg_src, "stats_src": row.get("stats_src")}
     out_legs = []
     for leg in legs:
         # the pool's own p_stats / ev are price-based (p_stats = p_mkt): reset so only this model's numbers remain
@@ -463,18 +505,19 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
     result = {"eventId": str((event or {}).get("eventId")), "chosen": None, "no_bet_reason": None, "story_scores": {},
               "story_unscored": {}, "story_lead": None, "legs": out_legs, "metrics": None, **stamp}
     nh, na, min_n = H.get("n") or 0, A.get("n") or 0, int(sc["min_venue_n"])
-    lam_s = cs.stats_lambdas(row, cs.league_avg(cs_params, row.get("div"))) if min(nh, na) >= min_n else None
+    div = row.get("div")
+    avg = _avg_of(cs_params, row)
+    lam_s = cs.stats_lambdas(row, avg) if min(nh, na) >= min_n else None
     if lam_s is None:
-        reason = (f"insufficient stats: venue matches home {nh}, away {na} (need {min_n})" if min(nh, na) < min_n
-                  else "insufficient stats: no goals rates in the venue blocks")
+        reason = (row.get("no_stats_reason") or (
+            f"insufficient stats: venue matches home {nh}, away {na} (need {min_n})" if min(nh, na) < min_n
+            else "insufficient stats: no goals rates in the venue blocks"))
         for leg in out_legs:
             leg.setdefault("stats_skip_reason", reason)
         result.update(no_bet_reason=reason, coverage=coverage(event, out_legs))
         return result
-    div = row.get("div")
-    avg = cs.league_avg(cs_params, div)
     G, lam = cs.grid_for(lam_s[0], lam_s[1], cs.params_for(cs_params, div, sc["cs_model"]))
-    s1 = cs.h1_share_for(cs_params, div)
+    s1 = _h1_of(cs_params, row)
     metrics = expected_metrics(row, event, avg, min_n)
     metrics.update(goals=lam, goals_stats=lam_s[:2], rest=lam_s[2], cs_model=sc["cs_model"], h1_share=s1)
     ctx = {"grid": G, "s1": s1, "metrics": metrics, "disp": (cs_params or {}).get("count_disp") or {}}

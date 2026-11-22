@@ -22,7 +22,7 @@ STORY_KINDS = tuple(KIND_OF.values())
 DEFAULT_MAX = 40
 REPORT_KEYS = ("story", "p_stats", "p_stats_win", "p_stats_push", "p_fair", "devig_method", "delta_p", "ev",
                "badge_value", "badge_ev", "story_scores", "story_lead", "chosen_by", "evidence_lines", "data_version",
-               "xg_src", "cs_score", "cs_se")
+               "xg_src", "stats_src", "cs_score", "cs_se")
 
 
 def _f(x):

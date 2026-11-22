@@ -58,9 +58,23 @@ def _features(tmp_path, rows=None):
     return str(path), [str(e['eventId']) for e in events]
 
 
-def _run(tmp_path, live=None, fd=True):
+def _snap(tmp_path, strip_stats=False):
+    """The 12 Nov snapshot, optionally with every event's own stats removed (no sidecar fallback possible)."""
+    if not strip_stats:
+        return SNAP
+    with gzip.open(SNAP, 'rt', encoding='utf-8') as f:
+        doc = json.load(f)
+    for e in doc['events']:
+        e['stats'], e['xg'] = {}, {}
+    path = tmp_path / 'snap_nostats.json'
+    path.write_text(json.dumps(doc), encoding='utf-8')
+    return str(path)
+
+
+def _run(tmp_path, live=None, fd=True, strip_stats=False):
     fdp = _features(tmp_path)[0] if fd else str(tmp_path / 'no_fd.json')
-    return E.run_pipeline_v6(DATE, None, [SNAP], NOW, tmp_path / 'out', 'off', slip_params_path=_params(tmp_path, live),
+    return E.run_pipeline_v6(DATE, None, [_snap(tmp_path, strip_stats)], NOW, tmp_path / 'out', 'off',
+                             slip_params_path=_params(tmp_path, live),
                              fd_path=fdp, maps_path=str(tmp_path / 'no_maps.json'), cs_path=str(tmp_path / 'no_cs.json'))
 
 
@@ -185,13 +199,26 @@ def _params_layout(tmp_path, layout):
     return str(path)
 
 
-def test_no_features_means_no_bet_with_reason_never_the_price(tmp_path):
-    _, slate, m = _run(tmp_path, fd=False)
+def test_no_stats_anywhere_means_no_bet_with_reason_never_the_price(tmp_path):
+    _, slate, m = _run(tmp_path, fd=False, strip_stats=True)
     assert all(not m['slips'][k] for k in KINDS if k != 'TOP39')
     nb = [r for r in m['records'] if r.get('stats')]
     assert nb and all(r['status'] == 'NO_BET' and 'insufficient stats' in r['no_bet']['detail'] for r in nb)
     assert m['stats']['counts']['no_bet_by_reason'] == {'insufficient stats': len(nb)}
     assert slate['noBet'] and 'Stats Best' in slate['noBetCause']
+
+
+def test_sidecar_stats_feed_fixtures_without_football_data(tmp_path):
+    _, _, m = _run(tmp_path, fd=False)
+    recs = [r for r in m['records'] if r.get('stats')]
+    side = [r for r in recs if r['stats']['stats_src'] == 'sidecar']
+    assert side and m['stats']['stats_src'].get('sidecar') == len(side)
+    picks = [r for r in side if r['status'] == 'PICK']
+    assert picks, 'the sidecar fallback should pick for fixtures with their own stats'
+    for k, legs in m['slips'].items():
+        for r in legs:
+            if k != 'TOP39':
+                assert r['stats']['stats_src'] == 'sidecar' and r['stats']['data_version'].startswith('sidecar:')
 
 
 def test_shadow_story_is_built_but_not_booked(tmp_path):

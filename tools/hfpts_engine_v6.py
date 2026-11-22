@@ -23,6 +23,7 @@ from tools import hfpts_slips_stats as SS
 from tools import hfpts_slips_v6 as S
 from tools import hfpts_slips_v7 as S7
 from tools import hfpts_stats_story as STY
+from tools import stats_sidecar_features as SSF
 from tools import hfpts_verifier_v7 as V
 from tools.hfpts_calibration import MAPS_PATH, load_maps
 
@@ -296,6 +297,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     # ---- status + pool
     status, legs, exc = {}, [], collections.Counter()
     analyses, chosen = {}, []             # [stats-v1] eventId -> analyse_fixture result; the chosen leg of each fixture
+    stats_src = collections.Counter()     # [stats-v1] which source fed each fixture's venue blocks
     fstats = {'status': 'on' if _F is not None else 'module missing', 'scored': 0, 'errors': 0}
     for e in events:
         eid = str(e.get('eventId'))
@@ -333,8 +335,12 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                 leg['stats_only'] = True
         legs += ev
         if stats:                         # pure, per fixture; a failure leaves that fixture NO BET with the reason
+            row, src = SSF.pick_row(fd.get(eid), e, int(cfg_s.get('min_venue_n') or 5), scraped, ko)
+            row = dict(row or {}, **SSF.extras(e, ko))
+            stats_src[src] += 1
             try:
-                an = STY.analyse_fixture(e, ev, fd.get(eid), P, cs_params)
+                an = STY.analyse_fixture(e, ev, row, P, cs_params)
+                an['stats_src'] = src
             except Exception as err:
                 an = {'chosen': None, 'no_bet_reason': f'stats engine failed: {type(err).__name__}: {str(err)[:80]}'}
                 warnings.append(f'fixture {eid}: {an["no_bet_reason"]}')
@@ -523,7 +529,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             ch = an.get('chosen') or {}
             rec['stats'] = {k: an.get(k) for k in ('story_scores', 'story_lead', 'story_order', 'story_unscored',
                                                    'story_no_line', 'no_bet_reason', 'metrics', 'data_version',
-                                                   'xg_src', 'coverage')}
+                                                   'xg_src', 'coverage', 'stats_src')}
             rec['stats']['chosen'] = ({k: ch.get(k) for k in ('story', 'key', 'odds', 'p_stats', 'delta_p', 'ev',
                                                               'chosen_by')} if ch else None)
         if eid in pick_rows and rec_status is None and not is_dup:
@@ -603,6 +609,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                        'no_bet_by_reason': dict(nb), 'story_mix': dict(collections.Counter(r['story'] for r in chosen)),
                        'badge_value': sum(1 for r in chosen if r.get('badge_value')),
                        'badge_ev': sum(1 for r in chosen if r.get('badge_ev'))},
+            'stats_src': dict(stats_src),
             'coverage': {'market_ids': sum(c['total'] for c in cov), 'scored': sum(c['n_scored'] for c in cov),
                          'logged_only': sum(c['n_logged_only'] for c in cov)}}
         if not live:
