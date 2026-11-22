@@ -441,6 +441,8 @@ def replay(days_map, results_dir, explicit_results, out_dir, detail_day=None, no
         d = run_day(date, sidecar, out, results_dir, explicit_results, now_str)
         print(f"{date}: " + (f"ERROR {d['error']}" if d["error"] else f"analysed {d['analysed']} picked {d['picked']} "
               f"graded={d['graded']}"), file=sys.stderr)
+        if d["error"] and d.get("trace"):
+            print(d["trace"], file=sys.stderr)
         days.append(d)
     agg = aggregate(days)
     detail_day = detail_day or (days[-1]["date"] if days else "")
