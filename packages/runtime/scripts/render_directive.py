@@ -1149,13 +1149,26 @@ def is_hfpts(method, codes=None) -> bool:
     )
 
 
-def sfpt_chip(*rows) -> str:
+#: [stats-v1 display] One honest footnote per slip card (Telegram-safe ASCII). The stats number is the model's own
+#: read, never a win probability: 1-21 Nov 2026 replay, legs rated 80%+ won about 68%, in line with the book.
+STATS_FOOTNOTE = ("Stats estimate is the model's own read, not a win probability. In 1-21 Nov replay, legs it rated "
+                  "80%+ won about 68% of the time, in line with the book. No proven edge over the price.")
+
+
+def _is_stats_layout(m) -> bool:
+    """True for a stats-v1 (or later stats) method file: its numbers are labelled "Stats estimate", never a win chance."""
+    meth = m.get("method") if isinstance(m, dict) else None
+    return isinstance(meth, dict) and _slip_layout(meth).startswith("stats-")
+
+
+def sfpt_chip(*rows, stats: bool = False) -> str:
     """`stats X% vs odds Y%` from the first row that carries an `sfpt` object with `p_stats` and
     `p_mkt`; "" when none does (older engines)."""
     for r in rows:
         f = (r or {}).get("sfpt") if isinstance(r, dict) else None
         if isinstance(f, dict) and _is_num(f.get("p_stats")) and _is_num(f.get("p_mkt")):
-            return f'<span class="mut cell sfpt">stats {pct(f["p_stats"], 0)} vs odds {pct(f["p_mkt"], 0)}{esc(book_model_text(f))}</span>'
+            lab, vs = ("Stats estimate", "Book") if stats else ("stats", "odds")
+            return f'<span class="mut cell sfpt">{lab} {pct(f["p_stats"], 0)} vs {vs} {pct(f["p_mkt"], 0)}{esc(book_model_text(f))}</span>'
     return ""
 
 
@@ -3073,9 +3086,11 @@ def _empty_slip_text(m: dict, key: str) -> str:
             f"so no leg passed the slip rule")
 
 
-def _pall(p, total) -> str:
-    """`P(all win) x% · combined odds y`, bold so it stands out on the booking line (HFPTS pages only)."""
-    return f'<span class="pall"><b>P(all win) {_chance(p)} · combined odds {_total(total)}</b></span>'
+def _pall(p, total, stats: bool = False) -> str:
+    """`P(all win) x% · combined odds y`, bold so it stands out on the booking line (HFPTS pages only).
+    A stats-v1 page says "Stats estimate (all legs)" instead: the number is the model's read, not a promise."""
+    lab = "Stats estimate (all legs)" if stats else "P(all win)"
+    return f'<span class="pall"><b>{lab} {_chance(p)} · combined odds {_total(total)}</b></span>'
 
 
 def render_book_now(m: dict) -> str:
@@ -3111,7 +3126,7 @@ def render_book_now(m: dict) -> str:
         # two slips whose detail block happened to show a chance.
         chance = ""
         if _is_num(s.get("p_model")) and s["p_model"] > 0:
-            chance = f'<span>chance all legs win: 1 in {round(1 / s["p_model"]):,}</span>'
+            chance = f'<span>{"Stats estimate (all legs)" if _is_stats_layout(m) else "chance all legs win"}: 1 in {round(1 / s["p_model"]):,}</span>'
         legs_txt = esc(plural(n, "leg")) if isinstance(n, int) else esc(n) + " legs"
         core = s.get("core")
         if m.get("hfpts"):
@@ -3121,10 +3136,10 @@ def render_book_now(m: dict) -> str:
                 lines.append(
                     f'<div class="book-line cell" data-bookslip="{esc(k)}{CORE_SUFFIX}"><b class="cell">{esc(s["label"])}</b> '
                     f'<span class="code">{esc(core["code"])}</span> <span>Core — {esc(plural(core["legs"], "leg"))}</span>'
-                    f"{_pall(core['p_model'], ctotal)}</div>"
+                    f"{_pall(core['p_model'], ctotal, _is_stats_layout(m))}</div>"
                 )
             legs_txt = f"Full — {legs_txt}" if core else legs_txt
-            chance = _pall(s.get("p_model"), total)
+            chance = _pall(s.get("p_model"), total, _is_stats_layout(m))
             total_txt = ""
         else:
             total_txt = f"<span>total odds {_total(total)}</span>"
@@ -3291,18 +3306,27 @@ def _as_at(iso) -> str:
     return t.strftime("%H:%M UTC") if t is not None else "scrape time"
 
 
-def _ladder_maths_line(s: dict) -> str:
+def _stats_note(text: str) -> str:
+    """[stats-v1 display] The engine's slip note in stats wording: the stats number is an estimate, not a win chance,
+    so "ranked by stats chance" becomes "ranked by stats estimate", "wins about 1 day in N" becomes a stats estimate
+    and the average-return promise (built from that estimate) is dropped."""
+    t = str(text or "").replace("ranked by stats chance", "ranked by stats estimate")
+    t = re.sub(r"wins about 1 day in (\d+)", lambda mo: f"Stats estimate (all legs) 1 in {mo.group(1)}", t)
+    return " · ".join(x for x in t.split(" · ") if not x.strip().startswith("average return"))
+
+
+def _ladder_maths_line(s: dict, stats: bool = False) -> str:
     """[v6 phase 2] The engine's slip maths of a ladder-v1 slip: total odds, average return and, when the
     SportyBet multi-bet bonus applies (`bonus_rate` > 0), the bonus and the average return with it."""
     mt = s.get("lmeta") or {}
     parts = []
     if _is_num(mt.get("total_odds")):
         parts.append(f"pays about {mt['total_odds']:,.1f}x")
-    if _is_num(mt.get("avg_return")):
+    if _is_num(mt.get("avg_return")) and not stats:
         parts.append(f"average return {mt['avg_return'] - 1:+.0%} of the stake")
     if _is_num(mt.get("bonus_rate")) and mt["bonus_rate"] > 0:
         parts.append(f"SportyBet bonus +{mt['bonus_rate']:.0%}")
-        if _is_num(mt.get("avg_return_with_bonus")):
+        if _is_num(mt.get("avg_return_with_bonus")) and not stats:
             parts.append(f"with the bonus {mt['avg_return_with_bonus'] - 1:+.0%}")
     if not parts:
         return ""
@@ -3346,8 +3370,8 @@ def render_codes_eleven(m: dict) -> str:
         if _is_num(s["one_in_market"]):
             sent.append(f"The market thinks this slip wins about 1 in {_one_in(s['one_in_market'])}.")
         if _is_num(s["one_in_model"]):
-            sent.append(f"Our model thinks about 1 in {_one_in(s['one_in_model'])}.")
-        note = " ".join([s["note"], *sent]).strip()
+            sent.append(f"{'Stats estimate (all legs) is' if _is_stats_layout(m) else 'Our model thinks'} about 1 in {_one_in(s['one_in_model'])}.")
+        note = " ".join([_stats_note(s["note"]) if _is_stats_layout(m) else s["note"], *sent]).strip()
         # [2026-10-21 S4] The plan-vs-code basis note is its own line. On the
         # ELITE slip the note (gate + cap + Opus claim) already carries 6
         # sentences, and appending the basis sentence made 7 — one sentence over
@@ -3358,13 +3382,13 @@ def render_codes_eleven(m: dict) -> str:
         if ms:
             basis_cell += (
                 '<div class="mut cell" data-slipmeta="' + esc(s["key"]) + '">'
-                f'{esc(plural(ms["n_legs"], "leg"))} · P(all win) {_chance(ms["p_joint"])} · '
+                f'{esc(plural(ms["n_legs"], "leg"))} · {"Stats estimate (all legs)" if _is_stats_layout(m) else "P(all win)"} {_chance(ms["p_joint"])} · '
                 f'mean odds {ms["mean_odds"]:.2f} a leg · combined odds {_total(ms["total_odds"])}</div>'
             )
         full_tag = ""
         rung_attr = ""
         if m.get("ladder"):
-            basis_cell += _ladder_maths_line(s)
+            basis_cell += _ladder_maths_line(s, _is_stats_layout(m))
             if s.get("rung_of"):
                 rung_attr = f' data-rung-of="{esc(s["rung_of"])}" class="rung"'
                 full_tag = ' <span class="cell">↳ cut from ' + esc(m["slip_labels"].get(s["rung_of"], s["rung_of"])) + "</span>"
@@ -3379,8 +3403,8 @@ def render_codes_eleven(m: dict) -> str:
                     f'<span class="cell">Core — {esc(plural(core["legs"], "leg"))}</span></td>'
                     f'<td class="n" data-label="Legs">{esc(core["legs"])}</td>'
                     f'<td class="n" data-label="Total odds (booked)">{_total(ctotal)}</td>'
-                    f'<td class="n" data-label="Market chance to win" data-v="{esc(core["p_market"])}">{_chance(core["p_market"])}</td>'
-                    f'<td class="n" data-label="Value chance to win" data-v="{esc(core["p_model"])}">{_chance(core["p_model"])}</td>'
+                    f'<td class="n" data-label="{"Book (all legs)" if _is_stats_layout(m) else "Market chance to win"}" data-v="{esc(core["p_market"])}">{_chance(core["p_market"])}</td>'
+                    f'<td class="n" data-label="{"Stats estimate (all legs)" if _is_stats_layout(m) else "Value chance to win"}" data-v="{esc(core["p_model"])}">{_chance(core["p_model"])}</td>'
                     f'<td data-label="Code"><span class="code">{esc(core["code"])}</span></td></tr>'
                 )
                 full_tag = f' <span class="cell">Full — {esc(plural(s["legs"], "leg"))}</span>'
@@ -3390,8 +3414,8 @@ def render_codes_eleven(m: dict) -> str:
             f'<div class="mut" data-ste="prose">{_prose(note)}</div>{basis_cell}</td>'
             f'<td class="n" data-label="Legs">{legs}</td>'
             f'<td class="n" data-label="Total odds (booked)">{_total(total)}{_planned_note(m, s, s["booked_total"])}</td>'
-            f'<td class="n" data-label="Market chance to win" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
-            f'<td class="n" data-label="Value chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
+            f'<td class="n" data-label="{"Book (all legs)" if _is_stats_layout(m) else "Market chance to win"}" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
+            f'<td class="n" data-label="{"Stats estimate (all legs)" if _is_stats_layout(m) else "Value chance to win"}" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
             f'<td data-label="Code">{code}</td></tr>'
         )
     if m.get("seven"):
@@ -3426,14 +3450,23 @@ def render_codes_eleven(m: dict) -> str:
     return (
         '<section class="panel" id="codes"><h2>Booking codes</h2>'
         + intro
-        + "<p>The chance to win is the product of the chances of all legs. "
-        "The market chance uses the fair probability of each leg. The value chance uses our value probability of each leg. "
-        "When a code exists, the chances use the legs in the code. "
-        "A slip needs all of its legs to win, so a long slip has a very small chance. "
-        "The report shows this chance as 1 in a number, and shows no return.</p>"
-        '<div class="tblwrap"><table class="stack" id="codes-table"><thead><tr><th>Slip</th>'
-        '<th class="n">Legs</th><th class="n">Total odds (booked)</th><th class="n">Market chance to win</th>'
-        '<th class="n">Value chance to win</th><th>Code</th></tr></thead><tbody>'
+        + (
+            "<p>The stats estimate for all legs is the product of the stats estimates of each leg. "
+            "Book is the product of the fair book probabilities of each leg. "
+            "When a code exists, both use the legs in the code. "
+            "The report shows it as 1 in a number, and shows no return.</p>"
+            if _is_stats_layout(m)
+            else "<p>The chance to win is the product of the chances of all legs. "
+            "The market chance uses the fair probability of each leg. The value chance uses our value probability of each leg. "
+            "When a code exists, the chances use the legs in the code. "
+            "A slip needs all of its legs to win, so a long slip has a very small chance. "
+            "The report shows this chance as 1 in a number, and shows no return.</p>"
+        )
+        + '<div class="tblwrap"><table class="stack" id="codes-table"><thead><tr><th>Slip</th>'
+        '<th class="n">Legs</th><th class="n">Total odds (booked)</th>'
+        + ('<th class="n">Book (all legs)</th><th class="n">Stats estimate (all legs)</th>' if _is_stats_layout(m)
+           else '<th class="n">Market chance to win</th><th class="n">Value chance to win</th>')
+        + '<th>Code</th></tr></thead><tbody>'
         + "".join(rows)
         + "</tbody></table></div>"
         + render_slip_legs(m)
@@ -3673,11 +3706,11 @@ def stats_leg_block(leg) -> str:
         tags.append(_chip("+VALUE", "good", data=True))
     nums = []
     if _is_num(st.get("p_stats")):
-        nums.append(f"stats {pct(st['p_stats'])}" + (f" vs book {pct(st['p_fair'])}" if _is_num(st.get("p_fair")) else ""))
+        nums.append(f"Stats estimate {pct(st['p_stats'])}" + (f" vs Book {pct(st['p_fair'])}" if _is_num(st.get("p_fair")) else ""))
     if _is_num(st.get("delta_p")):
         nums.append(f"Δp {pts(st['delta_p'])} pts")
     if _is_num(st.get("ev")):
-        nums.append(f"EV {spct(st['ev'])}")
+        nums.append(f"EV {spct(st['ev'])} (model-estimated)")
     lines = [x for x in (st.get("evidence_lines") if isinstance(st.get("evidence_lines"), list) else []) if _v7_text(x)]
     head = " ".join(tags) + (f' <span class="mut cell">{esc(" · ".join(nums))}</span>' if nums else "")
     out = f'<div class="cell" data-statsleg="1">{head}</div>'
@@ -3789,7 +3822,8 @@ def render_slip_legs(m: dict) -> str:
             odds = leg.get("odds") if _is_num(leg.get("odds")) else c.get("odds")
             match = _fx(rec) if rec else esc(leg.get("eventId"))
             sub = f"<span class=\"lg cell\">{esc(rec.get('league'))} · </span>{esc(fmt_ko(rec.get('kickoff_utc') or leg.get('kickoff_utc')))}" if rec or leg.get("kickoff_utc") else ""
-            sfpt = sfpt_chip(leg, c) if m.get("hfpts") else ""
+            st_lay = _is_stats_layout(m)
+            sfpt = sfpt_chip(leg, c, stats=st_lay) if m.get("hfpts") else ""
             if lad:
                 sfpt += ladder_leg_line(leg, c) + v7_leg_block(leg) + stats_leg_block(leg)
             incode = ""
@@ -3815,9 +3849,9 @@ def render_slip_legs(m: dict) -> str:
                 + "</td>"
                 f'<td class="n" data-label="Odds">{num(odds)}</td>'
                 + booked_cells
-                + f'<td class="n" data-label="Market chance">{pct(fair)}</td>'
-                f'<td class="n" data-label="Our chance">{our}</td>'
-                f'<td class="n" data-label="Edge (our − market)">{pts(g)} pts</td>'
+                + f'<td class="n" data-label="{"Book" if st_lay else "Market chance"}">{pct(fair)}</td>'
+                f'<td class="n" data-label="{"Stats estimate" if st_lay else "Our chance"}">{our}</td>'
+                f'<td class="n" data-label="{"Stats estimate − Book" if st_lay else "Edge (our − market)"}">{pts(g)} pts</td>'
                 + (f'<td data-label="{col_name}">{opus_chip(m, leg.get("eventId"), leg.get("type_key"), leg, c) or "—"}</td>' if opus_col else "")
                 + (f'<td data-label="Draw-risk screen">{_dc12_chips(c)}</td>' if dc else "")
                 + (f'<td data-label="In the code">{incode}</td>' if has_code else "")
@@ -3826,13 +3860,14 @@ def render_slip_legs(m: dict) -> str:
         head = (
             '<tr><th class="n">#</th><th>Match</th><th>Selection</th><th class="n">Odds</th>'
             + ('<th class="n">Booked @</th><th class="n">Drift %</th>' if sv else "")
-            + '<th class="n">Market chance</th><th class="n">Our chance</th><th class="n">Edge (our − market)</th>'
+            + ('<th class="n">Book</th><th class="n">Stats estimate</th><th class="n">Stats estimate − Book</th>' if _is_stats_layout(m)
+               else '<th class="n">Market chance</th><th class="n">Our chance</th><th class="n">Edge (our − market)</th>')
             + (f"<th>{col_name}</th>" if opus_col else "")
             + ("<th>Draw-risk screen</th>" if dc else "")
             + ("<th>In the code</th>" if has_code else "")
             + "</tr>"
         )
-        extra = ""
+        extra = f'<p class="mut cell" data-statsnote="1">{esc(STATS_FOOTNOTE)}</p>' if _is_stats_layout(m) else ""
         lu = (m.get("analyst") or {}).get("lowconf_unreviewed") if isinstance(m.get("analyst"), dict) else None
         if k == "LOWCONF" and _is_num(lu) and lu > 0:
             extra += f"<p>{esc(plural(int(lu), 'leg'))} on this code {'was' if int(lu) == 1 else 'were'} not read by Sonnet.</p>"
@@ -3884,7 +3919,7 @@ def render_codes(m: dict) -> str:
         rows.append(
             f'<tr data-slip="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b> '
             f'{_chip("optional long shot", "warn") if s["long_shot"] else ""}'
-            f'<div class="mut" data-ste="prose">{_prose(s["note"])}</div></td>'
+            f'<div class="mut" data-ste="prose">{_prose(_stats_note(s["note"]) if _is_stats_layout(m) else s["note"])}</div></td>'
             f'<td data-label="Code">{code}</td>'
             f'<td class="n" data-label="Legs">{legs}</td>'
             f'<td class="n" data-label="Total odds">{_total(total)}</td></tr>'
@@ -3934,26 +3969,33 @@ def render_slip_value(m: dict) -> str:
         if _is_num(s["one_in_market"]):
             sent.append(f"The market thinks this slip wins about 1 in {_one_in(s['one_in_market'])}.")
         if _is_num(s["one_in_model"]):
-            sent.append(f"Our model thinks about 1 in {_one_in(s['one_in_model'])}.")
+            sent.append(f"{'Stats estimate (all legs) is' if _is_stats_layout(m) else 'Our model thinks'} about 1 in {_one_in(s['one_in_model'])}.")
         total = s["booked_total"] if s["booked_total"] is not None else s["total_odds"]
         tag = ' ' + _chip("optional long shot", "warn") if s["long_shot"] else ""
         rows.append(
             f'<tr data-slipvalue="{esc(s["key"])}"><td data-label="Slip"><b>{esc(s["label"])}</b>{tag}'
             f'<div class="mut" data-ste="prose">{esc(" ".join(sent))}</div></td>'
-            f'<td class="n" data-label="Market chance to win" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
-            f'<td class="n" data-label="Value chance to win" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
+            f'<td class="n" data-label="{"Book (all legs)" if _is_stats_layout(m) else "Market chance to win"}" data-v="{esc(s["p_market"])}">{_chance(s["p_market"])}</td>'
+            f'<td class="n" data-label="{"Stats estimate (all legs)" if _is_stats_layout(m) else "Value chance to win"}" data-v="{esc(s["p_model"])}">{_chance(s["p_model"])}</td>'
             f'<td class="n" data-label="Total odds">{_total(total)}</td></tr>'
         )
     if not rows:
         return ""
     return (
         "<h3>Chance of each slip</h3>"
-        "<p>The chance to win is the product of the chances of all legs. "
-        "The market chance uses the fair probability of each leg. The value chance uses our value probability of each leg. "
-        "A long slip has a very small chance, so the report does not show a return for it.</p>"
-        '<div class="tblwrap"><table class="stack" id="slip-value-table"><thead><tr><th>Slip</th>'
-        '<th class="n">Market chance to win</th><th class="n">Value chance to win</th>'
-        '<th class="n">Total odds</th></tr></thead><tbody>'
+        + (
+            "<p>The stats estimate for all legs is the product of the stats estimates of each leg. "
+            "Book is the product of the fair book probabilities of each leg. "
+            "The report does not show a return for it.</p>"
+            if _is_stats_layout(m)
+            else "<p>The chance to win is the product of the chances of all legs. "
+            "The market chance uses the fair probability of each leg. The value chance uses our value probability of each leg. "
+            "A long slip has a very small chance, so the report does not show a return for it.</p>"
+        )
+        + '<div class="tblwrap"><table class="stack" id="slip-value-table"><thead><tr><th>Slip</th>'
+        + ('<th class="n">Book (all legs)</th><th class="n">Stats estimate (all legs)</th>' if _is_stats_layout(m)
+           else '<th class="n">Market chance to win</th><th class="n">Value chance to win</th>')
+        + '<th class="n">Total odds</th></tr></thead><tbody>'
         + "".join(rows)
         + "</tbody></table></div>"
     )

@@ -56,7 +56,7 @@ def test_every_stats_leg_shows_story_badges_numbers_and_one_line_story(run):
     n_legs = sum(len(run["slips"][k]) for k in run["slips"] if k != "TOP39" and not re.search(r"_TOP\d+$", k))
     assert html.count('data-statsleg="1"') == n_legs
     assert html.count('data-statsline="1"') == n_legs
-    assert "+EV" in text and "+VALUE" in text and "Δp +" in text and "vs book" in text
+    assert "+EV" in text and "+VALUE" in text and "Δp +" in text and "vs Book" in text and "Stats estimate" in text
     assert "Team Goals" in text and "of last 10" in text
 
 
@@ -89,3 +89,41 @@ def test_settlement_knows_the_stats_kinds_only_in_a_stats_file(run):
             assert by[k]["known_kind"] is True, k
     assert by["STATS_BEST"]["label"] == "Stats Best 40"
     assert directive._base_kind("STATS_BEST_TOP10", run) == "STATS_BEST"
+
+
+_BANNED = ("hit chance", "probability of winning", "P(all win)")
+
+
+def test_stats_page_never_calls_the_stats_number_a_win_chance(run):
+    _model, html, text = _render(run)
+    low = text.lower()
+    for bad in _BANNED:
+        assert bad.lower() not in low, bad
+    assert "Stats estimate (all legs)" in text and "Book (all legs)" in text
+    assert "Stats estimate − Book" in text and "(model-estimated)" in text
+    assert "stats chance" not in low
+    assert 'data-label="Our chance"' not in html and 'data-label="Value chance to win"' not in html
+
+
+def test_footnote_appears_exactly_once_per_slip_card(run):
+    _model, html, text = _render(run)
+    cards = html.count('class="slip-legs"')
+    assert cards >= 1
+    assert html.count('data-statsnote="1"') == cards
+    assert text.count(rd.STATS_FOOTNOTE) == cards
+    assert rd.STATS_FOOTNOTE.isascii() and len(rd.STATS_FOOTNOTE) < 200
+    assert "not a win probability" in rd.STATS_FOOTNOTE and "68%" in rd.STATS_FOOTNOTE
+
+
+def test_non_stats_layout_keeps_old_wording():
+    assert rd._is_stats_layout({"method": {"slip_layout": "stats-v1"}}) is True
+    assert rd._is_stats_layout({"method": {"slip_layout": "ladder-v1"}}) is False
+    assert "P(all win)" in rd._pall(0.1, 5.0) and "Stats estimate (all legs)" in rd._pall(0.1, 5.0, True)
+    assert "stats 62% vs odds 55%" in rd.sfpt_chip({"sfpt": {"p_stats": 0.62, "p_mkt": 0.55}})
+    assert "Stats estimate 62% vs Book 55%" in rd.sfpt_chip({"sfpt": {"p_stats": 0.62, "p_mkt": 0.55}}, stats=True)
+
+
+def test_slip_note_drops_the_return_promise_and_relabels_the_chance_in_stats_wording():
+    n = rd._stats_note("ranked by stats chance, pays ~880.3x · wins about 1 day in 24 · average return +3538% of the stake")
+    assert "stats estimate" in n and "Stats estimate (all legs) 1 in 24" in n
+    assert "average return" not in n and "stats chance" not in n and "pays ~880.3x" in n
