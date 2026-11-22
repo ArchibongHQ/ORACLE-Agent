@@ -70,6 +70,7 @@ import {
   runLearningHealthCheck,
   runLearningLoop,
   runMethodClosingCapture,
+  runStatsClvStep,
 } from "./learningLoop.js";
 import {
   refreshClvLedgerFromArtifacts,
@@ -2287,6 +2288,19 @@ export async function learningLoopJob(): Promise<void> {
   // Unattended self-check (owner-approved): verify the loop wrote what it should; alert on FAIL.
   if (status === "disabled") return;
   const date = watYesterdayString(now);
+  // [stats-v1 PR 5] CLV per stats leg, rolled up per story; Telegram alert when rolling CLV < 0. Fail-open.
+  try {
+    const alerts = await runStatsClvStep(date, learningDeps());
+    if (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID) {
+      for (const text of alerts) {
+        await sendTelegramText(env.TELEGRAM_BOT_TOKEN, env.TELEGRAM_CHAT_ID, text);
+      }
+    }
+  } catch (err) {
+    process.stderr.write(
+      `[learning] stats CLV alert error — ${err instanceof Error ? err.message : String(err)}\n`
+    );
+  }
   const health = await runLearningHealthCheck(date, learningDeps());
   const failing = health.failing.length ? ` (${health.failing.join(", ")})` : "";
   // [2026-10-13] The Telegram suffix names only FAIL/ERROR checks; the log line

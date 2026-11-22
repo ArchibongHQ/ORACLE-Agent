@@ -1,5 +1,6 @@
 """Tests for tools.scoreboard using small synthetic inputs (plus one optional real-data gate check)."""
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -286,3 +287,55 @@ def test_session_slips_fixture_reproduces_the_recorded_grades():
     # score cannot change - the nine legs already lost
     b = s["Best 40 live"]
     assert b["decided"] - b["won"] == 9 and b["decided"] >= 38 and b["all_won"] is False
+
+
+# ---------------------------------------------------------------- stats-v1: by story and badge, TOP39 beside (PR 5)
+def _stats_leg(eid, tk, sel, odds, p, story, **badge):
+    over = "Over" in sel
+    return _leg(eid, "Over/Under" if over else "GG/NG", "total=2.5" if over else "", sel, odds, p,
+                type_key=tk, stats=dict(story=story, **badge))
+
+
+def _stats_day(tmp_path, layout="stats-v1"):
+    d = "2026-11-22"
+    _results(tmp_path, d, [_score("a", 2, 1), _score("b", 0, 0), _score("c", 1, 1)])
+    co = tmp_path / "closing_odds"
+    co.mkdir()
+    (co / f"{d}.jsonl").write_text("\n".join(json.dumps(
+        {"eventId": e, "type_key": t, "odds_closing": o, "seen_at": f"{d}T14:40:00Z", "kickoff_utc": f"{d}T15:00:00Z"})
+        for e, t, o in (("a", "ta", 1.2), ("b", "tb", 2.0))), encoding="utf-8")
+    a = _stats_leg("a", "ta", "Over 2.5", 1.5, 0.7, "GOALS", badge_ev=True, badge_value=True)
+    b = _stats_leg("b", "tb", "Over 2.5", 2.0, 0.5, "GOALS", badge_value=True)
+    c = _stats_leg("c", "tc", "Yes", 1.8, 0.6, "BTTS")
+    top_c = _leg("c", "Over/Under", "total=2.5", "Over 2.5", 1.4, 0.8, type_key="tc2")
+    m = tmp_path / "oracle_engine" / f"method_{d}.json"
+    m.parent.mkdir()
+    m.write_text(json.dumps({"slip_layout": layout, "slips": {
+        "STATS_BEST": [a, b], "STATS_GOALS": [dict(a), dict(b)], "STATS_BTTS": [c], "TOP39": [dict(a), top_c]}}),
+        encoding="utf-8")
+    return d
+
+
+def test_stats_v1_booked_breakdown_by_story_badge_with_top39(tmp_path):
+    d = _stats_day(tmp_path)
+    s = sb.main(["--data-root", str(tmp_path), "--booked", "--from", d, "--to", d])["all_days"]["stats"]
+    g = s["by_story"]["GOALS"]
+    assert g["legs"] == 2 and g["won"] == 1 and g["win_rate"] == 0.5 and g["claimed"] == 0.6 and g["return"] == -0.25
+    assert g["mean_clv"] == pytest.approx((math.log(1.5 / 1.2) + 0.0) / 2, abs=1e-4) and g["clv_n"] == 2
+    assert s["by_story"]["BTTS"]["won"] == 1 and s["by_story"]["BTTS"]["mean_clv"] is None
+    assert [s["by_badge"][k]["legs"] for k in ("+EV", "+VALUE", "none")] == [1, 1, 1]   # both badges: counted once, +EV
+    assert s["by_badge"]["+EV"]["won"] == 1 and s["by_badge"]["+VALUE"]["won"] == 0
+    assert s["all_stats"]["legs"] == 3 and s["top39"]["legs"] == 2 and s["top39"]["won"] == 1
+    assert s["top39"]["return"] == -0.25
+    assert s["top39"]["mean_clv"] == pytest.approx(math.log(1.5 / 1.2), abs=1e-4)
+
+
+def test_stats_breakdown_printed_and_absent_for_other_layouts(tmp_path, capsys):
+    d = _stats_day(tmp_path)
+    sb.main(["--data-root", str(tmp_path), "--booked", "--from", d, "--to", d])
+    out = capsys.readouterr().out
+    assert "TOP39 (price-only benchmark)" in out and "story GOALS" in out and "badge +EV" in out
+    (tmp_path / "oracle_engine" / f"method_{d}.json").write_text(
+        json.dumps({"slip_layout": "ladder-v1", "slips": {"TOP39": []}}), encoding="utf-8")
+    rep = sb.main(["--data-root", str(tmp_path), "--booked", "--from", d, "--to", d])
+    assert "stats" not in rep["all_days"] and "TOP39 (price" not in capsys.readouterr().out
