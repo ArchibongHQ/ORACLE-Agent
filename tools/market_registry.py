@@ -119,9 +119,10 @@ def player_shots_entry(name: str) -> Optional[dict]:
     return PLAYER_SHOTS_BY_NAME.get(name)
 
 
-def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = False) -> dict:
+def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = False, stats_story: bool = False) -> dict:
     """Registry entry for one market id. ``graded`` is the result of a live `has_rule` probe over the market's
-    own outcomes (None = not probed); it decides ``gradeable`` for non-count markets."""
+    own outcomes (None = not probed); it decides ``gradeable`` for non-count markets. ``stats_story`` lifts the
+    player_shots hold (only the stats-v1 PLAYER_SHOTS story selects those markets)."""
     mid = str(mid)
     if mid in COUNT_MARKETS:
         v = COUNT_MARKETS[mid]
@@ -130,9 +131,9 @@ def classify(mid: str, name: str, graded: Optional[bool] = None, priced: bool = 
     if mid in COUNT_UNGRADEABLE:
         v = COUNT_UNGRADEABLE[mid]
         return dict(mid=mid, family=v[1], gradeable=False, kind="count_total", reason=v[2], price="none")
-    if mid in PLAYER_SHOTS:     # graded, but no PLAYER_SHOTS story selects it yet: the hold keeps it out of the v7 pool
+    if mid in PLAYER_SHOTS:     # graded; only the stats-v1 PLAYER_SHOTS story selects it, the hold keeps it out of every other pool
         return dict(mid=mid, family="player_shots", gradeable=True, kind="player_shots", reason=None, price="none",
-                    hold="player_shots: graded, no selection story yet")
+                    hold=None if stats_story else "player_shots: graded, no selection story yet")
     nm = name or ""
     if _PLAYER_RE.search(nm) and not graded:   # a team market the grader settles (e.g. Home To Score In Both Halves) is not a player prop
         return dict(mid=mid, family="player_prop", gradeable=False, kind="player", price="log_only",

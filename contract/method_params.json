@@ -581,7 +581,8 @@
         "CARDS": {"fouls": 1.0, "card_rate": 1.0, "referee": 1.0},
         "SHOTS": {"shots": 1.0, "sot": 1.0},
         "FOULS": {"fouls": 1.0},
-        "OFFSIDES": {"offsides": 1.0}
+        "OFFSIDES": {"offsides": 1.0},
+        "PLAYER_SHOTS": {"top_shots": 1.0, "minutes": 1.0, "opp_conceded": 1.0}
       },
       "arbitration_lead": 0.10,
       "line_tie_pts": 0.03,

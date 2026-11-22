@@ -39,6 +39,7 @@ import numpy as np
 from tools import hfpts_cs_model as cs
 from tools import hfpts_pool_v6 as pool
 from tools import market_registry as registry
+from tools import player_shots_model as psm
 from tools.hfpts_devig import devig_market
 from tools.hfpts_model_v7 import count_lambda, fit_dispersion, nb_pmf, shrunk_rate
 from tools.settlement import grading
@@ -59,6 +60,7 @@ COUNT_KEYS = {"corners": ("corners_for", "corners_against"), "shots": ("shots_fo
 KMAX = {"corners": 25, "cards": 12, "booking_points": 12, "shots": 45, "shots_on_target": 20, "fouls": 40,
         "offsides": 12}
 HALF_SHARE = {"corners": 0.45, "cards": 0.40, "booking_points": 0.40}   # first-half share of a count (not fitted)
+PLAYER_STAT_KEYS = {"shots": ("shots_against", "shots"), "sot": ("sot_against", "shots_on_target")}   # stat -> (block key, league avg key)
 STORY_OF_STAT = {"corners": "CORNERS", "cards": "CARDS", "booking_points": "CARDS", "shots": "SHOTS",
                  "shots_on_target": "SHOTS", "fouls": "FOULS", "offsides": "OFFSIDES"}
 #: head-to-head shares (row["h2h"]["share"], tools/stats_sidecar_features.h2h_of) counted in a story's consistency
@@ -233,6 +235,13 @@ def _nb_vec(mu, disp, kmax):
 def price_leg(leg, ctx):
     """((p_win, p_push), None) unconditional, or (None, reason). ctx: grid, s1, metrics, disp."""
     b = leg.get("book_as") or {}
+    ps = registry.player_shots_entry(b.get("market_name"))
+    if ps:                                   # per-player Poisson (tools/player_shots_model.py); an N+ line never pushes
+        det = {}
+        pr, why = psm.price_player(b, ctx.get("player") or {}, ps["stat"], det)
+        if pr is not None:
+            leg["player_detail"] = det
+        return pr, why
     spec = count_spec(b.get("market_name"))
     if not spec:
         return cs.price_goal(ctx["grid"], b, ctx["s1"])
@@ -260,10 +269,50 @@ def p_fair_of(leg, idx):
     if isinstance(g, str):
         return None, None
     odds, i, k = g
+    if k == pool.LADDER_K:                  # nested "N+" ladder (player shots): no complement, no de-vigged chance
+        return None, None
     method = "proportional" if len(odds) == 2 or k != 1 else ("shin" if len(odds) == 3 else "power")
     fam = str(leg.get("registry_family") or "market")
     p, used = devig_market(list(odds), fam, {fam: method}, k)
     return (p[i], used) if p else (None, None)
+
+
+# ------------------------------------------------------------------ player shots context
+def _names(entries):
+    out = []
+    for x in entries or []:
+        n = x.get("name") if isinstance(x, dict) else x
+        if isinstance(n, str) and n.strip():
+            out.append(n.split("\t")[0].strip())
+    return out
+
+
+def player_ctx(event, row, avg):
+    """The per-player pricing context (tools/player_shots_model): the fixture's pre-match rates (row["player_rates"],
+    attached by the engine from tools/fetch_player_rates.py), the opponent shots-conceded factors from the venue
+    blocks, the announced XI and the ruled-out players from the sidecar event."""
+    e = event or {}
+    pr = row.get("player_rates") if isinstance(row.get("player_rates"), dict) else {}
+    players = [p for p in pr.get("players") or [] if isinstance(p, dict)]
+    H, A = row.get("venue_home") or {}, row.get("venue_away") or {}
+    opp = {}
+    for side, block in (("home", A), ("away", H)):         # a side's players face the other side's venue block
+        opp[side] = {}
+        for stat, (key, lg_key) in PLAYER_STAT_KEYS.items():
+            v, n = _rate(block, key)
+            lg = avg.get(lg_key)
+            if v is not None and lg:
+                f = shrunk_rate(v, n, lg, cs.SHRINK_N) / lg
+                opp[side][stat] = min(max(f, psm.OPP_CLAMP[0]), psm.OPP_CLAMP[1])
+    lu = (e.get("stats") or {}).get("lineup") or {}
+    lineup = {s: _names((lu.get(s) or {}).get("players")) for s in ("home", "away")}
+    out = {"home": [], "away": [], "": []}
+    for s in ("home", "away"):
+        out[s] += _names(((lu.get("didnotplay") or {}).get(s)))
+        out[s] += _names([p for p in ((e.get("liveInjuries") or {}).get(s) or {}).get("players") or []
+                          if isinstance(p, dict) and p.get("type") == "out"])
+    return {"players": players, "players_reason": pr.get("reason") or "no per-player rates for this fixture",
+            "home": e.get("home"), "away": e.get("away"), "opp": opp, "lineup": lineup, "out": out}
 
 
 # ------------------------------------------------------------------ story scores
@@ -275,7 +324,7 @@ def _sum(*xs):
     return None if any(x is None for x in xs) else sum(xs)
 
 
-def story_signals(row, avg, top_p, h1_share, offsides=None):
+def story_signals(row, avg, top_p, h1_share, offsides=None, player=None):
     """{story: {signal: ratio to the league-typical value (1.0 = typical)}} (None = no data)."""
     H, A = row.get("venue_home") or {}, row.get("venue_away") or {}
     gh, ga = avg["goals_home"], avg["goals_away"]
@@ -306,6 +355,7 @@ def story_signals(row, avg, top_p, h1_share, offsides=None):
         "FOULS": {"fouls": _ratio(_sum(r(H, "fouls_committed"), r(H, "fouls_drawn"), r(A, "fouls_committed"),
                                        r(A, "fouls_drawn")), 4 * avg["fouls"])},
         "OFFSIDES": {"offsides": _ratio(sum(offsides), 2 * avg["offsides"]) if offsides else None},
+        "PLAYER_SHOTS": dict(player or {}),          # tools/player_shots_model.story_signal_values
     }
 
 
@@ -333,9 +383,6 @@ def story_scores(signals, row, refs, weights):
     """({story: score}, {story: reason}) for every story; refs: {"STORY.signal": quantiles} of the league."""
     scores, unscored = {}, {}
     for story in STORIES:
-        if story == "PLAYER_SHOTS":
-            unscored[story] = "no grading rule yet (PR 3b: player shots grading and per-player stats)"
-            continue
         sig = {k: v for k, v in (signals.get(story) or {}).items() if v is not None}
         if not sig:
             unscored[story] = "no data for its signals"
@@ -520,7 +567,8 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
     s1 = _h1_of(cs_params, row)
     metrics = expected_metrics(row, event, avg, min_n)
     metrics.update(goals=lam, goals_stats=lam_s[:2], rest=lam_s[2], cs_model=sc["cs_model"], h1_share=s1)
-    ctx = {"grid": G, "s1": s1, "metrics": metrics, "disp": (cs_params or {}).get("count_disp") or {}}
+    pctx = player_ctx(event, row, avg)
+    ctx = {"grid": G, "s1": s1, "metrics": metrics, "disp": (cs_params or {}).get("count_disp") or {}, "player": pctx}
     idx = _market_index(event)
     for leg in out_legs:
         if leg.get("stats_skip_reason"):
@@ -543,10 +591,12 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
                    devig_method=method, delta_p=_r6(None if p_fair is None else p_stats - p_fair),
                    ev=_r6(odds * p_win + p_push - 1))
     refs = ((((cs_params or {}).get("leagues") or {}).get(str(div)) or {}).get("ref")) or {}
-    signals = story_signals(row, avg, float(G.max()), s1, metrics.get("offsides"))
+    signals = story_signals(row, avg, float(G.max()), s1, metrics.get("offsides"), psm.story_signal_values(pctx))
     scores, unscored = story_scores(signals, row, refs, sc.get("story_weights") or {})
     if "OFFSIDES" in unscored and metrics["reasons"].get("offsides"):
         unscored["OFFSIDES"] = metrics["reasons"]["offsides"]
+    if "PLAYER_SHOTS" in unscored:
+        unscored["PLAYER_SHOTS"] = pctx["players_reason"]
     for leg in out_legs:
         if leg.get("story") in unscored and not leg.get("stats_skip_reason"):
             leg["stats_skip_reason"] = f"story {leg['story']} unscored: {unscored[leg['story']]}"
@@ -573,7 +623,7 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
         s = leg["story"]
         leg.update(badge_value=leg.get("delta_p") is not None and leg["delta_p"] >= float(sc["badge_value_dp"]),
                    badge_ev=leg["ev"] >= float(ev_bars.get(TIER_OF.get(s, "niche"), 0.04)),
-                   evidence_lines=story_ev.get(s, []))
+                   evidence_lines=story_ev.get(s, []) + _player_line(leg.get("player_detail")))
     result.update(story_scores=scores, story_unscored=unscored, story_lead=lead, metrics=_metrics_out(metrics),
                   story_order=order, story_no_line={s: no_line[s] for s in order if no_line.get(s)},
                   coverage=coverage(event, out_legs))
@@ -589,6 +639,13 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None):
         how = "close call: larger delta_p" if order[0] != ranked[0] else "close call: top story kept (delta_p not larger)"
     result["chosen"] = dict(lines[chosen_story], chosen_by=how)
     return result
+
+
+def _player_line(d):
+    if not d:
+        return []
+    return [f"{d['player']}: {d['rate']:.2f} {'shots on target' if d['stat'] == 'sot' else 'shots'} per 90 x "
+            f"{d['minutes']:.0f} expected minutes (opponent factor {d['opp']:.2f}) = {d['mu']:.2f} expected"]
 
 
 def _metrics_out(m):
