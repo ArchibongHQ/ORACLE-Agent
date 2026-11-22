@@ -153,11 +153,12 @@ def test_arbitration_clear_lead_vs_close_call():
 
 def test_band_and_correct_score_band():
     band = S._cfg(CONTRACT)[1]
-    assert S.band_of({"mid": "18"}, band) == (1.30, 5.00)
-    assert S.band_of({"mid": "551"}, band) == (1.30, 15.00)
-    assert S.band_of({"mid": "45", "story": "CORRECT_SCORE"}, band) == (1.30, 15.00)
-    assert S.band_of({"mid": "x", "story": "HALVES", "book_as": _ba("1st Half - Correct Score", "1:0")}, band) == (1.30, 15.00)
-    assert not S.in_band({"mid": "18", "odds": 1.29}, band) and S.in_band({"mid": "18", "odds": 5.0}, band)
+    assert S.band_of({"mid": "18"}, band) == (1.26, 5.00)
+    assert S.band_of({"mid": "551"}, band) == (1.26, 15.00)
+    assert S.band_of({"mid": "45", "story": "CORRECT_SCORE"}, band) == (1.26, 15.00)
+    assert S.band_of({"mid": "x", "story": "HALVES", "book_as": _ba("1st Half - Correct Score", "1:0")}, band) == (1.26, 15.00)
+    assert not S.in_band({"mid": "18", "odds": 1.25}, band) and S.in_band({"mid": "18", "odds": 1.26}, band)
+    assert not S.in_band({"mid": "18", "odds": 1.25}, band) and S.in_band({"mid": "18", "odds": 5.0}, band)
 
 
 def test_story_scores_are_between_zero_and_one_and_weights_apply():
@@ -234,7 +235,7 @@ def test_integration_every_fixture_has_a_pick_or_a_reason_and_band_holds(snapsho
         if ch:
             n_chosen += 1
             lo, hi = S.band_of(ch, band)
-            assert lo <= ch["odds"] <= hi and 1.30 <= ch["odds"] <= 15.0
+            assert lo <= ch["odds"] <= hi and 1.26 <= ch["odds"] <= 15.0
             assert ch["odds"] <= 5.0 or ch["story"] == "CORRECT_SCORE" or str(ch["mid"]) == "551"
             assert S.story_of(ch)[0] == ch["story"] and ch["story"] not in (None, "PLAYER_SHOTS")
             assert not ch.get("stats_skip_reason") and ch["p_stats"] is not None

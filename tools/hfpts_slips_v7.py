@@ -44,7 +44,7 @@ DEFAULTS = {
                                                "shots", "shots_on_target", "fouls", "offsides"]},
     },
     "odds3": {"target": 3.0, "lo": 2.85, "hi": 3.15, "min_legs": 3, "max_legs": 5, "pool": 200,
-              "leg_odds_min": 1.30, "leg_odds_max": 3.0, "bucket": 0.05},   # owner 2026-11-21: 1.30 floor (overrides D6)
+              "leg_odds_min": 1.26, "leg_odds_max": 3.0, "bucket": 0.05},   # owner 2026-11-22: >1.25 floor (overrides D6)
     "multiscore": {"max_legs": 40, "n_outcomes": 11},   # the full list is not booked; its Top 3 rung is
 }
 

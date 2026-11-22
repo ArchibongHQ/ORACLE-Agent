@@ -105,15 +105,15 @@ def test_evidence_method_file_layout_keys_and_rungs(tmp_path, monkeypatch):
 
 
 def test_no_slip_leg_outside_the_owner_price_band(tmp_path, monkeypatch):
-    """Owner directive 2026-11-21: 1.01/1.02 legs must disappear from every slip; every leg is priced 1.30-5.00,
+    """Owner directive 2026-11-21: 1.01/1.02 legs must disappear from every slip; every leg is priced 1.30-5.00 (floor >1.25, i.e. 1.26, since 2026-11-22),
     with the value gate off (the live setting) and on."""
     _inject(monkeypatch, weight=lambda r: 10.0 * float(r['p_win']))      # strongest evidence = the shortest price
     for v7 in ({}, {'value_gate': True}):
         _, slate, m = _run(tmp_path, v7=v7)
         legs = [l for k, sl in m['slips'].items() for l in sl]
-        bad = [l for l in legs if not 1.30 <= float(l['odds']) <= (15.0 if str(l.get('mid')) == '551' else 5.00)]
+        bad = [l for l in legs if not 1.26 <= float(l['odds']) <= (15.0 if str(l.get('mid')) == '551' else 5.00)]
         assert legs and not bad, sorted({float(l['odds']) for l in bad})
-        assert any('price band 1.30-5.00' in w for w in slate['engineMeta']['warnings'])
+        assert any('price band 1.26-5.00' in w for w in slate['engineMeta']['warnings'])
 
 
 def test_band_filter_unit():

@@ -126,7 +126,7 @@ def test_load_slip_params_copy_through(tmp_path):
     assert core['extra_kinds'] == [] and 'v6' not in core and 'kinds_by_layout' not in core
     P = H.load_slip_params(_params(tmp_path, 'ladder-v1'))
     assert P['extra_kinds'] == H.V6_EXTRA_KINDS and P['kinds_by_layout']['ladder-v1'] == LADDER
-    assert P['v6']['top']['leg_odds_max'] == 5.0 and P['band']['leg_odds_min'] == 1.3 and P['labels']['MULTISCORE'] == 'Multiscore'
+    assert P['v6']['top']['leg_odds_max'] == 5.0 and P['band']['leg_odds_min'] == 1.26 and P['labels']['MULTISCORE'] == 'Multiscore'
     assert P['max_legs']['ODDS3'] == 5
 
 
@@ -139,11 +139,11 @@ def test_contract_slips_block():
     assert sl['layout'] == 'stats-v1' and sl['kinds'] == H.DELIVERY_ORDER   # stats-v1 live since 2026-11-22; kinds stays the core-v1 set
     assert sl['kinds_by_layout']['core-v1'] == sl['kinds'] and sl['kinds_by_layout']['ladder-v1'] == LADDER
     v6 = sl['v6']
-    assert v6['top'] == {'leg_odds_min': 1.3, 'leg_odds_max': 5.0, 'max_legs': 40, 'N': 20, 'n': 10, 'min_agree': 3, 'max_red': 0,
+    assert v6['top'] == {'leg_odds_min': 1.26, 'leg_odds_max': 5.0, 'max_legs': 40, 'N': 20, 'n': 10, 'min_agree': 3, 'max_red': 0,
                          'pattern_min_p_win': 0.6, 'value_check': True}
     assert v6['evidence']['rule'] == 'v6-interim-1' and v6['theme_max'] == 40 and v6['nonsenior_max'] == 40
-    assert v6['theme'] == {'leg_odds_min': 1.3, 'leg_odds_max': 5.0}
-    assert sl['band']['leg_odds_min'] == 1.3 and sl['band']['leg_odds_max'] == 5.0   # owner 2026-11-21
+    assert v6['theme'] == {'leg_odds_min': 1.26, 'leg_odds_max': 5.0}
+    assert sl['band']['leg_odds_min'] == 1.26 and sl['band']['leg_odds_max'] == 5.0   # owner 2026-11-21, floor >1.25 since 2026-11-22
     assert 'LOTTERY' not in sl['booked'] and sl['booked']['PATTERN40'] is True    # Lottery: meta book_by_default false only
 
 
@@ -264,7 +264,7 @@ def test_themed_slips_use_the_theme_band(tmp_path, monkeypatch, stub_flags):
     owner directive of 2026-11-21)."""
     _, _, m = _v6(tmp_path, monkeypatch)
     for k in ('GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS', 'MORNING_KO', 'EVENING_KO', 'NONSENIOR'):
-        assert all(1.3 <= l['odds'] <= 5.0 for l in m['slips'][k]), k
+        assert all(1.26 <= l['odds'] <= 5.0 for l in m['slips'][k]), k
 
 
 def test_stale_maps_still_build_every_slip(tmp_path, monkeypatch, stub_flags):

@@ -88,7 +88,7 @@ def test_stats_layout_is_live_with_every_story_booked():
     assert sl['derived']['stats-v1']['full_not_booked'] == ['TOP39']
     assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS]
     P = H.load_slip_params()
-    assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.3
+    assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.26   # owner 2026-11-22: >1.25
 
 
 # ------------------------------------------------------------------ builders (pure)
@@ -157,7 +157,7 @@ def test_every_slip_leg_is_in_the_band_one_per_fixture_and_carries_the_story_rep
         for r in legs:
             name = (r.get('book_as') or {}).get('market_name') or ''
             hi = 15.0 if r.get('market_id') == '551' or 'Correct Score' in name or 'Multiscore' in name else 5.0
-            assert 1.3 <= r['odds'] <= hi, (kind, r['odds'])
+            assert 1.26 <= r['odds'] <= hi, (kind, r['odds'])
             if kind != 'TOP39':
                 st = r['stats']
                 assert st['story'] in STORIES and st['p_stats'] is not None and st['data_version']

@@ -147,8 +147,8 @@ def _in_band(r, band):
 
 
 def band_filter(legs, band, whole_market_mids=()):
-    """Owner directive 2026-11-21: every slip leg is priced within contract slips.band (1.30-5.00; Correct Score /
-    Multiscore 1.30-15.00). Legs of ``whole_market_mids`` (a builder needs the complete market, e.g. Multiscore) are
+    """Owner directive 2026-11-21: every slip leg is priced within contract slips.band (>1.25-5.00; Correct Score /
+    Multiscore up to 15.00). Legs of ``whole_market_mids`` (a builder needs the complete market, e.g. Multiscore) are
     kept here and banded on the slip instead. Returns the kept legs and {lo, hi, dropped} (None when no band is set
     or nothing was dropped)."""
     if not isinstance(band, dict) or band.get('leg_odds_min') is None:
