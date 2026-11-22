@@ -24,8 +24,10 @@ blocks, porting the legacy HFPTS engine's input rules (tools/hfpts_selection_eng
 - rest: `congestion.rest_days`. E12: a real entity mismatch (the stats belong to another team) refuses the row.
 
 All of it is scraped before kickoff from matches already played (leakage-safe; E10 cut at `now`). Pure: no I/O.
-`pick_row(fd_row, event, min_n)` keeps the football-data row when both sides have at least min_n venue matches there,
-else the sidecar row when it does, else whichever is fuller (the engine then gives the NO BET reason).
+`pick_row(fd_row, event, min_n)`: the sidecar row is the PRIMARY input for every fixture; the football-data.co.uk row
+(local DB, refreshed daily, `tools/football_data_features`) is blended in when the fixture is matched there
+(`merge_rows`: n-weighted rates and shares, the better-provenance xG pair, the FD league `div` for the fitted league
+parameters, the FD empirical referee factor; rest days stay the sidecar's because the FD DB has no cup matches).
 """
 from __future__ import annotations
 
@@ -329,19 +331,68 @@ def _n(row):
     return min(int((r.get("venue_home") or {}).get("n") or 0), int((r.get("venue_away") or {}).get("n") or 0))
 
 
+XG_RANK = {"real": 3, "proxy_shots": 2, "mirrored": 1, "none": 0}
+
+
+def _blend(a, na, b, nb):
+    """n-weighted mean of two rates (either may be missing); n = the larger sample (the two overlap)."""
+    if a is None:
+        return b, nb
+    if b is None or not (na or nb):
+        return a, na
+    return round((a * na + b * nb) / (na + nb), 4), max(na, nb)
+
+
+def _merge_block(sc, fd):
+    """The sidecar block (primary) with the football-data block blended in."""
+    out = dict(sc)
+    lt_s, lt_f = dict(sc.get("last10") or {}), fd.get("last10") or {}
+    for k in [k for k in lt_f if k + "_n" in lt_f and not k.startswith("xg_")]:
+        lt_s[k], lt_s[k + "_n"] = _blend(lt_s.get(k), lt_s.get(k + "_n") or 0, lt_f.get(k), lt_f.get(k + "_n") or 0)
+    ks = lt_s.get("xg_kind") or ("none" if lt_s.get("xg_src", "none") == "none" else lt_s.get("xg_src"))
+    kf = lt_f.get("xg_src") or "none"
+    if XG_RANK.get(kf, 0) > XG_RANK.get(ks, 0) and lt_f.get("xg_for") is not None:   # the better-provenance xG pair
+        for k in ("xg_for", "xg_for_n", "xg_against", "xg_against_n"):
+            lt_s[k] = lt_f.get(k)
+        lt_s.update(xg_src=kf, xg_kind=kf, xg_w=XG_W.get(kf, 0.5))
+    out["last10"] = lt_s
+    cs_, cf = sc.get("consistency") or {}, fd.get("consistency") or {}
+    sh, sn = dict(cs_.get("share") or {}), dict(cs_.get("share_n") or {})
+    for k, v in (cf.get("share") or {}).items():
+        sh[k], sn[k] = _blend(sh.get(k), sn.get(k) or 0, v, (cf.get("share_n") or {}).get(k) or 0)
+    out["consistency"] = dict(cs_, share=sh, share_n=sn)
+    out["n"] = max(int(sc.get("n") or 0), int(fd.get("n") or 0))
+    out["venue_split"] = bool(sc.get("venue_split") or fd.get("n"))
+    if (sc.get("rest") or {}).get("days_since_last") is None:
+        out["rest"] = fd.get("rest")
+    out["src"] = "sidecar+football-data"
+    return out
+
+
+def merge_rows(sc, fd):
+    """Sidecar row primary, football-data row blended in (its league `div` so the league fit applies, its empirical
+    referee factor). Either may be None."""
+    if not fd or not (fd.get("venue_home") and fd.get("venue_away")):
+        return sc
+    if not sc:
+        return dict(fd, stats_src="football-data")
+    ref = fd.get("referee") if ((fd.get("referee") or {}).get("ref_src") or "none") != "none" else sc.get("referee")
+    return dict(sc, div=fd.get("div") or sc.get("div"), stats_src="sidecar+football-data", referee=ref,
+                venue_home=_merge_block(sc["venue_home"], fd["venue_home"]),
+                venue_away=_merge_block(sc["venue_away"], fd["venue_away"]),
+                data_version=f"{sc.get('data_version')}+fd:{fd.get('data_version')}",
+                fd_match_how=fd.get("match_how"))
+
+
 def pick_row(fd_row, event, min_n=5, scraped_at=None, now=None):
-    """(row, src): football-data when both sides have min_n venue matches there, else the sidecar row when it does,
-    else whichever row is fuller (the engine then gives the NO BET reason), with the reason an E12 gate refused it."""
-    if fd_row and _n(fd_row) >= min_n:
-        return dict(fd_row, stats_src="football-data"), "football-data"
+    """(row, src): the fixture's own sidecar stats are the primary input and the football-data.co.uk row (the local DB,
+    refreshed daily) is blended in when the fixture is matched there. src is "sidecar+football-data", "sidecar",
+    "football-data" (the sidecar has nothing usable) or "entity_mismatch" / "none" (no stats; the engine says why)."""
     em = entity_mismatch(event if isinstance(event, dict) else {})
     sc = None if em else sidecar_row(event, scraped_at, now, min_n)
-    if sc and _n(sc) >= min_n:
-        return sc, "sidecar"
-    if fd_row and (not sc or _n(fd_row) >= _n(sc)):
-        return dict(fd_row, stats_src="football-data"), "football-data"
-    if sc:
-        return sc, "sidecar"
+    row = merge_rows(sc, fd_row)
+    if row:
+        return row, row.get("stats_src") or "sidecar"
     if em:
         return {"stats_src": "none", "no_stats_reason": f"entity mismatch (E12): {em}"}, "entity_mismatch"
     return fd_row, "football-data" if fd_row else "none"
