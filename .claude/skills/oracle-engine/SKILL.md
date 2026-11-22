@@ -314,7 +314,7 @@ before assuming it affects picks.
    `packages/engine/src`. `hfpts_stats_story.py` (per-fixture story scores, DC-DI / negative-binomial chances,
    one in-band line per fixture, +EV / +VALUE badges), `hfpts_cs_model.py` (DC-DI correct-score ladder),
    `hfpts_slips_stats.py` (STATS_BEST, one slip per story, Morning/Evening; TOP39 = unbooked price-only
-   benchmark). Contract `slips.layout` = `stats-v1`, `slips.stats.live_stories` = all twelve; band 1.30-5.00
+   benchmark). Contract `slips.layout` = `stats-v1`, `slips.stats.live_stories` = all twelve; band 1.26-5.00 (above 1.25; was 1.30 on 21 Nov)
    (CS 15.00). Rollback = `evidence-v1`. Usage: `workflows/hfpts_engine.md` ("The stats-v1 layout").
 
 - **2026-11-17 (v7 phases 0-2 tooling; docs only, no engine module changed)** — Outside
