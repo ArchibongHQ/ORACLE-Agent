@@ -641,6 +641,16 @@ export function rederiveHfptsBlend(sfpt: Record<string, unknown>, gated: boolean
   // map(p_mkt) lives in Python (`p_comb_defect` in tools/hfpts_pool_v6.py, fail-closed: the leg is dropped
   // before it reaches this row). The one part TS can redo itself, with no maps file: a row whose
   // `p_hat_source` is the identity (BTTS/Multiscore) or the plain de-vigged price must have p_comb == p_mkt.
+  // [stats-v1] A stats-slip leg carries the STATS chance in p_hat (so p_cal), while p_comb stays the price chance the
+  // leg was priced from; the legacy p_comb-vs-p_cal test would flag every such row. What must hold instead: p_cal IS
+  // the row's stats chance (p_stats) and is a valid probability.
+  if (sfpt.stats_v1 === true) {
+    const pCal = num("p_cal");
+    if (pCal == null || Math.abs(pStats - pCal) > HFPTS_BLEND_TOL || !(pStats > 0 && pStats < 1)) {
+      return `stats-v1 p_stats ${pStats} is not the row's chance p_cal ${pCal}`;
+    }
+    return null;
+  }
   if (sfpt.v6 === true) {
     const pCal = num("p_cal");
     if (pCal == null || Math.abs(pComb - pCal) > HFPTS_BLEND_TOL || !(pComb > 0 && pComb < 1)) {

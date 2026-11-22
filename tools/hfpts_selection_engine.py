@@ -3164,6 +3164,9 @@ def sfpt_obj(r):
             **({'v6': True, 'p_hat_source': r['p_hat_source'], 'family': r.get('family'),
                 'p_comb_check': r.get('p_comb_check')}
                if r.get('p_hat_source') is not None else {}),
+            # [stats-v1] a stats-slip leg carries the STATS chance in p_hat (hfpts_slips_stats.view), so p_cal is that
+            # chance, not p_comb; the harness checks p_cal == p_stats for these rows
+            **({'stats_v1': True} if isinstance(r.get('stats'), dict) and r.get('p_hat') is not None else {}),
             'W': r['W'], 'sd': r['sd'],
             'n_src': r['n_src'], 'core_n_src': r.get('core_n_src', r['n_src']), 'core_W': r.get('core_W', r['W']),
             'push': r['push'], 'refund': r['push'], 'p_win': r['p_win'], 'ev': r['ev'], 'fair_odds': fair_odds,
