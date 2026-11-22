@@ -328,6 +328,16 @@ export {
   SLIP_LABELS,
   shouldReprompt,
 } from "./puntState.js";
+// [2026-11-11] `--recodes`: re-issue the codes a delivered day is missing from the
+// artifacts on disk — never re-runs the engine, never mints a second code.
+export {
+  type MissingCode,
+  mergeRecodedArtifact,
+  missingCodeKinds,
+  type RecodesOpts,
+  type RecodesResult,
+  recodesDay,
+} from "./recodes.js";
 export {
   aggregateGateReasons,
   aggregateSafetyKillCounts,
@@ -459,29 +469,19 @@ export {
 // [2026-08-29 W3 — ONE orchestration] The single Top-39 pipeline (worker cron
 // AND CLI shim both call this; the engine remains the only analyst).
 export {
-  runTop39Pipeline,
-  type Top39PipelineOpts,
-  type Top39PipelineResult,
-  // [2026-11-11] The renderer block, extracted so `--recodes` can re-render a
-  // delivered day from the artifact on disk (same prep, split and gzip policy).
-  renderTop39Html,
-  type RenderTop39Input,
-  type RenderTop39Result,
   // [2026-11-11] Outage seams: one booking call gets a bounded wait for the live
   // book, and a slip is retried only when every failure was the wire.
   outageCauseOf,
+  type RenderTop39Input,
+  type RenderTop39Result,
+  // [2026-11-11] The renderer block, extracted so `--recodes` can re-render a
+  // delivered day from the artifact on disk (same prep, split and gzip policy).
+  renderTop39Html,
+  runTop39Pipeline,
+  type Top39PipelineOpts,
+  type Top39PipelineResult,
   waitForLiveBook,
 } from "./top39Pipeline.js";
-// [2026-11-11] `--recodes`: re-issue the codes a delivered day is missing from the
-// artifacts on disk — never re-runs the engine, never mints a second code.
-export {
-  mergeRecodedArtifact,
-  missingCodeKinds,
-  type MissingCode,
-  recodesDay,
-  type RecodesOpts,
-  type RecodesResult,
-} from "./recodes.js";
 // [2026-08-25 M8 collapse] runtime/betCandidates.ts DELETED — pick ranking lives
 // solely in the engine (selectedTop39). BetCandidate/summarizeTopPicks survive
 // as delivery-formatting helpers in topBankers.ts; rankBetCandidates is retired.

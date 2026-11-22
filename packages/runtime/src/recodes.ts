@@ -23,8 +23,9 @@
  *  the kickoff gates. Sending the result is the caller's job (`apps/worker`'s
  *  `--recodes` flag owns the ledger + Telegram delivery, with its reason).
  */
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { loadBookingSafetyParams } from "./reprice.js";
 import {
   bookDirectiveSlips,
   type DirectiveBookingDeps,
@@ -32,10 +33,9 @@ import {
   directiveBookingArtifact,
   isDirectiveEngineMeta,
   loadDirectiveInputs,
-  renderTop39Html,
   type RenderTop39Result,
+  renderTop39Html,
 } from "./top39Pipeline.js";
-import { loadBookingSafetyParams } from "./reprice.js";
 
 /** One kind the day was due a code for and did not get. */
 export interface MissingCode {
