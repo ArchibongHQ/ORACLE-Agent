@@ -548,7 +548,7 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
     expect(leg.oddsAnalysed).toBe(2.0);
     expect(leg.oddsLive).toBeCloseTo(1.4, 9);
     expect(leg.drift).toBeCloseTo(-0.3, 9);
-    // owner 2026-11-21: a live price under the 1.30 band floor is NOT booked (no 1.01/1.02 legs)
+    // owner 2026-11-21: a live price under the band floor (1.26 since 2026-11-22) is NOT booked (no 1.01/1.02 legs)
     const m2 = sevenMethod([{ n: 1, kind: "over15", slips: ["TOP39"], odds: 1.3, live: 1.02 }]);
     const out2 = await bookDirectiveSlips({
       method: m2,
@@ -702,16 +702,16 @@ describe("§23.8 bookSlipWithSafety honours skipPriceGuard", () => {
     expect(booked).toHaveLength(1);
   });
 
-  it("owner 2026-11-21: a seven leg whose live price is under the 1.30 band floor is dropped (no 1.01 legs)", async () => {
-    expect(PARAMS.priceBand).toEqual({ min: 1.3, max: 5.0, csMax: 15.0 });
-    for (const live of [1.01, 1.1, 1.29]) {
+  it("owner 2026-11-22: a seven leg whose live price is not above 1.25 (band floor 1.26) is dropped (no 1.01 legs)", async () => {
+    expect(PARAMS.priceBand).toEqual({ min: 1.26, max: 5.0, csMax: 15.0 });
+    for (const live of [1.01, 1.1, 1.25]) {
       const leg = mk("1", { skipPriceGuard: true, typeCapExempt: true });
       const { d } = deps({ live, bound: live });
       const res = await bookSlipWithSafety([leg], d, PARAMS);
       expect(res.drops[0]?.reason).toBe("ODDS_BELOW_MIN");
     }
     const ok = mk("1", { skipPriceGuard: true, typeCapExempt: true });
-    const { d: d2, booked } = deps({ live: 1.3, bound: 1.3 });
+    const { d: d2, booked } = deps({ live: 1.26, bound: 1.26 });
     expect((await bookSlipWithSafety([ok], d2, PARAMS)).drops).toEqual([]);
     expect(booked).toHaveLength(1);
   });
