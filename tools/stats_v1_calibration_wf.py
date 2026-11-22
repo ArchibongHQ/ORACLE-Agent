@@ -29,7 +29,6 @@ import json
 import math
 import os
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -38,7 +37,8 @@ from tools.hfpts_stats_story import STORIES, three_way
 from tools.replay_stats_v1 import grade_leg, load_results
 
 EPS = 1e-6
-MIN_STORY = 100          # a story's own map needs this many train legs; else the pooled map
+PROD_LO, PROD_HI = 1e-4, 0.995   # hfpts_stats_story.calibrate clamps every calibrated chance to this range
+MIN_STORY = 100         # a story's own map needs this many train legs; else the pooled map
 METHODS = ("raw", "market", "iso", "beta", "blend", "stack")
 BINS = 10
 
@@ -85,8 +85,9 @@ def collect(replay_dir, results_dir):
             for leg in legs or []:
                 key = (leg.get("eventId"), leg.get("type_key"))
                 st = leg.get("stats") or {}
-                ps, pf = _f(st.get("p_stats_raw", st.get("p_stats"))), _f(st.get("p_fair"))
-                if key in seen or ps is None or pf is None or _f(leg.get("odds")) is None:
+                ps = _f(st.get("p_stats_raw")) if st.get("p_stats_raw") is not None else _f(st.get("p_stats"))
+                pf = _f(st.get("p_fair"))         # None = no de-vigged price: kept for reliability, not walk-forward
+                if key in seen or ps is None or _f(leg.get("odds")) is None:
                     continue
                 seen.add(key)
                 out, mult, _ = grade_leg(leg, res)
@@ -116,22 +117,33 @@ def reliability(rows, key="p"):
         sub = [r for r in dec if min(int(r[key] * BINS), BINS - 1) == b]
         if not sub:
             continue
+        pf = [r["p_fair"] for r in sub if r["p_fair"] is not None]
         out.append({"bin": f"{b * 10}-{b * 10 + 10}%", "n": len(sub),
                     "claimed": float(np.mean([r[key] for r in sub])),
                     "hit": float(np.mean([r["outcome"] == "win" for r in sub])),
-                    "p_fair": float(np.mean([r["p_fair"] for r in sub]))})
+                    "p_fair": float(np.mean(pf)) if pf else None})
     return out
 
 
+def priced(rows):
+    return [r for r in rows if r["p_fair"] is not None]
+
+
 def summary(rows, key="p"):
+    """Claim / hit / ECE / flat return on every decided leg; log-loss and Brier vs the book on the priced ones."""
     dec = decided(rows)
     if not dec:
         return None
     y = np.array([r["outcome"] == "win" for r in dec], float)
-    p, pf = np.array([r[key] for r in dec]), np.array([r["p_fair"] for r in dec])
-    return {"n": len(dec), "claimed": float(p.mean()), "hit": float(y.mean()), "p_fair": float(pf.mean()),
-            "ece": ece(p, y), "ll": logloss(p, y), "ll_market": logloss(pf, y), "brier": brier(p, y),
-            "brier_market": brier(pf, y), "ret": float(np.mean([r["ret"] for r in rows]))}
+    p = np.array([r[key] for r in dec])
+    pr = priced(dec)
+    yp = np.array([r["outcome"] == "win" for r in pr], float)
+    pp, pf = np.array([r[key] for r in pr]), np.array([r["p_fair"] for r in pr])
+    return {"n": len(dec), "n_unpriced": len(dec) - len(pr), "claimed": float(p.mean()), "hit": float(y.mean()),
+            "p_fair": float(pf.mean()) if len(pr) else None, "ece": ece(p, y),
+            "ll": logloss(pp, yp) if len(pr) else None, "ll_market": logloss(pf, yp) if len(pr) else None,
+            "brier": brier(pp, yp) if len(pr) else None, "brier_market": brier(pf, yp) if len(pr) else None,
+            "ret": float(np.mean([r["ret"] for r in rows]))}
 
 
 def ece(p, y):
@@ -153,12 +165,12 @@ def brier(p, y):
 
 # ------------------------------------------------------------------ fits (train = decided legs)
 def fit_iso(p, y):
+    """The producer's own map (stats_story_gate.fit_isotonic) evaluated exactly as production applies it:
+    hfpts_calibration._eval_base, then the [1e-4, 0.995] clamp of hfpts_stats_story.calibrate."""
+    from tools.hfpts_calibration import _eval_base
     from tools.stats_story_gate import fit_isotonic
     m = fit_isotonic(p, y)
-    if m["kind"] != "isotonic":
-        return lambda q, f: np.asarray(q, float)
-    x, yy = (np.asarray(v, float) for v in m["knots"])
-    return lambda q, f: np.interp(np.asarray(q, float), x, yy)
+    return lambda q, f: np.clip(_eval_base(m, np.asarray(q, float)), PROD_LO, PROD_HI)
 
 
 def _nll_fit(X, y, theta0, bounds=None, ridge=0.0, prior=None):
@@ -239,6 +251,9 @@ def predict(models, method, rows):
 
 # ------------------------------------------------------------------ walk-forward
 def walk_forward(rows, top39, min_train=300, top_n=40, n_boot=2000, seed=7):
+    """Score every method on each day from fits on earlier days only. Legs without a de-vigged price are left out
+    (the market arm and the blends need p_fair)."""
+    rows = priced(rows)
     days = sorted({r["date"] for r in rows})
     per_day, scored, weights = [], [], []
     for d in days:
@@ -259,7 +274,7 @@ def walk_forward(rows, top39, min_train=300, top_n=40, n_boot=2000, seed=7):
             ev = q * (1 - np.array([r["p_push"] for r in test])) * np.array([r["odds"] for r in test]) \
                 + np.array([r["p_push"] for r in test]) - 1
             top = np.argsort(-q, kind="stable")[:top_n]
-            rec[m] = {"top_ret_sum": float(sum(test[i]["ret"] for i in top)), "top_n": int(len(top)),
+            rec[m] = {"top_ret_sum": float(sum(test[i]["ret"] for i in top)), "top_n": len(top),
                       "ev_ret_sum": float(sum(test[i]["ret"] for i in np.where(ev > 0)[0])),
                       "ev_n": int((ev > 0).sum())}
         t39 = [t["ret"] for t in top39 if t["date"] == d]
@@ -346,13 +361,15 @@ def build_report(doc):
     L = ["# stats-v1 calibration: reliability and walk-forward test", "", doc["note"], ""]
     L += ["## 1. Reliability of the raw stats chance (all story-slip legs, decided)", ""]
     L += _rel_table(doc["reliability"]["all"]) + [""]
-    L += ["### Per story", "", "| story | n | claimed | hit | gap | ECE | log-loss | log-loss book | Brier | Brier book | flat ret/leg |",
-          "|---|---|---|---|---|---|---|---|---|---|---|"]
+    L += ["### Per story", "", "Log-loss and Brier are on the priced legs only (n minus unpriced).", "",
+          "| story | n | unpriced | claimed | hit | gap | ECE | log-loss | log-loss book | Brier | Brier book | flat ret/leg |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    n3 = lambda x: "-" if x is None else f"{x:.3f}"
     for s, v in doc["story_summary"].items():
         if v:
-            L.append(f"| {s} | {v['n']} | {_pc(v['claimed'])} | {_pc(v['hit'])} | {100 * (v['hit'] - v['claimed']):+.1f} | "
-                     f"{v['ece']:.3f} | {v['ll']:.3f} | {v['ll_market']:.3f} | {v['brier']:.3f} | {v['brier_market']:.3f} | "
-                     f"{100 * v['ret']:+.1f}% |")
+            L.append(f"| {s} | {v['n']} | {v['n_unpriced']} | {_pc(v['claimed'])} | {_pc(v['hit'])} | "
+                     f"{100 * (v['hit'] - v['claimed']):+.1f} | {v['ece']:.3f} | {n3(v['ll'])} | {n3(v['ll_market'])} | "
+                     f"{n3(v['brier'])} | {n3(v['brier_market'])} | {100 * v['ret']:+.1f}% |")
     L += ["", "### Per story, by claimed bin", ""]
     for s, rel in doc["reliability"]["per_story"].items():
         if rel:
@@ -360,12 +377,13 @@ def build_report(doc):
     L += ["### Stats Best legs only", ""] + _rel_table(doc["reliability"]["best"]) + [""]
     sb = doc["best_summary"]
     if sb:
-        L += [f"Stats Best decided legs {sb['n']}: claimed {_pc(sb['claimed'])}, hit {_pc(sb['hit'])}, book {_pc(sb['p_fair'])}, "
-              f"flat return {100 * sb['ret']:+.1f}%/leg.", ""]
+        L += [(f"Stats Best decided legs {sb['n']} ({sb['n_unpriced']} without a de-vigged price): claimed "
+               f"{_pc(sb['claimed'])}, hit {_pc(sb['hit'])}, book {_pc(sb['p_fair'])}, "
+               f"flat return {100 * sb['ret']:+.1f}%/leg."), ""]
     L += ["## 2. Walk-forward (fit on days strictly before the scored day)", "",
-          f"Scored days: {len(doc['per_day'])} ({doc['per_day'][0]['date'] if doc['per_day'] else '-'} to "
-          f"{doc['per_day'][-1]['date'] if doc['per_day'] else '-'}); a day is scored once >= {doc['min_train']} "
-          "decided legs precede it.", "",
+          (f"Scored days: {len(doc['per_day'])} ({doc['per_day'][0]['date'] if doc['per_day'] else '-'} to "
+           f"{doc['per_day'][-1]['date'] if doc['per_day'] else '-'}); a day is scored once >= {doc['min_train']} "
+           "decided legs precede it."), "",
           "| method | n | mean p | hit | log-loss | minus market [95% by day] | Brier | ECE | top-N ret/leg | minus market-ranked [95%] | +EV legs | +EV ret/leg |",
           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for m in METHODS:
@@ -400,8 +418,9 @@ def run(replay_dir, results_dir, out_dir, min_train=300, top_n=40, n_boot=2000):
     rows, top39 = collect(replay_dir, results_dir)
     scored, per_day, weights = walk_forward(rows, top39, min_train, top_n, n_boot)
     best = [r for r in rows if r["best"]]
-    doc = {"note": f"Replay dir {replay_dir}; {len(rows)} settled story-slip legs ({len(decided(rows))} decided) over "
-                   f"{len({r['date'] for r in rows})} days; top-N = {top_n}.",
+    doc = {"note": f"Replay dir {replay_dir}; {len(rows)} settled story-slip legs ({len(decided(rows))} decided, "
+                   f"{len(decided(rows)) - len(priced(decided(rows)))} of them without a de-vigged price and so left "
+                   f"out of the walk-forward) over {len({r['date'] for r in rows})} days; top-N = {top_n}.",
            "min_train": min_train,
            "reliability": {"all": reliability(rows), "best": reliability(best),
                            "per_story": {s: reliability([r for r in rows if r["story"] == s]) for s in STORIES}},

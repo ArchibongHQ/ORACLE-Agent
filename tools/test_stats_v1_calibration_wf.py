@@ -29,6 +29,24 @@ def test_reliability_bins_count_decided_only():
     assert all(0 <= b["hit"] <= 1 for b in rel)
 
 
+def test_unpriced_legs_count_in_reliability_but_not_in_the_walk_forward():
+    rows = _rows(3, 100)
+    for r in rows[::10]:
+        r["p_fair"] = None
+    assert sum(b["n"] for b in W.reliability(rows)) == 300
+    s = W.summary(rows)
+    assert s["n"] == 300 and s["n_unpriced"] == 30 and s["ll_market"] is not None
+    scored, _, _ = W.walk_forward(rows, [], min_train=50, top_n=10)
+    assert scored and all(r["p_fair"] is not None for r in scored)
+
+
+def test_isotonic_arm_matches_the_production_clamp():
+    p = np.array([0.1, 0.2, 0.8, 0.9] * 50)
+    y = np.array([0, 0, 1, 1] * 50, float)
+    q = W.fit_iso(p, y)(np.array([0.05, 0.95]), None)
+    assert q.min() >= W.PROD_LO and q.max() <= W.PROD_HI
+
+
 def test_walk_forward_fits_only_on_earlier_days(monkeypatch):
     rows = _rows(4, 100)
     seen = []

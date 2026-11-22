@@ -120,7 +120,30 @@ def test_fit_story_map_splits_two_way_and_three_way():
     assert m["three_way"]["kind"] == "temperature" and m["two_way"]["kind"] in ("isotonic", "identity")
 
 
-def test_calibration_is_applied_only_from_300_settled_legs():
+@pytest.mark.parametrize("val", [None, "", "off", "0", "true", "yes"])
+def test_calibration_is_off_unless_the_flag_is_exactly_on(monkeypatch, val):
+    if val is None:
+        monkeypatch.delenv("ORACLE_STATS_CALIBRATION", raising=False)
+    else:
+        monkeypatch.setenv("ORACLE_STATS_CALIBRATION", val)
+    iso = {"kind": "isotonic", "knots": [[0.0, 1.0], [0.0, 0.5]]}
+    two = {"book_as": {"market_name": "Over/Under"}}
+    assert S.calibrate(0.8, two, {"two_way": dict(iso, n=5000)}) is None
+
+
+def test_analyse_fixture_ignores_a_full_map_when_the_flag_is_off(snapshot, monkeypatch):  # noqa: F811 (fixture)
+    monkeypatch.delenv("ORACLE_STATS_CALIBRATION", raising=False)
+    e, legs = max(snapshot, key=lambda x: len(x[1]))
+    base = S.analyse_fixture(e, legs, row(), CONTRACT)
+    big = {s: {"n": 900, "two_way": {"kind": "isotonic", "knots": [[0.0, 1.0], [0.0, 0.5]], "n": 900},
+               "three_way": {"kind": "temperature", "T": 2, "n": 900}} for s in S.STORIES}
+    out = S.analyse_fixture(e, legs, row(), CONTRACT, calib=big)
+    assert [l.get("p_stats") for l in out["legs"]] == [l.get("p_stats") for l in base["legs"]]
+    assert not any("p_stats_raw" in l for l in out["legs"])
+
+
+def test_calibration_is_applied_only_from_300_settled_legs(monkeypatch):
+    monkeypatch.setenv("ORACLE_STATS_CALIBRATION", "on")
     iso = {"kind": "isotonic", "knots": [[0.0, 1.0], [0.0, 0.5]]}        # halves every chance
     two = {"book_as": {"market_name": "Over/Under"}}
     assert S.calibrate(0.8, two, {"two_way": dict(iso, n=299)}) is None
@@ -133,7 +156,8 @@ def test_calibration_is_applied_only_from_300_settled_legs():
     assert S.calibrate(0.8, two, None) is None and S.calibrate(0.8, two, {"two_way": {"kind": "x", "n": 999}}) is None
 
 
-def test_analyse_fixture_applies_the_map_and_keeps_the_raw_chance(snapshot):
+def test_analyse_fixture_applies_the_map_and_keeps_the_raw_chance(snapshot, monkeypatch):
+    monkeypatch.setenv("ORACLE_STATS_CALIBRATION", "on")
     e, legs = max(snapshot, key=lambda x: len(x[1]))
     base = S.analyse_fixture(e, legs, row(), CONTRACT)
     shrink = {"kind": "isotonic", "knots": [[0.0, 1.0], [0.0, 0.9]]}
@@ -216,9 +240,11 @@ def test_engine_subtracts_suspended_stories_from_live(tmp_path, monkeypatch):
     state.write_text(json.dumps({"version": 1, "as_of": TE.DATE, "suspended": {
         "GOALS": {"reason": "last 100 legs: ECE 0.080 > 0.06"}, "NOT_A_STORY": {"reason": "x"}}}), encoding="utf-8")
     monkeypatch.setenv("HFPTS_STATS_STATE", str(state))
+    monkeypatch.delenv("ORACLE_STATS_CALIBRATION", raising=False)
     _, slate, m = TE._run(tmp_path, live=["GOALS", "BTTS", "CORNERS"])
     assert m["stats"]["live_stories"] == ["BTTS", "CORNERS"]
     assert m["stats"]["gate"]["suspended"] == {"GOALS": "last 100 legs: ECE 0.080 > 0.06"}
+    assert m["stats"]["gate"]["calibration_enabled"] is False
     assert m["stats"]["gate"]["calibration_loaded"] is False and m["stats"]["gate"]["state_as_of"] == TE.DATE
     assert m["slips_meta"]["STATS_GOALS"]["booked"] is False and "STATS_GOALS" not in m["slip_order"]
     assert all((r.get("stats") or {}).get("story") != "GOALS" for r in m["slips"]["STATS_BEST"])
