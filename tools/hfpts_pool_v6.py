@@ -35,6 +35,7 @@ EXCLUDED_MARKETS = frozenset({"1X2 - 1UP", "Next Goal"})   # decision 7
 K2_MIDS = frozenset({"10", "63", "85"})                     # Double Chance: two outcomes win at once
 EXCLUDED_GOALS_MIDS = frozenset({"450004", "810002"})       # '0','1',...,'N+': all but one win
 OVERLAP_MIDS = frozenset({"450001", "450002", "450003", "548", "546", "547"})   # no partner: routing members only
+LADDER_K = 0                                               # market_group k of a nested "N+" ladder (no de-vig)
 OVERROUND_CAP = 1.25                                        # k < sum(1/odds) <= 1.25 k (as backtest_v6)
 #: Per-market cap overrides. Multiscores (551, 11 outcomes) carries ~30% margin on every snapshot (1.30-1.32 on
 #: 326 markets, 11-0x); spec C de-vigs it with no cap, so it gets a wider one rather than leaving the slip empty.
@@ -111,12 +112,13 @@ def v7_markets_on():
     return os.environ.get("ORACLE_V7_MARKETS", "off").strip().lower() in ("on", "1", "true")
 
 
-def registry_sels_v6(e, have_mids):
+def registry_sels_v6(e, have_mids, stats_story=False):
     """Selections for every market whose outcomes ALL have a settlement rule and whose id the base builders skipped
     (cards, shots, fouls, offsides, half corners, half results, odd/even, exact goals ...). Player and event-order
     markets never qualify (no rule). Keys are '<mid>|<specifier>|<outcome>'; the group is the market instance, so
     `market_group` still demands a complete, bounded market before a leg is pooled. Whole count lines are push-capable
-    and pooled only when the push model prices them."""
+    and pooled only when the push model prices them. stats_story=True (the stats-v1 engine only) also lets the
+    player-shots ladders (776/777) in; they are never pooled otherwise."""
     out, done = [], set()
     for m in H.g(e, "odds", "allMarkets", default=[]) or []:
         mid = str(m.get("id"))
@@ -129,7 +131,7 @@ def registry_sels_v6(e, have_mids):
         sp = m.get("specifier") or ""
         if not all(_has_rule(m.get("name"), sp, d) for d, _ in outs):
             continue
-        ent = registry.classify(mid, m.get("name") or "", graded=True, priced=True)
+        ent = registry.classify(mid, m.get("name") or "", graded=True, priced=True, stats_story=stats_story)
         if ent.get("hold"):
             continue                        # rule text unconfirmed (markets.*.promotion_hold): graded, never pooled
         line = H.spec_val(sp, "total")
@@ -259,6 +261,10 @@ def market_group(sel, fx):
     outs = m.get("outcomes") or []
     descs = [o.get("desc") for o in outs]
     odds = [H.fl(o.get("odds")) for o in outs]
+    if mid in registry.PLAYER_SHOTS:     # an "N+" ladder of nested events: no complement to de-vig against
+        if not outs or any(x is None or x <= 1.0 for x in odds) or ba.get("selection_desc") not in descs:
+            return "no_partner"
+        return tuple(odds), descs.index(ba["selection_desc"]), LADDER_K
     if len(outs) < 2 or any(x is None or x <= 1.0 for x in odds) or ba.get("selection_desc") not in descs:
         return "no_partner"
     k = 1
@@ -442,8 +448,11 @@ def push_probs_of(e, sels):
 
 def _leg(sel, fx, grp, maps, costs):
     odds_t, i, k = grp
-    p_mkt = devig(list(odds_t), "proportional", k)[i]
-    pw, sh = devig(list(odds_t), "power", k), devig(list(odds_t), "shin", k)
+    if k == LADDER_K:                   # player-shots ladder: the raw implied chance, no partner to de-vig
+        p_mkt, pw, sh = 1.0 / odds_t[i], None, None
+    else:
+        p_mkt = devig(list(odds_t), "proportional", k)[i]
+        pw, sh = devig(list(odds_t), "power", k), devig(list(odds_t), "shin", k)
     family = family_of_mid(sel["mid"])
     odds = float(sel["odds"])
     leg = {

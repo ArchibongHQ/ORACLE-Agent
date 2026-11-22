@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from tools import hfpts_pool_v6 as pool
+from tools import market_registry as registry
 from tools import hfpts_cs_model as CSM
 from tools import hfpts_selection_engine as H
 from tools import hfpts_slips_stats as SS
@@ -230,6 +231,18 @@ def _maths(key, legs, maps):
     return S.slip_maths_v6(legs, S.MATHS_P_FIELD.get(base, 'p_notlose'), S.selection_k_of(maps, key))
 
 
+def _player_rates_of(e, date):
+    """{"players": [...], "reason": str} for a fixture that lists player-shots markets (776/777); fail-open."""
+    try:
+        if not any(str(m.get('id')) in registry.PLAYER_SHOTS for m in H.g(e, 'odds', 'allMarkets', default=[]) or []):
+            return {'players': [], 'reason': 'fixture lists no player-shots market'}
+        from tools.fetch_player_rates import fetch_player_rates
+        players, why = fetch_player_rates(e.get('home') or '', e.get('away') or '', str(date), e.get('eventId'))
+        return {'players': players, 'reason': why}
+    except Exception as err:
+        return {'players': [], 'reason': f'player rates failed: {type(err).__name__}: {str(err)[:80]}'}
+
+
 def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='off', workers=1, call_fn=None,
                     slip_params_path=None, clock=None, maps_path=None, fd_path=None, model_path=None, cs_path=None):
     """Same arguments and return value as hfpts_selection_engine.run_pipeline: (slate path, slate, method)."""
@@ -313,7 +326,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         sels, xkeys = None, set()
         if stats:      # stats-v1 scores every registry-gradeable market (cards, shots, fouls ...), whatever ORACLE_V7_MARKETS says
             sels = pool.selections_v6(e)
-            extra = [] if pool.v7_markets_on() else pool.registry_sels_v6(e, {str(s.get('mid')) for s in sels})
+            extra = pool.registry_sels_v6(e, {str(s.get('mid')) for s in sels}, stats_story=True)   # v7 on: only the not-yet-pooled (player shots) are new
             xkeys = {s['key'] for s in extra}
             sels += extra
         try:
@@ -337,6 +350,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         if stats:                         # pure, per fixture; a failure leaves that fixture NO BET with the reason
             row, src = SSF.pick_row(fd.get(eid), e, int(cfg_s.get('min_venue_n') or 5), scraped, ko)
             row = dict(row or {}, **SSF.extras(e, ko))
+            row['player_rates'] = _player_rates_of(e, date)   # pre-match per-player shots/90 (cache, or live Google AI Mode when ORACLE_PLAYER_RATES=on)
             stats_src[src] += 1
             try:
                 an = STY.analyse_fixture(e, ev, row, P, cs_params)
