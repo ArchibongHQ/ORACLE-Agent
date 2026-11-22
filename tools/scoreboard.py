@@ -463,7 +463,11 @@ def grade_leg(leg, results, claim_has_refund=True):
     if res is None:
         row["why"] = "no final score in the results files"
         return row
-    g, why = grade_book_as(b, _match_result(res), row["odds"])
+    mr = _match_result(res)
+    if mr is None:
+        row["why"] = "no final score in the results files"
+        return row
+    g, why = grade_book_as(b, mr, row["odds"])
     if g is None:
         row["why"] = why
         return row

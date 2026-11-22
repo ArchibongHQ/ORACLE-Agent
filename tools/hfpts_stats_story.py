@@ -543,6 +543,16 @@ def arbitrate(ranked, lead, lines, lead_min):
     return order
 
 
+#: owner 22 Nov: sides with full match rows rank before sides on season averages, before sides on table goals
+DATA_TIER = {"matches": 0, "season scoringConceding": 1, "season standings": 2}
+
+
+def data_tier(row):
+    """0 = both sides' goals come from match rows (football-data rows count as match rows), 1 = a side uses its season
+    averages, 2 = a side uses its table goals for / against."""
+    return max(DATA_TIER.get((row.get(s) or {}).get("goals_src") or "matches", 2) for s in ("venue_home", "venue_away"))
+
+
 def _fitted(cs_params, div):
     return str(div) in (((cs_params or {}).get("leagues")) or {})
 
@@ -578,7 +588,8 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
     row = features_row or {}
     H, A = row.get("venue_home") or {}, row.get("venue_away") or {}
     xg_src = {"home": ((H.get("last10") or {}).get("xg_src")), "away": ((A.get("last10") or {}).get("xg_src"))}
-    stamp = {"data_version": row.get("data_version"), "xg_src": xg_src, "stats_src": row.get("stats_src")}
+    stamp = {"data_version": row.get("data_version"), "xg_src": xg_src, "stats_src": row.get("stats_src"),
+             "data_tier": data_tier(row)}
     out_legs = []
     for leg in legs:
         # the pool's own p_stats / ev are price-based (p_stats = p_mkt): reset so only this model's numbers remain

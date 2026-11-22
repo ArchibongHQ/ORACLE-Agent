@@ -22,7 +22,7 @@ STORY_KINDS = tuple(KIND_OF.values())
 DEFAULT_MAX = 40
 REPORT_KEYS = ("story", "p_stats", "p_stats_win", "p_stats_push", "p_fair", "devig_method", "delta_p", "ev",
                "badge_value", "badge_ev", "story_scores", "story_lead", "chosen_by", "evidence_lines", "data_version",
-               "xg_src", "stats_src", "cs_score", "cs_se", "p_stats_raw", "calibration")
+               "xg_src", "stats_src", "data_tier", "cs_score", "cs_se", "p_stats_raw", "calibration")
 
 
 def _f(x):
@@ -40,9 +40,11 @@ def view(r):
 
 
 def rank_key(r):
-    """Highest stats chance first, then the larger delta_p, then a stable tie-break."""
+    """Fixtures whose sides have full match rows first (data_tier 0, then 1 = season averages, 2 = table goals; owner
+    22 Nov), then the highest stats chance, then the larger delta_p, then a stable tie-break."""
     dp = r.get("delta_p")
-    return (-float(r["p_stats"]), -(dp if dp is not None else -1.0), str(r["eventId"]), r["key"])
+    return (int(r.get("data_tier") or 0), -float(r["p_stats"]), -(dp if dp is not None else -1.0), str(r["eventId"]),
+            r["key"])
 
 
 def usable(r, band=None):

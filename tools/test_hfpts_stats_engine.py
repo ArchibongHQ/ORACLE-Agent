@@ -278,3 +278,11 @@ def test_local_football_data_db_fills_fixtures_the_features_file_misses(tmp_path
     monkeypatch.setattr(FDF, 'load_matches_safe', lambda root: ([], 'matches file unusable'))
     w = []
     assert E.fd_features_local(events, '2026-11-22', set(), w) == {} and 'not used' in w[0]
+
+
+def test_full_match_row_fixtures_rank_before_season_and_table_fallbacks():
+    legs = [dict(_leg('table', 'GOALS', 0.95), data_tier=2), dict(_leg('season', 'GOALS', 0.90), data_tier=1),
+            dict(_leg('rows_lo', 'GOALS', 0.60), data_tier=0), dict(_leg('rows_hi', 'GOALS', 0.70), data_tier=0)]
+    out, _ = SS.build_best(legs, ['GOALS'], {'max_legs': 3}, BAND)
+    assert [r['eventId'] for r in out] == ['rows_hi', 'rows_lo', 'season']     # the table-goals fixture is cut first
+    assert out[0]['stats']['data_tier'] == 0
