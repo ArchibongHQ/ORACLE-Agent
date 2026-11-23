@@ -363,6 +363,16 @@ export const MARKET_TYPES = [
   "sh_draw",
   "match_result",
   "match_result_draw",
+  // [2026-11-23 PR 5] Family-level tokens the Python HFPTS engine emits when no exact
+  // type exists (tools/hfpts_selection_engine.py `_fam_token`); registered so the
+  // contract warning goes away. Neutral side: one token spans home and away legs.
+  "sfpt_goal_bounds",
+  "sfpt_team_goals",
+  "sfpt_clean_sheet_win_to_nil",
+  "sfpt_win_either_half",
+  "sfpt_excluded_goals",
+  "sfpt_halves_specials",
+  "sfpt_fh_sh_result_btts",
 ] as const;
 
 /** The market-type union, DERIVED from the array — one source of truth.
@@ -1957,6 +1967,55 @@ export const MARKET_TYPE_CLASS: Record<MarketType, MarketTypeClass> = {
     label: "Goal Bounds - Match 1-5",
     side: "neutral",
     bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sfpt_goal_bounds: {
+    label: "Goal Bounds (SFPT family)",
+    side: "neutral",
+    bucket: "goal-bounds",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sfpt_team_goals: {
+    label: "Team Goals (SFPT family)",
+    side: "neutral",
+    bucket: "team-totals",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sfpt_clean_sheet_win_to_nil: {
+    label: "Clean Sheet / Win to Nil (SFPT family)",
+    side: "neutral",
+    bucket: "result",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sfpt_win_either_half: {
+    label: "Win Either Half (SFPT family)",
+    side: "neutral",
+    bucket: "both-halves",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sfpt_excluded_goals: {
+    label: "Excluded Goals (SFPT family)",
+    side: "neutral",
+    bucket: "totals",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sfpt_halves_specials: {
+    label: "Halves Specials (SFPT family)",
+    side: "neutral",
+    bucket: "both-halves",
+    varianceBand: "med",
+    underLeg: false,
+  },
+  sfpt_fh_sh_result_btts: {
+    label: "FH/SH Result & BTTS (SFPT family)",
+    side: "neutral",
+    bucket: "result",
     varianceBand: "med",
     underLeg: false,
   },

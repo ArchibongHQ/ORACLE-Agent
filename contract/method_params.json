@@ -1354,6 +1354,16 @@
     "dnb_away_home_winless_n": 3,
     "h2_underdog_min_edge": 0.05
   },
+  "slate_sanity": {
+    "_doc": "Slate sanity gates and verdict confidence for the Python slate (tools/hfpts_sanity.py; owner 2026-11-23, tunable). Gates mirror the TypeScript tripwires: cap_rate_max = share of legs beyond family_cap legs per family; direction_skew_max = share of Over/Yes (or of the rest) among legs; side_skew_max = home vs away share among side legs once there are side_min_rows. confidence_high / confidence_medium = average chance of the board that earns High (with no degraded inputs: stale snapshot or any data-tier-C leg) / Medium; below that is Low.",
+    "cap_rate_max": 0.25,
+    "direction_skew_max": 0.7,
+    "side_skew_max": 0.7,
+    "side_min_rows": 8,
+    "family_cap": 5,
+    "confidence_high": 0.75,
+    "confidence_medium": 0.65
+  },
   "ratings": {
     "enabled": false,
     "halflife_days": 90,

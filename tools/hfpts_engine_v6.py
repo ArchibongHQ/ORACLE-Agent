@@ -19,6 +19,7 @@ from pathlib import Path
 from tools import hfpts_pool_v6 as pool
 from tools import market_registry as registry
 from tools import hfpts_cs_model as CSM
+from tools import hfpts_sanity as SAN
 from tools import hfpts_selection_engine as H
 from tools import hfpts_slips_stats as SS
 from tools import hfpts_slips_v6 as S
@@ -705,6 +706,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
              'fixturesAnalyzed': len(analysed), 'viableCount': len(legs), 'fixtureCount': len({r['eventId'] for r in rows}),
              'top39': rows, 'selectedTop39': json.loads(json.dumps(rows)), 'reserves': [], 'noBet': not rows,
              'generatedAt': now_iso, 'fixtureReports': reports, 'noBetFixtures': nobet}
+    san_p = SAN.load_params(slip_params_path)
+    slate['sanityGates'] = SAN.sanity_gates(rows, san_p)
+    slate['verdictSummary'] = SAN.verdict_summary(rows, bool(census['snapshot']['stale']), san_p)
     if not rows:
         slate['noBetCause'] = reasons.get('STATS_BEST' if stats else 'TOP39') or 'no Top best leg qualified'
     errs = H.validate_slate(slate)

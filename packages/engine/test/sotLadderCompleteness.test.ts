@@ -133,8 +133,8 @@ describe("[2026-10-24 D3/D1] the SOT ladder is fully produced and the shots alia
     // 221, not 217: four total-shots types (31.5 and 32.5, both legs) joined the
     // contract when the ladder was extended to match the feed. The duplicate
     // check on the next line is the half that actually guards the artefact.
-    expect(MARKET_TYPES.length).toBe(221);
-    expect(new Set(MARKET_TYPES).size).toBe(221);
+    expect(MARKET_TYPES.length).toBe(228);
+    expect(new Set(MARKET_TYPES).size).toBe(228);
     // And every SOT type the scanner can emit is a declared MarketType, so the
     // scanner can never hand a price to a key the pricer will not look up.
     for (const t of MARKET_TYPES.filter((m) => m.startsWith("sot_"))) {
