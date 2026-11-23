@@ -100,13 +100,33 @@ def _cfg(cfg):
     return sc, dict(DEFAULT_BAND, **(cfg.get("band") or {}))
 
 
+def floor_key(leg):
+    """The slips.band.market_floors key of a leg (fix plan issue 14, owner 2026-11-23), else None. Found by market id
+    family (tools/hfpts_families) + specifier + side, never by name text: 'goals_over_1_5' = match total (id 18)
+    Over 1.5, 'team_over_0_5' = Home / Away team total (ids 19 / 20) Over 0.5."""
+    b = leg.get("book_as") or {}
+    spec, side = str(b.get("specifier") or ""), str(b.get("selection_desc") or "").strip().lower()
+    if not side.startswith("over"):
+        return None
+    fam = family_of_mid(leg.get("mid"))
+    if fam == "totals" and spec == "total=1.5":
+        return "goals_over_1_5"
+    if fam == "team_totals" and spec == "total=0.5":
+        return "team_over_0_5"
+    return None
+
+
 def band_of(leg, band):
     """(lo, hi) for a leg: Correct Score / Multiscore (cs_mids, the CORRECT_SCORE story, or any correct-score market
-    by name, e.g. '1st Half - Correct Score' in HALVES; owner 21 Nov) up to cs_leg_odds_max."""
+    by name, e.g. '1st Half - Correct Score' in HALVES; owner 21 Nov) up to cs_leg_odds_max; the floor is the leg's
+    slips.band.market_floors entry when it has one (floor_key), else leg_odds_min. The one band rule of stats-v1:
+    tools/hfpts_engine_v6.py (_band_of / _in_band / band_filter) calls this too. A missing cap means no cap."""
     mn = str((leg.get("book_as") or {}).get("market_name") or "")
     cs_leg = (str(leg.get("mid")) in {str(m) for m in band.get("cs_mids") or []} or leg.get("story") == "CORRECT_SCORE"
               or re.search(r"multiscore|correct score", mn, re.IGNORECASE) is not None)
-    return float(band["leg_odds_min"]), float(band["cs_leg_odds_max"] if cs_leg else band["leg_odds_max"])
+    fk, floors = floor_key(leg), band.get("market_floors") or {}
+    lo = float(floors[fk]) if fk in floors else float(band["leg_odds_min"])
+    return lo, float(band.get("cs_leg_odds_max" if cs_leg else "leg_odds_max") or float("inf"))
 
 
 def in_band(leg, band):
