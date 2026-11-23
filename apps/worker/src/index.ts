@@ -22,8 +22,17 @@
  *  holds and is why the slot floor moved with the chain to 06:00.
  *  All analysis/fixture/report logic lives in @oracle/runtime; this file only schedules. */
 
-import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { sendBoardWithheldNotice, sendPuntPrompt } from "@oracle/bot";
 import {
   type BatchSummary,
@@ -50,11 +59,13 @@ import {
   runCatalogDiffRefresh,
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
+  setPreEngineHook,
 } from "./dailyAcquisition.js";
 import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
-import { LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
+import { INPUT_PREFLIGHT_FLAG, runInputPreflight } from "./inputHealth.js";
+import { flagEnabled, LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
 import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 // [2026-11-11] `--recodes`: re-issue a delivered day's missing booking codes from
 // the artifacts on disk (never re-runs the engine, never mints a second code).
@@ -628,6 +639,70 @@ async function runFootballDataFeatures(today: string): Promise<void> {
   }
 }
 
+// [2026-11-23 Issue 4] Input-health preflight (./inputHealth.ts), once per WAT date, shared by
+// every path that reaches the engine (sendDailyFixtureReport's pre-engine hook + onScrapeComplete).
+// Only memoised once today's sidecar is on disk: a run against yesterday's file must not count.
+const inputPreflightByDate = new Map<string, Promise<unknown>>();
+function sidecarDateOnDisk(): string | null {
+  let fd: number | null = null;
+  try {
+    fd = openSync(join(ROOT, ".tmp", "fixtures", "sportybet_today.json"), "r");
+    const buf = Buffer.alloc(200);
+    const head = buf.toString("utf8", 0, readSync(fd, buf, 0, 200, 0));
+    return /"date"\s*:\s*"(\d{4}-\d{2}-\d{2})"/.exec(head)?.[1] ?? null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+function ensureInputPreflight(date: string): Promise<unknown> {
+  const prior = inputPreflightByDate.get(date);
+  if (prior) return prior;
+  if (sidecarDateOnDisk() !== date) {
+    process.stdout.write(`[input-health] skipped — sidecar on disk is not ${date} yet\n`);
+    return Promise.resolve(null);
+  }
+  const job = (async () => {
+    const { sendTelegramText } = await import("@oracle/notify");
+    const token = env.TELEGRAM_BOT_TOKEN;
+    const chat = env.TELEGRAM_CHAT_ID;
+    return runInputPreflight(date, {
+      root: ROOT,
+      python: PYTHON_BIN,
+      env: { ...env, ...process.env },
+      stat: (p) => {
+        try {
+          const s = statSync(p);
+          return { size: s.size, mtimeMs: s.mtimeMs };
+        } catch {
+          return null;
+        }
+      },
+      readJson: (p) => {
+        try {
+          return JSON.parse(readFileSync(p, "utf8")) as unknown;
+        } catch {
+          return null;
+        }
+      },
+      writeJson: (p, v) => {
+        mkdirSync(dirname(p), { recursive: true });
+        writeFileSync(p, JSON.stringify(v, null, 2), "utf8");
+      },
+      runPython: (python, script, args, opts) => runPythonScript(python, script, args, opts),
+      send: token && chat ? (text) => sendTelegramText(token, chat, text) : undefined,
+      csFitDays: csFitMaxAgeDays(process.env.ORACLE_CS_FIT_DAYS),
+    });
+  })().catch((err) => {
+    process.stderr.write(`[input-health] FAILED (ignored) - ${String(err)}\n`);
+    return null;
+  });
+  inputPreflightByDate.set(date, job);
+  return job;
+}
+setPreEngineHook(ensureInputPreflight);
+
 function onScrapeComplete(count: number): void {
   if (count > 0)
     logJob("unified-batch@scrape-complete", async () => {
@@ -642,7 +717,11 @@ function onScrapeComplete(count: number): void {
       // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
       // (booking → render → Telegram) the moment analysis completes, instead
       // of leaving it chained behind the (possibly slow/hung) acquire job.
-      await runFootballDataFeatures(watDateString());
+      // [2026-11-23 Issue 4] The preflight builds the features (and every other missing input)
+      // before the engine; the report path awaits the same run via setPreEngineHook.
+      if (flagEnabled({ ...env, ...process.env }, INPUT_PREFLIGHT_FLAG))
+        await ensureInputPreflight(watDateString());
+      else await runFootballDataFeatures(watDateString());
       return runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport());
     });
 }
