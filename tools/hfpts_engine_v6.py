@@ -416,7 +416,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     band = P.get('band')
     legs, band_out = band_filter(legs, band, whole_market_mids=('551',))
     if band_out:
-        warnings.append(f"price band {band_out['lo']:.2f}-{band_out['hi']:.2f}: {band_out['dropped']} legs out of band "
+        mf = (band or {}).get('market_floors') or {}
+        floors_txt = f" ({min(mf.values()):.2f} for the markets in slips.band.market_floors)" if mf else ''
+        warnings.append(f"price band {band_out['lo']:.2f}-{band_out['hi']:.2f}{floors_txt}: {band_out['dropped']} legs out of band "
                         f"left out of every slip (owner directive 2026-11-21)")
     analysed = [e for e in events if status.get(str(e.get('eventId')), ('',))[0] == 'ANALYZED']
     med = S.median_ko([e.get('kickoff_utc') for e in analysed])
@@ -446,7 +448,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         ladder_pool = [l for an in analyses.values() for l in (an.get('legs') or [])]
         sc_full, band_s = STY._cfg(P)
         builders.update({k: (lambda k=k: SS.build_market_ladder(ladder_pool, k, cfg_s, band_s, sc_full))
-                         for k in SS.LADDER_KINDS})
+                         for k in SS.GOALS_LADDER_KINDS})
     kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(layout) or LADDER_KINDS) if k in builders]
     for kind in kinds:
         try:
@@ -486,7 +488,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         mxs = int(cfg_s.get('max_legs') or SS.DEFAULT_MAX)
         mx_of.update({k: mxs for k in ('STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STORY_KINDS)})
         lmx = cfg_s.get('ladder_max')
-        mx_of.update({k: int(SS.LADDER_MAX if lmx is None else lmx) for k in SS.LADDER_KINDS})
+        mx_of.update({k: int(SS.LADDER_MAX if lmx is None else lmx) for k in SS.GOALS_LADDER_KINDS})
     m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
     for kind in kinds:
         lab = (cfg7.get('labels') or {}).get(kind) if evid else (cfg_s.get('labels') or {}).get(kind) if stats else None

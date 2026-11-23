@@ -111,7 +111,7 @@ LADDER_MARKETS = {"LADDER_OVER15": ("totals", "total=1.5", "over", "GOALS"),
                   "LADDER_OVER25": ("totals", "total=2.5", "over", "GOALS"),
                   "LADDER_UNDER25": ("totals", "total=2.5", "under", "GOALS"),
                   "LADDER_BTTS_YES": ("btts", "", "yes", "BTTS")}
-LADDER_KINDS = tuple(LADDER_MARKETS)
+GOALS_LADDER_KINDS = tuple(LADDER_MARKETS)   # not hfpts_engine_v6.LADDER_KINDS (the ladder-v1 layout)
 LADDER_MAX = 20
 GOAL_BOUNDS_MID, GOAL_BOUNDS_3_PLUS = "450001", "3-5+"   # Goal Bounds 3-5+: the same bet as Over 2.5, its own market
 

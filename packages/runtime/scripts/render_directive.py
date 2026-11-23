@@ -3730,6 +3730,10 @@ def stats_leg_block(leg) -> str:
                         + (f" (lead {st['story_lead']:.2f})" if _is_num(st.get("story_lead")) else ""))
     if _v7_text(st.get("chosen_by")):
         more.append("picked by: " + _v7_text(st["chosen_by"]))
+    alt = st.get("alt")
+    if isinstance(alt, dict) and _is_num(alt.get("odds")) and _v7_text(alt.get("selection_desc")):
+        more.append(f"better price: {_v7_text(alt.get('market_name'))} {_v7_text(alt.get('selection_desc'))} "
+                    f"@ {float(alt['odds']):.2f}")
     tier = {0: "full match rows", 1: "season averages (no match rows)", 2: "table goals (no match rows)"}.get(
         st.get("data_tier")) if isinstance(st.get("data_tier"), int) else None
     src = ", ".join(x for x in (_v7_text(st.get("stats_src")), tier) if x)

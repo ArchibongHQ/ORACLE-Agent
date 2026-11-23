@@ -125,7 +125,10 @@ def band_of(leg, band):
     cs_leg = (str(leg.get("mid")) in {str(m) for m in band.get("cs_mids") or []} or leg.get("story") == "CORRECT_SCORE"
               or re.search(r"multiscore|correct score", mn, re.IGNORECASE) is not None)
     fk, floors = floor_key(leg), band.get("market_floors") or {}
-    lo = float(floors[fk]) if fk in floors else float(band["leg_odds_min"])
+    try:
+        lo = float(floors[fk]) if fk in floors else float(band["leg_odds_min"])
+    except (TypeError, ValueError):   # a null/text floor in the contract: use the general floor (TS loadPriceBand skips it too)
+        lo = float(band["leg_odds_min"])
     return lo, float(band.get("cs_leg_odds_max" if cs_leg else "leg_odds_max") or float("inf"))
 
 
