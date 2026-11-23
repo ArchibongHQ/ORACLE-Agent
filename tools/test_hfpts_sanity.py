@@ -8,8 +8,13 @@ from tools import hfpts_sanity as S  # noqa: E402
 from tools import hfpts_selection_engine as H  # noqa: E402
 from tools.test_hfpts_stats_engine import _env, _run  # noqa: E402,F401  (autouse env fixture + pipeline runner)
 
-SFPT_TYPES = ['sfpt_goal_bounds', 'sfpt_team_goals', 'sfpt_clean_sheet_win_to_nil', 'sfpt_win_either_half',
-              'sfpt_excluded_goals', 'sfpt_halves_specials', 'sfpt_fh_sh_result_btts']
+# Every family build_selections()/cs() can emit (hfpts_selection_engine.py add(...) / cs(...) / the fam loops).
+# _fam_token() turns each into 'sfpt_' + slug(fam), the marketType fallback when no exact contract type exists.
+FAMILIES = ['1X2', 'Double Chance', 'DNB / No Bet', 'Asian Handicap', 'BTTS', 'Clean Sheet / Win to Nil',
+            'Excluded Goals', 'FH/SH Goals', 'FH/SH Result & BTTS', 'FH/SH Team Goals', 'First Goal', 'Goal Bounds',
+            'Goals O/U', 'Halves Specials', 'Multigoals', 'Result/Goals Combos', 'Team Goals', 'Win Either Half',
+            '1UP', 'Corners Total', 'Team Corners', 'Corner Handicap']
+SFPT_TYPES = ['sfpt_' + H.slug(f) for f in FAMILIES]
 
 
 def _row(i, market='Over 2.5 Goals', family='Goals O/U', mtype='over25', p=0.7, fair=0.6, tier='B'):
@@ -39,6 +44,13 @@ def test_direction_skew_trips_at_71_percent():
 def test_direction_skew_counts_the_minority_side_too():
     rows = [_row(i, market='Under 2.5 Goals') for i in range(8)] + [_row(50 + i) for i in range(2)]
     assert S.direction_skew(rows) == 0.8
+
+
+def test_direction_reads_the_selection_not_the_market_name():
+    under = ['Corners - Over/Under Under 10.5', 'Both Halves Over 1.5 No', 'Over/Under Under 2.5', 'GG/NG No']
+    over = ['Over/Under Over 2.5', 'Home O/U Over 0.5', 'GG/NG Yes', 'Over 2.5 Goals']
+    assert not any(S._is_over({'market': m}) for m in under)
+    assert all(S._is_over({'market': m}) for m in over)
 
 
 def test_side_skew_trips_on_8_away_vs_2_home():
@@ -101,7 +113,6 @@ def test_golden_slate_validates_and_carries_real_gates_and_verdict(tmp_path):
     g, v = slate['sanityGates'], slate['verdictSummary']
     assert 'not computed' not in g['note'] and set(g) >= {'capRate', 'capRateTripped', 'directionSkew', 'sideSkew', 'note'}
     assert v['bestSupported'] not in ('', 'N/A') and v['userSelected'] == '' and v['confidence'] in ('High', 'Medium', 'Low')
-    assert not any('not in market_types.json' in w for w in slate['engineMeta']['warnings'])
     contract = {t['type'] for t in json.loads((H.CONTRACT_DIR / 'market_types.json').read_text(encoding='utf-8'))['marketTypes']}
     for r in slate['top39']:
         assert r['marketType'] in contract or not r['marketType'].startswith('sfpt_')

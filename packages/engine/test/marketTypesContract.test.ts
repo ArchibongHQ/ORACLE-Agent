@@ -43,7 +43,8 @@ const MARKET_TYPES_PATH = join(CONTRACT_DIR, "market_types.json");
  *  a type that leaves it because the classifier grew an arm, both show up here
  *  as a diff that has to be made on purpose.
  *
- *  Why these forty-eight (42 + 6 `sfpt_*` family tokens; `sfpt_win_either_half` already classifies) are still unassigned: they are all `gb_` goal bounds,
+ *  Why these sixty-three are still unassigned (42 plus 21 `sfpt_*` Python
+ *  family tokens; `sfpt_win_either_half` already classifies): they are all `gb_` goal bounds,
  *  `fh_`/`sh_` half goals, the `bh_` both-halves pair, the DC/combo win legs and
  *  the two `*_or_under25` unions. Giving them families changes the
  *  BEST_ALTERNATIVE "different family" grouping in `buildAbsoluteSelection`,
@@ -98,6 +99,21 @@ const EXPECTED_NO_FAMILY = [
   "sfpt_goal_bounds",
   "sfpt_halves_specials",
   "sfpt_team_goals",
+  "sfpt_1up",
+  "sfpt_1x2",
+  "sfpt_asian_handicap",
+  "sfpt_btts",
+  "sfpt_corner_handicap",
+  "sfpt_corners_total",
+  "sfpt_dnb_no_bet",
+  "sfpt_double_chance",
+  "sfpt_fh_sh_goals",
+  "sfpt_fh_sh_team_goals",
+  "sfpt_first_goal",
+  "sfpt_goals_o_u",
+  "sfpt_multigoals",
+  "sfpt_result_goals_combos",
+  "sfpt_team_corners",
 ].sort();
 
 /** The artifact exactly as both engines read it: a versioned envelope around

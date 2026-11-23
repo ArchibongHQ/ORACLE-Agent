@@ -12,7 +12,8 @@ from pathlib import Path
 DEFAULTS = {'cap_rate_max': 0.25, 'direction_skew_max': 0.7, 'side_skew_max': 0.7, 'side_min_rows': 8,
             'family_cap': 5, 'confidence_high': 0.75, 'confidence_medium': 0.65}
 _CONTRACT = Path(__file__).resolve().parent.parent / 'contract'
-_OVER = re.compile(r'\b(over|yes)\b', re.I)
+# The LAST direction word decides: 'Corners - Over/Under Under 10.5' is Under, 'Both Halves Over 1.5 No' is No.
+_DIR = re.compile(r'\b(over|under|yes|no)\b', re.I)
 _SIDE = None
 
 
@@ -37,8 +38,13 @@ def _side_of(market_type):
             with open(_CONTRACT / 'market_types.json', encoding='utf-8') as f:
                 _SIDE = {t['type']: t['side'] for t in json.load(f).get('marketTypes') or []}
         except Exception:
-            _SIDE = {}
+            return 'neutral'  # not cached: the next call retries the read
     return _SIDE.get(market_type, 'neutral')
+
+
+def _is_over(r):
+    words = _DIR.findall(str(r.get('market') or ''))
+    return bool(words) and words[-1].lower() in ('over', 'yes')
 
 
 def cap_rate(rows, family_cap=DEFAULTS['family_cap']):
@@ -55,7 +61,7 @@ def direction_skew(rows):
     """Share of the majority direction, Over/Yes legs against everything else (Under/No/other)."""
     if not rows:
         return 0.0
-    over = sum(1 for r in rows if _OVER.search(str(r.get('market') or '')))
+    over = sum(1 for r in rows if _is_over(r))
     return max(over, len(rows) - over) / len(rows)
 
 
@@ -88,12 +94,12 @@ def verdict_summary(rows, degraded=False, p=None):
     p = {**DEFAULTS, **(p or {})}
     if not rows:
         return {'bestSupported': 'N/A', 'userSelected': '', 'biggestRisk': 'No qualifying candidates', 'confidence': 'Low'}
-    gap = lambda r: float(r.get('pStatsRaw', r.get('pVote')) or 0) - float(r.get('marketFair') or 0)
+    gap = lambda r: float(r.get('pVote') or 0) - float(r.get('marketFair') or 0)
     worst = max(rows, key=gap)
     thin = next((r for r in rows if r.get('dataTier') == 'C'), None)
     if gap(worst) > 0:
-        risk = (f"{_label(worst)}: stats chance {float(worst.get('pStatsRaw', worst.get('pVote')) or 0) * 100:.0f}% "
-                f"vs market {float(worst.get('marketFair') or 0) * 100:.0f}% (largest gap)")
+        risk = (f"{_label(worst)}: stats chance {float(worst.get('pVote') or 0) * 100:.0f}% "
+                f"vs market {float(worst.get('marketFair') or 0) * 100:.0f}% (largest model-over-market gap)")
     elif thin:
         risk = f'{_label(thin)}: thinnest data tier (C)'
     else:
