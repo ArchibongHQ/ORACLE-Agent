@@ -38,7 +38,9 @@ REAL_XG = ("fotmob", "understat", "google_ai", "fbref", "real")
 SHARE_MIN_N = 5
 VENUE_WINDOW = 10
 VENUE_SPLIT_MIN = 5                             # venue-only rows needed for a venue split
-XG_W = {"real": 0.5, "proxy_shots": 0.25, "mirrored": 0.125}
+#: xG weight by provenance. mirrored (both figures equal the opponent's opposite figures) and copied (a gismo-proxy side
+#: with one figure equal to the opponent's opposite figure) are derived, not measured: weight 0 (fix plan 2026-11-23, issue 5)
+XG_W = {"real": 0.5, "proxy_shots": 0.25, "mirrored": 0.0, "copied": 0.0}
 HOME_SHARE = 1.45 / (1.45 + 1.20)               # home share of league goals when stats.league has no venue split
 
 
@@ -139,6 +141,13 @@ def _shares(rows, crows, stats, side):
 
 
 # ------------------------------------------------------------------ xG
+def _copies_opponent(x, o):
+    """True when one of the side's xG figures equals the opponent's opposite figure (xgf = opponent xga, or
+    xga = opponent xgf): a per-number copy (fix plan finding A, 23 Nov: 74 one-direction copies vs 58 full mirrors)."""
+    pairs = ((_f(x.get("xgf")), _f(o.get("xga"))), (_f(x.get("xga")), _f(o.get("xgf"))))
+    return any(a is not None and b is not None and abs(a - b) < 1e-9 for a, b in pairs)
+
+
 def _xg(event, side):
     """(xg_for, xg_against, n, kind, weight) for one side (E9 provenance, E5 venue xG)."""
     x, o = _d(_d(event.get("xg")).get(side)), _d(_d(event.get("xg")).get("away" if side == "home" else "home"))
@@ -156,6 +165,8 @@ def _xg(event, side):
                 and abs(_f(x["xga"]) - _f(o["xgf"])) < 1e-9)
     if mirrored and kind != "real":
         kind = "mirrored"
+    elif str(x.get("src") or "").strip().lower().startswith("gismo-proxy") and _copies_opponent(x, o):
+        kind = "copied"
     n = int(_f(x.get("n")) or 0)
     vf, va, vn = _f(x.get("venueXgf")), _f(x.get("venueXga")), _f(x.get("venueN"))
     if kind == "real" and None not in (vf, va, vn) and vn >= 3:
@@ -184,7 +195,8 @@ def _block(event, side, now, min_n=1):
             n, goals_src = int(pl), "season standings"
     xf, xa, xn, kind, w = _xg(event, side)
     lt.update(xg_for=xf, xg_for_n=xn if xf is not None else 0, xg_against=xa, xg_against_n=xn if xa is not None else 0,
-              xg_src="none" if kind == "none" else ("proxy_shots" if kind == "mirrored" else kind), xg_kind=kind, xg_w=w)
+              xg_src="none" if kind == "none" else ("proxy_shots" if kind in ("mirrored", "copied") else kind),
+              xg_kind=kind, xg_w=w)
     sp = _d(_d(st.get("specialsRecent")).get(side))
     spn, spf, spa = int(_f(sp.get("n")) or 0), _d(sp.get("for")), _d(sp.get("against"))
     pv = _d(_d(st.get("possessionValue")).get(side))
@@ -340,7 +352,7 @@ def _n(row):
     return min(int((r.get("venue_home") or {}).get("n") or 0), int((r.get("venue_away") or {}).get("n") or 0))
 
 
-XG_RANK = {"real": 3, "proxy_shots": 2, "mirrored": 1, "none": 0}
+XG_RANK = {"real": 3, "proxy_shots": 2, "mirrored": 1, "copied": 1, "none": 0}
 
 
 def _blend(a, na, b, nb):

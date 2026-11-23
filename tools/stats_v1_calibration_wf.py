@@ -17,6 +17,10 @@ half results are kept for flat returns only (p_stats is the chance to win given 
    blend      logit pool toward the market: sigmoid(w logit p_stats + (1-w) logit p_fair), w in [0,1] by
               maximum likelihood, per story / pooled fallback
    stack      sigmoid(c + a logit p_stats + b logit p_fair), small ridge, per story / pooled fallback
+   lin50      the production blend (fix plan 2026-11-23, issue 1): 0.5 x p_stats (CORNERS capped at 0.90) + 0.5 x p_fair
+   lin50_map  lin50, then the per-family price map (hfpts_calibration) refitted on days strictly before D
+              (--maps-data-root; lin50 when no maps are given)
+   logit50    sigmoid(0.5 logit p_stats + 0.5 logit p_fair) (diagnostic: the log pool at the same weight)
    Scored on the test day's decided legs: log-loss, Brier, ECE; difference vs market with a 95% interval that
    resamples whole days. Ranking test: per day, the top N legs by each method's chance (the Stats Best shape) and
    the legs with positive expected value under each method; flat return per settled leg.
@@ -33,13 +37,15 @@ from pathlib import Path
 
 import numpy as np
 
+from tools.hfpts_families import family_of_mid
 from tools.hfpts_stats_story import STORIES, three_way
 from tools.replay_stats_v1 import grade_leg, load_results
 
 EPS = 1e-6
 PROD_LO, PROD_HI = 1e-4, 0.995   # hfpts_stats_story.calibrate clamps every calibrated chance to this range
 MIN_STORY = 100         # a story's own map needs this many train legs; else the pooled map
-METHODS = ("raw", "market", "iso", "beta", "blend", "stack")
+METHODS = ("raw", "market", "iso", "beta", "blend", "stack", "lin50", "lin50_map", "logit50")
+CORNER_CAP = 0.90       # hfpts_stats_story corner_cap: production blends the capped CORNERS chance
 BINS = 10
 
 
@@ -94,6 +100,7 @@ def collect(replay_dir, results_dir):
                 if out is None:
                     continue
                 rows.append({"date": day, "story": st.get("story"), "three_way": three_way(leg), "p": ps,
+                             "fam": family_of_mid(leg.get("mid")),
                              "p_fair": pf, "p_push": _f(st.get("p_stats_push")) or 0.0,
                              "p_win": _f(st.get("p_stats_win")), "odds": float(leg["odds"]), "outcome": out,
                              "ret": mult - 1, "best": key in best})
@@ -232,7 +239,7 @@ def fit_all(train):
     return out
 
 
-def predict(models, method, rows):
+def predict(models, method, rows, maps=None):
     if not rows:
         return np.array([])
     p = np.array([r["p"] for r in rows])
@@ -241,6 +248,18 @@ def predict(models, method, rows):
         return p
     if method == "market":
         return f
+    if method in ("lin50", "lin50_map"):
+        pc = np.array([min(r["p"], CORNER_CAP) if r["story"] == "CORNERS" else r["p"] for r in rows])
+        q = 0.5 * pc + 0.5 * f
+        if method == "lin50_map" and maps is not None:
+            from tools.hfpts_calibration import apply_vec
+            fam = np.array([r.get("fam") or "other" for r in rows], object)
+            for fm in set(fam.tolist()):
+                idx = np.flatnonzero(fam == fm)
+                q[idx] = apply_vec(maps, fm, q[idx])
+        return np.clip(q, EPS, 1 - EPS)
+    if method == "logit50":
+        return _sig(0.5 * _logit(p) + 0.5 * _logit(f))
     out = np.empty(len(rows))
     for s in {r["story"] for r in rows}:
         idx = [i for i, r in enumerate(rows) if r["story"] == s]
@@ -250,9 +269,9 @@ def predict(models, method, rows):
 
 
 # ------------------------------------------------------------------ walk-forward
-def walk_forward(rows, top39, min_train=300, top_n=40, n_boot=2000, seed=7):
+def walk_forward(rows, top39, min_train=300, top_n=40, n_boot=2000, seed=7, maps_for=None):
     """Score every method on each day from fits on earlier days only. Legs without a de-vigged price are left out
-    (the market arm and the blends need p_fair)."""
+    (the market arm and the blends need p_fair). maps_for(date) -> family maps fitted before that date, or None."""
     rows = priced(rows)
     days = sorted({r["date"] for r in rows})
     per_day, scored, weights = [], [], []
@@ -265,7 +284,8 @@ def walk_forward(rows, top39, min_train=300, top_n=40, n_boot=2000, seed=7):
         w = getattr(models["blend"]["*"], "w", None)
         weights.append({"date": d, "n_train": len(train), "blend_w_pooled": w,
                         "blend_w_story": {s: round(fn.w, 3) for s, fn in models["blend"].items() if s != "*"}})
-        preds = {m: predict(models, m, test) for m in METHODS}
+        day_maps = maps_for(d) if maps_for else None
+        preds = {m: predict(models, m, test, day_maps) for m in METHODS}
         for i, r in enumerate(test):
             scored.append(dict(r, **{f"q_{m}": float(preds[m][i]) for m in METHODS}))
         rec = {"date": d, "n_test": len(test)}
@@ -414,9 +434,34 @@ def build_report(doc):
     return "\n".join(L) + "\n"
 
 
-def run(replay_dir, results_dir, out_dir, min_train=300, top_n=40, n_boot=2000):
+def maps_loader(data_root, window_days=120, cache_dir=None):
+    """maps_for(date): the production family maps (logit, hfpts_calibration.fit_from_days) refitted on the graded
+    v6-pool days strictly before `date` (cache: cache_dir, default <data_root>/learning/v6_days), so lin50_map is
+    out of sample."""
+    cache_dir = cache_dir or os.path.join(data_root, "learning", "v6_days")
+    from datetime import date as _d, timedelta
+
+    from tools.backtest_v6 import load_days_v6
+    from tools.hfpts_calibration import fit_from_days
+    memo = {}
+
+    def maps_for(d):
+        if d not in memo:
+            as_of = _d.fromisoformat(d)
+            days = load_days_v6(data_root, d_from=(as_of - timedelta(days=window_days)).isoformat(),
+                                d_to=(as_of - timedelta(days=1)).isoformat(),
+                                cache_dir=cache_dir, sel={})
+            cal = {k: [g for g in v if g["won"] is not None] for k, v in days.items()}
+            memo[d] = fit_from_days(cal, d, kind="logit", window_days=window_days) if cal else None
+        return memo[d]
+    return maps_for
+
+
+def run(replay_dir, results_dir, out_dir, min_train=300, top_n=40, n_boot=2000, maps_data_root=None,
+        maps_cache_dir=None):
     rows, top39 = collect(replay_dir, results_dir)
-    scored, per_day, weights = walk_forward(rows, top39, min_train, top_n, n_boot)
+    mf = maps_loader(maps_data_root, cache_dir=maps_cache_dir) if maps_data_root else None
+    scored, per_day, weights = walk_forward(rows, top39, min_train, top_n, n_boot, maps_for=mf)
     best = [r for r in rows if r["best"]]
     doc = {"note": f"Replay dir {replay_dir}; {len(rows)} settled story-slip legs ({len(decided(rows))} decided, "
                    f"{len(decided(rows)) - len(priced(decided(rows)))} of them without a de-vigged price and so left "
@@ -445,8 +490,10 @@ def main(argv=None):
     ap.add_argument("--min-train", type=int, default=300)
     ap.add_argument("--top-n", type=int, default=40)
     ap.add_argument("--n-boot", type=int, default=2000)
+    ap.add_argument("--maps-data-root", help="data root with learning/v6_days: refit family maps per day (lin50_map)")
+    ap.add_argument("--maps-cache-dir", help="graded-day cache for the map refit (default <maps-data-root>/learning/v6_days)")
     a = ap.parse_args(argv)
-    run(a.replay_dir, a.results_dir, a.out, a.min_train, a.top_n, a.n_boot)
+    run(a.replay_dir, a.results_dir, a.out, a.min_train, a.top_n, a.n_boot, a.maps_data_root, a.maps_cache_dir)
     print(f"wrote {Path(a.out) / 'calibration_wf.md'}")
     return 0
 

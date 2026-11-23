@@ -177,3 +177,32 @@ walk-forward evidence supports it, and it does not.
 - Wunderlich, Memmert (2018), *The Betting Odds Rating System*. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5988281/
 - Goto, Takeishi, Yairi (2026), *Forecast Sports Outcomes under Efficient Market Hypothesis*. https://arxiv.org/abs/2604.17194
 - Logarithmic (log-odds) pooling of forecasts: https://ar5iv.labs.arxiv.org/html/1502.04206
+
+## 23 Nov replay gate (fix plan 2026-11-23, PR 3)
+
+Replay 1-23 Nov 2026 (`tools.replay_stats_v1`), PR 3 code vs main (e960d775), same snapshots and results; 1-22 Nov graded.
+Walk-forward: `python -m tools.stats_v1_calibration_wf --replay-dir <new> --results-dir .tmp/results --out <dir>
+--maps-data-root .tmp --maps-cache-dir <copy of .tmp/learning/v6_days>`; maps refitted before each scored day.
+15 scored days (6-22 Nov), 1,993 decided priced story-slip legs, hit 72.3%.
+
+| method | mean p | log-loss | minus market [95% by day] | Brier | ECE |
+|---|---|---|---|---|---|
+| raw model | 78.0% | 0.6058 | +0.0192 [+0.0092, +0.0302] | 0.2054 | 0.061 |
+| market (de-vigged price) | 71.3% | 0.5866 | 0 | 0.1988 | 0.017 |
+| lin50 (shipped: 0.5 model + 0.5 price) | 74.6% | 0.5902 | +0.0036 [-0.0009, +0.0085] | 0.2002 | 0.024 |
+| lin50 + family map | 76.7% | 0.5944 | +0.0078 [+0.0012, +0.0150] | 0.2016 | 0.045 |
+| logit50 (diagnostic) | 74.9% | 0.5909 | +0.0043 [-0.0006, +0.0097] | 0.2004 | 0.027 |
+| fitted logit blend | 72.2% | 0.5886 | +0.0019 [-0.0008, +0.0049] | 0.1995 | 0.006 |
+
+Verdict:
+1. Family maps FAIL the gate (worse than the blend alone, interval above 0). `ORACLE_STATS_FAMILY_MAPS` stays off.
+   Expected: the maps were fitted on price chances and push the blend back up.
+2. Blend ships default on (`ORACLE_STATS_BLEND`): it beats the raw model on log-loss, Brier and ECE (0.061 -> 0.024).
+   It is not better than the price alone (interval includes 0), the same finding as the 1-21 Nov run.
+3. The fitted weight on the model is 0.03-0.08 (pooled) on the last days, far below 0.5. The 0.5 weight is the owner's
+   decision and is tunable (`slips.stats.blend_w`, `ORACLE_STATS_BLEND_W`) without code.
+
+Board effect (Stats Best, 1-22 Nov, decided legs): claimed 86.0% -> 76.9%, hit 68.5% -> 74.0%;
+mean (chance minus fair price) +19.8 -> +3.9 pts. 23 Nov Stats Best: +13.0 -> +4.0 pts.
+Top 5: claimed 93.7% -> 80.3%, hit 66.7% -> 74.2%. The gate made 880 fixture-days NO BET (picks 7,507 -> 6,627).
+TOP39 (price only) hit 75.1% on the same days.
