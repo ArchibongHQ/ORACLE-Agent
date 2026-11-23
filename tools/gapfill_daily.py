@@ -229,10 +229,20 @@ def _prep_xg_fallback(_steps: dict) -> tuple[list[str], Optional[str]]:
         return [], f"skipped:xg_funnel import failed ({exc})"
     want = _CARD_DATE or datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
     is_today = payload.get("date") in (None, want) if isinstance(payload, dict) else False
+    today_events = [e for e in events if isinstance(e, dict)] if is_today else []
+    if not is_today:
+        # [review P2, 23 Nov] At 06:00 the sidecar is still yesterday's card, so take today's
+        # slate from the browserless SportyBet listing (as run_live_xg_refresh does);
+        # yesterday's teams stay in the rest bucket.
+        try:
+            from acquire_daily import _listing_events
+            today_events = _listing_events(want)
+        except Exception:  # noqa: BLE001 — no listing: the rest bucket still runs
+            today_events = []
     residual, _counts = order_xg_fallback_slots(
         covered,
         want,
-        [e for e in events if isinstance(e, dict)] if is_today else [],
+        today_events,
         [],
         [] if is_today else teams,
         skip=srl.search if srl is not None else None,

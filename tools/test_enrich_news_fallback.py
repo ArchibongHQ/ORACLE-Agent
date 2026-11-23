@@ -207,6 +207,18 @@ def test_guardian_frank_story_is_rejected_for_brentford_and_crystal_palace():
     assert en._rss_headlines_for_team("Crystal Palace", feeds) == []  # accepted trade-off
 
 
+def test_short_club_names_match_and_ambiguous_core_never_does():
+    """[review P2, 23 Nov] mirrors packages/runtime/test/newsRelevance.test.ts."""
+    t = en.title_names_team
+    assert t("Wolves sign midfielder", "Wolverhampton Wanderers")
+    assert t("Spurs eye new keeper", "Tottenham Hotspur")
+    assert t("Man Utd confirm injury", "Manchester United")
+    assert t("Brighton boss on Welbeck", "Brighton & Hove Albion")
+    assert not t("Inter Milan sign striker", "AC Milan")  # 'ac milan' must not become 'milan'
+    assert t("AC Milan sign striker", "AC Milan")
+    assert not t("Wolves sign midfielder", "Wolverhampton Wanderers U21")  # senior short name, not the youth side
+
+
 def test_title_match_is_word_bounded_case_and_diacritics_insensitive():
     assert en.title_names_team("Atlético Madrid sign striker", "Atletico Madrid")
     assert en.title_names_team("BRENTFORD sweat on Mbeumo", "Brentford FC")

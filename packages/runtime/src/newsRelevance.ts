@@ -9,6 +9,38 @@ import { resolveAlias } from "./teamNames.js";
 const CLUB_AFFIXES = new Set(["fc", "afc", "cf", "sc", "ac"]);
 const FFFD = "�";
 
+/** [review P2, 23 Nov] Headlines use short club names SportyBet never does. Key = the folded name
+ *  without a generic club token. MIRRORED in tools/enrich_news.py (_CLUB_SHORT_NAMES). */
+const CLUB_SHORT_NAMES: Record<string, string[]> = {
+  "wolverhampton wanderers": ["wolves"],
+  "tottenham hotspur": ["tottenham", "spurs"],
+  "manchester united": ["man utd", "man united"],
+  "manchester city": ["man city"],
+  "brighton hove albion": ["brighton"],
+  "newcastle united": ["newcastle"],
+  "west ham united": ["west ham"],
+  "leeds united": ["leeds"],
+  "paris saint germain": ["psg"],
+  "bayern munchen": ["bayern munich", "bayern"],
+  "bayern munich": ["bayern"],
+  internazionale: ["inter milan"],
+  inter: ["inter milan"],
+  "atletico madrid": ["atletico"],
+};
+/** A one-word core that names more than one club ("AC Milan" -> "milan" would match "Inter Milan
+ *  sign striker") is never used on its own; only the full name is. */
+const AMBIGUOUS_CORES = new Set([
+  "milan",
+  "united",
+  "city",
+  "real",
+  "sporting",
+  "athletic",
+  "inter",
+  "rovers",
+  "town",
+]);
+
 function fold(text: string): string {
   const s = text
     .toLowerCase()
@@ -25,9 +57,12 @@ export function teamNameForms(team: string): string[] {
   let core = words;
   while (core.length && CLUB_AFFIXES.has(core[0] as string)) core = core.slice(1);
   while (core.length && CLUB_AFFIXES.has(core[core.length - 1] as string)) core = core.slice(0, -1);
-  if (core.length) forms.add(core.join(" "));
+  if (core.length && !(core.length === 1 && AMBIGUOUS_CORES.has(core[0] as string)))
+    forms.add(core.join(" "));
+  for (const f of CLUB_SHORT_NAMES[core.join(" ")] ?? []) forms.add(f);
   // The existing alias table (teamNames.ts TEAM_ALIASES, mostly national teams).
-  forms.add(fold(resolveAlias(team)).trim());
+  const alias = fold(resolveAlias(team)).trim();
+  if (alias && !AMBIGUOUS_CORES.has(alias)) forms.add(alias);
   return [...forms].filter(Boolean);
 }
 

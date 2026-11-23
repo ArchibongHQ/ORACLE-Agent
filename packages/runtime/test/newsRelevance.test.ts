@@ -22,6 +22,18 @@ function rssRow(items: unknown[]) {
 }
 
 describe("titleNamesTeam", () => {
+  it("short club names match, and a one-word ambiguous core never does (review P2)", () => {
+    expect(titleNamesTeam("Wolves sign midfielder", "Wolverhampton Wanderers")).toBe(true);
+    expect(titleNamesTeam("Spurs eye new keeper", "Tottenham Hotspur")).toBe(true);
+    expect(titleNamesTeam("Man Utd confirm injury", "Manchester United")).toBe(true);
+    expect(titleNamesTeam("Brighton boss on Welbeck", "Brighton & Hove Albion")).toBe(true);
+    // "AC Milan" must not become "milan": an Inter Milan story is not AC Milan news
+    expect(titleNamesTeam("Inter Milan sign striker", "AC Milan")).toBe(false);
+    expect(titleNamesTeam("AC Milan sign striker", "AC Milan")).toBe(true);
+    // the senior short name is not given to a youth side
+    expect(titleNamesTeam("Wolves sign midfielder", "Wolverhampton Wanderers U21")).toBe(false);
+  });
+
   it("whole words only, case- and diacritics-insensitive, club token ignored", () => {
     expect(titleNamesTeam("Atlético Madrid sign striker", "Atletico Madrid")).toBe(true);
     expect(titleNamesTeam("BRENTFORD sweat on Mbeumo", "Brentford FC")).toBe(true);

@@ -588,9 +588,33 @@ def _fold(text: str) -> str:
     return f" {' '.join(s.split())} "
 
 
+#: [review P2, 23 Nov] Headlines use short club names SportyBet never does. Key = the folded name
+#: without a generic club token; value = extra forms a headline may use. MIRRORED in
+#: packages/runtime/src/newsRelevance.ts (CLUB_SHORT_NAMES) - change both together.
+_CLUB_SHORT_NAMES = {
+    "wolverhampton wanderers": ["wolves"],
+    "tottenham hotspur": ["tottenham", "spurs"],
+    "manchester united": ["man utd", "man united"],
+    "manchester city": ["man city"],
+    "brighton hove albion": ["brighton"],
+    "newcastle united": ["newcastle"],
+    "west ham united": ["west ham"],
+    "leeds united": ["leeds"],
+    "paris saint germain": ["psg"],
+    "bayern munchen": ["bayern munich", "bayern"],
+    "bayern munich": ["bayern"],
+    "internazionale": ["inter milan"],
+    "inter": ["inter milan"],
+    "atletico madrid": ["atletico"],
+}
+#: A single-word core that names MORE than one club ("AC Milan" -> "milan" would match "Inter Milan
+#: sign striker"): such a core is never used on its own, only the full name is.
+_AMBIGUOUS_CORES = {"milan", "united", "city", "real", "sporting", "athletic", "inter", "rovers", "town"}
+
+
 def team_name_forms(team: str) -> list[str]:
-    """Folded name forms to look for: the full name, and the name without a
-    leading/trailing generic club token."""
+    """Folded name forms to look for: the full name, the name without a leading/trailing
+    generic club token (unless that leaves one ambiguous word), and known short names."""
     words = _fold(team).split()
     forms = {" ".join(words)}
     core = list(words)
@@ -598,8 +622,9 @@ def team_name_forms(team: str) -> list[str]:
         core = core[1:]
     while core and core[-1] in _CLUB_AFFIXES:
         core = core[:-1]
-    if core:
+    if core and not (len(core) == 1 and core[0] in _AMBIGUOUS_CORES):
         forms.add(" ".join(core))
+    forms.update(_CLUB_SHORT_NAMES.get(" ".join(core), []))
     return [f for f in forms if f]
 
 

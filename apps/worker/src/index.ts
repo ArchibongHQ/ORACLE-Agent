@@ -1006,6 +1006,13 @@ async function checkHeartbeatFreshness(): Promise<void> {
         runGapFill: runStatsGapFill,
         runXg: runLiveXgRefresh,
       });
+      // [2026-11-23 owner: xG retry on a no-network boot] A failed live-xG run must get its one
+      // retry on the next tick, not 6 h later when the card is already out. Only when the
+      // gap-fill is fresh, so the 13-minute gap-fill is never re-spent; LIVE_XG_MAX_ATTEMPTS
+      // closes the day after the retry, so this cannot loop.
+      if (preamblePlan.runXg && !isLiveXgFreshForToday() && isStatsGapFillFreshForToday()) {
+        chainPreambleGate.rearm();
+      }
     }
   }
 
