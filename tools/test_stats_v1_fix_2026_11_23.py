@@ -85,6 +85,15 @@ def test_gate_table(p, raw, fair, ok):
     assert S.gate_ok({"p_stats": p, "p_stats_raw": raw, "p_fair": fair}, SC) is ok
 
 
+def test_correct_score_skips_the_floor_but_keeps_the_edge_cap():
+    """Owner 2026-11-23 option B: exact scores win 10-25%, so CORRECT_SCORE is exempt from gate_min_p only."""
+    cs = {"story": "CORRECT_SCORE", "p_stats": 0.12, "p_stats_raw": 0.14, "p_fair": 0.09}
+    assert S.gate_ok(cs, SC)
+    assert not S.gate_ok(dict(cs, p_stats_raw=0.30), SC)                       # edge 0.21 > 0.15
+    assert not S.gate_ok(dict(cs, story="GOALS"), SC)                           # other stories keep the floor
+    assert not S.gate_ok(cs, dict(SC, gate_floor_exempt_stories=[]))            # rollback: config list empty
+
+
 def test_chosen_lines_pass_the_gate_and_gate_no_bets_say_so(snapshot, monkeypatch):  # noqa: F811
     monkeypatch.setenv("ORACLE_STATS_BLEND", "on")
     reasons = []

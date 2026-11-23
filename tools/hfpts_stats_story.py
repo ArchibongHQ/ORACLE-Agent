@@ -55,7 +55,9 @@ DEFAULT_STATS = {"story_weights": {}, "arbitration_lead": 0.10, "line_tie_pts": 
                  "cs_model": "M2", "cs_k": 1.0, "live_stories": [], "availability_adjust": True,
                  "availability_cap": [0.90, 1.10],
                  # fix plan 2026-11-23 (PR 3): blend weight on the model chance, leg gate, min games, corner cap
-                 "blend_w": 0.5, "gate_min_p": 0.60, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90}
+                 "blend_w": 0.5, "gate_min_p": 0.60, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90,
+                 # owner 2026-11-23 (option B): these stories skip the gate_min_p floor, keep the edge cap
+                 "gate_floor_exempt_stories": ["CORRECT_SCORE"]}
 DEFAULT_BAND = {"leg_odds_min": 1.26, "leg_odds_max": 5.00, "cs_mids": ["551"], "cs_leg_odds_max": 15.0}
 TIER_OF = {"GOALS": "main", "BTTS": "main", "RESULT_HANDICAP": "main", "PLAYER_SHOTS": "player"}   # else niche
 SIGNAL_CV = 0.25            # default league spread of a ratio signal (no fitted reference): pct = Phi((r - 1) / 0.25)
@@ -238,12 +240,14 @@ def final_p(p, p_fair, family, maps, w):
 
 def gate_ok(leg, sc):
     """Leg gate (fix plan issue 2): a priced chance of at least gate_min_p and a model chance (before blend) no more
-    than gate_max_edge above the fair price. A leg with no fair price cannot be checked and fails."""
+    than gate_max_edge above the fair price. A leg with no fair price cannot be checked and fails. Stories in
+    gate_floor_exempt_stories (Correct Score: exact scores win 10-25%) skip the floor and keep the edge cap."""
     p, pf = leg.get("p_stats"), leg.get("p_fair")
     if p is None or pf is None:
         return False
     raw = leg.get("p_stats_raw") if leg.get("p_stats_raw") is not None else p
-    return p >= float(sc["gate_min_p"]) - 1e-12 and raw - pf <= float(sc["gate_max_edge"]) + 1e-12
+    floor_ok = leg.get("story") in (sc.get("gate_floor_exempt_stories") or ()) or p >= float(sc["gate_min_p"]) - 1e-12
+    return floor_ok and raw - pf <= float(sc["gate_max_edge"]) + 1e-12
 
 
 def played_min(row):
