@@ -17,7 +17,8 @@ half results are kept for flat returns only (p_stats is the chance to win given 
    blend      logit pool toward the market: sigmoid(w logit p_stats + (1-w) logit p_fair), w in [0,1] by
               maximum likelihood, per story / pooled fallback
    stack      sigmoid(c + a logit p_stats + b logit p_fair), small ridge, per story / pooled fallback
-   lin50      the production blend (fix plan 2026-11-23, issue 1): 0.5 x p_stats (CORNERS capped at 0.90) + 0.5 x p_fair
+   lin20      the shipped blend (owner 2026-11-23 evening): 0.2 x p_stats (CORNERS capped at 0.90) + 0.8 x p_fair
+   lin50      the plan's original blend (fix plan 2026-11-23, issue 1): 0.5 x p_stats (CORNERS capped at 0.90) + 0.5 x p_fair
    lin50_map  lin50, then the per-family price map (hfpts_calibration) refitted on days strictly before D
               (--maps-data-root; lin50 when no maps are given)
    logit50    sigmoid(0.5 logit p_stats + 0.5 logit p_fair) (diagnostic: the log pool at the same weight)
@@ -44,7 +45,8 @@ from tools.replay_stats_v1 import grade_leg, load_results
 EPS = 1e-6
 PROD_LO, PROD_HI = 1e-4, 0.995   # hfpts_stats_story.calibrate clamps every calibrated chance to this range
 MIN_STORY = 100         # a story's own map needs this many train legs; else the pooled map
-METHODS = ("raw", "market", "iso", "beta", "blend", "stack", "lin50", "lin50_map", "logit50")
+METHODS = ("raw", "market", "iso", "beta", "blend", "stack", "lin20", "lin50", "lin50_map", "logit50")
+LIN_W = {"lin20": 0.2, "lin50": 0.5, "lin50_map": 0.5}   # lin20 = the shipped default blend_w (owner 23 Nov evening)
 CORNER_CAP = 0.90       # hfpts_stats_story corner_cap: production blends the capped CORNERS chance
 BINS = 10
 
@@ -248,9 +250,9 @@ def predict(models, method, rows, maps=None):
         return p
     if method == "market":
         return f
-    if method in ("lin50", "lin50_map"):
+    if method in LIN_W:
         pc = np.array([min(r["p"], CORNER_CAP) if r["story"] == "CORNERS" else r["p"] for r in rows])
-        q = 0.5 * pc + 0.5 * f
+        q = LIN_W[method] * pc + (1 - LIN_W[method]) * f
         if method == "lin50_map" and maps is not None:
             from tools.hfpts_calibration import apply_vec
             fam = np.array([r.get("fam") or "other" for r in rows], object)

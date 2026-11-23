@@ -57,9 +57,11 @@ def test_analyse_fixture_blends_push_aware_and_keeps_raw(snapshot, monkeypatch):
                 assert l["uncalibrated"] == "no price" and l["p_blend"] is None
                 continue
             base = 0.9 if l.get("cap") else l["p_stats_raw"]
-            assert l["p_stats"] == pytest.approx(0.5 * base + 0.5 * l["p_fair"], abs=2e-6)
+            w = S.blend_weight(CONTRACT["slips"]["stats"])
+            assert w == 0.2 and l["blend_w"] == w
+            assert l["p_stats"] == pytest.approx(w * base + (1 - w) * l["p_fair"], abs=2e-6)
             assert l["p_stats_win"] == pytest.approx(l["p_stats"] * (1 - l["p_stats_push"]), abs=2e-6)
-            assert l["ev"] == pytest.approx(float(l["odds"]) * l["p_stats_win"] + l["p_stats_push"] - 1, abs=1e-4)
+            assert l["ev"] == pytest.approx(float(l["odds"]) * l["p_stats_win"] + l["p_stats_push"] - 1, abs=1e-5 * float(l["odds"]) + 1e-5)
             checked += 1
     assert checked > 50
 
@@ -203,6 +205,7 @@ def test_replay_gate_arms_lin50_map_logit50():
     rows = [{"p": 0.95, "p_fair": 0.70, "story": "CORNERS", "fam": "corners"},
             {"p": 0.80, "p_fair": 0.60, "story": "GOALS", "fam": "totals"}]
     assert list(W.predict({}, "lin50", rows)) == pytest.approx([0.80, 0.70])      # corner capped at 0.90 first
+    assert list(W.predict({}, "lin20", rows)) == pytest.approx([0.74, 0.64])
     assert list(W.predict({}, "lin50_map", rows)) == pytest.approx([0.80, 0.70])  # no maps: the blend
     maps = {"version": 1, "top": 0.99, "pooled": {"kind": "logit", "params": [0.0, 2.0], "source": "own", "top": "own"},
             "families": {}}

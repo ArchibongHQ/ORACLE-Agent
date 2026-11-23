@@ -55,7 +55,7 @@ DEFAULT_STATS = {"story_weights": {}, "arbitration_lead": 0.10, "line_tie_pts": 
                  "cs_model": "M2", "cs_k": 1.0, "live_stories": [], "availability_adjust": True,
                  "availability_cap": [0.90, 1.10],
                  # fix plan 2026-11-23 (PR 3): blend weight on the model chance, leg gate, min games, corner cap
-                 "blend_w": 0.5, "gate_min_p": 0.60, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90,
+                 "blend_w": 0.2, "gate_min_p": 0.60, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90,
                  # owner 2026-11-23 (option B): these stories skip the gate_min_p floor, keep the edge cap
                  "gate_floor_exempt_stories": ["CORRECT_SCORE"]}
 DEFAULT_BAND = {"leg_odds_min": 1.26, "leg_odds_max": 5.00, "cs_mids": ["551"], "cs_leg_odds_max": 15.0}
@@ -219,9 +219,9 @@ def family_maps_enabled():
 def blend_weight(sc):
     """Weight on the model chance: ORACLE_STATS_BLEND_W, else slips.stats.blend_w; clamped to [0, 1]."""
     try:
-        w = float(os.environ.get("ORACLE_STATS_BLEND_W") or sc.get("blend_w", 0.5))
+        w = float(os.environ.get("ORACLE_STATS_BLEND_W") or sc.get("blend_w", 0.2))
     except (TypeError, ValueError):
-        w = 0.5
+        w = 0.2
     return min(1.0, max(0.0, w))
 
 
