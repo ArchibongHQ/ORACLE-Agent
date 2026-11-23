@@ -19,6 +19,7 @@ import {
   loadLeagueComparisonAverages,
 } from "./leagueComparisonAverages.js";
 import { findLineupSummary, type LineupSummary, loadLineupSummaries } from "./lineups.js";
+import { filterNewsRowsForTeam, newsRelevanceOn } from "./newsRelevance.js";
 import { CSS, esc, pct } from "./report.js";
 import { computeH2hAggregate, loadSportyBetIndex, type SportyBetEvent } from "./selectFixtures.js";
 import { buildMotivation } from "./sportyBetStats.js";
@@ -450,16 +451,26 @@ export async function buildNewsByTeam(
   events: SportyBetEvent[],
   date: string
 ): Promise<Map<string, DailyNewsRow[]>> {
-  const slugs = new Set<string>();
+  // slug -> display name: the [2026-11-23 Issue 10] title-only relevance filter needs the name.
+  const slugs = new Map<string, string>();
   for (const e of events) {
-    slugs.add(teamSlug(e.home));
-    slugs.add(teamSlug(e.away));
+    slugs.set(teamSlug(e.home), e.home);
+    slugs.set(teamSlug(e.away), e.away);
   }
+  const relevance = newsRelevanceOn();
   const byTeam = new Map<string, DailyNewsRow[]>();
-  for (const slug of slugs) {
-    const rows = await loadDailyNews(date, slug);
+  let fffd = 0;
+  for (const [slug, team] of slugs) {
+    let rows = await loadDailyNews(date, slug);
+    if (rows?.length && relevance) {
+      const f = filterNewsRowsForTeam(rows, team);
+      rows = f.rows;
+      fffd += f.fffdDropped;
+    }
     if (rows?.length) byTeam.set(slug, rows);
   }
+  if (fffd > 0)
+    process.stdout.write(`[news] dropped ${fffd} item(s) still holding U+FFFD after decoding\n`);
   return byTeam;
 }
 
