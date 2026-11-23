@@ -393,7 +393,7 @@ def test_sidecar_archive_check(tmp_path):
     arch.mkdir(parents=True)
     assert lh.check_sidecar_archive(root, DAY)["status"] == "WARN"          # folder but no file for DAY
     (arch / f"sportybet_{DAY}.json.gz").write_bytes(b"x")
-    (arch / f"sportybet_{DAY}.sha256").write_text("abc")
+    (arch / f"sportybet_{DAY}.sha256").write_text("abc", encoding="utf-8")
     assert lh.check_sidecar_archive(root, DAY)["status"] == "OK"            # no recorded hash to compare
     _w(root / ".tmp" / "oracle_engine" / f"inputs_{DAY}.json", json.dumps({"sidecarSha256": "abc"}))
     assert lh.check_sidecar_archive(root, DAY)["status"] == "OK"

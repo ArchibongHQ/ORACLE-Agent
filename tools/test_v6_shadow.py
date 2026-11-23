@@ -47,7 +47,7 @@ def setup(tmp_path, legs, fd=None, result=True):
 
 
 def rows(tmp_path):
-    return [json.loads(x) for x in (tmp_path / "learning" / "v6_shadow.jsonl").read_text().splitlines()]
+    return [json.loads(x) for x in (tmp_path / "learning" / "v6_shadow.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
 LEGS = [leg("1X2 Home", ba("1X2", "", "Home", 1.9), 1.9, p_mkt=0.48),
@@ -132,9 +132,9 @@ def test_unmatched_fixture_reasons_are_counted_in_one_line(tmp_path):
     setup(tmp_path, [LEGS[0]], fd=[fd_match("2026-11-09", "Liverpool", "Everton")])
     lines = []
     fdx = v.FdIndex(tmp_path)
-    m = json.loads((tmp_path / "oracle_engine" / f"method_{D}.json").read_text())
+    m = json.loads((tmp_path / "oracle_engine" / f"method_{D}.json").read_text(encoding="utf-8"))
     m["records"][0]["leagueId"] = "sr:tournament:999999"
-    (tmp_path / "oracle_engine" / f"method_{D}.json").write_text(json.dumps(m))
+    (tmp_path / "oracle_engine" / f"method_{D}.json").write_text(json.dumps(m), encoding="utf-8")
     v.rows_for_day(D, tmp_path, fdx, note=lines.append)
     assert len(lines) == 1 and "league not covered 1" in lines[0]
 

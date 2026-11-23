@@ -794,7 +794,7 @@ async function fetchOddsViaPlaywright(
     [scriptPath, "--query", query, "--wait-ms", "4000"],
     {
       timeoutMs: 28_000,
-      env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
     }
   );
   if (result.status !== 0 || !result.stdout) return null;

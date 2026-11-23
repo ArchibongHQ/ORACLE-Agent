@@ -118,13 +118,13 @@ def test_download_then_idempotent_304(tmp_path):
     st, ok = go(tmp_path, fake)
     assert ok and st["downloaded"] == 1 and st["matches"] == 2
     root = tmp_path / "football_data_uk"
-    man = json.loads((root / "manifest.json").read_text())["files"]["raw/2526/E0.csv"]
+    man = json.loads((root / "manifest.json").read_text(encoding="utf-8"))["files"]["raw/2526/E0.csv"]
     assert man["rows"] == 2 and man["etag"] == '"abc"' and len(man["sha256"]) == 64
-    stamp = (root / "matches.jsonl.gz").stat().st_mtime_ns, (root / "manifest.json").read_text()
+    stamp = (root / "matches.jsonl.gz").stat().st_mtime_ns, (root / "manifest.json").read_text(encoding="utf-8")
     st2, _ = go(tmp_path, fake)
     assert st2["unchanged"] == 1 and st2["downloaded"] == 0 and st2["matches"] == 2
     assert fake.calls[1][1] == {"If-None-Match": '"abc"', "If-Modified-Since": hdrs["Last-Modified"]}
-    assert stamp == ((root / "matches.jsonl.gz").stat().st_mtime_ns, (root / "manifest.json").read_text())
+    assert stamp == ((root / "matches.jsonl.gz").stat().st_mtime_ns, (root / "manifest.json").read_text(encoding="utf-8"))
     with gzip.open(root / "matches.jsonl.gz", "rt") as fh:
         assert len([json.loads(x) for x in fh]) == 2
 
@@ -134,7 +134,7 @@ def test_parser_bump_rebuilds_from_cache_without_download(tmp_path, monkeypatch)
     go(tmp_path, fake)
     monkeypatch.setattr(f, "PARSER", f.PARSER + 1)
     st, _ = go(tmp_path, fake)
-    man = json.loads((tmp_path / "football_data_uk/manifest.json").read_text())
+    man = json.loads((tmp_path / "football_data_uk/manifest.json").read_text(encoding="utf-8"))
     assert st["downloaded"] == 0 and man["parser"] == f.PARSER and st["matches"] == 2
 
 
@@ -164,7 +164,7 @@ def test_html_or_truncated_200_keeps_good_copy_and_league(tmp_path):
         assert st["failed"] == 1 and st["downloaded"] == 0 and ok and st["matches"] == 2
     root = tmp_path / "football_data_uk"
     assert (root / "raw/2526/E0.csv").read_bytes() == MAIN.encode()
-    assert json.loads((root / "manifest.json").read_text())["files"]["raw/2526/E0.csv"]["rows"] == 2
+    assert json.loads((root / "manifest.json").read_text(encoding="utf-8"))["files"]["raw/2526/E0.csv"]["rows"] == 2
 
 
 def test_body_with_under_half_the_recorded_rows_is_rejected(tmp_path):

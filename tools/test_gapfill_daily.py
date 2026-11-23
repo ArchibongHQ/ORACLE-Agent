@@ -61,7 +61,7 @@ def test_gapfill_xg_fallback_gets_teams_file_from_sidecar_residual(root):
     _table(root, ["como", "auxerre"])  # alias-covered teams must NOT be queried
     res = gd.run_step("xg-fallback", "fetch_xg_fallback.py", [], False, {})
     assert res["status"] == "ok" and res["rows_added"] == 2
-    lines = (root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text().splitlines()
+    lines = (root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text(encoding="utf-8").splitlines()
     assert lines == ["Obscure One", "Obscure Two"]
 
 
@@ -70,14 +70,14 @@ def test_gapfill_xg_fallback_cap_env(root, monkeypatch):
     _sidecar(root, [f"Team {i:02d}" for i in range(10)])
     monkeypatch.setenv("ORACLE_GAPFILL_XG_MAX_TEAMS", "3")
     gd.run_step("xg-fallback", "fetch_xg_fallback.py", [], False, {})
-    assert len((root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text().splitlines()) == 3
+    assert len((root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text(encoding="utf-8").splitlines()) == 3
 
 
 def test_gapfill_xg_fallback_default_cap_is_40(root):
     _write(root / "tools" / "fetch_xg_fallback.py", FAKE_FALLBACK)
     _sidecar(root, [f"Team {i:03d}" for i in range(100)])
     gd.run_step("xg-fallback", "fetch_xg_fallback.py", [], False, {})
-    assert len((root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text().splitlines()) == 40
+    assert len((root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text(encoding="utf-8").splitlines()) == 40
 
 
 def test_gapfill_xg_fallback_skips_without_sidecar_or_residual(root):
@@ -159,7 +159,7 @@ def test_gapfill_main_summary_lists_failed_and_skipped(root, tmp_path_factory):
     _write(root / "tools" / "fetch_weather.py", "import sys\nsys.exit(1)\n")
     out = tmp_path_factory.mktemp("stats")
     assert gd.main(["--date", "2026-10-12", "--out", str(out)]) == 0
-    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text())
+    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text(encoding="utf-8"))
     assert "weather" in s["failed"] and "weather" in s["missing"]
     assert "squad-availability" in s["skipped"] and "squad-availability" not in s["failed"]
     assert s["partial"] is True
@@ -215,7 +215,7 @@ def test_gapfill_aimode_passes_default_cap_and_measures_rows(root):
     _sidecar(root, ["A", "B"])
     r = gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})
     assert r["status"] == "ok" and r["rows_total"] == 2 and r["rows_added"] == 2
-    assert (root / ".tmp" / "aimode" / "cap.txt").read_text() == "40"
+    assert (root / ".tmp" / "aimode" / "cap.txt").read_text(encoding="utf-8") == "40"
 
 
 def test_gapfill_aimode_cap_env_override(root, monkeypatch):
@@ -223,7 +223,7 @@ def test_gapfill_aimode_cap_env_override(root, monkeypatch):
     _sidecar(root, ["A", "B"])
     monkeypatch.setenv("ORACLE_GAPFILL_AIMODE_MAX_QUERIES", "7")
     gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})
-    assert (root / ".tmp" / "aimode" / "cap.txt").read_text() == "7"
+    assert (root / ".tmp" / "aimode" / "cap.txt").read_text(encoding="utf-8") == "7"
 
 
 def test_gapfill_aimode_failure_never_fails_the_job(root, tmp_path_factory):
@@ -233,7 +233,7 @@ def test_gapfill_aimode_failure_never_fails_the_job(root, tmp_path_factory):
     _sidecar(root, ["A", "B"])
     out = tmp_path_factory.mktemp("stats")
     assert gd.main(["--date", "2026-10-12", "--out", str(out)]) == 0
-    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text())
+    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text(encoding="utf-8"))
     assert "injuries-aimode" in s["failed"] and "captcha" in s["steps"]["injuries-aimode"]["status"]
     assert s["steps"]["referee-aimode"]["status"].startswith("skipped:no rows written")
     assert "injuries-aimode" in s["missing"] and "referee-aimode" in s["missing"]
@@ -270,7 +270,7 @@ def test_gapfill_remerge_step_runs_after_aimode_and_failure_is_not_fatal(root, t
     _write(root / "tools" / "remerge_sidecar_gaps.py", "import sys\nsys.stderr.write('boom')\nsys.exit(1)\n")
     out = tmp_path_factory.mktemp("stats")
     assert gd.main(["--date", "2026-10-12", "--out", str(out)]) == 0
-    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text())
+    s = json.loads((out / "2026-10-12_gapfill_summary.json").read_text(encoding="utf-8"))
     assert "sidecar-remerge" in s["failed"]
 
 
@@ -343,8 +343,8 @@ def test_gapfill_referee_step_is_offline_and_only_injuries_spends_the_query_budg
     _sidecar(root, ["A", "B"])
     gd.run_step("injuries-aimode", "fetch_injuries_aimode.py", [], False, {})
     gd.run_step("referee-aimode", "fetch_referee_aimode.py", [], False, {})
-    inj = json.loads((root / ".tmp" / "aimode" / "argv_fetch_injuries_aimode.json").read_text())
-    ref = json.loads((root / ".tmp" / "aimode" / "argv_fetch_referee_aimode.json").read_text())
+    inj = json.loads((root / ".tmp" / "aimode" / "argv_fetch_injuries_aimode.json").read_text(encoding="utf-8"))
+    ref = json.loads((root / ".tmp" / "aimode" / "argv_fetch_referee_aimode.json").read_text(encoding="utf-8"))
     assert "--offline" not in inj and "--deadline-s" in inj and inj[inj.index("--max-queries") + 1] == "40"
     assert "--offline" in ref and "--deadline-s" not in ref
 

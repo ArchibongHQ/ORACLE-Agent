@@ -468,7 +468,7 @@ async function runDailyCalibrationRecompute(): Promise<void> {
     const child = spawn(py, [script, "--window-days", "28"], {
       cwd: rootExists(root) ? root : undefined,
       stdio: "inherit",
-      env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+      env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
     });
     const timer = setTimeout(() => {
       process.stderr.write("[calibration] recompute timed out — leaving factor stale\n");

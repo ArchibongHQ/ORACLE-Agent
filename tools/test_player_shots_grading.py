@@ -137,7 +137,7 @@ def test_fetch_falls_back_to_ai_mode(tmp_path):
     pl, why = F.fetch_player_shots("A", "B", "2026-11-20", "sr:match:123", root=tmp_path,
                                    gismo_doc=lambda q: {"match": {}}, ask=lambda q: asked.append(q) or ANSWER)
     assert why == "google_ai_mode" and "Salah, Mohamed" in pl and "A vs B" in asked[0]
-    assert json.loads(next((tmp_path / ".tmp").rglob("*.json")).read_text())["source"] == "google_ai_mode"
+    assert json.loads(next((tmp_path / ".tmp").rglob("*.json")).read_text(encoding="utf-8"))["source"] == "google_ai_mode"
 
 
 def test_fetch_fail_open_and_never_caches_failure(tmp_path):

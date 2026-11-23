@@ -24,14 +24,14 @@ def _stage(tmp_path: Path, *, sha: str | None = "auto", archive: bool = True) ->
         arch = root / ".tmp" / "fixtures" / "archive"
         arch.mkdir(parents=True)
         (arch / f"sportybet_{DATE}.json.gz").write_bytes(gzip.compress(raw))
-        (arch / f"sportybet_{DATE}.sha256").write_text(hashlib.sha256(raw).hexdigest() + "\n")
+        (arch / f"sportybet_{DATE}.sha256").write_text(hashlib.sha256(raw).hexdigest() + "\n", encoding="utf-8")
     doc = {"contractVersion": contract.contract_version(), "date": DATE, "nowUtc": NOW,
            "webGateBlocked": False}
     if sha == "auto":
         doc["sidecarSha256"] = hashlib.sha256(raw).hexdigest()
     elif sha:
         doc["sidecarSha256"] = sha
-    (root / ".tmp" / "oracle_engine" / f"inputs_{DATE}.json").write_text(json.dumps(doc))
+    (root / ".tmp" / "oracle_engine" / f"inputs_{DATE}.json").write_text(json.dumps(doc), encoding="utf-8")
     return root
 
 
@@ -63,7 +63,7 @@ def test_arms_run_and_never_leak_the_override(tmp_path):
     assert a["parity"] == "exact", a["parity"]
     # arm B: a state with no fitted Benter must STILL give p_vote (flag alone is not enough)
     state = tmp_path / "state.json"
-    state.write_text(json.dumps({"benter": {"alpha": 0.5, "beta": 0.5, "source": "default", "n": 0}}))
+    state.write_text(json.dumps({"benter": {"alpha": 0.5, "beta": 0.5, "source": "default", "n": 0}}), encoding="utf-8")
     b = RB.run_arm(root, DATE, "B", state, tmp_path / "o", False)
     assert b["arm"] == "B" and b["ev_gate_source_used"] == "p_vote"
     assert directive_select.METHOD_STATE_PATH == before_path

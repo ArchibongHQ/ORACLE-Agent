@@ -84,7 +84,7 @@ def main() -> int:
         print(f"ledger missing: {LEDGER} — writing inert factor (accepted=False)")
         OUT.write_text(json.dumps({"factor": 1.0, "n": 0, "accepted": False,
                                    "reason": "ledger-missing", "computedAt": datetime.now(timezone.utc).isoformat()},
-                                  indent=2))
+                                  indent=2), encoding="utf-8")
         return 0
 
     try:
@@ -93,7 +93,7 @@ def main() -> int:
         print(f"ledger unreadable ({exc}) — writing inert factor")
         OUT.write_text(json.dumps({"factor": 1.0, "n": 0, "accepted": False,
                                    "reason": "ledger-unreadable", "computedAt": datetime.now(timezone.utc).isoformat()},
-                                  indent=2))
+                                  indent=2), encoding="utf-8")
         return 0
     rows = ledger if isinstance(ledger, list) else (ledger.get("rows") or ledger.get("ledger") or [])
 
@@ -129,7 +129,7 @@ def main() -> int:
         print(f"insufficient sample: {n} resolved win/loss records (< {args.min_n}) — inert factor")
         OUT.write_text(json.dumps({"factor": 1.0, "n": n, "accepted": False,
                                    "reason": "insufficient-sample", "minN": args.min_n,
-                                   "computedAt": now}, indent=2))
+                                   "computedAt": now}, indent=2), encoding="utf-8")
         return 0
 
     sum_po = sum(mp * o for mp, o, _ in usable)
@@ -174,7 +174,7 @@ def main() -> int:
         "calibrationMethod": "brier+ece-per-family (Mission 7; O1-O5 tags not yet on ledger)",
         "computedAt": now,
     }
-    OUT.write_text(json.dumps(out, indent=2))
+    OUT.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(f"calibration factor: {out['factor']} (n={n}, accepted={accepted}, "
           f"Brier {b_before:.4f} -> {b_after:.4f})")
     for fam, m in breakdown.items():

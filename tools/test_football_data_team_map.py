@@ -154,14 +154,14 @@ def test_cli_round_trip(tmp_path, capsys):
         (slates / name).write_bytes(gzip.compress(json.dumps(s).encode(), mtime=0))  # copy = same bytes
     (res / "results_2026-10-02.json").write_text(json.dumps({"results": [
         {"event_id": "e1", "home_goals": 2, "away_goals": 1, "home_goals_ht": 1, "away_goals_ht": 0},
-        {"event_id": "e2", "home_goals": 0, "away_goals": 0, "home_goals_ht": None, "away_goals_ht": None}]}))
+        {"event_id": "e2", "home_goals": 0, "away_goals": 0, "home_goals_ht": None, "away_goals_ht": None}]}), encoding="utf-8")
     args = ["--data-root", str(tmp_path), "--slates-root", str(tmp_path / "fixtures"), "--results-root", str(res),
             "--as-of", "2026-10-10"]
     assert M.main(args) == 0
     line = capsys.readouterr().out
     assert "slates_read=2 dates=2 (2026-10-02..2026-10-07) fixtures_seen=2" in line
     assert "confirmed_team_aliases=1 discovered_leagues=0" in line
-    first = (root / "team_map.json").read_text()
+    first = (root / "team_map.json").read_text(encoding="utf-8")
     assert json.loads(first)["teams"]["G1|uid:1"]["fd_team"] == "Olympiakos"
-    assert M.main(args) == 0 and (root / "team_map.json").read_text() == first
+    assert M.main(args) == 0 and (root / "team_map.json").read_text(encoding="utf-8") == first
     assert not list(root.glob("*.tmp"))
