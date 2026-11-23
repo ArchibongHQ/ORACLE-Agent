@@ -533,6 +533,8 @@ def _maybe_fetch_xg_fallback(
             tail = (proc.stdout or proc.stderr or "").strip().splitlines()
             note = tail[-1] if tail else ""
             print(f"[acquire_daily] fetch_xg_fallback {status} {note}".rstrip(), flush=True)
+        if xg_fallback_network_failed(proc.stdout, proc.stderr):
+            _NETWORK_FAILURES.append("xg-fallback fetched 0 fresh rows on network errors")
     except Exception as exc:  # noqa: BLE001 — best-effort, never fatal
         if not quiet:
             print(f"[acquire_daily] fetch_xg_fallback skipped: {exc}", flush=True)
@@ -557,15 +559,35 @@ def _maybe_fetch_xg_fallback(
 def _listing_events(date_str: str) -> list[dict]:
     """Today's/tomorrow's fixture list from the browserless SportyBet listing
     (scrape_fixtures._sportybet_http_listing_events: plain HTTP, 180 s cache the
-    06:00 scrape reuses). Never raises; [] on any failure."""
+    06:00 scrape reuses). Never raises; [] on any failure. Records in
+    _LISTING_REACHED whether any listing page answered (pages_reached > 0), the
+    one signal that separates "empty day" from "no network"."""
     try:
-        records = sf._sportybet_http_listing_events(date_str, quiet=True)[0]
+        records, _total, _pages, reached = sf._sportybet_http_listing_events(date_str, quiet=True)
     except Exception:  # noqa: BLE001 — best-effort, the sidecar is the fallback
+        _LISTING_REACHED[date_str] = False
         return []
+    _LISTING_REACHED[date_str] = bool(reached)
     return [r for r in records if isinstance(r, dict)] if isinstance(records, list) else []
 
 
-def run_live_xg_refresh(quiet: bool = False) -> None:
+#: [2026-11-23 owner decision] No-network boot: date -> did the listing answer.
+_LISTING_REACHED: dict[str, bool] = {}
+#: Reasons this live-xG run must count as NOT done (the worker retries once).
+_NETWORK_FAILURES: list[str] = []
+_NETWORK_ERR_RE = re.compile(
+    r"getaddrinfo|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|"
+    r"ERR_CONNECTION_(?:REFUSED|RESET|TIMED_OUT)|Temporary failure in name resolution",
+    re.IGNORECASE,
+)
+
+
+def xg_fallback_network_failed(stdout: str, stderr: str) -> bool:
+    """fetch_xg_fallback fetched 0 fresh rows AND its log shows network errors."""
+    return bool(re.search(r"\bfresh=0\b", stdout or "")) and bool(_NETWORK_ERR_RE.search(stderr or ""))
+
+
+def run_live_xg_refresh(quiet: bool = False) -> bool:
     """PR-7: standalone, off-peak entry point for the FotMob live-xG refresh —
     decouples it from acquire()'s 09:30 critical path. Previously
     _maybe_fetch_live_xg ran INLINE inside acquire(), sequentially after that
@@ -605,7 +627,10 @@ def run_live_xg_refresh(quiet: bool = False) -> None:
     # tomorrow's) team list from the browserless SportyBet listing first; the
     # sidecar is only the fallback and the A->Z "rest" bucket.
     today = ds.wat_today()
+    _NETWORK_FAILURES.clear()
     today_events = _listing_events(today)
+    if not today_events and not _LISTING_REACHED.get(today, False):
+        _NETWORK_FAILURES.append("today's SportyBet listing returned 0 events (no page answered)")
     tomorrow_events: list[dict] = []
     other_teams: list[str] = []
     if today_events:
@@ -641,6 +666,15 @@ def run_live_xg_refresh(quiet: bool = False) -> None:
     # with coverage_warnings naming which case it is — turns "why is xG null on
     # the card?" into a one-line answer.
     _print_xg_coverage(events, quiet=quiet)
+    # [2026-11-23 owner decision] No-network boot: report NOT done so the worker
+    # retries once later that day (apps/worker/src/liveXgRefresh.ts, bounded).
+    if _NETWORK_FAILURES:
+        print(
+            "[acquire_daily] live-xg-refresh: NOT DONE — " + "; ".join(_NETWORK_FAILURES),
+            flush=True,
+        )
+        return False
+    return True
 
 
 def _flatten_odds(event_id: str, date_str: str, odds: Optional[dict], scraped_at: str) -> list[dict]:
@@ -825,7 +859,9 @@ def main() -> None:
         return
 
     if args.live_xg_refresh:
-        run_live_xg_refresh(quiet=args.quiet)
+        # Exit 3 = network-starved run, not done for today (worker retries once).
+        if run_live_xg_refresh(quiet=args.quiet) is False:
+            sys.exit(3)
         return
 
     # [2026-10-22] The WAT business day — NOT `ds.utc_today()`. This explicit

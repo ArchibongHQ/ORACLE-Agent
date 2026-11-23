@@ -66,7 +66,7 @@ import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
 import { INPUT_PREFLIGHT_FLAG, runInputPreflight } from "./inputHealth.js";
 import { flagEnabled, LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
-import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
+import { isLiveXgFreshForToday, isLiveXgOkForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 // [2026-11-11] `--recodes`: re-issue a delivered day's missing booking codes from
 // the artifacts on disk (never re-runs the engine, never mints a second code).
 import { recodesDateArg, runRecodesCli, runResendCli } from "./recodes.js";
@@ -840,7 +840,7 @@ async function runDailyHeartbeat(): Promise<void> {
   const gapFill = statsGapFillStateForToday();
   const verdict = dailyHeartbeatVerdict({
     date: today,
-    xgOk: isLiveXgFreshForToday(),
+    xgOk: isLiveXgOkForToday(),
     gapFillOk: gapFill.ranToday && !gapFill.partial,
     gapFillPartial: gapFill.ranToday && gapFill.partial,
     lakeOk,
@@ -906,7 +906,7 @@ async function runDailyHeartbeat(): Promise<void> {
     at: new Date().toISOString(),
     confirmed: dailyHeartbeatVerdict({
       date: today,
-      xgOk: isLiveXgFreshForToday(),
+      xgOk: isLiveXgOkForToday(),
       gapFillOk: statsGapFillStateForToday().ranToday && !statsGapFillStateForToday().partial,
       gapFillPartial: statsGapFillStateForToday().ranToday && statsGapFillStateForToday().partial,
       lakeOk: isLakeFreshForToday(),
