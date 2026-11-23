@@ -808,6 +808,10 @@ export function mapMarket(cat: string, side: string | null): MarketMapping | nul
 
   // ── Asian Handicap ────────────────────────────────────────────────────────
   if (c.includes("asian") || c.includes("handicap") || c.includes("ah")) {
+    // [2026-11-23 issue 3] A 3-way handicap label ("Home (1:0)", hcp=1:0) is a
+    // goal head start, not an Asian line: never turn it into a signed AH bind.
+    // Unbookable by label; the exact book_as path binds it.
+    if (/\d+\s*:\s*\d+/.test(`${cat} ${side ?? ""}`)) return null;
     // [2026-09-06 rawOutcome-fix hardening] The line MUST come from the RAW
     // side (lineFrom preserves the decimal point) like the team-total/goals
     // branches already do — the old code regex'd normalise(side), so

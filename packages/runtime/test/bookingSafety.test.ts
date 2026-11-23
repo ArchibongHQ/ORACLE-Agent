@@ -30,6 +30,7 @@ import {
   liveValueVerdict,
   loadBookingSafetyParams,
   parseAhOutcome,
+  parseEuroHandicapOutcome,
   priceGuardMode,
   priceWindowDrop,
   type SafetyBookOutcome,
@@ -913,6 +914,33 @@ describe("[findings 1+3] bound-market verification compares intent with the LIVE
     expect(
       bookAsBindMismatch(bound({ boundSpecifier: "hcp=-1", boundOutcome: "Home (+1.0)" }), w)
     ).toMatch(/outcome/);
+  });
+
+  it("[2026-11-23 issue 3] 3-way handicap hcp=1:0: exact side + exact (h:a)", () => {
+    const eu: BookAsIntent = {
+      market_name: "Handicap",
+      specifier: "hcp=1:0",
+      selection_desc: "Home (1:0)",
+    };
+    const b = (over: Partial<SafetyBoundLeg> = {}) =>
+      bound({ boundSpecifier: "hcp=1:0", boundOutcome: "Home (1:0)", ...over });
+    expect(bookAsBindMismatch(b(), eu)).toBeNull();
+    expect(bookAsBindMismatch(b({ boundOutcome: "home (1:0)" }), eu)).toBeNull();
+    expect(bookAsBindMismatch(b({ boundOutcome: "Away (1:0)" }), eu)).toMatch(/outcome/);
+    expect(bookAsBindMismatch(b({ boundOutcome: "Draw (1:0)" }), eu)).toMatch(/outcome/);
+    expect(bookAsBindMismatch(b({ boundOutcome: "Home (0:1)" }), eu)).toMatch(/outcome/);
+    expect(bookAsBindMismatch(b({ boundSpecifier: "hcp=0:1" }), eu)).toMatch(/specifier/);
+    // Draw is a real outcome of the 3-way market
+    const draw = { ...eu, selection_desc: "Draw (1:0)" };
+    expect(bookAsBindMismatch(b({ boundOutcome: "Draw (1:0)" }), draw)).toBeNull();
+    // intent whose (h:a) disagrees with its own specifier is rejected
+    expect(bookAsBindMismatch(b(), { ...eu, selection_desc: "Home (2:0)" })).toMatch(
+      /3-way handicap/
+    );
+    expect(parseEuroHandicapOutcome("Home (1:0)")).toEqual({ side: "home", h: 1, a: 0 });
+    expect(parseEuroHandicapOutcome("Away (+0.5)")).toBeNull();
+    // Asian lines are untouched
+    expect(bookAsBindMismatch(bound(), AH)).toBeNull();
   });
 
   it('"Away 0.5" (a label with its sign lost) is not a valid AH intent', () => {

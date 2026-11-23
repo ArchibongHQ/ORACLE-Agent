@@ -313,6 +313,12 @@ describe("mapMarket — unified combined labels (rawOutcome fix, side=null)", ()
     });
   });
 
+  it("[2026-11-23 issue 3] a 3-way handicap label (1:0) never becomes an Asian bind", () => {
+    expect(mapMarket("Handicap", "Home (1:0)")).toBeNull();
+    expect(mapMarket("Handicap Home (1:0)", null)).toBeNull();
+    expect(mapMarket("AH Away +1.5", null)?.sportyMarket).toBe("Asian Handicap");
+  });
+
   it("splits Double Chance 1X / X2 / 12 to the API's spoken outcome labels", () => {
     // [2026-09-19 — DC bookability fix] The factsCenter event API carries only
     // the word outcomes ("Home or Draw"/"Draw or Away"/"Home or Away") — the
