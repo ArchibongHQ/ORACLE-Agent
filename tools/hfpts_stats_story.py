@@ -240,11 +240,15 @@ def final_p(p, p_fair, family, maps, w):
 
 def gate_ok(leg, sc):
     """Leg gate (fix plan issue 2): a priced chance of at least gate_min_p and a model chance (before blend) no more
-    than gate_max_edge above the fair price. A leg with no fair price cannot be checked and fails. Stories in
-    gate_floor_exempt_stories (Correct Score: exact scores win 10-25%) skip the floor and keep the edge cap."""
+    than gate_max_edge above the fair price. A leg with no fair price (player shots) cannot be checked and fails,
+    unless the gate is rolled back (gate_min_p <= 0 and gate_max_edge >= 1: then everything priced by the model
+    passes, as before the gate). Stories in gate_floor_exempt_stories (Correct Score: exact scores win 10-25%) skip
+    the floor and keep the edge cap."""
     p, pf = leg.get("p_stats"), leg.get("p_fair")
-    if p is None or pf is None:
+    if p is None:
         return False
+    if pf is None:
+        return float(sc["gate_min_p"]) <= 0 and float(sc["gate_max_edge"]) >= 1
     raw = leg.get("p_stats_raw") if leg.get("p_stats_raw") is not None else p
     floor_ok = leg.get("story") in (sc.get("gate_floor_exempt_stories") or ()) or p >= float(sc["gate_min_p"]) - 1e-12
     return floor_ok and raw - pf <= float(sc["gate_max_edge"]) + 1e-12
@@ -681,7 +685,7 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, 
              "data_tier": data_tier(row), "xg_kind": xg_kind,
              "xg_source": xg_source([xg_kind["home"] or xg_src["home"], xg_kind["away"] or xg_src["away"]]),
              "played_min": pmin}
-    if pmin is None or pmin < int(sc["min_played"]):
+    if pmin is None or pmin < int(sc.get("min_played") or 0):
         stamp["tier"] = "market-only"
     out_legs = []
     for leg in legs:
@@ -800,7 +804,10 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, 
         if leg.get("p_stats") is None:
             continue
         s = leg["story"]
-        leg.update(badge_value=leg.get("delta_p") is not None and leg["delta_p"] >= float(sc["badge_value_dp"]),
+        # +VALUE = the MODEL chance beats the fair price by badge_value_dp (raw edge). delta_p is now the blended
+        # edge (w * raw edge), which the gate's 0.15 cap kept below the 0.04 / w bar, so the badge never fired.
+        raw_edge = (leg["p_stats_raw"] - leg["p_fair"]) if leg.get("p_stats_raw") is not None and leg.get("p_fair") is not None else leg.get("delta_p")
+        leg.update(badge_value=raw_edge is not None and raw_edge >= float(sc["badge_value_dp"]),
                    badge_ev=leg["ev"] >= float(ev_bars.get(TIER_OF.get(s, "niche"), 0.04)),
                    evidence_lines=story_ev.get(s, []) + _player_line(leg.get("player_detail")))
     result.update(story_scores=scores, story_unscored=unscored, story_lead=lead, metrics=_metrics_out(metrics),

@@ -119,6 +119,16 @@ def test_gate_falls_back_to_the_next_line():
 def test_gate_rollback_values_pass_everything_priced():
     off = dict(SC, gate_min_p=0, gate_max_edge=1)
     assert S.gate_ok({"p_stats": 0.1, "p_stats_raw": 0.9, "p_fair": 0.05}, off)
+    # an unpriced leg (player shots, no fair price) fails the live gate, and passes only on the real rollback
+    unpriced = {"p_stats": 0.7, "p_stats_raw": 0.7, "p_fair": None}
+    assert not S.gate_ok(unpriced, SC) and S.gate_ok(unpriced, off)
+
+
+def test_value_badge_uses_the_raw_edge_not_the_blended_one():
+    """[review P2] delta_p = w * raw edge; the 0.15 gate cap kept it under 0.04 / w, so the badge never fired."""
+    leg = {"p_stats": 0.70, "p_stats_raw": 0.76, "p_fair": 0.69}
+    raw_edge = leg["p_stats_raw"] - leg["p_fair"]
+    assert raw_edge >= SC["badge_value_dp"] and S.gate_ok(leg, SC)
 
 
 # ------------------------------------------------------------------ issue 6: minimum games
