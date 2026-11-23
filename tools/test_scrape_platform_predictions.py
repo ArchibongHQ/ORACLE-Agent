@@ -27,6 +27,16 @@ def test_prose_answer_yields_only_platforms_with_a_lean():
     assert by["Sports Mole"]["bttsLean"] == "no"
 
 
+def test_echoed_query_is_never_read_as_an_answer():
+    query = spp._aimode_query("Arsenal", "Chelsea", "Premier League", "2026-11-23")
+    assert spp.parse_aimode_predictions(query, "Arsenal", "Chelsea") == []  # query alone: nothing invented
+    rows = spp.parse_aimode_predictions(f"AI Mode\n{query}\nSearch results\n{PROSE}", "Arsenal", "Chelsea")
+    by = {r["platform"]: r for r in rows}
+    assert set(by) == {"Forebet", "PredictZ", "Sports Mole"}  # the real answer rows, not query windows
+    assert by["Forebet"]["ou25Lean"] == "over" and by["PredictZ"]["pred1x2"] == "D"
+    assert by["Sports Mole"] == {"platform": "Sports Mole", "pred1x2": "H", "bttsLean": "no", "via": "google_ai_mode"}
+
+
 def test_json_answer_is_read_strictly_first():
     text = 'x {"predictions": [{"platform": "Forebet", "pred1x2": "A"}]} y'
     assert spp.parse_aimode_predictions(text, "A", "B") == [{"platform": "Forebet", "pred1x2": "A"}]

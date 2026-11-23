@@ -154,11 +154,13 @@ _AIMODE_PLATFORMS = (
 )
 
 
+_AIMODE_QUERY_TAIL = "each site's predicted result, over/under 2.5 goals and both teams to score"
+
+
 def _aimode_query(home: str, away: str, league: str, date_str: str) -> str:
     return (
         f"{home} vs {away} ({league}) {date_str} predictions from Forebet, PredictZ, "
-        "WinDrawWin, SportyTrader, FootyStats and Sports Mole: each site's predicted "
-        "result, over/under 2.5 goals and both teams to score"
+        f"WinDrawWin, SportyTrader, FootyStats and Sports Mole: {_AIMODE_QUERY_TAIL}"
     )
 
 
@@ -173,6 +175,13 @@ def parse_aimode_predictions(text: str, home: str, away: str) -> list[dict]:
     if as_json:
         return as_json
     low = text.lower()
+    # The page text echoes our query, which names six sites next to "over/under 2.5" and
+    # "both teams to score". Read only the answer AFTER the last echo, or that text
+    # becomes invented leans (review P1, 23 Nov).
+    tail = _AIMODE_QUERY_TAIL.lower()
+    cut = low.rfind(tail)
+    if cut >= 0:
+        low = low[cut + len(tail):]
     hits = sorted(
         (low.find(p.lower()), p) for p in _AIMODE_PLATFORMS if low.find(p.lower()) >= 0
     )
