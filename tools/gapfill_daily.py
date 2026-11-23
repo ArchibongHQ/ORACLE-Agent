@@ -86,7 +86,7 @@ STEPS: list[tuple[str, str, list[str]]] = [
 
 FETCH_TIMEOUT_S = 300
 XG_FALLBACK_TIMEOUT_S = 900  # one Google AI-Mode page per team, capped below
-DEFAULT_XG_FALLBACK_MAX_TEAMS = 40
+DEFAULT_XG_FALLBACK_MAX_TEAMS = 60  # [2026-11-23] 40 -> 60, still <=4 browser pages
 AIMODE_TIMEOUT_S = 1500  # ~40 Google AI-Mode page loads + polite sleeps; cache survives a kill
 AIMODE_DEADLINE_S = AIMODE_TIMEOUT_S - 120  # injuries stops starting queries by itself before the kill
 REFEREE_AIMODE_TIMEOUT_S = 120  # --offline: parses the cache only, no browser
@@ -205,10 +205,6 @@ def _prep_xg_fallback(_steps: dict) -> tuple[list[str], Optional[str]]:
                 names.add(v.strip())
     teams = sorted(names)
     try:
-        from xg_funnel import find_record
-    except ImportError as exc:
-        return [], f"skipped:xg_funnel import failed ({exc})"
-    try:
         from acquire_daily import _SRL_VIRTUAL_RE as srl
     except Exception:  # noqa: BLE001 — heavy import; degrade to no virtual filter
         srl = None
@@ -219,10 +215,29 @@ def _prep_xg_fallback(_steps: dict) -> tuple[list[str], Optional[str]]:
         covered = {}
     if not isinstance(covered, dict):
         covered = {}
-    residual = [
-        t for t in teams
-        if not (srl is not None and srl.search(t)) and find_record(covered, t) is None
-    ]
+    # [2026-11-23 findings E/F] Owner-approved slot order instead of A->Z:
+    # today's slate missing -> today's slate stale (>14 d / undated AI-Mode or
+    # FotMob row) -> the rest. The sidecar is today's slate only when its date
+    # is the card date; otherwise every team falls into the A->Z rest bucket.
+    try:
+        from acquire_daily import _YOUTH_RESERVE_WOMEN_RE as junior
+    except Exception:  # noqa: BLE001 — heavy import; degrade to no senior-first
+        junior = None
+    try:
+        from xg_funnel import order_xg_fallback_slots
+    except ImportError as exc:
+        return [], f"skipped:xg_funnel import failed ({exc})"
+    want = _CARD_DATE or datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+    is_today = payload.get("date") in (None, want) if isinstance(payload, dict) else False
+    residual, _counts = order_xg_fallback_slots(
+        covered,
+        want,
+        [e for e in events if isinstance(e, dict)] if is_today else [],
+        [],
+        [] if is_today else teams,
+        skip=srl.search if srl is not None else None,
+        junior=junior.search if junior is not None else None,
+    )
     if not residual:
         return [], "skipped:no residual teams (all sidecar teams already have xG)"
     try:
@@ -238,10 +253,8 @@ def _prep_xg_fallback(_steps: dict) -> tuple[list[str], Optional[str]]:
         teams_file.write_text("\n".join(residual), encoding="utf-8")
     except OSError as exc:
         return [], f"failed:cannot write teams file ({exc})"
-    args = ["--teams-file", str(teams_file)]
-    if table_path.exists():
-        args += ["--residual-from", str(table_path)]
-    return args, None
+    # No --residual-from: it would drop the stale-but-present teams ordered above.
+    return ["--teams-file", str(teams_file)], None
 
 
 _CARD_DATE: Optional[str] = None  # set by main() from --date; None -> today (UTC)
