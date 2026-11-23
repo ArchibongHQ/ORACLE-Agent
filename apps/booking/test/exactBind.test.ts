@@ -51,6 +51,19 @@ const LIVE: SportyBetEventData = {
       ["1714", "Home (0)", "1.55"],
       ["1715", "Away (0)", "2.45"],
     ]),
+    // [2026-11-23 issue 3] 3-way handicap, ids as captured live for sr:match:73206592
+    // (Jeddah v Damac, 23 Nov sidecar allMarkets): same name "Handicap" as AH.
+    mk(
+      "14",
+      "Handicap",
+      "hcp=1:0",
+      [
+        ["1711", "Home (1:0)", "2.15"],
+        ["1712", "Draw (1:0)", "3.60"],
+        ["1713", "Away (1:0)", "2.60"],
+      ],
+      "Handicap 1:0"
+    ),
     mk("62", "2nd Half - Double Chance", "", [
       ["9", "Home or Draw", "1.30"],
       ["10", "Home or Away", "1.45"],
@@ -149,6 +162,16 @@ describe("bindPick — exact bookAs bind (real resolver, no label mapping)", () 
       "AH zero line Home (0)",
       ba("Handicap", "hcp=0", "Home (0)"),
       { marketId: "16", spec: "hcp=0", outcome: "1714" },
+    ],
+    [
+      "3-way handicap Home (1:0) -> hcp=1:0 market 14, not an AH line",
+      ba("Handicap", "hcp=1:0", "Home (1:0)"),
+      { marketId: "14", spec: "hcp=1:0", outcome: "1711" },
+    ],
+    [
+      "3-way handicap Draw (1:0)",
+      ba("Handicap", "hcp=1:0", "Draw (1:0)"),
+      { marketId: "14", spec: "hcp=1:0", outcome: "1712" },
     ],
     [
       "2nd Half - Double Chance Home or Away",

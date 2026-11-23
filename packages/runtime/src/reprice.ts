@@ -1090,8 +1090,32 @@ export function parseAhOutcome(raw: string | null | undefined): AhSideLine | nul
   return { side: m[1] === "away" ? "away" : "home", line: m[2] === "-" ? -mag : mag };
 }
 
+/** [2026-11-23 issue 3] 3-way (European) handicap: specifier `hcp=<h>:<a>`
+ *  (a goal head start, Draw is an outcome, no refund), e.g. "Home (1:0)". It is
+ *  NOT an Asian line, so it gets its own strict check instead of the AH parse. */
+const EURO_HCP_SPEC_RX = /^hcp=(\d+):(\d+)$/;
+
+export interface EuroHandicapOutcome {
+  side: "home" | "draw" | "away";
+  h: number;
+  a: number;
+}
+
+/** Parse "Home (1:0)" / "Draw (0:2)" / "Away (1:0)" → side + head start. */
+export function parseEuroHandicapOutcome(
+  raw: string | null | undefined
+): EuroHandicapOutcome | null {
+  const m = /^(home|draw|away) ?\( ?(\d+) ?: ?(\d+) ?\)$/.exec(exactNorm(raw));
+  if (!m) return null;
+  return { side: m[1] as EuroHandicapOutcome["side"], h: Number(m[2]), a: Number(m[3]) };
+}
+
+const isEuroHandicapIntent = (b: BookAsIntent): boolean =>
+  EURO_HCP_SPEC_RX.test(canonSpec(b.specifier));
+
 const isAhIntent = (b: BookAsIntent): boolean =>
-  exactNorm(b.market_name) === "handicap" || /^(home|away)\s*\(/i.test(b.selection_desc.trim());
+  !isEuroHandicapIntent(b) &&
+  (exactNorm(b.market_name) === "handicap" || /^(home|away)\s*\(/i.test(b.selection_desc.trim()));
 
 /** [2026-10-11 — review findings 1+3] §10.7(3) for a DIRECTIVE leg: does what
  *  the booker reports it ACTUALLY bound (live market name/desc, specifier,
@@ -1109,6 +1133,19 @@ export function bookAsBindMismatch(bound: SafetyBoundLeg, want: BookAsIntent): s
   }
   if (canonSpec(bound.boundSpecifier) !== canonSpec(want.specifier)) {
     return `specifier "${bound.boundSpecifier}" bound, "${want.specifier}" intended`;
+  }
+  if (isEuroHandicapIntent(want)) {
+    // exact side + exact (h:a), and the (h:a) must be the specifier's own
+    const spec = EURO_HCP_SPEC_RX.exec(canonSpec(want.specifier));
+    const w = parseEuroHandicapOutcome(want.selection_desc);
+    if (!spec || !w || w.h !== Number(spec[1]) || w.a !== Number(spec[2])) {
+      return `book_as outcome "${want.selection_desc}" is not a 3-way handicap side (h:a) matching "${want.specifier}"`;
+    }
+    const g = parseEuroHandicapOutcome(bound.boundOutcome);
+    if (!g || g.side !== w.side || g.h !== w.h || g.a !== w.a) {
+      return `outcome "${bound.boundOutcome}" bound, "${want.selection_desc}" intended`;
+    }
+    return null;
   }
   if (isAhIntent(want)) {
     const w = parseAhOutcome(want.selection_desc);
