@@ -49,7 +49,7 @@ def test_replay_without_results_has_every_section_and_no_grades(tmp_path):
     for h in ('## 1. Per-day engine output', '## 2. Graded results', '## 3. Totals', '## 4. Detail day 2026-11-12',
               '## 5. Caveats', 'STATS_BEST_TOP5', 'No results file'):
         assert h in rep
-    assert (tmp_path / 'out' / 'report.md').exists() and json.loads((tmp_path / 'out' / 'report.json').read_text())['days']
+    assert (tmp_path / 'out' / 'report.md').exists() and json.loads((tmp_path / 'out' / 'report.json').read_text(encoding="utf-8"))['days']
 
 
 def test_results_grade_legs_and_top39_benchmark(tmp_path):

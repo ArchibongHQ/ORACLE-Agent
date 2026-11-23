@@ -76,7 +76,7 @@ def _load_env() -> dict[str, str]:
     env: dict[str, str] = {}
     env_path = ROOT / ".env"
     if env_path.exists():
-        for line in env_path.read_text().splitlines():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if "=" in line and not line.startswith("#"):
                 k, _, v = line.partition("=")
@@ -193,7 +193,7 @@ def process_fixture(
     cache_path = INJURIES_DIR / f"{fixture_id}.json"
 
     if cache_path.exists() and not dry_run:
-        raw = json.loads(cache_path.read_text())
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
         print(f"[live-injuries] loaded cached {fixture_id}")
     else:
         print(f"[live-injuries] fetching fixture {fixture_id}…")
@@ -205,7 +205,7 @@ def process_fixture(
 
         if not dry_run:
             INJURIES_DIR.mkdir(parents=True, exist_ok=True)
-            cache_path.write_text(json.dumps(raw, indent=2))
+            cache_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     home_list, away_list = parse_injuries(
         raw, fixture_meta.get("home", ""), fixture_meta.get("away", "")
@@ -347,7 +347,7 @@ def main() -> None:
                 for s in summaries
             ]
         }
-        STORE_PATH.write_text(json.dumps(payload, indent=2))
+        STORE_PATH.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         print(f"[live-injuries] wrote {len(summaries)} summaries -> {STORE_PATH}")
     elif summaries and args.dry_run:
         print(f"[dry-run] would write {len(summaries)} injury summaries")

@@ -86,11 +86,11 @@ def test_load_rows_names_which_field_supplied_the_xg(monkeypatch, tmp_path):
         dict(eventId="c", **{"lambda": {"total": 2.2}}),
         # no xG anywhere -> counted, not silently dropped into the sample
         dict(eventId="d", **{"lambda": {"total": 2.1}}),
-    ]}))
+    ]}), encoding="utf-8")
     outcomes = tmp_path / "outcomes.jsonl"
     outcomes.write_text("\n".join(json.dumps(dict(date="2026-10-19", eventId=e, score=s))
                                   for e, s in (("a", "2-1"), ("b", "1-1"),
-                                               ("c", "3-0"), ("d", "0-0"))))
+                                               ("c", "3-0"), ("d", "0-0"))), encoding="utf-8")
     monkeypatch.setattr(X, "METHOD_DIR", tmp_path)
     monkeypatch.setattr(X, "OUTCOMES", outcomes)
     monkeypatch.setattr(X, "_sidecar_xg", lambda date: {"c": 2.5})

@@ -1020,10 +1020,10 @@ def main():
         return
 
     if a.mode == 'adjudicate':
-        picks = json.load(open(a.picks))
+        picks = json.load(open(a.picks, encoding="utf-8"))
         res = adjudicate(ctxs, picks, cutoff, a.min_odds, a.max_odds)
         os.makedirs(a.out, exist_ok=True)
-        json.dump(res, open(os.path.join(a.out, 'adjudication.json'), 'w'), indent=1, default=str)
+        json.dump(res, open(os.path.join(a.out, 'adjudication.json'), 'w', encoding="utf-8"), indent=1, default=str)
         for r in res:
             line = f"{r['verdict']:<7} {r['home']} v {r['away']} | {r['key']} @{r.get('odds')}"
             if 'hit' in r:

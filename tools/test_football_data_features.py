@@ -118,7 +118,7 @@ def test_matcher_uses_map_first_and_fails_open(tmp_path):
     assert F.match_fixture("Olympiacos Piraeus", "PAOK", "185", t, GREEK_MAP)[0] is None
     for bad in (tmp_path / "missing.json", tmp_path / "bad.json", tmp_path / "list.json"):
         if bad.name != "missing.json":
-            bad.write_text("{not json" if bad.name == "bad.json" else "[1, 2]")
+            bad.write_text("{not json" if bad.name == "bad.json" else "[1, 2]", encoding="utf-8")
         m = F.load_team_map_file(bad)
         assert m is None
         assert F.match_fixture("Olympiacos Piraeus", "PAOK", "185", t, m, home_id=1)[0] is None
@@ -152,11 +152,11 @@ def test_features_for_slate_and_cli_round_trip(tmp_path, capsys):
     events = [{"eventId": "e1", "home": "Arsenal FC", "away": "Chelsea", "leagueId": "sr:tournament:17"},
               {"eventId": "e2", "home": "Arsenal", "away": "Chelsea", "leagueId": "sr:tournament:2270"}]
     slate = tmp_path / "slate.json"
-    slate.write_text(json.dumps({"events": events}))
+    slate.write_text(json.dumps({"events": events}), encoding="utf-8")
     assert F.main(["--data-root", str(tmp_path), "--slate", str(slate), "--as-of", "2026-10-10"]) == 0
     line = capsys.readouterr().out
     assert "fixtures=2 matched=1 unmatched=1 covered_leagues=1 match_rate_covered=100.0%" in line
-    out = json.loads((root / "features_2026-10-10.json").read_text())
+    out = json.loads((root / "features_2026-10-10.json").read_text(encoding="utf-8"))
     e1 = out["features"]["e1"]
     assert list(out["features"]) == ["e1"] and e1["match_how"] == "E0:core+exact"
     assert e1["fd_home"]["days_since_last"] == 2 and e1["fd_home"]["shots_for"] == 12.0
@@ -176,9 +176,9 @@ def test_refusals_are_counted_by_reason_in_the_features_file(tmp_path, capsys):
     events = [ev("a", "Arsenal", "Chelsea", "17"), ev("b", "Nobody", "Chelsea", "17"),
               ev("c", "Old Club", "Chelsea", "17"), ev("d", "Arsenal", "Chelsea", "999")]
     slate = tmp_path / "s.json"
-    slate.write_text(json.dumps({"events": events}))
+    slate.write_text(json.dumps({"events": events}), encoding="utf-8")
     assert F.main(["--data-root", str(tmp_path), "--slate", str(slate), "--as-of", "2026-10-10"]) == 0
-    out = json.loads((root / "features_2026-10-10.json").read_text())
+    out = json.loads((root / "features_2026-10-10.json").read_text(encoding="utf-8"))
     assert out["refusals"]["by_reason"] == {"league not covered": 1, "no team": 1, "stale team": 1}
     assert out["refusals"]["skipped_rows"] == {"no_date": 1, "no_score": 1}
     assert "refused 3:" in capsys.readouterr().out
@@ -279,9 +279,9 @@ def test_watermark_present_and_changes_with_data(tmp_path):
     assert f2["data_sha"] != f1["data_sha"] and f2["latest_match_date"] == "2026-10-10"
     root = tmp_path / "football_data_uk"  # the manifest wins when present and is what the hash follows
     root.mkdir()
-    (root / "manifest.json").write_text('{"files": {"a": 1}}')
+    (root / "manifest.json").write_text('{"files": {"a": 1}}', encoding="utf-8")
     s1 = F.data_sha(ms, tmp_path)
-    (root / "manifest.json").write_text('{"files": {"a": 2}}')
+    (root / "manifest.json").write_text('{"files": {"a": 2}}', encoding="utf-8")
     assert F.data_sha(ms, tmp_path) != s1 and F.data_sha(ms, tmp_path / "nowhere") == F.data_sha(ms)
 
 
@@ -327,8 +327,8 @@ def test_features_file_carries_new_keys_and_old_keys_intact(tmp_path):
     ev = {"eventId": "e1", "home": "Arsenal", "away": "Chelsea", "leagueId": "17", "kickoff_utc": "2026-10-10T14:00:00Z",
           "referee": {"name": "Anthony Taylor"}}
     slate = tmp_path / "s.json"
-    slate.write_text(json.dumps({"events": [ev]}))
+    slate.write_text(json.dumps({"events": [ev]}), encoding="utf-8")
     assert F.main(["--data-root", str(tmp_path), "--slate", str(slate), "--as-of", "2026-10-10"]) == 0
-    feat = json.loads((root / "features_2026-10-10.json").read_text())["features"]["e1"]
+    feat = json.loads((root / "features_2026-10-10.json").read_text(encoding="utf-8"))["features"]["e1"]
     assert feat["venue_home"]["n"] == 1 and feat["venue_away"]["n"] == 1 and feat["fd_home"]["elo_n"] == 2
     assert feat["referee"]["ref_src"] == "none" and feat["data_version"].endswith("@2026-10-08")

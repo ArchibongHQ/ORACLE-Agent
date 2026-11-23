@@ -57,7 +57,7 @@ def _load_env() -> dict[str, str]:
     env: dict[str, str] = {}
     env_path = ROOT / ".env"
     if env_path.exists():
-        for line in env_path.read_text().splitlines():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
             line = line.strip()
             if "=" in line and not line.startswith("#"):
                 k, _, v = line.partition("=")
@@ -197,7 +197,7 @@ def process_fixture(
     cache_path = LINEUPS_DIR / f"{fixture_id}.json"
 
     if cache_path.exists() and not dry_run:
-        raw = json.loads(cache_path.read_text())
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
         print(f"[lineups] loaded cached {fixture_id}")
     else:
         print(f"[lineups] fetching fixture {fixture_id}…")
@@ -209,7 +209,7 @@ def process_fixture(
 
         if not dry_run:
             LINEUPS_DIR.mkdir(parents=True, exist_ok=True)
-            cache_path.write_text(json.dumps(raw, indent=2))
+            cache_path.write_text(json.dumps(raw, indent=2), encoding="utf-8")
 
     home_lineup = parse_lineup(raw, "home")
     away_lineup = parse_lineup(raw, "away")
@@ -303,13 +303,13 @@ def main() -> None:
     if summaries and not args.dry_run:
         LINEUPS_DIR.mkdir(parents=True, exist_ok=True)
         today_path = LINEUPS_DIR / "today_summary.json"
-        today_path.write_text(json.dumps(summaries, indent=2))
+        today_path.write_text(json.dumps(summaries, indent=2), encoding="utf-8")
         print(f"[lineups] wrote {len(summaries)} summaries -> {today_path}")
 
         # Also write to oracle-store so decision layer can read it
         STORE_DIR.mkdir(parents=True, exist_ok=True)
         store_path = STORE_DIR / "oracle_lineups.json"
-        store_path.write_text(json.dumps(summaries, indent=2))
+        store_path.write_text(json.dumps(summaries, indent=2), encoding="utf-8")
         print(f"[lineups] stored -> {store_path}")
     elif summaries and args.dry_run:
         print(f"[dry-run] would write {len(summaries)} lineup summaries")

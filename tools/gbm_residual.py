@@ -1270,7 +1270,7 @@ def _save_model(results: dict, model_stem: str) -> None:
         "feat_cols": results["feat_cols"],
         "league_stats": results["league_stats"],
     }
-    meta_path.write_text(json.dumps(meta, indent=2))
+    meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     print(f"\n[gbm] Model saved -> {model_path}")
     print(f"[gbm] Meta saved  -> {meta_path}")
 

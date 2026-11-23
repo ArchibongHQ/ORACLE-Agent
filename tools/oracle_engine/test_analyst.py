@@ -562,7 +562,7 @@ def _alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     try:
-        with open(f"/proc/{pid}/stat") as f:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
             return f.read().rsplit(")", 1)[1].split()[0] != "Z"
     except OSError:
         return True
@@ -588,7 +588,7 @@ def test_cli_timeout_kills_process_tree(fake_claude, monkeypatch):
     assert time.monotonic() - t0 < 30
     pidfile = fake_claude / "child.pid"
     assert pidfile.exists(), "fake CLI never started its child within the timeout"
-    pid = int(pidfile.read_text())
+    pid = int(pidfile.read_text(encoding="utf-8"))
     deadline = time.monotonic() + 10
     while _alive(pid) and time.monotonic() < deadline:
         time.sleep(0.2)

@@ -658,7 +658,7 @@ export async function resolveUnmatchedViaWebSearch(
           "--min-consensus",
           String(minConsensus),
         ],
-        { env: { ...process.env, PYTHONIOENCODING: "utf-8" } }
+        { env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" } }
       );
       const timer = setTimeout(() => {
         // child.kill() on Windows only signals the immediate python.exe, not

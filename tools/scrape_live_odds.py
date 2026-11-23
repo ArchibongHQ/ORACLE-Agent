@@ -580,7 +580,7 @@ def main():
 
         if consensus and not args.dry_run:
             output_path = ODDS_CACHE_DIR / f"{args.match}.json"
-            output_path.write_text(json.dumps(consensus.to_dict(), indent=2))
+            output_path.write_text(json.dumps(consensus.to_dict(), indent=2), encoding="utf-8")
             if not args.quiet:
                 print(f"[oracle] Saved to {output_path}")
         elif consensus:
@@ -593,7 +593,7 @@ def main():
             print(f"Fixtures file not found: {fixture_path}", file=sys.stderr)
             sys.exit(1)
 
-        lines = fixture_path.read_text().strip().split("\n")
+        lines = fixture_path.read_text(encoding="utf-8").strip().split("\n")
         for line in lines:
             # Parse: "home vs away, league, 2026-06-07T15:00:00Z"
             match = re.match(r"(.+?)\s+vs\s+(.+?),\s+(.+?),\s+(.+)", line)
@@ -612,7 +612,7 @@ def main():
             if consensus and not args.dry_run:
                 match_id = f"{home}_{away}_{league}_{kickoff[:10]}"
                 output_path = ODDS_CACHE_DIR / f"{match_id}.json"
-                output_path.write_text(json.dumps(consensus.to_dict(), indent=2))
+                output_path.write_text(json.dumps(consensus.to_dict(), indent=2), encoding="utf-8")
 
     else:
         parser.print_help()

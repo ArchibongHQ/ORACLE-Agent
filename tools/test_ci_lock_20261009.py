@@ -80,7 +80,7 @@ def _both(profile, sidecar_json, out_dir):
     ver = out_dir / "verify.json"
     _run(["-m", "tools.oracle_verify", "derive", "--sidecar", str(sidecar_json), "--now", NOW,
           "--profile", profile, "--out", str(ver)])
-    return json.loads((eng / "method_2026-10-09.json").read_text()), json.loads(ver.read_text())
+    return json.loads((eng / "method_2026-10-09.json").read_text(encoding="utf-8")), json.loads(ver.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")

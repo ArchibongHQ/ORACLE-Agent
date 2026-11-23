@@ -471,7 +471,7 @@ def test_model_file_roundtrip_and_age(tmp_path):
     assert M.load_model(str(p), today="2026-11-30") is None        # stale
     assert M.load_model(str(p), today="2026-11-15") is None        # fitted after "today": would have seen the future
     assert M.load_model(str(tmp_path / "missing.json")) is None
-    p.write_text("{not json")
+    p.write_text("{not json", encoding="utf-8")
     assert M.load_model(str(p)) is None
 
 
