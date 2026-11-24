@@ -65,6 +65,26 @@ def test_gapfill_xg_fallback_gets_teams_file_from_sidecar_residual(root):
     assert lines == ["Obscure One", "Obscure Two"]
 
 
+def test_gapfill_xg_stale_sidecar_uses_todays_listing_first(root, monkeypatch):
+    """[review P2, 23 Nov] At 06:00 the sidecar is yesterday's card: today's teams come from the listing."""
+    try:
+        import acquire_daily as ad
+    except ImportError:
+        from tools import acquire_daily as ad
+    _write(root / "tools" / "fetch_xg_fallback.py", FAKE_FALLBACK)
+    p = root / ".tmp" / "fixtures" / "sportybet_today.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    # yesterday's card: A->Z these would sort BEFORE today's teams
+    p.write_text(json.dumps({"date": "2000-01-01", "events": [{"home": "Aaa Old", "away": "Abb Old"}]}), encoding="utf-8")
+    monkeypatch.setattr(ad, "_listing_events", lambda d: [{"home": "Zed Today", "away": "Zulu Today"}])
+    monkeypatch.setattr(gd, "_CARD_DATE", "2026-11-23", raising=False)
+    _table(root, [])
+    res = gd.run_step("xg-fallback", "fetch_xg_fallback.py", [], False, {})
+    assert res["status"] == "ok"
+    lines = (root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text(encoding="utf-8").splitlines()
+    assert lines[:2] == ["Zed Today", "Zulu Today"] and "Aaa Old" in lines
+
+
 def test_gapfill_xg_fallback_cap_env(root, monkeypatch):
     _write(root / "tools" / "fetch_xg_fallback.py", FAKE_FALLBACK)
     _sidecar(root, [f"Team {i:02d}" for i in range(10)])
@@ -73,11 +93,11 @@ def test_gapfill_xg_fallback_cap_env(root, monkeypatch):
     assert len((root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text(encoding="utf-8").splitlines()) == 3
 
 
-def test_gapfill_xg_fallback_default_cap_is_40(root):
+def test_gapfill_xg_fallback_default_cap_is_60(root):
     _write(root / "tools" / "fetch_xg_fallback.py", FAKE_FALLBACK)
     _sidecar(root, [f"Team {i:03d}" for i in range(100)])
     gd.run_step("xg-fallback", "fetch_xg_fallback.py", [], False, {})
-    assert len((root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text(encoding="utf-8").splitlines()) == 40
+    assert len((root / ".tmp" / "xg" / "teams_gapfill_today.txt").read_text(encoding="utf-8").splitlines()) == 60
 
 
 def test_gapfill_xg_fallback_skips_without_sidecar_or_residual(root):

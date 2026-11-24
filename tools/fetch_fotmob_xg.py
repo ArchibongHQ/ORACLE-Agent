@@ -42,6 +42,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+from datetime import date as _date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -177,7 +178,8 @@ async def fetch_fotmob_xg_table(
         key = normalise(team)
         if not key:
             continue
-        table[key] = {"xgf": xg["xgf"], "xga": xg["xga"], "n": None, "div": "", "src": "fotmob"}
+        table[key] = {"xgf": xg["xgf"], "xga": xg["xga"], "n": None, "div": "", "src": "fotmob",
+                      "fetched_at": _date.today().isoformat()}  # [2026-11-23] staleness stamp
     return table
 
 

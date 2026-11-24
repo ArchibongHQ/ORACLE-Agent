@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Optional
 
@@ -195,7 +196,11 @@ def _maybe_fetch_squad_availability(quiet: bool = False) -> None:
 
 
 def _maybe_fetch_live_xg(
-    events: list[dict], quiet: bool = False, date_str: str | None = None
+    events: list[dict],
+    quiet: bool = False,
+    date_str: str | None = None,
+    tomorrow_events: Optional[list[dict]] = None,
+    other_teams: Optional[list[str]] = None,
 ) -> None:
     """Refresh the rolling team-xG prior from live FotMob xG when
     ORACLE_FETCH_LIVE_XG=on (default ON as of PR-7 — see run_live_xg_refresh's
@@ -298,7 +303,18 @@ def _maybe_fetch_live_xg(
 
     # 3. Google-AI-Mode xG fallback (PR-19) — only for the RESIDUAL gap left
     #    after the real tiers above, and only when explicitly not disabled.
-    _maybe_fetch_xg_fallback(teams, tools_dir, quiet=quiet)
+    #    [2026-11-23 E/F] `events` is today's slate when the caller says so
+    #    (tomorrow_events passed); the leftover sidecar teams are the A->Z rest.
+    if tomorrow_events is None:
+        _maybe_fetch_xg_fallback(teams, tools_dir, quiet=quiet)
+    else:
+        _maybe_fetch_xg_fallback(
+            teams + list(other_teams or []),
+            tools_dir,
+            quiet=quiet,
+            today_events=events,
+            tomorrow_events=tomorrow_events,
+        )
 
 
 def _fotmob_xg_has_teams(tools_dir: Path) -> bool:
@@ -422,7 +438,50 @@ def _residual_teams_for_fallback(teams: list[str], tools_dir: Path) -> list[str]
     return residual
 
 
-def _maybe_fetch_xg_fallback(teams: list[str], tools_dir: Path, quiet: bool = False) -> None:
+def _ordered_fallback_teams(
+    teams: list[str],
+    tools_dir: Path,
+    today_events: Optional[list[dict]],
+    tomorrow_events: Optional[list[dict]],
+) -> list[str]:
+    """[2026-11-23 findings E/F] Owner-approved slot order (xg_funnel.
+    order_xg_fallback_slots): today's slate missing -> today's slate stale
+    (>14 d or undated AI-Mode/FotMob row) -> tomorrow's slate -> the rest A->Z.
+    `teams` not on today's/tomorrow's slate are the "rest"."""
+    table_path = tools_dir.parent / ".tmp" / "xg" / "team_xg_table.json"
+    try:
+        table = json.loads(table_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        table = {}
+    table = table if isinstance(table, dict) else {}
+    try:
+        from xg_funnel import order_xg_fallback_slots
+    except ImportError:  # repo root on sys.path instead of tools/
+        from tools.xg_funnel import order_xg_fallback_slots
+    ordered, counts = order_xg_fallback_slots(
+        table,
+        ds.wat_today(),
+        today_events or [],
+        tomorrow_events or [],
+        teams,
+        skip=_SRL_VIRTUAL_RE.search,
+        junior=_YOUTH_RESERVE_WOMEN_RE.search,
+    )
+    print(
+        "[acquire_daily] xg-fallback slots: "
+        + " ".join(f"{k}={v}" for k, v in counts.items()),
+        flush=True,
+    )
+    return ordered
+
+
+def _maybe_fetch_xg_fallback(
+    teams: list[str],
+    tools_dir: Path,
+    quiet: bool = False,
+    today_events: Optional[list[dict]] = None,
+    tomorrow_events: Optional[list[dict]] = None,
+) -> None:
     """PR-19: run the Google-AI-Mode xG fallback (fetch_xg_fallback.py) over
     the RESIDUAL team list — those still missing xG after the Understat/
     FotMob/Sofascore/FBref merge above — then re-run build_xg_table.py so the
@@ -437,16 +496,17 @@ def _maybe_fetch_xg_fallback(teams: list[str], tools_dir: Path, quiet: bool = Fa
             print("[acquire_daily] xg-fallback skipped (ORACLE_FETCH_XG_FALLBACK=off)", flush=True)
         return
 
-    residual = _residual_teams_for_fallback(teams, tools_dir)
+    residual = _ordered_fallback_teams(teams, tools_dir, today_events, tomorrow_events)
     if not residual:
         if not quiet:
             print("[acquire_daily] xg-fallback skipped (no residual teams)", flush=True)
         return
 
+    # [2026-11-23] 25 -> 40: modest raise, still one shared browser at <=4 pages.
     try:
-        max_teams = int(os.environ.get("ORACLE_XG_FALLBACK_MAX_TEAMS", "25"))
+        max_teams = int(os.environ.get("ORACLE_XG_FALLBACK_MAX_TEAMS", "40"))
     except ValueError:
-        max_teams = 25
+        max_teams = 40
     residual = residual[: max(0, max_teams)]
     if not residual:
         return
@@ -473,6 +533,8 @@ def _maybe_fetch_xg_fallback(teams: list[str], tools_dir: Path, quiet: bool = Fa
             tail = (proc.stdout or proc.stderr or "").strip().splitlines()
             note = tail[-1] if tail else ""
             print(f"[acquire_daily] fetch_xg_fallback {status} {note}".rstrip(), flush=True)
+        if xg_fallback_network_failed(proc.stdout, proc.stderr):
+            _NETWORK_FAILURES.append("xg-fallback fetched 0 fresh rows on network errors")
     except Exception as exc:  # noqa: BLE001 — best-effort, never fatal
         if not quiet:
             print(f"[acquire_daily] fetch_xg_fallback skipped: {exc}", flush=True)
@@ -494,7 +556,38 @@ def _maybe_fetch_xg_fallback(teams: list[str], tools_dir: Path, quiet: bool = Fa
             print(f"[acquire_daily] build_xg_table (post-fallback) skipped: {exc}", flush=True)
 
 
-def run_live_xg_refresh(quiet: bool = False) -> None:
+def _listing_events(date_str: str) -> list[dict]:
+    """Today's/tomorrow's fixture list from the browserless SportyBet listing
+    (scrape_fixtures._sportybet_http_listing_events: plain HTTP, 180 s cache the
+    06:00 scrape reuses). Never raises; [] on any failure. Records in
+    _LISTING_REACHED whether any listing page answered (pages_reached > 0), the
+    one signal that separates "empty day" from "no network"."""
+    try:
+        records, _total, _pages, reached = sf._sportybet_http_listing_events(date_str, quiet=True)
+    except Exception:  # noqa: BLE001 — best-effort, the sidecar is the fallback
+        _LISTING_REACHED[date_str] = False
+        return []
+    _LISTING_REACHED[date_str] = bool(reached)
+    return [r for r in records if isinstance(r, dict)] if isinstance(records, list) else []
+
+
+#: [2026-11-23 owner decision] No-network boot: date -> did the listing answer.
+_LISTING_REACHED: dict[str, bool] = {}
+#: Reasons this live-xG run must count as NOT done (the worker retries once).
+_NETWORK_FAILURES: list[str] = []
+_NETWORK_ERR_RE = re.compile(
+    r"getaddrinfo|ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|"
+    r"ERR_CONNECTION_(?:REFUSED|RESET|TIMED_OUT)|Temporary failure in name resolution",
+    re.IGNORECASE,
+)
+
+
+def xg_fallback_network_failed(stdout: str, stderr: str) -> bool:
+    """fetch_xg_fallback fetched 0 fresh rows AND its log shows network errors."""
+    return bool(re.search(r"\bfresh=0\b", stdout or "")) and bool(_NETWORK_ERR_RE.search(stderr or ""))
+
+
+def run_live_xg_refresh(quiet: bool = False) -> bool:
     """PR-7: standalone, off-peak entry point for the FotMob live-xG refresh —
     decouples it from acquire()'s 09:30 critical path. Previously
     _maybe_fetch_live_xg ran INLINE inside acquire(), sequentially after that
@@ -529,15 +622,59 @@ def run_live_xg_refresh(quiet: bool = False) -> None:
     # (live probe: un-pinned matched only 77/389 of the card's teams).
     card_date = payload.get("date") if isinstance(payload, dict) else None
     card_date = card_date if isinstance(card_date, str) and card_date.strip() else None
+    # [2026-11-23 finding F] The sidecar on disk at ~05:54 WAT is the PREVIOUS
+    # day's card, so the xG budget went to yesterday's teams. Take today's (and
+    # tomorrow's) team list from the browserless SportyBet listing first; the
+    # sidecar is only the fallback and the A->Z "rest" bucket.
+    today = ds.wat_today()
+    _NETWORK_FAILURES.clear()
+    today_events = _listing_events(today)
+    if not today_events and not _LISTING_REACHED.get(today, False):
+        _NETWORK_FAILURES.append("today's SportyBet listing returned 0 events (no page answered)")
+    tomorrow_events: list[dict] = []
+    other_teams: list[str] = []
+    if today_events:
+        tomorrow = (datetime.strptime(today, "%Y-%m-%d") + timedelta(days=1)).strftime("%Y-%m-%d")
+        tomorrow_events = _listing_events(tomorrow)
+        if card_date != today:
+            other_teams = [
+                (ev.get(side) or "").strip()
+                for ev in events if isinstance(ev, dict)
+                for side in ("home", "away")
+                if (ev.get(side) or "").strip()
+            ]
+        events, card_date = today_events, today
+    if not quiet:
+        print(
+            f"[acquire_daily] live-xg-refresh: team list from "
+            f"{'listing ' + today if today_events else 'sidecar ' + str(card_date)} "
+            f"({len(events)} events, tomorrow {len(tomorrow_events)})",
+            flush=True,
+        )
     if not events and not quiet:
         print("[acquire_daily] live-xg-refresh: no sidecar on disk yet — skipping", flush=True)
-    _maybe_fetch_live_xg(events, quiet=quiet, date_str=card_date)
+    if today_events:
+        _maybe_fetch_live_xg(
+            events, quiet=quiet, date_str=card_date,
+            tomorrow_events=tomorrow_events, other_teams=other_teams,
+        )
+    else:
+        _maybe_fetch_live_xg(events, quiet=quiet, date_str=card_date)
     # [2026-09-24] The card THIS refresh enriched. It can legitimately differ
     # from the one that ships later (the refresh reads whatever sidecar is on
     # disk when its off-peak slot fires), so printing coverage here as well —
     # with coverage_warnings naming which case it is — turns "why is xG null on
     # the card?" into a one-line answer.
     _print_xg_coverage(events, quiet=quiet)
+    # [2026-11-23 owner decision] No-network boot: report NOT done so the worker
+    # retries once later that day (apps/worker/src/liveXgRefresh.ts, bounded).
+    if _NETWORK_FAILURES:
+        print(
+            "[acquire_daily] live-xg-refresh: NOT DONE — " + "; ".join(_NETWORK_FAILURES),
+            flush=True,
+        )
+        return False
+    return True
 
 
 def _flatten_odds(event_id: str, date_str: str, odds: Optional[dict], scraped_at: str) -> list[dict]:
@@ -722,7 +859,9 @@ def main() -> None:
         return
 
     if args.live_xg_refresh:
-        run_live_xg_refresh(quiet=args.quiet)
+        # Exit 3 = network-starved run, not done for today (worker retries once).
+        if run_live_xg_refresh(quiet=args.quiet) is False:
+            sys.exit(3)
         return
 
     # [2026-10-22] The WAT business day — NOT `ds.utc_today()`. This explicit

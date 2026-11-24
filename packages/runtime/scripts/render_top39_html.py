@@ -406,9 +406,14 @@ def _governance_panel(data):
     #
     # The `<b>Harness:</b>` caption stays a label of its own, so the reader
     # still sees which line is which.
+    # [2026-11-23 Issue 4] `PASS (degraded inputs: ...)` when the worker's
+    # input preflight left something missing (engineMeta.inputHealth).
+    _ih = ((data.get('engineMeta') or {}).get('inputHealth') or {})
+    _degraded = [str(x) for x in (_ih.get('degraded') or []) if x] if isinstance(_ih, dict) else []
+    _deg_note = f" (degraded inputs: {', '.join(_degraded)})" if _degraded else ''
     har_line = (
         f'<p data-ste="data"><b data-ste="label">Harness:</b> '
-        f"{esc(str(har.get('mode', '')))} {esc(str(har.get('verdict', '')))} · "
+        f"{esc(str(har.get('mode', '')))} {esc(str(har.get('verdict', '')) + _deg_note)} · "
         f"V-1 {esc(str(har.get('v1', '')))} · V-PI {esc(str(har.get('vPi', '')))} · "
         f"V-DIV {esc(str(har.get('vDiv', '')))} · V-NULL {esc(str(har.get('vNull', '')))} · "
         f"V-3 {esc(str(har.get('v3', '')))}.</p>"
