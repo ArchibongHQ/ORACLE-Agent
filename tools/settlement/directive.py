@@ -70,7 +70,8 @@ V7_SLIP_KINDS: tuple[str, ...] = ("EVIDENCE40",)
 #: [stats-v1] the kinds only a stats-v1 method file writes (Stats Best plus one slip per story).
 STATS_SLIP_KINDS: tuple[str, ...] = ("STATS_BEST",) + tuple(f"STATS_{s}" for s in (
     "GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS", "SHOTS", "FOULS",
-    "OFFSIDES", "PLAYER_SHOTS"))
+    "OFFSIDES", "PLAYER_SHOTS")) + (
+    "LADDER_OVER15", "LADDER_OVER25", "LADDER_UNDER25", "LADDER_BTTS_YES")   # fix plan issue 13: goals ladders
 
 
 def _layout_of(method: Optional[dict]) -> str:
@@ -151,6 +152,11 @@ SLIP_LABELS: dict[str, str] = {
     "STATS_FOULS": "Stats: Fouls",
     "STATS_OFFSIDES": "Stats: Offsides",
     "STATS_PLAYER_SHOTS": "Stats: Player shots",
+    # fix plan issue 13: goals-ladder slips
+    "LADDER_OVER15": "Ladder: Over 1.5 goals",
+    "LADDER_OVER25": "Ladder: Over 2.5 goals",
+    "LADDER_UNDER25": "Ladder: Under 2.5 goals",
+    "LADDER_BTTS_YES": "Ladder: Both teams to score",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).

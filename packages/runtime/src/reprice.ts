@@ -462,12 +462,28 @@ export interface PriceBand {
   max: number;
   /** Upper bound for Correct Score / Multiscore legs (default `max`). */
   csMax: number;
+  /** Fix plan issue 14 (owner 2026-11-23): `slips.band.market_floors`, e.g. goals_over_1_5 / team_over_0_5 = 1.20. */
+  marketFloors?: Readonly<Record<string, number>>;
 }
 
 const CS_MARKET_RX = /multiscore|correct score/i;
 
+/** The `market_floors` key of a leg, from its book-as market name + specifier + side (the same markets as
+ *  tools/hfpts_stats_story.floor_key: match Over 1.5 and Home / Away team Over 0.5), else null. */
+export function marketFloorKey(bookAs: BookAsIntent | null | undefined): string | null {
+  if (!bookAs || !/^over\b/i.test(String(bookAs.selection_desc ?? "").trim())) return null;
+  if (bookAs.market_name === "Over/Under" && bookAs.specifier === "total=1.5")
+    return "goals_over_1_5";
+  if (
+    (bookAs.market_name === "Home O/U" || bookAs.market_name === "Away O/U") &&
+    bookAs.specifier === "total=0.5"
+  )
+    return "team_over_0_5";
+  return null;
+}
+
 /** The band's verdict on a live (or bound) price: null = inside. Correct Score / Multiscore legs (by market text or
- *  book-as market name) take `csMax` as their upper bound. Pure. */
+ *  book-as market name) take `csMax` as their upper bound; a leg with a `marketFloors` entry takes that floor. Pure. */
 export function priceBandDrop(
   leg: Pick<SafetyLeg, "market" | "bookAs">,
   live: number,
@@ -477,8 +493,10 @@ export function priceBandDrop(
   const cs =
     CS_MARKET_RX.test(leg.market ?? "") || CS_MARKET_RX.test(leg.bookAs?.market_name ?? "");
   const hi = cs ? band.csMax : band.max;
-  if (live < band.min)
-    return { reason: "ODDS_BELOW_MIN", detail: `live ${live} < price band floor ${band.min}` };
+  const fk = marketFloorKey(leg.bookAs);
+  const min = fk !== null ? (band.marketFloors?.[fk] ?? band.min) : band.min;
+  if (live < min)
+    return { reason: "ODDS_BELOW_MIN", detail: `live ${live} < price band floor ${min}` };
   if (live > hi) return { reason: "ODDS_ABOVE_MAX", detail: `live ${live} > price band cap ${hi}` };
   return null;
 }
@@ -488,10 +506,15 @@ function loadPriceBand(slips: Record<string, unknown> | undefined): PriceBand | 
   const b = slips?.band as Record<string, unknown> | undefined;
   const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
   if (!b || !fin(b.leg_odds_min) || !fin(b.leg_odds_max)) return undefined;
+  const mf = b.market_floors as Record<string, unknown> | undefined;
+  const floors = Object.fromEntries(
+    Object.entries(mf && typeof mf === "object" ? mf : {}).filter(([, v]) => fin(v))
+  ) as Record<string, number>;
   return {
     min: b.leg_odds_min,
     max: b.leg_odds_max,
     csMax: fin(b.cs_leg_odds_max) ? b.cs_leg_odds_max : b.leg_odds_max,
+    ...(Object.keys(floors).length ? { marketFloors: floors } : {}),
   };
 }
 

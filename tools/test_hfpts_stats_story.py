@@ -161,6 +161,23 @@ def test_band_and_correct_score_band():
     assert not S.in_band({"mid": "18", "odds": 1.25}, band) and S.in_band({"mid": "18", "odds": 5.0}, band)
 
 
+def test_market_floors_admit_over_1_5_and_team_over_0_5_from_1_20_only():
+    # owner 2026-11-23 (fix plan issue 14): by market id family + specifier + side, never by name text
+    band = S._cfg(CONTRACT)[1]
+    o15 = {"mid": "18", "book_as": _ba("Over/Under", "Over 1.5", "total=1.5")}
+    assert S.floor_key(o15) == "goals_over_1_5" and S.band_of(o15, band) == (1.20, 5.00)
+    assert S.in_band(dict(o15, odds=1.20), band) and not S.in_band(dict(o15, odds=1.19), band)
+    for mid, mn in (("19", "Home O/U"), ("20", "Away O/U")):
+        t05 = {"mid": mid, "book_as": _ba(mn, "Over 0.5", "total=0.5"), "odds": 1.20}
+        assert S.floor_key(t05) == "team_over_0_5" and S.in_band(t05, band)
+    o25 = {"mid": "18", "book_as": _ba("Over/Under", "Over 2.5", "total=2.5"), "odds": 1.22}
+    u15 = {"mid": "18", "book_as": _ba("Over/Under", "Under 1.5", "total=1.5"), "odds": 1.22}
+    h1 = {"mid": "68", "book_as": _ba("1st Half - Over/Under", "Over 1.5", "total=1.5"), "odds": 1.22}
+    named = {"mid": "999", "book_as": _ba("Over/Under", "Over 1.5", "total=1.5"), "odds": 1.22}   # name alone: no
+    assert not any(S.in_band(x, band) for x in (o25, u15, h1, named))
+    assert S.band_of(o15, dict(band, market_floors={})) == (1.26, 5.00)        # rollback: no floors -> 1.26
+
+
 def test_story_scores_are_between_zero_and_one_and_weights_apply():
     r = row()
     sig = S.story_signals(r, dict(C.LEAGUE_DEFAULTS), 0.11, 0.45)
@@ -238,7 +255,7 @@ def test_integration_every_fixture_has_a_pick_or_a_reason_and_band_holds(snapsho
         if ch:
             n_chosen += 1
             lo, hi = S.band_of(ch, band)
-            assert lo <= ch["odds"] <= hi and 1.26 <= ch["odds"] <= 15.0
+            assert lo <= ch["odds"] <= hi and 1.20 <= ch["odds"] <= 15.0   # 1.20: issue 14 market floors
             assert ch["odds"] <= 5.0 or ch["story"] == "CORRECT_SCORE" or str(ch["mid"]) == "551"
             assert S.story_of(ch)[0] == ch["story"] and ch["story"] not in (None, "PLAYER_SHOTS")
             assert not ch.get("stats_skip_reason") and ch["p_stats"] is not None

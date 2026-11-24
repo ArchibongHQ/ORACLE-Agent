@@ -165,6 +165,11 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   STATS_FOULS: "🛑",
   STATS_OFFSIDES: "🚧",
   STATS_PLAYER_SHOTS: "🧍",
+  // fix plan issue 13: goals-ladder slips
+  LADDER_OVER15: "🪜",
+  LADDER_OVER25: "🪜",
+  LADDER_UNDER25: "🪜",
+  LADDER_BTTS_YES: "🪜",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -236,6 +241,10 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   STATS_FOULS: "Fouls",
   STATS_OFFSIDES: "Offsides",
   STATS_PLAYER_SHOTS: "Player shots",
+  LADDER_OVER15: "Over 1.5 ladder",
+  LADDER_OVER25: "Over 2.5 ladder",
+  LADDER_UNDER25: "Under 2.5 ladder",
+  LADDER_BTTS_YES: "BTTS Yes ladder",
 };
 
 /** [stats-v1] stats-v1 only: TOP39 is the price-only benchmark beside Stats Best. */

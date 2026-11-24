@@ -9,12 +9,15 @@ Slips (owner decision 5; never padded, an empty slip carries its reason):
 - STATS_<STORY>: the chosen legs of one story, same order; up to max_legs. Built for every story; booked only when
   the story is in slips.stats.live_stories (the caller decides booking).
 - MORNING_KO / EVENING_KO: STATS_BEST split at the median kickoff (at or before / after).
+- LADDER_OVER15 / LADDER_OVER25 / LADDER_UNDER25 / LADDER_BTTS_YES (fix plan issue 13): build_market_ladder over
+  EVERY analysed leg (not only `chosen`), one exact market, one leg per fixture, up to slips.stats.ladder_max (20).
 TOP39 stays the v6 price-only list (hfpts_slips_v6.build_top_price_only); the caller builds it.
 """
 from __future__ import annotations
 
 from tools import hfpts_slips_v6 as S6
-from tools.hfpts_stats_story import STORIES, in_band
+from tools.hfpts_families import family_of_mid
+from tools.hfpts_stats_story import DEFAULT_STATS, STORIES, gate_ok, in_band
 
 KIND_OF = {s: f"STATS_{s}" for s in STORIES}
 STORY_OF_KIND = {k: s for s, k in KIND_OF.items()}
@@ -100,6 +103,77 @@ def build_story(chosen, story, cfg=None, band=None):
     if not out:
         return [], f"{KIND_OF[story]}: no fixture picked the {story} story today"
     return out, S6._short(KIND_OF[story], out, mx, f"a chosen {story} leg")
+
+
+#: Fix plan issue 13 (owner 2026-11-23): goals-ladder slips, one exact market each, found by market id family
+#: (tools/hfpts_families) + specifier + side, never by name text. kind -> (family, specifier, side prefix, story)
+LADDER_MARKETS = {"LADDER_OVER15": ("totals", "total=1.5", "over", "GOALS"),
+                  "LADDER_OVER25": ("totals", "total=2.5", "over", "GOALS"),
+                  "LADDER_UNDER25": ("totals", "total=2.5", "under", "GOALS"),
+                  "LADDER_BTTS_YES": ("btts", "", "yes", "BTTS")}
+GOALS_LADDER_KINDS = tuple(LADDER_MARKETS)   # not hfpts_engine_v6.LADDER_KINDS (the ladder-v1 layout)
+LADDER_MAX = 20
+GOAL_BOUNDS_MID, GOAL_BOUNDS_3_PLUS = "450001", "3-5+"   # Goal Bounds 3-5+: the same bet as Over 2.5, its own market
+
+
+def is_ladder_market(r, kind):
+    """True when leg r is exactly the ladder kind's market (id family + specifier + side)."""
+    fam, spec, side, _ = LADDER_MARKETS[kind]
+    b = r.get("book_as") or {}
+    return (family_of_mid(r.get("mid")) == fam and str(b.get("specifier") or "") == spec
+            and str(b.get("selection_desc") or "").strip().lower().startswith(side))
+
+
+def p_all_legs(legs):
+    """Chance every leg wins: product of the legs' blended win chances (legs assumed independent); None when empty."""
+    if not legs:
+        return None
+    p = 1.0
+    for r in legs:
+        p *= float(r["p_stats_win"])
+    return p
+
+
+def chance_sentence(legs):
+    p = p_all_legs(legs)
+    return None if p is None else f"chance every leg wins: {p * 100:.2f}% (legs treated as independent)"
+
+
+def _goal_bounds_alt(fixture_legs, over):
+    """Goal Bounds 3-5+ of the same fixture when its price beats the Over 2.5 leg (shown, never merged)."""
+    alt = next((l for l in fixture_legs if str(l.get("mid")) == GOAL_BOUNDS_MID
+                and str((l.get("book_as") or {}).get("selection_desc") or "").strip() == GOAL_BOUNDS_3_PLUS), None)
+    if alt is None or (_f(alt.get("odds")) or 0) <= (_f(over.get("odds")) or 0):
+        return None
+    b = alt.get("book_as") or {}
+    return {"market_name": b.get("market_name"), "specifier": b.get("specifier") or "",
+            "selection_desc": b.get("selection_desc"), "odds": _f(alt.get("odds"))}
+
+
+def build_market_ladder(legs_all, kind, cfg=None, band=None, sc=None):
+    """LADDER_<MARKET>: the best fixtures for one exact market (not the best bet per fixture). Pool = every priced,
+    in-band leg of each fixture's analysed `legs` (not only `chosen`) that passes usable, gate_ok (sc = the stats
+    config with defaults) and ranked_ok; one leg per fixture, ranked like every stats slip (rank_key: data tier, then
+    the blended chance); up to slips.stats.ladder_max (20), never padded. Over 2.5 legs carry the fixture's Goal
+    Bounds 3-5+ as `stats.alt` when its price is better."""
+    v = (cfg or {}).get("ladder_max")
+    mx = LADDER_MAX if v is None else int(v)
+    pool = [r for r in legs_all if is_ladder_market(r, kind) and usable(r, band) and ranked_ok(r, cfg)
+            and gate_ok(r, dict(DEFAULT_STATS, **(sc or {})))]
+    out = []
+    by_eid = {}
+    if kind == "LADDER_OVER25":
+        for r in legs_all:
+            by_eid.setdefault(str(r.get("eventId")), []).append(r)
+    for r in _one_per_fixture(pool)[:mx]:
+        lv = view(r)
+        alt = _goal_bounds_alt(by_eid.get(str(r["eventId"]), []), r) if kind == "LADDER_OVER25" else None
+        if alt:
+            lv["stats"] = dict(lv["stats"], alt=alt)
+        out.append(lv)
+    if not out:
+        return [], f"{kind}: no fixture has a priced, in-band leg of this market that passes the gate today"
+    return out, S6._short(kind, out, mx, "a gated in-band leg of this market")
 
 
 def build_ko(chosen, kind, median, live, cfg=None, band=None):
