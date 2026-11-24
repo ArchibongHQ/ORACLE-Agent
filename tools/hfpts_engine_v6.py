@@ -98,6 +98,12 @@ DESC_STATS = {
 for _s, _k in SS.KIND_OF.items():
     DESC_STATS[_k] = (f'{_s.replace("_", " ").title()} story: fixtures whose statistical story is {_s}, the most likely line '
                       'of that story in the band (Correct Score up to 15.00), ranked by stats chance; up to {n}, never padded')
+#: fix plan issue 13: goals-ladder slips (the best fixtures for one market, not the best bet per fixture)
+for _k, _name in (('LADDER_OVER15', 'Over 1.5 goals'), ('LADDER_OVER25', 'Over 2.5 goals'),
+                  ('LADDER_UNDER25', 'Under 2.5 goals'), ('LADDER_BTTS_YES', 'Both teams to score: Yes')):
+    DESC_STATS[_k] = (f'{_name} ladder: every analysed fixture priced in the band for this one market, gated and with '
+                      'enough games, one leg per fixture, ranked by blended chance; up to {n}, never padded'
+                      + ('; Goal Bounds 3-5+ shown beside a leg when it pays more' if _k == 'LADDER_OVER25' else ''))
 
 
 # ------------------------------------------------------------------ inputs
@@ -165,21 +171,16 @@ CS_MARKET_RX = re.compile(r'multiscore|correct score', re.IGNORECASE)   # same r
 
 
 def _band_of(band, mid, market_name=''):
-    """(lo, hi) for a leg's market: Correct Score / Multiscore (cs_mids, or any correct-score market by name such as
-    '1st Half - Correct Score') take cs_leg_odds_max (owner 2026-11-21)."""
-    lo = float(band['leg_odds_min'])
-    if str(mid) in {str(m) for m in (band.get('cs_mids') or [])} or CS_MARKET_RX.search(market_name or ''):
-        return lo, float(band.get('cs_leg_odds_max') or float('inf'))
-    return lo, float(band.get('leg_odds_max') or float('inf'))
+    """(lo, hi) for a market with no leg in hand (base floor): tools.hfpts_stats_story.band_of, the one band rule."""
+    return STY.band_of({'mid': mid, 'book_as': {'market_name': market_name or ''}}, band)
 
 
 def _in_band(r, band):
-    try:
-        o = float(r.get('odds'))
-    except (TypeError, ValueError):
-        return False
-    lo, hi = _band_of(band, r.get('mid'), (r.get('book_as') or {}).get('market_name') or r.get('market_name'))
-    return lo <= o <= hi
+    """A leg inside slips.band: tools.hfpts_stats_story.in_band (per-market floors, Correct Score cap; fix plan issue
+    14), so the pool filter and the story engine cannot disagree."""
+    if not (r.get('book_as') or {}).get('market_name') and r.get('market_name'):
+        r = dict(r, book_as=dict(r.get('book_as') or {}, market_name=r['market_name']))
+    return STY.in_band(r, band)
 
 
 def band_filter(legs, band, whole_market_mids=()):
@@ -400,7 +401,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             row['player_rates'] = _player_rates_of(e, date)   # pre-match per-player shots/90 (cache, or live Google AI Mode when ORACLE_PLAYER_RATES=on)
             stats_src[src] += 1
             try:
-                an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal)
+                an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal, maps)
                 an['stats_src'] = src
             except Exception as err:
                 an = {'chosen': None, 'no_bet_reason': f'stats engine failed: {type(err).__name__}: {str(err)[:80]}'}
@@ -416,7 +417,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     band = P.get('band')
     legs, band_out = band_filter(legs, band, whole_market_mids=('551',))
     if band_out:
-        warnings.append(f"price band {band_out['lo']:.2f}-{band_out['hi']:.2f}: {band_out['dropped']} legs out of band "
+        mf = (band or {}).get('market_floors') or {}
+        floors_txt = f" ({min(mf.values()):.2f} for the markets in slips.band.market_floors)" if mf else ''
+        warnings.append(f"price band {band_out['lo']:.2f}-{band_out['hi']:.2f}{floors_txt}: {band_out['dropped']} legs out of band "
                         f"left out of every slip (owner directive 2026-11-21)")
     analysed = [e for e in events if status.get(str(e.get('eventId')), ('',))[0] == 'ANALYZED']
     med = S.median_ko([e.get('kickoff_utc') for e in analysed])
@@ -442,6 +445,11 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                     'MORNING_KO': lambda: SS.build_ko(chosen, 'MORNING_KO', med, live, cfg_s, band),
                     'EVENING_KO': lambda: SS.build_ko(chosen, 'EVENING_KO', med, live, cfg_s, band)}
         builders.update({k: (lambda s=s: SS.build_story(chosen, s, cfg_s, band)) for s, k in SS.KIND_OF.items()})
+        # fix plan issue 13: goals-ladder slips read EVERY analysed leg of each fixture, not only its chosen one
+        ladder_pool = [l for an in analyses.values() for l in (an.get('legs') or [])]
+        sc_full, band_s = STY._cfg(P)
+        builders.update({k: (lambda k=k: SS.build_market_ladder(ladder_pool, k, cfg_s, band_s, sc_full))
+                         for k in SS.GOALS_LADDER_KINDS})
     kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(layout) or LADDER_KINDS) if k in builders]
     for kind in kinds:
         try:
@@ -466,7 +474,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         set() if S.LOTTERY_META.get('book_by_default', True) else {'LOTTERY'})
     if stats:                             # a story slip is booked only once its story is live (slips.stats.live_stories)
         full_not_booked |= {k for s, k in SS.KIND_OF.items() if s not in live} | (
-            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO'})
+            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO'}) | {
+            k for k, m in SS.LADDER_MARKETS.items() if m[3] not in live}   # a ladder books while its story is live
     mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
              'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
              'ODDS3': int(S._sub(cfg, 'odds3')['max_legs']), 'NONSENIOR': S._num(cfg, 'nonsenior_max'),
@@ -479,6 +488,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     if stats:
         mxs = int(cfg_s.get('max_legs') or SS.DEFAULT_MAX)
         mx_of.update({k: mxs for k in ('STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STORY_KINDS)})
+        lmx = cfg_s.get('ladder_max')
+        mx_of.update({k: int(SS.LADDER_MAX if lmx is None else lmx) for k in SS.GOALS_LADDER_KINDS})
     m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
     for kind in kinds:
         lab = (cfg7.get('labels') or {}).get(kind) if evid else (cfg_s.get('labels') or {}).get(kind) if stats else None
@@ -501,6 +512,12 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         slips_meta[kind] = dict(label=lab, max_legs=mx, legs=len(full), n_legs=len(full), **maths,
                                 honest_note=S.honest_note(maths), description=desc, reason=reasons.get(kind) or None,
                                 book_by_default=bbd, booked=bbd)
+        if stats and kind in SS.LADDER_MARKETS:   # issue 13: the card's own all-legs chance, in plain words
+            pa, sent = SS.p_all_legs(full), SS.chance_sentence(full)
+            slips_meta[kind].update(p_all_legs=pa, chance_sentence=sent)
+            if sent:
+                slips_meta[kind]['honest_note'] = ' '.join(x for x in (sent[0].upper() + sent[1:] + '.',
+                                                                       slips_meta[kind]['honest_note']) if x)
         if bbd:
             order.append(kind)
         dropped = []
@@ -538,10 +555,12 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     top_eids = [str(r['eventId']) for r in slips.get(lead) or []]
     top_lids = {H.leg_id(r) for r in slips.get(lead) or []}
     pick_rows = {}
+    chosen_ids = {H.leg_id(c) for c in chosen}
     for eid, rs in ship_by_eid.items():
         t = next(((r, tp) for r, tp in rs if H.leg_id(r) in top_lids), None)      # the Top best leg, else the best shipped
         if stats:                         # stats-v1: the fixture's chosen stats leg is its pick; TOP39 alone is no pick
-            t = next(((r, tp) for r, tp in rs if r.get('stats') is not None), None)
+            # (a goals-ladder leg that is not the fixture's chosen leg never becomes its pick; issue 13)
+            t = next(((r, tp) for r, tp in rs if r.get('stats') is not None and H.leg_id(r) in chosen_ids), None)
             if t is None:
                 continue
         pick_rows[eid] = t or min(rs, key=lambda x: S.rank_key_v6(x[0]))
@@ -590,7 +609,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             ch = an.get('chosen') or {}
             rec['stats'] = {k: an.get(k) for k in ('story_scores', 'story_lead', 'story_order', 'story_unscored',
                                                    'story_no_line', 'no_bet_reason', 'metrics', 'data_version',
-                                                   'xg_src', 'coverage', 'stats_src')}
+                                                   'xg_src', 'xg_kind', 'xg_source', 'played_min', 'coverage',
+                                                   'stats_src')}
             rec['stats']['chosen'] = ({k: ch.get(k) for k in ('story', 'key', 'odds', 'p_stats', 'delta_p', 'ev',
                                                               'chosen_by')} if ch else None)
         if eid in pick_rows and rec_status is None and not is_dup:
@@ -659,9 +679,22 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                                   'modelled_legs': n_ev}}
         if not n_ev:
             warnings.append('evidence-v1: no leg carries the v7 model fields, so every evidence slip is empty (never filled from the price)')
+    stats_cal = None
     if stats:                             # [stats-v1] run-level counts for the report header
         nb = collections.Counter((a.get('no_bet_reason') or '').split(':')[0] for a in analyses.values()
                                  if not a.get('chosen'))
+        sc_eff = {**STY.DEFAULT_STATS, **cfg_s}
+        stats_cal = {'blend': STY.blend_enabled(), 'blend_w': STY.blend_weight(cfg_s),
+                     'family_maps': STY.family_maps_enabled(), 'maps_as_of': (maps or {}).get('as_of'),
+                     'applied_legs': sum(1 for r in chosen if r.get('p_blend') is not None),
+                     'skipped_legs': sum(1 for r in chosen if r.get('uncalibrated')),
+                     'mapped_legs': sum(1 for r in chosen if r.get('calib_family')),
+                     'corner_capped_legs': sum(1 for r in chosen if r.get('cap')),
+                     'gate': {'min_p': float(sc_eff['gate_min_p']), 'max_edge': float(sc_eff['gate_max_edge']),
+                              'failed_legs': sum(int(a.get('gate_failed_legs') or 0) for a in analyses.values()),
+                              'no_bet_fixtures': nb.get('gate', 0)},
+                     'market_only_chosen': sum(1 for r in chosen if r.get('tier') == 'market-only'),
+                     'min_played': int(sc_eff['min_played'])}
         cov = [a['coverage'] for a in analyses.values() if a.get('coverage')]
         method['stats'] = {
             'layout': layout, 'rule': 'stats-story-one-line-per-fixture', 'live_stories': live,
@@ -676,6 +709,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                      'calibration_path': cal_path, 'calibration_loaded': story_cal is not None,
                      'calibration_enabled': STY.calibration_enabled(),
                      'calibrated_legs': sum(1 for r in chosen if r.get('p_stats_raw') is not None)},
+            # fix plan 2026-11-23 (PR 3): what the blend / map / gate / min-games rules did on this run
+            'calibration': stats_cal,
             'coverage': {'market_ids': sum(c['total'] for c in cov), 'scored': sum(c['n_scored'] for c in cov),
                          'logged_only': sum(c['n_logged_only'] for c in cov)}}
         if suspended:
@@ -696,7 +731,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                    'analystStatus': 'off', 'analystResumed': False, 'analystUnreviewed': 0, 'inputsHash': inputs_hash,
                    'sidecar': os.path.basename(str(sidecars[0])) if sidecars else None, 'sidecarSha256': sidecar_sha,
                    'webGateBlocked': bool(inputs.get('webGateBlocked')), 'ledgerN': inputs.get('ledgerN', 0),
-                   'calibrationFactor': inputs.get('calibrationFactor'),
+                   # stats-v1: what the blend/map step did (fix plan PR 3); other layouts: the TS input as before
+                   'calibrationFactor': (dict(stats_cal, ts_factor=inputs.get('calibrationFactor')) if stats_cal
+                                         else inputs.get('calibrationFactor')),
                    'enrichmentInputs': {'newsByTeam': inputs.get('newsByTeam') or {}, 'lakeBaselines': inputs.get('lakeBaselines'),
                                         'calibrationFactor': inputs.get('calibrationFactor')},
                    'census': census, 'warnings': warnings, 'method': em_method, 'elapsedSec': round(clock() - t_start, 1)}

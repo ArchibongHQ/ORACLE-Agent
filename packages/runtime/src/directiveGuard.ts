@@ -34,8 +34,9 @@ export const LADDER_V1_SLIP_KINDS: readonly string[] = [
 ];
 /** [v6 phase 2] The slip layouts the runtime can deliver (contract `slips.layout`). */
 export const SLIP_LAYOUTS: readonly string[] = ["core-v1", "ladder-v1", "evidence-v1", "stats-v1"];
-/** [stats-v1] The sixteen base slips of the stats-v1 layout, in delivery order (contract
- *  `slips.kinds_by_layout["stats-v1"]`): Stats Best, one slip per statistical story, Morning / Evening KO,
+/** [stats-v1] The twenty base slips of the stats-v1 layout, in delivery order (contract
+ *  `slips.kinds_by_layout["stats-v1"]`): Stats Best, one slip per statistical story, the four goals-ladder
+ *  slips (fix plan issue 13), Morning / Evening KO,
  *  and TOP39 last (the price-only benchmark, built and graded, not booked). Live since 2026-11-22. */
 export const STATS_V1_SLIP_KINDS: readonly string[] = [
   "STATS_BEST",
@@ -51,6 +52,10 @@ export const STATS_V1_SLIP_KINDS: readonly string[] = [
   "STATS_FOULS",
   "STATS_OFFSIDES",
   "STATS_PLAYER_SHOTS",
+  "LADDER_OVER15", // fix plan issue 13: goals-ladder slips
+  "LADDER_OVER25",
+  "LADDER_UNDER25",
+  "LADDER_BTTS_YES",
   "MORNING_KO",
   "EVENING_KO",
   "TOP39",

@@ -84,10 +84,32 @@ def test_xg_provenance_weights_and_mirrored_proxy():
     mir = event(xg={"home": {"xgf": 1.2, "xga": 1.3, "src": "gismo-proxy"},
                     "away": {"xgf": 1.3, "xga": 1.2, "src": "gismo-proxy"}})
     lt = F.sidecar_row(mir, None, NOW)["venue_home"]["last10"]
-    assert lt["xg_kind"] == "mirrored" and lt["xg_w"] == 0.125
+    assert lt["xg_kind"] == "mirrored" and lt["xg_w"] == 0.0 and lt["xg_src"] == "proxy_shots"   # fix plan issue 5
     px = event(xg={"home": {"xgf": 1.2, "xga": 1.0, "src": "gismo-proxy"},
                    "away": {"xgf": 1.3, "xga": 1.6, "src": "gismo-proxy"}})
     assert F.sidecar_row(px, None, NOW)["venue_home"]["last10"]["xg_w"] == 0.25
+
+
+def test_per_number_copy_from_the_opponent_gets_zero_weight():
+    """Finding A (23 Nov): a gismo-proxy side whose xga equals the opponent's real xgf is a copy, not a measure."""
+    half = event(xg={"home": {"xgf": 2.5, "xga": 0.9, "src": "google_ai"},
+                     "away": {"xgf": 1.1, "xga": 2.5, "src": "gismo-proxy"}})
+    r = F.sidecar_row(half, None, NOW)
+    a, h = r["venue_away"]["last10"], r["venue_home"]["last10"]
+    assert a["xg_kind"] == "copied" and a["xg_w"] == 0.0 and a["xg_src"] == "proxy_shots"
+    assert h["xg_kind"] == "proxy_shots" and h["xg_w"] == 0.25      # real side, opponent not real: unchanged rule
+    real = event(xg={"home": {"xgf": 1.4, "xga": 0.9, "src": "understat"},
+                     "away": {"xgf": 0.9, "xga": 1.4, "src": "understat"}})     # equal by chance, both measured
+    assert F.sidecar_row(real, None, NOW)["venue_home"]["last10"]["xg_w"] == 0.5
+
+
+def test_merge_never_brings_a_derived_pair_back_with_weight():
+    sc = {"last10": {"xg_for": 1.0, "xg_for_n": 5, "xg_against": 1.0, "xg_against_n": 5, "xg_src": "none",
+                     "xg_kind": "none", "xg_w": 0.0}, "consistency": {}, "n": 5}
+    fd = {"last10": {"xg_for": 1.3, "xg_for_n": 8, "xg_against": 1.2, "xg_against_n": 8, "xg_src": "mirrored"},
+          "consistency": {}, "n": 8}
+    out = F._merge_block(sc, fd)["last10"]
+    assert out["xg_kind"] == "mirrored" and out["xg_w"] == 0.0
 
 
 def test_league_averages_h1_share_h2h_and_table():

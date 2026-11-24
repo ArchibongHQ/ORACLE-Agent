@@ -34,6 +34,7 @@ import {
   type BookingSafetyParams,
   bookSlipWithSafety,
   loadBookingSafetyParams,
+  marketFloorKey,
   priceBandDrop,
   type RepriceDeps,
   repriceBoardRows,
@@ -703,7 +704,12 @@ describe("§23.8 bookSlipWithSafety honours skipPriceGuard", () => {
   });
 
   it("owner 2026-11-22: a seven leg whose live price is not above 1.25 (band floor 1.26) is dropped (no 1.01 legs)", async () => {
-    expect(PARAMS.priceBand).toEqual({ min: 1.26, max: 5.0, csMax: 15.0 });
+    expect(PARAMS.priceBand).toEqual({
+      min: 1.26,
+      max: 5.0,
+      csMax: 15.0,
+      marketFloors: { goals_over_1_5: 1.2, team_over_0_5: 1.2 },
+    });
     for (const live of [1.01, 1.1, 1.25]) {
       const leg = mk("1", { skipPriceGuard: true, typeCapExempt: true });
       const { d } = deps({ live, bound: live });
@@ -735,6 +741,45 @@ describe("§23.8 bookSlipWithSafety honours skipPriceGuard", () => {
       "ODDS_ABOVE_MAX"
     );
     expect(priceBandDrop({ market: "Over 2.5" }, 1.01, undefined)).toBeNull();
+  });
+
+  it("owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 keep 1.20, every other market 1.26", () => {
+    const band = PARAMS.priceBand;
+    const ba = (market_name: string, specifier: string, selection_desc: string) => ({
+      market: "x",
+      bookAs: { market_name, specifier, selection_desc },
+    });
+    const o15 = ba("Over/Under", "total=1.5", "Over 1.5");
+    expect(marketFloorKey(o15.bookAs)).toBe("goals_over_1_5");
+    expect(priceBandDrop(o15, 1.22, band)).toBeNull();
+    expect(priceBandDrop(o15, 1.2, band)).toBeNull();
+    expect(priceBandDrop(o15, 1.19, band)?.reason).toBe("ODDS_BELOW_MIN");
+    expect(priceBandDrop(ba("Home O/U", "total=0.5", "Over 0.5"), 1.2, band)).toBeNull();
+    expect(priceBandDrop(ba("Away O/U", "total=0.5", "Over 0.5"), 1.2, band)).toBeNull();
+    expect(priceBandDrop(ba("Over/Under", "total=2.5", "Over 2.5"), 1.22, band)?.reason).toBe(
+      "ODDS_BELOW_MIN"
+    );
+    expect(priceBandDrop(ba("Over/Under", "total=1.5", "Under 1.5"), 1.22, band)?.reason).toBe(
+      "ODDS_BELOW_MIN"
+    );
+    expect(priceBandDrop({ market: "Over 1.5" }, 1.22, band)?.reason).toBe("ODDS_BELOW_MIN"); // no book_as: base floor
+  });
+
+  it("a 1.22 Over 1.5 leg survives the live re-price; a 1.22 Over 2.5 leg is dropped", async () => {
+    const withBa = (selection_desc: string, specifier: string) =>
+      mk("1", {
+        skipPriceGuard: true,
+        typeCapExempt: true,
+        bookAs: { market_name: "Over/Under", specifier, selection_desc },
+      });
+    const { d, booked } = deps({ live: 1.22, bound: 1.22 });
+    // (this stub binds every leg as Over 2.5, so only the price checks are asserted here)
+    const ok = await bookSlipWithSafety([withBa("Over 1.5", "total=1.5")], d, PARAMS);
+    expect(ok.drops.filter((x) => x.reason === "ODDS_BELOW_MIN")).toEqual([]);
+    expect(booked).toHaveLength(1); // passed the live re-price and reached the booker
+    const { d: d2 } = deps({ live: 1.22, bound: 1.22 });
+    const res = await bookSlipWithSafety([withBa("Over 2.5", "total=2.5")], d2, PARAMS);
+    expect(res.drops[0]?.reason).toBe("ODDS_BELOW_MIN");
   });
 
   it("the same fall DOES drop a leg without the flag (eleven / legacy behaviour unchanged)", async () => {

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools import hfpts_engine_v6 as E  # noqa: E402
 from tools import hfpts_selection_engine as H  # noqa: E402
 from tools import hfpts_slips_stats as SS  # noqa: E402
+from tools import hfpts_stats_story as STY  # noqa: E402
 from tools.hfpts_stats_story import STORIES  # noqa: E402
 from tools.test_hfpts_stats_story import row  # noqa: E402
 
@@ -23,7 +24,7 @@ TD = Path(__file__).resolve().parent / 'testdata'
 SNAP = str(TD / 'v6_engine_2026-11-12.json.gz')
 CONTRACT = Path(__file__).resolve().parents[1] / 'contract' / 'method_params.json'
 DATE, NOW = '2026-11-12', '2026-11-12T05:16:28Z'
-KINDS = ['STATS_BEST', *SS.STORY_KINDS, 'MORNING_KO', 'EVENING_KO', 'TOP39']
+KINDS = ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, 'MORNING_KO', 'EVENING_KO', 'TOP39']
 
 
 @pytest.fixture(autouse=True)
@@ -90,15 +91,19 @@ def test_stats_layout_is_live_with_every_story_booked():
     assert sl['kinds_by_layout']['stats-v1'] == KINDS
     assert sorted(sl['stats']['live_stories']) == sorted(STORIES)
     assert sl['derived']['stats-v1']['full_not_booked'] == ['TOP39']
-    assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS]
+    assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS]
     P = H.load_slip_params()
     assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.26   # owner 2026-11-22: >1.25
+    # owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 from 1.20, every other market 1.26
+    assert P['band']['market_floors'] == {'goals_over_1_5': 1.20, 'team_over_0_5': 1.20}
+    assert P['stats']['ladder_max'] == 20
 
 
 # ------------------------------------------------------------------ builders (pure)
 def _leg(eid, story, p, dp=0.05, odds=1.8, ko='2026-11-12T12:00:00Z', key='k'):
     return {'eventId': eid, 'key': key, 'story': story, 'p_stats': p, 'p_stats_win': p, 'p_stats_push': 0.0,
-            'delta_p': dp, 'odds': odds, 'ko': ko, 'mid': '18', 'book_as': {'market_name': 'Over/Under'}}
+            'delta_p': dp, 'odds': odds, 'ko': ko, 'mid': '18', 'book_as': {'market_name': 'Over/Under'},
+            'played_min': 10}
 
 
 BAND = {'leg_odds_min': 1.3, 'leg_odds_max': 5.0, 'cs_mids': ['551'], 'cs_leg_odds_max': 15.0}
@@ -141,6 +146,59 @@ def test_ko_split_at_the_median():
     assert SS.build_ko(legs, 'EVENING_KO', None, ['GOALS'], {}, BAND)[0] == []
 
 
+def _lad(eid, mid, mn, spec, sel, p, odds=1.6, pf=None, **kw):
+    return dict({'eventId': eid, 'key': f'{mid}|{spec}|{sel}', 'story': 'GOALS', 'p_stats': p, 'p_stats_win': p,
+                 'p_stats_push': 0.0, 'p_fair': p if pf is None else pf, 'delta_p': 0.0, 'odds': odds,
+                 'ko': '2026-11-12T12:00:00Z', 'mid': mid, 'played_min': 10,
+                 'book_as': {'market_name': mn, 'specifier': spec, 'selection_desc': sel}}, **kw)
+
+
+def _o25(eid, p, **kw):
+    return _lad(eid, '18', 'Over/Under', 'total=2.5', 'Over 2.5', p, **kw)
+
+
+def test_over25_ladder_takes_every_fixtures_over25_even_when_another_market_is_chosen():
+    # issue 13: fixture b's chosen leg is Goal Bounds 1-4, yet its Over 2.5 still enters the Over 2.5 ladder
+    legs = [_o25('a', 0.62), _lad('b', '450001', 'Goal Bounds', '', '1-4', 0.90, odds=1.30),
+            _o25('b', 0.75), _o25('b', 0.70, key='dup'), _lad('c', '18', 'Over/Under', 'total=1.5', 'Over 1.5', 0.85)]
+    out, _ = SS.build_market_ladder(legs, 'LADDER_OVER25', {}, BAND)
+    assert [r['eventId'] for r in out] == ['b', 'a']                  # one leg per fixture, highest blended chance first
+    assert all(r['book_as']['selection_desc'] == 'Over 2.5' for r in out)
+    assert [r['eventId'] for r in SS.build_market_ladder(legs, 'LADDER_OVER15', {}, BAND)[0]] == ['c']
+    assert SS.build_market_ladder(legs, 'LADDER_UNDER25', {}, BAND)[0] == []
+
+
+def test_ladder_gates_band_min_games_cap_and_never_pads():
+    legs = [_o25('a', 0.55), _o25('b', 0.80, pf=0.60), _o25('c', 0.70, odds=1.20), _o25('d', 0.70, played_min=3),
+            _o25('e', 0.70)]
+    out, _ = SS.build_market_ladder(legs, 'LADDER_OVER25', {}, BAND)
+    assert [r['eventId'] for r in out] == ['e']   # a below 0.60, b edge > 0.15, c out of band, d too few games
+    many = [_o25(str(i), 0.61 + i / 1000) for i in range(30)]
+    assert len(SS.build_market_ladder(many, 'LADDER_OVER25', {}, BAND)[0]) == SS.LADDER_MAX == 20
+    assert len(SS.build_market_ladder(many, 'LADDER_OVER25', {'ladder_max': 5}, BAND)[0]) == 5
+    empty, why = SS.build_market_ladder([], 'LADDER_BTTS_YES', {}, BAND)
+    assert empty == [] and 'LADDER_BTTS_YES: no fixture' in why
+
+
+def test_over25_and_goal_bounds_stay_apart_with_the_better_price_shown():
+    gb = _lad('a', '450001', 'Goal Bounds', '', '3-5+', 0.70, odds=1.95)
+    out, _ = SS.build_market_ladder([_o25('a', 0.70, odds=1.85), gb], 'LADDER_OVER25', {}, BAND)
+    assert len(out) == 1 and out[0]['mid'] == '18'                    # the booked leg is the Over 2.5 market itself
+    assert out[0]['stats']['alt'] == {'market_name': 'Goal Bounds', 'specifier': '', 'selection_desc': '3-5+',
+                                      'odds': 1.95}
+    cheaper = dict(gb, odds=1.80)
+    assert 'alt' not in SS.build_market_ladder([_o25('a', 0.70, odds=1.85), cheaper], 'LADDER_OVER25', {}, BAND)[0][0]['stats']
+
+
+def test_btts_yes_ladder_and_all_legs_chance():
+    legs = [_lad('a', '29', 'GG/NG', '', 'Yes', 0.70, story='BTTS'), _lad('a', '29', 'GG/NG', '', 'No', 0.65, story='BTTS'),
+            _lad('b', '29', 'GG/NG', '', 'Yes', 0.80, story='BTTS')]
+    out, _ = SS.build_market_ladder(legs, 'LADDER_BTTS_YES', {}, BAND)
+    assert [r['eventId'] for r in out] == ['b', 'a'] and SS.p_all_legs(out) == pytest.approx(0.56)
+    assert SS.chance_sentence(out) == 'chance every leg wins: 56.00% (legs treated as independent)'
+    assert SS.p_all_legs([]) is None and SS.chance_sentence([]) is None
+
+
 # ------------------------------------------------------------------ engine run
 def test_method_file_layout_order_and_top39_not_booked(tmp_path):
     _, slate, m = _run(tmp_path)
@@ -154,6 +212,28 @@ def test_method_file_layout_order_and_top39_not_booked(tmp_path):
     json.dumps(m, allow_nan=False)                                 # strict JSON
 
 
+def _mid(r):
+    """A slip leg's SportyBet market id, recovered from its family (slip legs carry market_id in the old naming)."""
+    return {'totals': '18', 'team_totals': '19', 'btts': '29'}.get(r['v6'].get('family'))
+
+
+def test_ladder_slips_are_built_booked_and_state_their_all_legs_chance(tmp_path):
+    _, _, m = _run(tmp_path)
+    for k in SS.GOALS_LADDER_KINDS:
+        meta, legs = m['slips_meta'][k], m['slips'][k]
+        assert meta['max_legs'] == 20 and len(legs) <= 20 and meta['booked'] is True and k in m['slip_order']
+        assert all(SS.is_ladder_market({'mid': _mid(r), 'book_as': r['book_as']}, k) for r in legs)
+        if legs:
+            assert meta['p_all_legs'] == pytest.approx(math.prod(r['stats']['p_stats_win'] for r in legs))
+            assert meta['honest_note'].startswith('Chance every leg wins: ')
+    assert any(m['slips'][k] for k in SS.GOALS_LADDER_KINDS)
+    # a ladder leg never replaces a fixture's chosen stats pick
+    for r in m['records']:
+        if r['status'] == 'PICK':
+            ch, st = r['stats']['chosen'], r['pick']['v6']['stats']
+            assert (st['story'], st['p_stats']) == (ch['story'], ch['p_stats']), r['eventId']
+
+
 def test_every_slip_leg_is_in_the_band_one_per_fixture_and_carries_the_story_report(tmp_path):
     _, _, m = _run(tmp_path)
     for kind, legs in m['slips'].items():
@@ -161,12 +241,15 @@ def test_every_slip_leg_is_in_the_band_one_per_fixture_and_carries_the_story_rep
         for r in legs:
             name = (r.get('book_as') or {}).get('market_name') or ''
             hi = 15.0 if r.get('market_id') == '551' or 'Correct Score' in name or 'Multiscore' in name else 5.0
-            assert 1.26 <= r['odds'] <= hi, (kind, r['odds'])
+            # issue 14: the per-market floor (1.20 for match Over 1.5 / team Over 0.5, else 1.26)
+            lo = 1.20 if STY.floor_key({'mid': _mid(r), 'book_as': r.get('book_as')}) else 1.26
+            assert lo <= r['odds'] <= hi, (kind, r['odds'])
             if kind != 'TOP39':
                 st = r['stats']
                 assert st['story'] in STORIES and st['p_stats'] is not None and st['data_version']
                 assert r['v6']['p_win'] == pytest.approx(st['p_stats_win'])
-                assert {'badge_value', 'badge_ev', 'delta_p', 'ev', 'chosen_by', 'evidence_lines'} <= set(st)
+                assert {'badge_value', 'badge_ev', 'delta_p', 'ev', 'evidence_lines'} <= set(st)
+                assert kind in SS.GOALS_LADDER_KINDS or 'chosen_by' in st      # a ladder leg need not be the chosen line
 
 
 def test_records_carry_story_report_and_coverage_that_adds_up(tmp_path):
@@ -239,6 +322,14 @@ def test_empty_live_stories_books_nothing_and_warns(tmp_path):
     _, slate, m = _run(tmp_path, live=[])
     assert m['slip_order'] == [] and not m['slips']['STATS_BEST']
     assert any('live_stories is empty' in w for w in slate['engineMeta']['warnings'])
+
+
+def test_ladders_are_not_booked_when_their_story_is_not_live(tmp_path):
+    """[review P3, 23 Nov] a ladder follows its story: with only BTTS live the goals-total ladders are not booked."""
+    _, _, m = _run(tmp_path, live=['BTTS'])
+    booked = set(m['slip_order'])
+    assert not {'LADDER_OVER15', 'LADDER_OVER25'} & booked
+    assert not {'LADDER_UNDER25'} & booked and 'STATS_BEST' in m['slips']   # BTTS ladder may book; goals ladders do not
 
 
 def test_stats_engine_failure_on_one_fixture_is_no_bet_not_a_crash(tmp_path, monkeypatch):
