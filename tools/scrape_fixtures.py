@@ -1850,6 +1850,20 @@ def _gismo_doc_fetch(query: str):
     return doc.get("data")
 
 
+def _p_sb(outcome: dict) -> dict:
+    """[PR 9] SportyBet's own ``probability`` for an outcome as ``{"p_sb": float}``, or ``{}``.
+
+    Live 2026-11-24 (factsCenter/event): every outcome carries ``probability`` as a
+    10-decimal STRING in 0-1 ("0.7041360000") beside ``voidProbability``; the 1X2 trio sums
+    to 1.0. Omitted (not nulled) when missing or out of range, so a payload without it
+    produces the old outcome dict unchanged. Logged only: nothing prices on it."""
+    try:
+        p = float(outcome.get("probability"))
+    except (TypeError, ValueError):
+        return {}
+    return {"p_sb": round(p, 6)} if 0.0 < p <= 1.0 else {}
+
+
 def _parse_all_markets(markets_data: dict) -> list[dict]:
     """Generic capture of EVERY market SportyBet returns for a fixture (a live
     fixture carries 900+ markets — machine-verified 2026-06-23 against
@@ -1868,7 +1882,7 @@ def _parse_all_markets(markets_data: dict) -> list[dict]:
     out: list[dict] = []
     for market in markets_data.get("markets") or []:
         outcomes = [
-            {"id": str(o.get("id", "")), "desc": o.get("desc"), "odds": o.get("odds")}
+            {"id": str(o.get("id", "")), "desc": o.get("desc"), "odds": o.get("odds"), **_p_sb(o)}
             for o in market.get("outcomes") or []
             if o.get("odds")
         ]
@@ -5318,6 +5332,406 @@ def _safe(fn, *args, **kwargs):
         return None
 
 
+# ── [2026-11-24 fix plan PR 9] Extra gismo endpoints, budgeted ───────────────
+# Eight no-auth gismo endpoints nobody fetched before. They run as ONE pass after
+# the whole card is enriched, so season docs (one request per season, shared by
+# every fixture of that league) go first and the per-match / per-team docs spend
+# whatever is left. `ORACLE_GISMO_EXTRA_BUDGET` caps the requests (default 150;
+# 0 switches the pass off). Every failure is fail-open: a block is just absent.
+_GISMO_EXTRA_IDS: dict[str, dict] = {}
+_GISMO_EXTRA_LOCK = threading.Lock()
+GISMO_EXTRA_MAX_SEC = 120.0   # hard wall-clock cap of the pass (fix plan target: under +120 s)
+GISMO_EXTRA_WORKERS = 4       # the scraper's usual HTTP concurrency
+
+# (query family, stats key) in priority order: the two flagged model hooks first.
+GISMO_EXTRA_SEASON = (
+    ("stats_season_referees", "referees"),
+    ("stats_formtable", "formtable"),
+    ("stats_season_leaguesummary", "leagueSummary"),
+    ("stats_season_topcards", "topCards"),
+    ("stats_season_meta", "seasonMeta"),
+)
+GISMO_EXTRA_MATCH = (("match_insights", "matchInsights"), ("stats_match_get", "matchGet"))
+GISMO_EXTRA_TEAM = (("stats_team_transfers", "teamTransfers"),)
+# stats_formtable/{season}/2 is the FIRST-HALF table (tabletype 2); see _parse_formtable.
+_GISMO_EXTRA_SUFFIX = {"stats_formtable": "/2"}
+
+
+def _num(v) -> Optional[float]:
+    """A finite number from an int / float / numeric string, else None (bools excluded)."""
+    if isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and f not in (float("inf"), float("-inf")) else None
+
+
+def _side_ids(ids: dict, side: str) -> set:
+    return {x for x in (ids.get(f"{side}_id"), ids.get(f"{side}_uid")) if x}
+
+
+def _parse_season_referees(ref_data: dict, referee_id: Optional[int]) -> Optional[dict]:
+    """``stats_season_referees/{seasonid}`` (season-keyed; live 2026-11-24, UCL 140786: 422
+    referees, 113 KB). ``referees`` is a dict keyed by referee ``_id`` (the same id as
+    ``match_info.referee._id``) whose records are a ROSTER ONLY: ``{_id, name, fullname,
+    birthdate, nationality, secondarynationality}``. There are NO card counts and NO games
+    officiated in this feed (checked the full record set), so the block says who the
+    referee is and whether he is on the season roster; a card factor needs another source
+    (``referee_games`` / ``referee_cards_avg`` stay absent)."""
+    refs = (ref_data or {}).get("referees")
+    if not isinstance(refs, dict) or not refs or not referee_id:
+        return None
+    rec = refs.get(str(referee_id))
+    if not isinstance(rec, dict):
+        return {"referee_id": int(referee_id), "on_roster": False, "roster_size": len(refs)}
+    out = {"referee_id": int(referee_id), "on_roster": True, "roster_size": len(refs)}
+    if isinstance(rec.get("name"), str):
+        out["referee_name"] = rec["name"]
+    nat = rec.get("nationality")
+    if isinstance(nat, dict) and isinstance(nat.get("name"), str):
+        out["referee_country"] = nat["name"]
+    return out
+
+
+def _parse_formtable(ft_data: dict, ids: dict) -> Optional[dict]:
+    """``stats_formtable/{seasonid}/2`` = the season's FIRST-HALF table (live 2026-11-24:
+    path is ``/{season}/{tabletype}/{matchtype}``; tabletype 2 = "1st half", matchtype
+    1 = all matches. The bare ``/{season}`` is the full-time table, which
+    ``stats_season_tables`` already covers). ``teams[]`` rows carry ``team`` with BOTH
+    ``_id`` and ``uid`` (matched on either) and ``{total, home, away}`` counts for played /
+    win / draw / loss / goalsfor / goalsagainst / position. Returns each side's 1st-half
+    record plus the league's 1st-half goals per match over every row."""
+    rows = (ft_data or {}).get("teams")
+    if not isinstance(rows, list) or not rows:
+        return None
+    gsum = played = 0.0
+    for r in rows:
+        g, p = _num(((r or {}).get("goalsfor") or {}).get("total")), _num(((r or {}).get("played") or {}).get("total"))
+        if g is not None and p:
+            gsum, played = gsum + g, played + p
+    out: dict = {}
+    if played > 0:
+        out["league_fh_goals_pm"] = round(2.0 * gsum / played, 4)   # goals per MATCH (each match is played by two rows)
+    for side in ("home", "away"):
+        want = _side_ids(ids, side)
+        row = next((r for r in rows if want & {((r or {}).get("team") or {}).get("_id"),
+                                               ((r or {}).get("team") or {}).get("uid")}), None)
+        if not row:
+            continue
+        t = lambda k: _num((row.get(k) or {}).get("total"))  # noqa: E731
+        rec = {"fh_played": t("played"), "fh_won": t("win"), "fh_drawn": t("draw"), "fh_lost": t("loss"),
+               "fh_gf": t("goalsfor"), "fh_ga": t("goalsagainst"), "fh_pos": t("position")}
+        rec = {k: v for k, v in rec.items() if v is not None}
+        if rec.get("fh_played"):
+            out[side] = rec
+    return out if ("home" in out or "away" in out) else None
+
+
+def _parse_league_summary(ls_data: dict) -> Optional[dict]:
+    """``stats_season_leaguesummary/{seasonid}`` (season-keyed, ~0.6 KB). Percentages are
+    0-100 in the feed (``overunder`` keyed by line string, ``matches.home_wins`` ...);
+    stored here as 0-1 rates. Cards are season TOTALS, divided by matches played."""
+    d = ls_data or {}
+    played = _num((d.get("matches") or {}).get("played"))
+    if not played:
+        return None
+    goals, ou, cards = d.get("goals") or {}, d.get("overunder") or {}, d.get("cards") or {}
+    pct = lambda v: None if _num(v) is None else round(_num(v) / 100.0, 4)  # noqa: E731
+    out = {
+        "matches": int(played),
+        "goals_pm": _num(goals.get("pr_match")),
+        "home_win_rate": pct((d.get("matches") or {}).get("home_wins")),
+        "draw_rate": pct((d.get("matches") or {}).get("draws")),
+        "over15_rate": pct(ou.get("1.5")), "over25_rate": pct(ou.get("2.5")), "over35_rate": pct(ou.get("3.5")),
+        "btts_rate": _num((d.get("both_teams_to_score") or {}).get("pr_match")),
+        "clean_sheet_rate": _num((d.get("clean_sheet") or {}).get("pr_match")),
+    }
+    y, r = _num((cards.get("yellow") or {}).get("total")), _num((cards.get("red") or {}).get("total"))
+    if y is not None:
+        out["yellow_pm"] = round(y / played, 4)
+    if r is not None:
+        out["red_pm"] = round(r / played, 4)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _parse_top_cards(tc_data: dict, ids: dict) -> Optional[dict]:
+    """``stats_season_topcards/{seasonid}`` (season-keyed, ~200 KB). ``players[]`` each carry
+    ``teams`` keyed by the team **uid** (live-checked: Real Madrid uid 2829 present, its
+    ``_id`` 6494 absent) with ``yellow_cards`` / ``red_cards`` / ``matches``. Per side: how
+    many of the team's players are on the season card list and their total cards."""
+    players = (tc_data or {}).get("players")
+    if not isinstance(players, list) or not players:
+        return None
+    out: dict = {}
+    for side in ("home", "away"):
+        uid = ids.get(f"{side}_uid")
+        if not uid:
+            continue
+        n = y = r = 0
+        for p in players:
+            t = ((p or {}).get("teams") or {}).get(str(uid))
+            if isinstance(t, dict):
+                n += 1
+                y += int(_num(t.get("yellow_cards")) or 0)
+                r += int(_num(t.get("red_cards")) or 0)
+        if n:
+            out[side] = {"carded_players": n, "yellow_total": y, "red_total": r}
+    return out or None
+
+
+def _parse_season_meta(meta_data: dict) -> Optional[dict]:
+    """``stats_season_meta/{seasonid}`` (season-keyed, ~2.4 KB): season name/dates and the
+    ``statscoverage`` flags (which stats Sportradar covers for this competition)."""
+    d = meta_data or {}
+    season = d.get("season") or {}
+    cov = d.get("statscoverage") or {}
+    out: dict = {}
+    if isinstance(season.get("name"), str):
+        out["season_name"] = season["name"]
+    for k in ("start", "end"):
+        u = _num((season.get(k) or {}).get("uts"))
+        if u is not None:
+            out[f"season_{k}_uts"] = int(u)
+    if isinstance(cov, dict) and cov:
+        out["coverage_true"] = sorted(k for k, v in cov.items() if v is True)
+    out["cup"] = bool(d.get("cupids")) if "cupids" in d else None
+    return {k: v for k, v in out.items() if v is not None} or None
+
+
+def _parse_match_insights(ins_data: dict) -> Optional[list]:
+    """``match_insights/{matchid}`` (match-keyed, ~10 KB): Sportradar's pre-match text
+    insights. ``insights[]`` each ``{translationId, relevancy, message, markets}``; the
+    message uses ``[h1]...[/h1]`` emphasis and ``{home_competitor}`` placeholders (kept)."""
+    rows = (ins_data or {}).get("insights")
+    if not isinstance(rows, list):
+        return None
+    out = []
+    for i in rows:
+        if not isinstance(i, dict) or not isinstance(i.get("message"), str):
+            continue
+        out.append({"insight": str(i.get("translationId") or ""),
+                    "relevancy": round(_num(i.get("relevancy")) or 0.0, 3),
+                    "text": re.sub(r"\[/?h1\]", "", i["message"]).strip()})
+    out.sort(key=lambda x: -x["relevancy"])
+    return out[:10] or None
+
+
+def _parse_match_get(mg_data: dict) -> Optional[dict]:
+    """``stats_match_get/{matchid}`` (match-keyed, ~6 KB): the full match document. Nearly
+    everything duplicates ``match_info``; kept are the fields match_info does not give the
+    scraper: neutral ground, round/week and the managers' names."""
+    d = mg_data or {}
+    if not d:
+        return None
+    out: dict = {}
+    if isinstance(d.get("neutralground"), bool):
+        out["neutralground"] = d["neutralground"]
+    for k in ("round", "week"):
+        v = _num(d.get(k))
+        if v is not None:
+            out[k] = int(v)
+    mgr = d.get("manager") or {}
+    for side in ("home", "away"):
+        m = mgr.get(side) if isinstance(mgr, dict) else None
+        if isinstance(m, dict) and isinstance(m.get("name"), str):
+            out[f"manager_{side}"] = m["name"]
+    return out or None
+
+
+def _parse_team_transfers(tr_data: dict, ref_uts: Optional[float] = None, days: int = 120) -> Optional[dict]:
+    """``stats_team_transfers/{uid}`` — **uid-keyed** (live 2026-11-24: Real Madrid uid 2829
+    returns Real Madrid; its ``_id`` 6494 silently returns a DIFFERENT team, "VV Ter Leede",
+    and Slovan's ``_id`` returns an exception). ``transfers = {"in": [...], "out": [...]}``,
+    each row with ``start.uts``. Counts all rows and the ones that started within ``days``
+    of ``ref_uts`` (now when not given)."""
+    tr = (tr_data or {}).get("transfers")
+    if not isinstance(tr, dict):
+        return None
+    ref = ref_uts if ref_uts is not None else time.time()
+    out: dict = {}
+    for k in ("in", "out"):
+        rows = [r for r in tr.get(k) or [] if isinstance(r, dict)]
+        recent = [r for r in rows if (_num((r.get("start") or {}).get("uts")) or 0) >= ref - days * 86400
+                  and (_num((r.get("start") or {}).get("uts")) or 0) <= ref]
+        out[f"{k}_total"] = len(rows)
+        out[f"{k}_recent"] = len(recent)
+    return out if (out["in_total"] or out["out_total"]) else None
+
+
+def _gismo_extra_budget() -> int:
+    """``ORACLE_GISMO_EXTRA_BUDGET`` (default 150): requests the extra pass may make.
+    ``<= 0`` switches the pass off (unlike the specials budget, 0 is NOT unbounded:
+    it is the rollback switch). A bad value falls back to the default."""
+    try:
+        raw = int(os.environ.get("ORACLE_GISMO_EXTRA_BUDGET", "150"))
+    except ValueError:
+        raw = 150
+    return max(0, raw)
+
+
+def _note_gismo_extra_ids(event_id, mid, season_id, home_uid, away_uid, home_id, away_id, mi_data) -> None:
+    """Remember the ids the extra pass needs for this fixture (never raises)."""
+    try:
+        ref = (mi_data or {}).get("referee") if isinstance(mi_data, dict) else None
+        ref_id = ref.get("_id") if isinstance(ref, dict) else None
+        ids = {
+            "mid": str(mid), "season": season_id,
+            "home_uid": home_uid, "away_uid": away_uid, "home_id": home_id, "away_id": away_id,
+            "referee_id": int(ref_id) if isinstance(ref_id, (int, float)) and not isinstance(ref_id, bool) else None,
+        }
+        with _GISMO_EXTRA_LOCK:
+            _GISMO_EXTRA_IDS[str(event_id)] = ids
+    except Exception:  # noqa: BLE001 - bookkeeping only
+        pass
+
+
+def _gismo_extra_plan(ids_list: list[dict]) -> list[str]:
+    """Ordered, de-duplicated query list: every season doc first (by endpoint, the
+    hooked ones first), then the per-match docs, then the per-team docs, each in
+    the card's own order (soonest kickoff first)."""
+    seasons = list(dict.fromkeys(i["season"] for i in ids_list if i.get("season")))
+    out = [f"{fam}/{s}{_GISMO_EXTRA_SUFFIX.get(fam, '')}" for fam, _ in GISMO_EXTRA_SEASON for s in seasons]
+    for i in ids_list:
+        if str(i.get("mid") or "").isdigit():
+            out += [f"{fam}/{i['mid']}" for fam, _ in GISMO_EXTRA_MATCH]
+    for i in ids_list:
+        for uid in (i.get("home_uid"), i.get("away_uid")):
+            if uid:
+                out += [f"{fam}/{uid}" for fam, _ in GISMO_EXTRA_TEAM]
+    return list(dict.fromkeys(out))
+
+
+def _gismo_extra_fetch(
+    queries: list[str], budget: int, max_sec: float = GISMO_EXTRA_MAX_SEC,
+    fetch: Optional[Callable[[str], Optional[dict]]] = None,
+) -> tuple[dict, dict]:
+    """Fetch the first ``budget`` queries (4 at a time, paced) inside ``max_sec``.
+
+    Returns ``(docs, telemetry)``: ``docs`` maps query -> data dict (None on any
+    failure); queries beyond the budget or left when the clock ran out are never
+    fetched and never raise. telemetry: planned / requests / skipped / timed_out / ok /
+    seconds."""
+    from concurrent.futures import wait as _wait
+    fetch = fetch or _gismo_doc
+    t0 = time.perf_counter()
+    planned = queries[: max(0, budget)]
+    docs: dict = {}
+    tel = {"planned": len(queries), "requests": 0, "skipped": len(queries) - len(planned),
+           "timed_out": 0, "ok": 0, "seconds": 0.0}
+    if not planned or max_sec <= 0:
+        tel["skipped"] = len(queries)
+        return docs, tel
+
+    def _one(q: str):
+        try:
+            return fetch(q)
+        except Exception:  # noqa: BLE001 - fail-open per request
+            return None
+        finally:
+            time.sleep(_SB_PACE)
+
+    pool = ThreadPoolExecutor(max_workers=GISMO_EXTRA_WORKERS)
+    try:
+        futs = {pool.submit(_one, q): q for q in planned}
+        done, not_done = _wait(futs, timeout=max_sec)
+        for f in done:
+            try:
+                docs[futs[f]] = f.result()
+            except Exception:  # noqa: BLE001
+                docs[futs[f]] = None
+        started = sum(1 for f in not_done if f.running())
+        tel["requests"] = len(done) + started
+        tel["timed_out"] = len(not_done)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    tel["ok"] = sum(1 for v in docs.values() if v)
+    tel["seconds"] = round(time.perf_counter() - t0, 1)
+    return docs, tel
+
+
+def _kickoff_uts(row: dict) -> Optional[float]:
+    try:
+        return datetime.fromisoformat(str(row.get("kickoff_utc")).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _attach_gismo_extra(rows: list[dict], docs: dict, ids_by_event: dict) -> int:
+    """Parse the fetched docs into each enriched row's ``stats`` (only non-empty
+    blocks; rows with no stats are left alone). Returns the number of blocks set."""
+    n = 0
+    for row in rows:
+        ids = ids_by_event.get(str((row or {}).get("eventId") or ""))
+        stats = (row or {}).get("stats")
+        if not ids or not isinstance(stats, dict):
+            continue
+        s, mid = ids.get("season"), ids.get("mid")
+        doc = lambda fam, key: docs.get(f"{fam}/{key}") if key else None  # noqa: E731
+        referees = _safe(_parse_season_referees, doc("stats_season_referees", s), ids.get("referee_id"))
+        if referees:
+            stats["referees"] = referees
+            n += 1
+        formtable = _safe(_parse_formtable, doc("stats_formtable", f"{s}/2" if s else None), ids)
+        if formtable:
+            stats["formtable"] = formtable
+            n += 1
+        league_summary = _safe(_parse_league_summary, doc("stats_season_leaguesummary", s))
+        if league_summary:
+            stats["leagueSummary"] = league_summary
+            n += 1
+        top_cards = _safe(_parse_top_cards, doc("stats_season_topcards", s), ids)
+        if top_cards:
+            stats["topCards"] = top_cards
+            n += 1
+        season_meta = _safe(_parse_season_meta, doc("stats_season_meta", s))
+        if season_meta:
+            stats["seasonMeta"] = season_meta
+            n += 1
+        match_insights = _safe(_parse_match_insights, doc("match_insights", mid))
+        if match_insights:
+            stats["matchInsights"] = match_insights
+            n += 1
+        match_get = _safe(_parse_match_get, doc("stats_match_get", mid))
+        if match_get:
+            stats["matchGet"] = match_get
+            n += 1
+        transfers: dict = {}
+        for side in ("home", "away"):
+            parsed = _safe(_parse_team_transfers, doc("stats_team_transfers", ids.get(f"{side}_uid")), _kickoff_uts(row))
+            if parsed:
+                transfers[side] = parsed
+        if transfers:
+            stats["teamTransfers"] = transfers
+            n += 1
+    return n
+
+
+def _run_gismo_extra(rows: list[dict], max_sec: float = GISMO_EXTRA_MAX_SEC) -> Optional[dict]:
+    """The whole budgeted extra pass over an enriched card; prints one telemetry line.
+    Returns the telemetry dict, or None when the pass is off (budget 0)."""
+    budget = _gismo_extra_budget()
+    with _GISMO_EXTRA_LOCK:
+        ids_by_event = dict(_GISMO_EXTRA_IDS)
+    if budget <= 0:
+        return None
+    # Only rows that got stats, soonest kickoff first (the main pass's priority).
+    live = sorted((r for r in rows if isinstance((r or {}).get("stats"), dict)),
+                  key=lambda r: str(r.get("kickoff_utc") or "9999"))
+    ids_list = [ids_by_event[k] for k in (str(r.get("eventId") or "") for r in live) if k in ids_by_event]
+    queries = _gismo_extra_plan(ids_list)
+    docs, tel = _gismo_extra_fetch(queries, budget, max_sec)
+    tel["blocks"] = _attach_gismo_extra(rows, docs, ids_by_event)
+    tel["budget"] = budget
+    print(
+        f"[gismo-extra] budget={budget} planned={tel['planned']} requests={tel['requests']} ok={tel['ok']} "
+        f"skipped={tel['skipped']} timed_out={tel['timed_out']} blocks={tel['blocks']} seconds={tel['seconds']}",
+        flush=True,
+    )
+    return tel
+
+
 def _fetch_fixture_detail(
     event_id: str,
     kickoff_utc: Optional[str] = None,
@@ -5389,6 +5803,8 @@ def _fetch_fixture_detail(
         away_uid = int(_raw_away_uid) if str(_raw_away_uid).isdigit() else None
         season_id = int(_raw_season) if str(_raw_season).isdigit() else None
         statscoverage = mi_data.get("statscoverage") or {}
+        # [PR 9] ids for the budgeted extra-endpoint pass that runs after the whole card.
+        _note_gismo_extra_ids(event_id, mid, season_id, home_uid, away_uid, home_id, away_id, mi_data)
 
     # 3. Form (stats_match_form)
     form_data = _gismo_doc(f"stats_match_form/{mid}")
@@ -5974,6 +6390,8 @@ def enrich_sportybet_events(
 
     # [2026-09-19] reset the per-endpoint timing accumulators for this pass.
     timing_by_host, timing_hits = _sb_timing_reset()
+    with _GISMO_EXTRA_LOCK:   # [PR 9] ids of THIS pass only
+        _GISMO_EXTRA_IDS.clear()
 
     xg_table = _load_xg_table()
     availability_table = _load_availability_table()
@@ -6190,6 +6608,16 @@ def enrich_sportybet_events(
                 "referee": _referee_block(events[i]),
                 "liveInjuries": _injuries_block(events[i]),
             }
+
+    # [2026-11-24 PR 9] Budgeted extra gismo endpoints, after the whole card so the
+    # season docs go first. Runs only inside what is left of the enrichment budget
+    # (never past ENRICH_BUDGET_SEC, so the worker's acquire kill timer still holds).
+    _extra_left = ENRICH_BUDGET_SEC - (_wall.time() - _enrich_start)
+    if _gismo_extra_budget() > 0:
+        if _extra_left >= 10:
+            _safe(_run_gismo_extra, enriched, min(GISMO_EXTRA_MAX_SEC, _extra_left))
+        else:
+            print(f"[gismo-extra] skipped: {_extra_left:.0f}s of the enrichment budget left", flush=True)
 
     # [2026-10-02 overhaul D5] Fill every xG side the real-xG table missed from
     # the fitted proxy, now that stats.goals covers ~2.7x more fixtures than the

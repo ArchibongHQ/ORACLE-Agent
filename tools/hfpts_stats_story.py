@@ -333,6 +333,47 @@ def offsides_means(event, avg, min_n):
     return (count_lambda(hf, aa, lg), count_lambda(af, ha, lg)), None
 
 
+REF_SHRINK_N = 10                    # PR 9: a referee's own card rate counts fully only after ~10 games
+REF_FACTOR_CLAMP = (0.75, 1.35)
+FH_TABLE_MIN_PLAYED = 3
+
+
+def referee_factor(row):
+    """The CARDS referee factor. Default: the row's own factor (football-data empirical, else 1.0). With
+    ORACLE_STATS_REFEREES=on (default off, fix plan PR 9) and no football-data factor, the SportyBet season referee
+    record `row["sb_referee"]` gives 1 + g / (g + REF_SHRINK_N) * (cards_avg / league_cards_pm - 1), clamped: a
+    referee with few games stays near the league. Needs games, cards_avg and league_cards_pm; the live gismo referee
+    feed carries no card counts (2026-11-24), so today this returns the default."""
+    ref = row.get("referee") or {}
+    base = float(ref.get("factor") or 1.0)
+    if not _flag("ORACLE_STATS_REFEREES", False) or (ref.get("ref_src") or "none") != "none":
+        return base
+    sb = row.get("sb_referee") or {}
+    g, c, lg = sb.get("games"), sb.get("cards_avg"), sb.get("league_cards_pm")
+    if not all(isinstance(x, (int, float)) and x > 0 for x in (g, c, lg)):
+        return base
+    f = 1.0 + g / (g + REF_SHRINK_N) * (c / lg - 1.0)
+    return min(REF_FACTOR_CLAMP[1], max(REF_FACTOR_CLAMP[0], f))
+
+
+def fh_table_signal(row):
+    """HALVES signal from the SportyBet first-half table (ORACLE_STATS_FH_TABLE=on, default off, fix plan PR 9): the
+    two sides' first-half goals (for + against) per game over twice the league's first-half goals per match; 1.0 =
+    typical. None when the flag is off or either side has fewer than FH_TABLE_MIN_PLAYED games."""
+    if not _flag("ORACLE_STATS_FH_TABLE", False):
+        return None
+    ft = row.get("fh_table") or {}
+    lg = ft.get("league_fh_goals_pm")
+    per = []
+    for s in ("home", "away"):
+        b = ft.get(s) or {}
+        pl, gf, ga = b.get("fh_played"), b.get("fh_gf"), b.get("fh_ga")
+        if not pl or pl < FH_TABLE_MIN_PLAYED or gf is None or ga is None:
+            return None
+        per.append((gf + ga) / pl)
+    return (sum(per) / (2 * lg)) if lg and lg > 0 else None
+
+
 def expected_metrics(row, event, avg, min_n=5):
     """{stat: (mu_home, mu_away) | None, "reasons": {stat: why}} for every count stat; cards x referee factor."""
     out, why = {}, {}
@@ -340,7 +381,7 @@ def expected_metrics(row, event, avg, min_n=5):
         out[stat] = count_means(row, avg, stat)
         if out[stat] is None:
             why[stat] = f"no {stat} rates in the venue blocks ({row.get('stats_src') or 'football-data'})"
-    ref = float(((row.get("referee") or {}).get("factor")) or 1.0)
+    ref = referee_factor(row)
     if out["cards"]:
         out["cards"] = (out["cards"][0] * ref, out["cards"][1] * ref)
     out["booking_points"] = out["cards"]
@@ -478,6 +519,10 @@ def story_signals(row, avg, top_p, h1_share, offsides=None, player=None):
     combined = _ratio(_sum(ah, aa), gh + ga)
     fouls_c = _ratio(_sum(r(H, "fouls_committed"), r(A, "fouls_committed")), 2 * avg["fouls"])
     goals_ok = None not in (ah, dh, aa, da)
+    halves = {"goal_volume": combined, "first_half_share": h1_share / cs.H1_SHARE}
+    fh = fh_table_signal(row)              # PR 9, flagged off: absent (not None) so the flag-off signals are unchanged
+    if fh is not None:
+        halves["fh_table"] = fh
     return {
         "GOALS": {"combined_xg": combined, "xga_weakness": _ratio(_sum(dh, da), gh + ga), "shot_pace": shots},
         "BTTS": {"both_xg": min(ah / gh, aa / ga) if goals_ok else None,
@@ -488,12 +533,12 @@ def story_signals(row, avg, top_p, h1_share, offsides=None, player=None):
                             # legacy E-signals (d): points per game gap from the table (3 pts = a full win apart)
                             "table_edge": (1 + ((row.get("ppg") or {}).get("diff")) / 3.0)
                             if isinstance((row.get("ppg") or {}).get("diff"), (int, float)) else None},
-        "HALVES": {"goal_volume": combined, "first_half_share": h1_share / cs.H1_SHARE},
+        "HALVES": halves,
         "CORRECT_SCORE": {"top_cell": top_p / TOP_CELL_TYPICAL},
         "CORNERS": {"corners_volume": _ratio(_sum(r(H, "corners_for"), r(H, "corners_against"), r(A, "corners_for"),
                                                   r(A, "corners_against")), 4 * avg["corners"]), "shot_volume": shots},
         "CARDS": {"fouls": fouls_c, "card_rate": _ratio(_sum(r(H, "bookings_for"), r(A, "bookings_for")), 2 * avg["cards"]),
-                  "referee": float(((row.get("referee") or {}).get("factor")) or 1.0)},
+                  "referee": referee_factor(row)},
         "SHOTS": {"shots": shots, "sot": _ratio(_sum(r(H, "sot_for"), r(A, "sot_for")), 2 * avg["shots_on_target"])},
         "FOULS": {"fouls": _ratio(_sum(r(H, "fouls_committed"), r(H, "fouls_drawn"), r(A, "fouls_committed"),
                                        r(A, "fouls_drawn")), 4 * avg["fouls"])},

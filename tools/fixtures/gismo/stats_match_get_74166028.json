@@ -1,0 +1,349 @@
+{
+  "_doc": "match",
+  "_doctype": "generic",
+  "_id": 74166028,
+  "_sid": 1,
+  "_rcid": 393,
+  "_tid": 151665,
+  "_utid": 7,
+  "round": 5,
+  "week": 48,
+  "teams": {
+    "home": {
+      "_doc": "team",
+      "_id": 6494,
+      "_sid": 1,
+      "uid": 2829,
+      "virtual": false,
+      "name": "Real Madrid",
+      "mediumname": "Real Madrid",
+      "abbr": "RMA",
+      "nickname": null,
+      "iscountry": false,
+      "haslogo": true
+    },
+    "away": {
+      "_doc": "team",
+      "_id": 6868,
+      "_sid": 1,
+      "uid": 2952,
+      "virtual": false,
+      "name": "Eindhoven",
+      "mediumname": "PSV Eindhoven",
+      "abbr": "PSV",
+      "nickname": null,
+      "iscountry": false,
+      "haslogo": true
+    }
+  },
+  "tobeannounced": false,
+  "postponed": false,
+  "stadiumid": 754,
+  "walkover": false,
+  "retired": false,
+  "comment": null,
+  "inlivescore": true,
+  "disqualified": false,
+  "neutralground": false,
+  "canceled": false,
+  "bestof": null,
+  "periods": null,
+  "result": { "home": null, "away": null, "period": "nt", "winner": null },
+  "status": null,
+  "time": {
+    "_doc": "time",
+    "time": "20:00",
+    "date": "24/11/26",
+    "tz": "UTC",
+    "tzoffset": 0,
+    "uts": 1795550400
+  },
+  "numberofperiods": 2,
+  "_seasonid": 140786,
+  "roundname": { "_doc": "tableround", "_id": 5, "name": 5 },
+  "referee": [
+    {
+      "_doc": "player",
+      "_id": 92295,
+      "name": "Eskas, Espen",
+      "fullname": "Eskas, Espen Andreas",
+      "birthdate": null,
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 160,
+        "a2": "no",
+        "name": "Norway",
+        "a3": "NOR",
+        "ioc": "NOR",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5290288
+      },
+      "haslogo": false
+    }
+  ],
+  "manager": {
+    "home": {
+      "_doc": "player",
+      "_id": 53418,
+      "name": "Mourinho, Jose",
+      "fullname": "dos Santos Felix Mourinho, Jose Mario",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "26/01/63",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": -218764800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 172,
+        "a2": "pt",
+        "name": "Portugal",
+        "a3": "PRT",
+        "ioc": "POR",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 10600000
+      },
+      "primarypositiontype": null,
+      "haslogo": false
+    },
+    "away": {
+      "_doc": "player",
+      "_id": 123322,
+      "name": "Bosz, Peter",
+      "fullname": "Bosz, Peter Sylvester",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "21/11/63",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": -192931200
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 150,
+        "a2": "nl",
+        "name": "Netherlands",
+        "a3": "NLD",
+        "ioc": "NED",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 16600000
+      },
+      "primarypositiontype": null,
+      "haslogo": false
+    }
+  },
+  "tournament": {
+    "_doc": "tournament",
+    "_id": 151665,
+    "_sid": 1,
+    "_rcid": 393,
+    "_isk": 10,
+    "_tid": 151665,
+    "_utid": 7,
+    "_gender": "men",
+    "name": "UEFA Champions League",
+    "abbr": "",
+    "livetable": 108668,
+    "friendly": false,
+    "ground": null,
+    "tournamentlevelorder": 11000,
+    "tournamentlevelname": "",
+    "outdated": false,
+    "roundbyround": true,
+    "seasontype": "21",
+    "seasontypename": "Group stage",
+    "seasontypeunique": "91",
+    "seasonid": 140786,
+    "currentseason": 140786,
+    "year": "26/27"
+  },
+  "sport": { "_doc": "sport", "_id": 1, "_sid": 1, "name": "Soccer" },
+  "realcategory": {
+    "_doc": "realcategory",
+    "_id": 393,
+    "_sid": 1,
+    "_rcid": 393,
+    "name": "International Clubs",
+    "cc": null
+  },
+  "season": {
+    "_id": "140786",
+    "_doc": "season",
+    "_utid": 7,
+    "_sid": 1,
+    "name": "UEFA Champions League 26/27",
+    "abbr": "UCL 26/27",
+    "start": {
+      "_doc": "time",
+      "time": "00:00",
+      "date": "07/07/26",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1783382400
+    },
+    "end": {
+      "_doc": "time",
+      "time": "23:59",
+      "date": "05/06/27",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1812239999
+    },
+    "neutralground": false,
+    "friendly": false,
+    "currentseasonid": 140786,
+    "year": "26/27"
+  },
+  "uniquetournament": {
+    "_doc": "uniquetournament",
+    "_id": 7,
+    "_utid": 7,
+    "_sid": 1,
+    "_rcid": 393,
+    "name": "UEFA Champions League",
+    "currentseason": 140786,
+    "friendly": false
+  },
+  "stadium": {
+    "_doc": "stadium",
+    "_id": "754",
+    "name": "Santiago Bernabeu",
+    "description": "",
+    "city": "Madrid",
+    "country": "Spain",
+    "state": null,
+    "cc": {
+      "_doc": "countrycode",
+      "_id": 199,
+      "a2": "es",
+      "name": "Spain",
+      "a3": "ESP",
+      "ioc": "ESP",
+      "continentid": 1,
+      "continent": "Europe",
+      "population": 46000000
+    },
+    "capacity": "83186",
+    "hometeams": [
+      {
+        "_doc": "uniqueteam",
+        "_id": 2829,
+        "_rcid": 32,
+        "_sid": 1,
+        "name": "Real Madrid",
+        "mediumname": "Real Madrid",
+        "suffix": null,
+        "abbr": "RMA",
+        "nickname": null,
+        "teamtypeid": 0,
+        "iscountry": false,
+        "sex": "m",
+        "haslogo": true,
+        "founded": "1902",
+        "website": null
+      }
+    ],
+    "constryear": "1947",
+    "address": "Av. de Concha Espina 1",
+    "googlecoords": "40.4530,-3.6883",
+    "surface": "Turf",
+    "surfacename": "turf",
+    "pitchsize": { "x": 105, "y": 68 }
+  },
+  "history": { "previous": 558895, "next": null },
+  "teamhistory": {
+    "2829": { "previous": 72478722, "next": 72478740 },
+    "2952": { "previous": 72041260, "next": 72041280 }
+  },
+  "jerseys": {
+    "home": {
+      "player": {
+        "base": "ffffff",
+        "sleeve": "18484b",
+        "number": "18484b",
+        "type": "short_sleeves",
+        "real": true
+      },
+      "GK": {
+        "base": "d18408",
+        "sleeve": "d18408",
+        "number": "000000",
+        "type": "short_sleeves",
+        "sleevelong": "d18408",
+        "real": true
+      }
+    },
+    "away": {
+      "player": {
+        "base": "e51323",
+        "sleeve": "000000",
+        "number": "ffffff",
+        "stripes": "ffffff",
+        "type": "short_sleeves",
+        "sleevelong": "c50d0d",
+        "real": true
+      },
+      "GK": {
+        "base": "8fdda9",
+        "sleeve": "3c6447",
+        "number": "000000",
+        "type": "short_sleeves",
+        "real": true
+      }
+    }
+  },
+  "periodlength": 45,
+  "overtimelength": 15,
+  "statscoverage": {
+    "complexstat": true,
+    "overunder": true,
+    "overunderhalftime": true,
+    "fixtures": true,
+    "cuproster": true,
+    "headtohead": true,
+    "lineups": true,
+    "formations": true,
+    "topgoals": true,
+    "topassists": true,
+    "disciplinary": true,
+    "redcards": true,
+    "yellowcards": true,
+    "goalminute": true,
+    "goalminscorer": true,
+    "substitutions": true,
+    "squadservice": true,
+    "livescoreeventthrowin": true,
+    "livescoreeventgoalkick": true,
+    "livescoreeventfreekick": true,
+    "livescoreeventshotsoffgoal": true,
+    "livescoreeventshotsongoal": true,
+    "livescoreeventgoalkeepersave": true,
+    "livescoreeventcornerkick": true,
+    "livescoreeventoffside": true,
+    "livescoreeventfouls": true,
+    "livescoreeventpossesion": true,
+    "referee": true,
+    "stadium": true,
+    "livetable": true,
+    "halftimetable": true,
+    "leaguetable": true,
+    "formtable": true,
+    "secondhalftables": true,
+    "divisionview": true,
+    "matchdetails": true,
+    "staffmanagers": true,
+    "staffteamofficials": false,
+    "staffassistantcoaches": false,
+    "jerseys": true,
+    "goalscorer": true,
+    "deepercoverage": true,
+    "insights": true,
+    "tablerules": true
+  }
+}

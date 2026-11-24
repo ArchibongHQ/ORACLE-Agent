@@ -1,0 +1,334 @@
+{
+  "bizCode": 10000,
+  "message": "0#0",
+  "data": {
+    "eventId": "sr:match:74166028",
+    "gameId": "48432",
+    "productStatus": "0#0",
+    "estimateStartTime": 1795550400000,
+    "status": 0,
+    "matchStatus": "Not start",
+    "homeTeamId": "sr:competitor:2829",
+    "homeTeamName": "Real Madrid",
+    "awayTeamName": "PSV Eindhoven",
+    "awayTeamId": "sr:competitor:2952",
+    "sport": {
+      "id": "sr:sport:1",
+      "name": "Football",
+      "category": {
+        "id": "sr:category:393",
+        "name": "International Clubs",
+        "tournament": { "id": "sr:tournament:7", "name": "UEFA Champions League" }
+      }
+    },
+    "markets": [
+      {
+        "id": "1",
+        "product": 3,
+        "desc": "1X2",
+        "status": 0,
+        "group": "Main",
+        "groupId": "171121135724MGI11262166",
+        "marketGuide": "Which team will win the match. Overtime not included.",
+        "title": "1,X,2",
+        "name": "1X2",
+        "favourite": 0,
+        "outcomes": [
+          {
+            "id": "1",
+            "odds": "1.15",
+            "probability": "0.8593980000",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "desc": "Home"
+          },
+          {
+            "id": "2",
+            "odds": "10.99",
+            "probability": "0.0846704000",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "desc": "Draw"
+          },
+          {
+            "id": "3",
+            "odds": "16.59",
+            "probability": "0.0559379000",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "desc": "Away"
+          }
+        ],
+        "farNearOdds": 0,
+        "marketExtendVOS": [
+          { "name": "2UP", "rootMarketId": "1", "nodeMarketId": "60100", "notSupport": false },
+          { "name": "1UP", "rootMarketId": "1", "nodeMarketId": "60200", "notSupport": false }
+        ],
+        "sourceType": "BET_RADAR",
+        "lastOddsChangeTime": 1795507556927,
+        "earlyPayoutMarkets": [
+          {
+            "name": "1UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60200",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "2UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60100",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "one_x_two_never_down",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60210",
+            "mappedSpecifier": "",
+            "supported": true
+          }
+        ],
+        "banned": false
+      },
+      {
+        "id": "60200",
+        "product": 3,
+        "desc": "1X2 - 1UP",
+        "status": 0,
+        "group": "Main",
+        "groupId": "171121135724MGI11262166",
+        "marketGuide": "1UP will reward you earlier if your team takes a one-goal lead, e.g. 1-0, 2-1. Once settled, the final result no longer matters - win, lose or draw!\n\nBetting on the draw in this market is the same as in regular 1X2, it is resulted on the full-time score regardless of how and when any goals are scored (which is why the odds are the same).",
+        "title": "",
+        "name": "1X2 - 1UP",
+        "favourite": 0,
+        "outcomes": [
+          {
+            "id": "1",
+            "odds": "1.06",
+            "probability": "0.9127641788",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "cashOutIsActive": 1,
+            "desc": "Home"
+          },
+          {
+            "id": "2",
+            "odds": "10.99",
+            "probability": "0.0846704000",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "desc": "Draw"
+          },
+          {
+            "id": "3",
+            "odds": "3.26",
+            "probability": "0.2418461537",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "cashOutIsActive": 1,
+            "desc": "Away"
+          }
+        ],
+        "farNearOdds": 0,
+        "marketExtendVOS": [
+          { "name": "2UP", "rootMarketId": "1", "nodeMarketId": "60100", "notSupport": false },
+          { "name": "1UP", "rootMarketId": "1", "nodeMarketId": "60200", "notSupport": false }
+        ],
+        "sourceType": "BET_RADAR",
+        "lastOddsChangeTime": 1795507557000,
+        "earlyPayoutMarkets": [
+          {
+            "name": "1UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60200",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "2UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60100",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "one_x_two_never_down",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60210",
+            "mappedSpecifier": "",
+            "supported": true
+          }
+        ],
+        "banned": false
+      },
+      {
+        "id": "60100",
+        "product": 3,
+        "desc": "1X2 - 2UP",
+        "status": 0,
+        "group": "Main",
+        "groupId": "171121135724MGI11262166",
+        "marketGuide": "2UP will reward you earlier if your team takes a two-goal lead, e.g. 2-0, 0-2, 3-1, 1-3. Once settled, the final result no longer matters - win, lose or draw!\n\nIf a match is abandoned and a team has gone two or more goals ahead then bets on that selection will still be paid as winners.\n\nSportyBet reserves the right to void bets/selections if we identify any suspected illegal activity, bonus abuse, or violations of our terms and conditions.",
+        "title": "",
+        "name": "1X2 - 2UP",
+        "favourite": 0,
+        "outcomes": [
+          {
+            "id": "1",
+            "odds": "1.14",
+            "probability": "0.8583994540",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "cashOutIsActive": 1,
+            "desc": "Home"
+          },
+          {
+            "id": "2",
+            "odds": "10.99",
+            "probability": "0.0846704000",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "desc": "Draw"
+          },
+          {
+            "id": "3",
+            "odds": "11.34",
+            "probability": "0.0809934959",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "cashOutIsActive": 1,
+            "desc": "Away"
+          }
+        ],
+        "farNearOdds": 0,
+        "marketExtendVOS": [
+          { "name": "2UP", "rootMarketId": "1", "nodeMarketId": "60100", "notSupport": false },
+          { "name": "1UP", "rootMarketId": "1", "nodeMarketId": "60200", "notSupport": false }
+        ],
+        "sourceType": "BET_RADAR",
+        "lastOddsChangeTime": 1795507557000,
+        "earlyPayoutMarkets": [
+          {
+            "name": "1UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60200",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "2UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60100",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "one_x_two_never_down",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60210",
+            "mappedSpecifier": "",
+            "supported": true
+          }
+        ],
+        "banned": false
+      },
+      {
+        "id": "60210",
+        "product": 3,
+        "desc": "1X2 - Never Down",
+        "status": 0,
+        "group": "Main",
+        "groupId": "171121135724MGI11262166",
+        "marketGuide": "Never Down will reward you if your team wins the match without ever trailing. If your team goes one or more goals behind at any point, the selection loses, even if they later come back to win. If you bet on Draw, the bet wins if the match ends in a Draw (Regular 1X2). If a match is abandoned after a team goes behind, bets on that selection will be settled as lost. SportyBet reserves the right to void selections in cases of identified integrity issues or abusive behaviour.",
+        "title": "",
+        "name": "1X2 - Never Down",
+        "favourite": 0,
+        "outcomes": [
+          {
+            "id": "1",
+            "odds": "1.33",
+            "probability": "0.7135498515",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "cashOutIsActive": 1,
+            "desc": "Home"
+          },
+          {
+            "id": "2",
+            "odds": "10.99",
+            "probability": "0.0846704000",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "desc": "Draw"
+          },
+          {
+            "id": "3",
+            "odds": "18.16",
+            "probability": "0.0426318265",
+            "voidProbability": "0E-10",
+            "isActive": 1,
+            "cashOutIsActive": 1,
+            "desc": "Away"
+          }
+        ],
+        "farNearOdds": 0,
+        "sourceType": "BET_RADAR",
+        "lastOddsChangeTime": 1795507557000,
+        "earlyPayoutMarkets": [
+          {
+            "name": "1UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60200",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "2UP",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60100",
+            "mappedSpecifier": "",
+            "supported": true
+          },
+          {
+            "name": "one_x_two_never_down",
+            "sourceMarketId": "1",
+            "sourceSpecifier": "",
+            "mappedMarketId": "60210",
+            "mappedSpecifier": "",
+            "supported": true
+          }
+        ],
+        "banned": false
+      }
+    ],
+    "audioLiveChannel": true,
+    "bookingStatus": "Booked",
+    "topTeam": true,
+    "homeTeamIcon": "https://s.sporty.net/common/main/res/88728b19366494df193943c95d1c88d5.png",
+    "awayTeamIcon": "https://s.sporty.net/common/main/res/e0351d48dbf7d441780739e32f340a96.png",
+    "oddsBoost": true,
+    "fixtureVenue": { "name": "Santiago Bernabeu" },
+    "giftGrabActivityResultVO": { "activityEnabled": false, "enabled": false },
+    "ai": false,
+    "bgEvent": false,
+    "matchTrackerNotAllowed": false,
+    "eventSource": {
+      "preMatchSource": { "sourceType": "BET_RADAR", "sourceId": "74166028" },
+      "liveSource": { "sourceType": "BET_RADAR", "sourceId": "74166028" }
+    },
+    "containsPcbb": true,
+    "banned": false
+  }
+}
