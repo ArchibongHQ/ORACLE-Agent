@@ -256,6 +256,10 @@ SLIP_LABELS_V6 = {
     "LADDER_OVER25": "Ladder: Over 2.5 goals",
     "LADDER_UNDER25": "Ladder: Under 2.5 goals",
     "LADDER_BTTS_YES": "Ladder: Both teams to score",
+    # fix plan issue 7: standing slips
+    "STATS_TOP20": "Top 20 (stats and market agree)",
+    "STATS_ODDS100": "100 odds (stats and market agree)",
+    "STATS_ODDS1000": "1000 odds (stats and market agree)",
 }
 #: [v7 phase 4] Fallback labels used only in an evidence-v1 file (the method's `slips_meta[k].label` wins).
 SLIP_LABELS_EVIDENCE = {

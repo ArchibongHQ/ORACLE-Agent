@@ -170,6 +170,10 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   LADDER_OVER25: "🪜",
   LADDER_UNDER25: "🪜",
   LADDER_BTTS_YES: "🪜",
+  // fix plan issue 7: standing slips
+  STATS_TOP20: "🤝",
+  STATS_ODDS100: "💯",
+  STATS_ODDS1000: "🎯",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -245,6 +249,9 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   LADDER_OVER25: "Over 2.5 ladder",
   LADDER_UNDER25: "Under 2.5 ladder",
   LADDER_BTTS_YES: "BTTS Yes ladder",
+  STATS_TOP20: "Top 20 agree",
+  STATS_ODDS100: "100 odds",
+  STATS_ODDS1000: "1000 odds",
 };
 
 /** [stats-v1] stats-v1 only: TOP39 is the price-only benchmark beside Stats Best. */

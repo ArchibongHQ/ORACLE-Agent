@@ -56,6 +56,9 @@ export const STATS_V1_SLIP_KINDS: readonly string[] = [
   "LADDER_OVER25",
   "LADDER_UNDER25",
   "LADDER_BTTS_YES",
+  "STATS_TOP20", // fix plan issue 7: standing slips (agreement pool)
+  "STATS_ODDS100",
+  "STATS_ODDS1000",
   "MORNING_KO",
   "EVENING_KO",
   "TOP39",

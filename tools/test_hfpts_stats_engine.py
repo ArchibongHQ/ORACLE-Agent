@@ -24,7 +24,7 @@ TD = Path(__file__).resolve().parent / 'testdata'
 SNAP = str(TD / 'v6_engine_2026-11-12.json.gz')
 CONTRACT = Path(__file__).resolve().parents[1] / 'contract' / 'method_params.json'
 DATE, NOW = '2026-11-12', '2026-11-12T05:16:28Z'
-KINDS = ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, 'MORNING_KO', 'EVENING_KO', 'TOP39']
+KINDS = ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS, 'MORNING_KO', 'EVENING_KO', 'TOP39']
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +34,8 @@ def _env(monkeypatch):
         monkeypatch.setenv(k, v)
     monkeypatch.delenv('HFPTS_FD_FEATURES', raising=False)
     monkeypatch.delenv('ORACLE_V7_MARKETS', raising=False)
+    for k in ('ORACLE_SELECTION_ARM', 'ORACLE_ARM_STATE', 'ORACLE_AGREEMENT_SHADOW_DIR'):   # fix plan issue 8
+        monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv('HFPTS_FD_DATA_ROOT', '/nonexistent-fd-root')   # never the machine's own football-data DB
     # [PR 4b] never read the machine's own gate state / calibration maps from .tmp
     monkeypatch.setenv('HFPTS_STATS_STATE', str(Path(__file__).parent / 'no_such_stats_story_state.json'))
@@ -91,7 +93,7 @@ def test_stats_layout_is_live_with_every_story_booked():
     assert sl['kinds_by_layout']['stats-v1'] == KINDS
     assert sorted(sl['stats']['live_stories']) == sorted(STORIES)
     assert sl['derived']['stats-v1']['full_not_booked'] == ['TOP39']
-    assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS]
+    assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS]
     P = H.load_slip_params()
     assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.26   # owner 2026-11-22: >1.25
     # owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 from 1.20, every other market 1.26
@@ -199,9 +201,79 @@ def test_btts_yes_ladder_and_all_legs_chance():
     assert SS.p_all_legs([]) is None and SS.chance_sentence([]) is None
 
 
+def _ag(eid, p, raw=None, pf=None, odds=1.40, key='k', **kw):
+    """A leg the agreement rule can see: blended p, model chance before the blend (raw) and the fair price (pf)."""
+    return dict(_lad(eid, '18', 'Over/Under', 'total=1.5', 'Over 1.5', p, odds=odds, pf=p if pf is None else pf,
+                     p_stats_raw=p if raw is None else raw, key=key), **kw)
+
+
+def test_agreement_pool_needs_both_chances_the_odds_range_and_one_leg_per_fixture():
+    legs = [_ag('a', 0.80), _ag('a', 0.85, key='k2'), _ag('b', 0.75, raw=0.69),   # b: model below 0.70
+            _ag('c', 0.75, pf=0.69, raw=0.75), _ag('d', 0.78, odds=1.24), _ag('e', 0.72, odds=3.10),
+            _ag('f', 0.71, played_min=2), _ag('g', 0.74), _ag('h', 0.90, story='CARDS')]
+    pool = SS.agreement_pool(legs, {}, BAND, None, ['GOALS'])
+    assert [(r['eventId'], r['key']) for r in pool] == [('a', 'k2'), ('g', 'k')]   # h: story not live
+    assert [r['eventId'] for r in SS.agreement_pool(legs, {}, BAND, None, None)] == ['h', 'a', 'g']
+
+
+def test_top20_takes_the_first_twenty_and_never_pads():
+    pool = SS.agreement_pool([_ag(str(i), 0.70 + i / 200) for i in range(25)], {}, BAND)
+    out, why = SS.build_top20(pool)
+    assert len(out) == 20 and out[0]['eventId'] == '24' and why == ''
+    short, why = SS.build_top20(pool[:3])
+    assert len(short) == 3 and 'never padded' in why
+    assert SS.build_top20([])[0] == [] and 'no fixture has an agreeing leg' in SS.build_top20([])[1]
+
+
+def test_target_odds_stops_at_the_target_and_reports_a_short_pool():
+    pool = SS.agreement_pool([_ag(str(i), 0.90 - i / 100, odds=1.5) for i in range(30)], {}, BAND)
+    out, why = SS.build_target_odds(pool, 'STATS_ODDS100')
+    assert len(out) == 12 and SS.total_odds(out) >= 100 > SS.total_odds(out[:-1]) and why == ''  # 1.5^12 = 129.7
+    assert [r['eventId'] for r in out] == [str(i) for i in range(12)]          # greedy by blended chance
+    assert SS.p_all_legs(out) == pytest.approx(math.prod(0.90 - i / 100 for i in range(12)))
+    out, why = SS.build_target_odds(pool[:5], 'STATS_ODDS1000')
+    assert len(out) == 5 and why.startswith('STATS_ODDS1000: reached 7.59 of 1000 with 5 legs')
+    assert SS.build_target_odds([], 'STATS_ODDS100') == ([], 'STATS_ODDS100: no fixture has an agreeing leg today; '
+                                                              'reached 0 of 100')
+    assert len({r['eventId'] for r in SS.build_target_odds(pool, 'STATS_ODDS1000')[0]}) == 18   # one per fixture
+
+
+def test_standing_slips_are_built_booked_one_per_fixture_and_state_their_chance(tmp_path):
+    _, _, m = _run(tmp_path)
+    for k in SS.STANDING_KINDS:
+        meta, legs = m['slips_meta'][k], m['slips'][k]
+        assert meta['booked'] is True and k in m['slip_order'] and len({r['eventId'] for r in legs}) == len(legs)
+        for r in legs:
+            st = r['stats']
+            assert 1.25 <= float(r['odds']) <= 3.0 and st['p_stats'] >= 0.70
+        if legs:
+            assert meta['p_all_legs'] == pytest.approx(math.prod(r['stats']['p_stats_win'] for r in legs))
+            assert 'independent legs assumed' in meta['honest_note']
+    shadow = json.loads((tmp_path / 'learning' / 'agreement_shadow' / f'{DATE}.json').read_text(encoding='utf-8'))
+    assert shadow['selection_arm'] == 'engine'
+    assert [r['eventId'] for r in shadow['engine_arm']] == [r['eventId'] for r in m['slips']['STATS_BEST']]
+    assert len({r['eventId'] for r in shadow['agreement_arm']}) == len(shadow['agreement_arm']) <= 40
+
+
+def test_agreement_arm_builds_stats_best_only_when_selected(tmp_path, monkeypatch):
+    for d in ('e', 'a'):
+        (tmp_path / d).mkdir()
+    _, _, m0 = _run(tmp_path / 'e')
+    monkeypatch.setenv('ORACLE_SELECTION_ARM', 'agreement')
+    _, slate, m1 = _run(tmp_path / 'a')
+    assert slate['engineMeta']['selectionArm'] == 'agreement'
+    for r in m1['slips']['STATS_BEST']:                                         # every board leg agrees
+        st = r['stats']
+        assert 1.25 <= float(r['odds']) <= 3.0 and st['p_stats'] >= 0.70 and (st.get('p_stats_raw') or 1) >= 0.70
+    assert m1['stats']['selection_arm']['source'] == 'env ORACLE_SELECTION_ARM'
+    for k in (*SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS, 'TOP39'):           # nothing else changes
+        assert [r['eventId'] for r in m0['slips'][k]] == [r['eventId'] for r in m1['slips'][k]], k
+
+
 # ------------------------------------------------------------------ engine run
 def test_method_file_layout_order_and_top39_not_booked(tmp_path):
     _, slate, m = _run(tmp_path)
+    assert slate['engineMeta']['selectionArm'] == 'engine' and m['stats']['selection_arm']['arm'] == 'engine'
     assert m['slip_layout'] == 'stats-v1' and m['method']['slip_layout'] == 'stats-v1'
     assert list(m['slip_policy']['fill_order']) == KINDS
     assert 'TOP39' not in m['slip_order'] and m['slips_meta']['TOP39']['booked'] is False
@@ -249,7 +321,8 @@ def test_every_slip_leg_is_in_the_band_one_per_fixture_and_carries_the_story_rep
                 assert st['story'] in STORIES and st['p_stats'] is not None and st['data_version']
                 assert r['v6']['p_win'] == pytest.approx(st['p_stats_win'])
                 assert {'badge_value', 'badge_ev', 'delta_p', 'ev', 'evidence_lines'} <= set(st)
-                assert kind in SS.GOALS_LADDER_KINDS or 'chosen_by' in st      # a ladder leg need not be the chosen line
+                # a ladder or standing (agreement-pool) leg need not be the fixture's chosen line
+                assert kind in (*SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS) or 'chosen_by' in st
 
 
 def test_records_carry_story_report_and_coverage_that_adds_up(tmp_path):

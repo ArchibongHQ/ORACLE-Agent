@@ -16,6 +16,7 @@ import re
 import time
 from pathlib import Path
 
+from tools import agreement_compare as AC
 from tools import hfpts_pool_v6 as pool
 from tools import market_registry as registry
 from tools import hfpts_cs_model as CSM
@@ -104,6 +105,13 @@ for _k, _name in (('LADDER_OVER15', 'Over 1.5 goals'), ('LADDER_OVER25', 'Over 2
     DESC_STATS[_k] = (f'{_name} ladder: every analysed fixture priced in the band for this one market, gated and with '
                       'enough games, one leg per fixture, ranked by blended chance; up to {n}, never padded'
                       + ('; Goal Bounds 3-5+ shown beside a leg when it pays more' if _k == 'LADDER_OVER25' else ''))
+#: fix plan issue 7: standing slips from the agreement pool (stats model and market both >= 70%, odds 1.25-3.00)
+_AGREE = ('legs where the stats model and the market both give at least 70%, priced 1.25-3.00, gated, enough games, '
+          'one leg per fixture')
+DESC_STATS['STATS_TOP20'] = f'Top 20: the {{n}} {_AGREE}, with the highest blended chance; never padded'
+for _k, _t in (('STATS_ODDS100', 100), ('STATS_ODDS1000', 1000)):
+    DESC_STATS[_k] = (f'{_t}-odds: {_AGREE}, added by highest blended chance until the total odds reach {_t}; never '
+                      f'padded (a short pool ships the shorter slip and says how far it got)')
 
 
 # ------------------------------------------------------------------ inputs
@@ -439,17 +447,24 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                     'MULTISCORE': lambda: S7.build_multiscore(legs, cfg7), 'ODDS3': lambda: S7.build_odds3(legs, cfg7),
                     'NONSENIOR': lambda: S7.build_nonsenior(legs, cfg7)}
         builders.update({k: (lambda k=k: S7.build_theme(legs, k, cfg7)) for k in THEME_KINDS})
+    arm, arm_src, agree_pool = 'engine', 'not stats-v1', []
     if stats:                             # [stats-v1] one leg per fixture from its story; TOP39 = the price-only benchmark
-        builders = {'STATS_BEST': lambda: SS.build_best(chosen, live, cfg_s, band),
-                    'TOP39': lambda: S.build_top_price_only([r for r in legs if not r.get('stats_only')], cfg),
-                    'MORNING_KO': lambda: SS.build_ko(chosen, 'MORNING_KO', med, live, cfg_s, band),
-                    'EVENING_KO': lambda: SS.build_ko(chosen, 'EVENING_KO', med, live, cfg_s, band)}
-        builders.update({k: (lambda s=s: SS.build_story(chosen, s, cfg_s, band)) for s, k in SS.KIND_OF.items()})
         # fix plan issue 13: goals-ladder slips read EVERY analysed leg of each fixture, not only its chosen one
         ladder_pool = [l for an in analyses.values() for l in (an.get('legs') or [])]
         sc_full, band_s = STY._cfg(P)
+        # fix plan issues 7-8: the agreement pool (standing slips + shadow arm); the arm decides the Stats Best pool
+        agree_pool = SS.agreement_pool(ladder_pool, cfg_s, band_s, sc_full, live)
+        arm, arm_src = AC.resolve_arm(Path(os.environ.get('ORACLE_ARM_STATE') or out.parent / 'learning' / AC.STATE_NAME))
+        sel = agree_pool if arm == 'agreement' else chosen
+        builders = {'STATS_BEST': lambda: SS.build_best(sel, live, cfg_s, band),
+                    'TOP39': lambda: S.build_top_price_only([r for r in legs if not r.get('stats_only')], cfg),
+                    'MORNING_KO': lambda: SS.build_ko(sel, 'MORNING_KO', med, live, cfg_s, band),
+                    'EVENING_KO': lambda: SS.build_ko(sel, 'EVENING_KO', med, live, cfg_s, band)}
+        builders.update({k: (lambda s=s: SS.build_story(sel, s, cfg_s, band)) for s, k in SS.KIND_OF.items()})
         builders.update({k: (lambda k=k: SS.build_market_ladder(ladder_pool, k, cfg_s, band_s, sc_full))
                          for k in SS.GOALS_LADDER_KINDS})
+        builders['STATS_TOP20'] = lambda: SS.build_top20(agree_pool, cfg_s)
+        builders.update({k: (lambda k=k: SS.build_target_odds(agree_pool, k, cfg_s)) for k in SS.STANDING_TARGETS})
     kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(layout) or LADDER_KINDS) if k in builders]
     for kind in kinds:
         try:
@@ -474,7 +489,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         set() if S.LOTTERY_META.get('book_by_default', True) else {'LOTTERY'})
     if stats:                             # a story slip is booked only once its story is live (slips.stats.live_stories)
         full_not_booked |= {k for s, k in SS.KIND_OF.items() if s not in live} | (
-            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO'}) | {
+            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STANDING_KINDS}) | {
             k for k, m in SS.LADDER_MARKETS.items() if m[3] not in live}   # a ladder books while its story is live
     mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
              'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
@@ -490,6 +505,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         mx_of.update({k: mxs for k in ('STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STORY_KINDS)})
         lmx = cfg_s.get('ladder_max')
         mx_of.update({k: int(SS.LADDER_MAX if lmx is None else lmx) for k in SS.GOALS_LADDER_KINDS})
+        std = SS._standing(cfg_s)
+        mx_of.update({'STATS_TOP20': int(std['top_max']),
+                      **{k: int(std['odds_max_legs']) for k in SS.STANDING_TARGETS}})
     m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
     for kind in kinds:
         lab = (cfg7.get('labels') or {}).get(kind) if evid else (cfg_s.get('labels') or {}).get(kind) if stats else None
@@ -518,6 +536,19 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             if sent:
                 slips_meta[kind]['honest_note'] = ' '.join(x for x in (sent[0].upper() + sent[1:] + '.',
                                                                        slips_meta[kind]['honest_note']) if x)
+        if stats and kind in SS.STANDING_KINDS:   # issue 7: the real all-legs chance and the odds reached, in plain words
+            pa = SS.p_all_legs(full)
+            tot = SS.total_odds(full) if full else None
+            tgt = SS.STANDING_TARGETS.get(kind)
+            slips_meta[kind].update(p_all_legs=pa, total_odds=tot, target_odds=tgt,
+                                    target_reached=None if tgt is None else bool(tot is not None and tot >= tgt - 1e-9),
+                                    chance_sentence=None if pa is None else
+                                    f'chance every leg wins: {pa * 100:.2f}% (independent legs assumed)')
+            if pa is not None:
+                head = f'Chance every leg wins: {pa * 100:.2f}% (independent legs assumed).'
+                if tgt is not None and not slips_meta[kind]['target_reached']:
+                    head += f' Reached {tot:.2f} of {tgt:g} odds.'
+                slips_meta[kind]['honest_note'] = ' '.join(x for x in (head, slips_meta[kind]['honest_note']) if x)
         if bbd:
             order.append(kind)
         dropped = []
@@ -555,7 +586,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     top_eids = [str(r['eventId']) for r in slips.get(lead) or []]
     top_lids = {H.leg_id(r) for r in slips.get(lead) or []}
     pick_rows = {}
-    chosen_ids = {H.leg_id(c) for c in chosen}
+    chosen_ids = {H.leg_id(c) for c in (sel if stats else chosen)}   # the agreement arm's legs once it is selected
     for eid, rs in ship_by_eid.items():
         t = next(((r, tp) for r, tp in rs if H.leg_id(r) in top_lids), None)      # the Top best leg, else the best shipped
         if stats:                         # stats-v1: the fixture's chosen stats leg is its pick; TOP39 alone is no pick
@@ -719,6 +750,19 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                             + '; '.join(f'{s} ({r})' for s, r in sorted(suspended.items())))
         if not live:
             warnings.append('stats-v1: slips.stats.live_stories is empty, so no stats slip is booked (shadow only)')
+        # fix plan issue 8: which arm built the board, and the shadow file beside the engine arm (fail-open)
+        method['stats']['selection_arm'] = {'arm': arm, 'source': arm_src, 'agreement_pool': len(agree_pool)}
+        if arm == 'agreement':
+            warnings.append(f'stats-v1: the board is built from the AGREEMENT arm ({arm_src})')
+        try:
+            eng_arm = ((slips.get('STATS_BEST') or []) if arm == 'engine'
+                       else SS.build_best(chosen, live, cfg_s, band)[0])
+            agr_arm = [SS.view(r) for r in agree_pool[:int(SS._standing(cfg_s)['arm_max'])]]
+            shadow_dir = Path(os.environ.get('ORACLE_AGREEMENT_SHADOW_DIR') or out.parent / AC.SHADOW_SUBDIR)
+            AC.write_shadow(shadow_dir / f'{date}.json', date, eng_arm, agr_arm, arm,
+                            'agreement: stats model and market both >= 0.70, odds 1.25-3.00, gated, one leg per fixture')
+        except Exception as err:
+            warnings.append(f'agreement shadow not written: {type(err).__name__}: {str(err)[:80]}')
     method['verifier'] = verifier
     rows = []
     for r in slips.get('STATS_BEST' if stats else 'TOP39') or []:
@@ -736,7 +780,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                                          else inputs.get('calibrationFactor')),
                    'enrichmentInputs': {'newsByTeam': inputs.get('newsByTeam') or {}, 'lakeBaselines': inputs.get('lakeBaselines'),
                                         'calibrationFactor': inputs.get('calibrationFactor')},
-                   'census': census, 'warnings': warnings, 'method': em_method, 'elapsedSec': round(clock() - t_start, 1)}
+                   'census': census, 'warnings': warnings, 'method': em_method, 'elapsedSec': round(clock() - t_start, 1),
+                   'selectionArm': arm}   # fix plan issue 8: always stamped ('engine' outside stats-v1)
     slate = {'schemaVersion': schema_version, 'engine': 'python', 'date': date, 'nowUtc': now_iso, 'engineMeta': engine_meta,
              'boardCounts': {'ceiling': int(tc['max_legs']), 'selectedRows': len(rows), 'quarantinedRows': 0,
                              'fixtureReports': len(reports)},

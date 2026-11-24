@@ -479,6 +479,9 @@
         "LADDER_OVER25",
         "LADDER_UNDER25",
         "LADDER_BTTS_YES",
+        "STATS_TOP20",
+        "STATS_ODDS100",
+        "STATS_ODDS1000",
         "MORNING_KO",
         "EVENING_KO",
         "TOP39"
@@ -608,6 +611,9 @@
       "max_legs": 40,
       "_doc_ladder": "Fix plan issue 13 (owner 2026-11-23): goals-ladder slips LADDER_OVER15 / LADDER_OVER25 / LADDER_UNDER25 / LADDER_BTTS_YES (tools/hfpts_slips_stats.build_market_ladder): the best fixtures for one exact market, drawn from every analysed leg (not only each fixture's chosen line), gated (gate_min_p / gate_max_edge), min_played, in the band, one leg per fixture, up to ladder_max, never padded. Each card states its chance every leg wins (product of the blended chances, legs assumed independent). Goal Bounds 3-5+ stays its own market, shown beside an Over 2.5 leg when it pays more. A ladder books while its story (GOALS, or BTTS for BTTS Yes) is live. Rollback: remove the four kinds from kinds_by_layout.stats-v1.",
       "ladder_max": 20,
+      "_doc_standing": "Fix plan issues 7-8 (owner 2026-11-23): standing slips STATS_TOP20 / STATS_ODDS100 / STATS_ODDS1000 (tools/hfpts_slips_stats.build_top20 / build_target_odds) from the agreement pool: legs of a live story where the stats model's own chance (before the blend) and the market's de-vigged chance are both >= agree_min_p, priced agree_odds_min-agree_odds_max, gated (gate_min_p / gate_max_edge), min_played, in the band, one leg per fixture, ranked by the blended chance. TOP20 = the first top_max; ODDS100 / ODDS1000 = added greedily until the product of odds reaches 100 / 1000 (at most odds_max_legs), never padded; a short pool ships the shorter slip and says 'reached X of N'. Each card states the chance every leg wins (product of the blended chances, independent legs assumed). The first arm_max legs of the same pool are the agreement shadow arm (.tmp/learning/agreement_shadow/<date>.json, graded by tools/agreement_compare.py; ORACLE_SELECTION_ARM=engine|agreement|auto). Rollback: remove the three kinds from kinds_by_layout.stats-v1; ORACLE_SELECTION_ARM=engine.",
+      "standing": {"agree_min_p": 0.70, "agree_odds_min": 1.25, "agree_odds_max": 3.0, "top_max": 20,
+                   "odds_max_legs": 40, "arm_max": 40},
       "live_stories": ["GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS",
                        "SHOTS", "FOULS", "OFFSIDES", "PLAYER_SHOTS"],
       "labels": {
@@ -628,6 +634,9 @@
         "LADDER_OVER25": "Ladder: Over 2.5 goals",
         "LADDER_UNDER25": "Ladder: Under 2.5 goals",
         "LADDER_BTTS_YES": "Ladder: Both teams to score",
+        "STATS_TOP20": "Top 20 (stats and market agree)",
+        "STATS_ODDS100": "100 odds (stats and market agree)",
+        "STATS_ODDS1000": "1000 odds (stats and market agree)",
         "MORNING_KO": "Morning kickoffs",
         "EVENING_KO": "Evening kickoffs",
         "TOP39": "Top best 40 (price only)"
@@ -743,7 +752,10 @@
       "LADDER_OVER15": "Ladder: Over 1.5 goals",
       "LADDER_OVER25": "Ladder: Over 2.5 goals",
       "LADDER_UNDER25": "Ladder: Under 2.5 goals",
-      "LADDER_BTTS_YES": "Ladder: Both teams to score"
+      "LADDER_BTTS_YES": "Ladder: Both teams to score",
+      "STATS_TOP20": "Top 20 (stats and market agree)",
+      "STATS_ODDS100": "100 odds (stats and market agree)",
+      "STATS_ODDS1000": "1000 odds (stats and market agree)"
     },
     "max_legs": {
       "ELITE_BANKERS": 15,
@@ -766,7 +778,10 @@
       "LADDER_OVER15": 20,
       "LADDER_OVER25": 20,
       "LADDER_UNDER25": 20,
-      "LADDER_BTTS_YES": 20
+      "LADDER_BTTS_YES": 20,
+      "STATS_TOP20": 20,
+      "STATS_ODDS100": 40,
+      "STATS_ODDS1000": 40
     },
     "book_all_by_default": true,
     "booked": {
@@ -790,7 +805,10 @@
       "LADDER_OVER15": true,
       "LADDER_OVER25": true,
       "LADDER_UNDER25": true,
-      "LADDER_BTTS_YES": true
+      "LADDER_BTTS_YES": true,
+      "STATS_TOP20": true,
+      "STATS_ODDS100": true,
+      "STATS_ODDS1000": true
     },
     "display_only": {
       "_doc": "[2026-10-21 owner ruling #2] Kinds that are RENDERED on the board and never issue a booking code. Exactly one member, and it stays that way: a display slip must never become a fifth code. The verifier skips these kinds' leg parity (checks7.method) — a slip that can never book cannot mis-ship money, so a disagreement about its membership is noise, not a defect. Keep this list in step with SLIP_KINDS_DISPLAY in packages/runtime/src/slipPolicy.ts.",

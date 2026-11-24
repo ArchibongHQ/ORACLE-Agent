@@ -482,6 +482,10 @@ export const SLIP_KINDS_STATS = [
   "LADDER_OVER25",
   "LADDER_UNDER25",
   "LADDER_BTTS_YES",
+  // fix plan issue 7: standing slips from the agreement pool (stats and market both >= 70%, odds 1.25-3.00)
+  "STATS_TOP20",
+  "STATS_ODDS100",
+  "STATS_ODDS1000",
 ] as const;
 export const STATS_MAX_LEGS = 40;
 export type V6SlipKind =
@@ -658,6 +662,9 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   LADDER_OVER25: "Ladder: Over 2.5 goals",
   LADDER_UNDER25: "Ladder: Under 2.5 goals",
   LADDER_BTTS_YES: "Ladder: Both teams to score",
+  STATS_TOP20: "Top 20 (stats and market agree)",
+  STATS_ODDS100: "100 odds (stats and market agree)",
+  STATS_ODDS1000: "1000 odds (stats and market agree)",
 };
 
 /** [2026-11-01] The 50-leg ceiling (SportyBet accepts up to 50) — a MAXIMUM, never a quota. */
