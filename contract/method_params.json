@@ -600,7 +600,7 @@
       "availability_cap": [0.90, 1.10],
       "_doc_fix_2026_11_23": "Owner-approved fix plan 2026-11-23, PR 3. blend_w (0.2, owner 2026-11-23 evening; the in-sample sweep put the best log-loss at w 0.1-0.2 and the walk-forward fit at 0.03-0.08, against 0.5 in the plan): final chance = blend_w x model + (1 - blend_w) x de-vigged price (ORACLE_STATS_BLEND=off disables, ORACLE_STATS_BLEND_W overrides; the per-family maps run only with ORACLE_STATS_FAMILY_MAPS=on). gate_min_p / gate_max_edge: a line is chosen only when its final chance is at least gate_min_p and the model chance (before blend) is at most gate_max_edge above the fair price; a leg with no fair price fails; stories in gate_floor_exempt_stories (owner 2026-11-23, option B: CORRECT_SCORE, whose lines win 10-25%) skip the gate_min_p floor but keep the edge cap; failing lines fall through to the next line or story, else NO BET 'gate: ...' (rollback: gate_min_p 0, gate_max_edge 1). min_played: both sides need this many games behind their goals rates for any ranked slip (thinner legs stay in the report as tier market-only; rollback 0). corner_cap: CORNERS model chances capped here until a settled corner map exists (rollback 1.0); corner rates also shrink with n/(n+12).",
       "blend_w": 0.2,
-      "gate_min_p": 0.60,
+      "gate_min_p": 0.50,
       "gate_max_edge": 0.15,
       "gate_floor_exempt_stories": ["CORRECT_SCORE"],
       "min_played": 5,

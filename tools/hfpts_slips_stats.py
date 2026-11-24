@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from tools import hfpts_slips_v6 as S6
 from tools.hfpts_families import family_of_mid
-from tools.hfpts_stats_story import DEFAULT_STATS, STORIES, gate_ok, in_band
+from tools.hfpts_stats_story import DEFAULT_STATS, STORIES, evidence_edge, evidence_mode, gate_ok, in_band
 
 KIND_OF = {s: f"STATS_{s}" for s in STORIES}
 STORY_OF_KIND = {k: s for s, k in KIND_OF.items()}
@@ -49,6 +49,8 @@ def rank_key(r):
     """Fixtures whose sides have full match rows first (data_tier 0, then 1 = season averages, 2 = table goals; owner
     22 Nov), then the highest stats chance, then the larger delta_p, then a stable tie-break."""
     dp = r.get("delta_p")
+    if evidence_mode() == "evidence":   # owner 2026-11-24: edge over the price before safety; chance breaks ties
+        return (int(r.get("data_tier") or 0), -evidence_edge(r), -float(r["p_stats"]), str(r["eventId"]), r["key"])
     return (int(r.get("data_tier") or 0), -float(r["p_stats"]), -(dp if dp is not None else -1.0), str(r["eventId"]),
             r["key"])
 

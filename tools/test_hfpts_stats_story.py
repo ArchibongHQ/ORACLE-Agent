@@ -136,8 +136,9 @@ def test_p_fair_uses_the_same_market_partners():
 
 
 # ------------------------------------------------------------------ line pick and arbitration
-def test_best_line_takes_highest_chance_then_delta_p_within_three_points():
-    c = [{"p_stats": 0.80, "delta_p": 0.01}, {"p_stats": 0.78, "delta_p": 0.06}, {"p_stats": 0.70, "delta_p": 0.20}]
+def test_best_line_takes_highest_chance_then_delta_p_within_three_points(monkeypatch):
+    monkeypatch.setenv("ORACLE_STATS_RANK", "chance")   # the 2026-11-24 default is evidence; chance is the rollback
+    c =[{"p_stats": 0.80, "delta_p": 0.01}, {"p_stats": 0.78, "delta_p": 0.06}, {"p_stats": 0.70, "delta_p": 0.20}]
     assert S.best_line(c, 0.03) is c[1]
     assert S.best_line(c, 0.0) is c[0] and S.best_line([], 0.03) is None
 

@@ -76,11 +76,11 @@ def test_blend_off_leaves_the_model_chance(snapshot, monkeypatch):  # noqa: F811
 
 # ------------------------------------------------------------------ issue 2: leg gate
 @pytest.mark.parametrize("p,raw,fair,ok", [
-    (0.600, 0.65, 0.55, True), (0.599, 0.65, 0.55, False),               # 0.60 floor
+    (0.500, 0.65, 0.55, True), (0.499, 0.65, 0.55, False),               # 0.50 floor (owner 2026-11-24, was 0.60)
     (0.70, 0.80, 0.650, True), (0.70, 0.80, 0.649, False),               # edge 0.15 cap (raw - fair)
     (0.33, 0.45, 0.20, False),                                           # Bayern 'Draw or Away' @4.90 shape
     (0.49, 0.49, 0.47, False),                                           # Ferroviario home 49%
-    (0.54, 0.58, 0.50, False),                                           # Kibera GG-No 54%
+    (0.54, 0.58, 0.50, True),                                            # Kibera GG-No 54%: passes the 0.50 floor now
     (0.75, 0.80, None, False),                                           # no fair price: cannot be checked
 ])
 def test_gate_table(p, raw, fair, ok):

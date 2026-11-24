@@ -55,7 +55,7 @@ DEFAULT_STATS = {"story_weights": {}, "arbitration_lead": 0.10, "line_tie_pts": 
                  "cs_model": "M2", "cs_k": 1.0, "live_stories": [], "availability_adjust": True,
                  "availability_cap": [0.90, 1.10],
                  # fix plan 2026-11-23 (PR 3): blend weight on the model chance, leg gate, min games, corner cap
-                 "blend_w": 0.2, "gate_min_p": 0.60, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90,
+                 "blend_w": 0.2, "gate_min_p": 0.50, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90,
                  # owner 2026-11-23 (option B): these stories skip the gate_min_p floor, keep the edge cap
                  "gate_floor_exempt_stories": ["CORRECT_SCORE"]}
 DEFAULT_BAND = {"leg_odds_min": 1.26, "leg_odds_max": 5.00, "cs_mids": ["551"], "cs_leg_odds_max": 15.0}
@@ -606,10 +606,30 @@ def coverage(event, legs):
 
 
 # ------------------------------------------------------------------ line pick and arbitration
+def evidence_edge(leg):
+    """Evidence margin of a leg: how far the data's own chance sits above the de-vigged price, p_stats_raw - p_fair
+    (falls back to delta_p, then to -1 when the leg has no fair price)."""
+    raw, pf = leg.get("p_stats_raw"), leg.get("p_fair")
+    if raw is not None and pf is not None:
+        return float(raw) - float(pf)
+    dp = leg.get("delta_p")
+    return float(dp) if dp is not None else -1.0
+
+
+def evidence_mode():
+    """ORACLE_STATS_RANK: 'evidence' (default; owner 2026-11-24) picks lines and ranks fixtures by the data's margin over the
+    price; 'chance' restores the earlier highest-win-chance rule (rollback)."""
+    return "chance" if str(os.environ.get("ORACLE_STATS_RANK", "evidence")).strip().lower() == "chance" else "evidence"
+
+
 def best_line(cands, tie):
-    """Highest p_stats; among lines within `tie` of it, the larger delta_p (then higher p_stats)."""
+    """Evidence mode (default): the line whose data margin over the price is largest (then the higher chance). Chance
+    mode (ORACLE_STATS_RANK=chance): highest p_stats; among lines within `tie` of it, the larger delta_p (then higher
+    p_stats)."""
     if not cands:
         return None
+    if evidence_mode() == "evidence":
+        return max(cands, key=lambda c: (evidence_edge(c), c["p_stats"]))
     top = max(c["p_stats"] for c in cands)
     near = [c for c in cands if top - c["p_stats"] <= tie + 1e-12]
     return max(near, key=lambda c: (c["delta_p"] if c.get("delta_p") is not None else -1.0, c["p_stats"]))

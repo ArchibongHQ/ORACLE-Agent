@@ -109,8 +109,9 @@ def _leg(eid, story, p, dp=0.05, odds=1.8, ko='2026-11-12T12:00:00Z', key='k'):
 BAND = {'leg_odds_min': 1.3, 'leg_odds_max': 5.0, 'cs_mids': ['551'], 'cs_leg_odds_max': 15.0}
 
 
-def test_best_ranks_by_stats_chance_then_delta_p_one_per_fixture_live_only():
-    legs = [_leg('a', 'GOALS', 0.70, 0.01), _leg('b', 'GOALS', 0.70, 0.09), _leg('c', 'CARDS', 0.90),
+def test_best_ranks_by_stats_chance_then_delta_p_one_per_fixture_live_only(monkeypatch):
+    monkeypatch.setenv('ORACLE_STATS_RANK', 'chance')   # the 2026-11-24 default is evidence; chance is the rollback
+    legs =[_leg('a', 'GOALS', 0.70, 0.01), _leg('b', 'GOALS', 0.70, 0.09), _leg('c', 'CARDS', 0.90),
             _leg('d', 'BTTS', 0.60), _leg('d', 'BTTS', 0.65, key='k2')]
     out, why = SS.build_best(legs, ['GOALS', 'BTTS'], {'max_legs': 40}, BAND)
     assert [r['eventId'] for r in out] == ['b', 'a', 'd']          # CARDS not live; delta_p breaks the 0.70 tie
@@ -169,10 +170,10 @@ def test_over25_ladder_takes_every_fixtures_over25_even_when_another_market_is_c
 
 
 def test_ladder_gates_band_min_games_cap_and_never_pads():
-    legs = [_o25('a', 0.55), _o25('b', 0.80, pf=0.60), _o25('c', 0.70, odds=1.20), _o25('d', 0.70, played_min=3),
+    legs = [_o25('a', 0.45), _o25('b', 0.80, pf=0.60), _o25('c', 0.70, odds=1.20), _o25('d', 0.70, played_min=3),
             _o25('e', 0.70)]
     out, _ = SS.build_market_ladder(legs, 'LADDER_OVER25', {}, BAND)
-    assert [r['eventId'] for r in out] == ['e']   # a below 0.60, b edge > 0.15, c out of band, d too few games
+    assert [r['eventId'] for r in out] == ['e']   # a below 0.50, b edge > 0.15, c out of band, d too few games
     many = [_o25(str(i), 0.61 + i / 1000) for i in range(30)]
     assert len(SS.build_market_ladder(many, 'LADDER_OVER25', {}, BAND)[0]) == SS.LADDER_MAX == 20
     assert len(SS.build_market_ladder(many, 'LADDER_OVER25', {'ladder_max': 5}, BAND)[0]) == 5
