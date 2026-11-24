@@ -15,7 +15,7 @@ Per test day D, fitted only on decided legs dated before D (L2 ridge, tools.hfpt
 Acceptance bar (a source passes only if ALL hold):
   1. out-of-sample log-loss gain (baseline - candidate) >= 0.002 AND the fixture-bootstrap interval lower bound > 0
      (95%; 99% when more than 5 sources are tested together)
-  2. Brier not worse; ECE not worse by more than 0.5 point
+  2. Brier not worse; ECE not worse beyond sampling noise (fixture-bootstrap test)
   3. each half of the scored window (first / second half of the days) not worse
   4. coverage >= 60% of scored fixtures, and legs without the feature unchanged
   5. >= 800 decided scored legs; weights L2-shrunk (l2 = 50)
@@ -40,7 +40,8 @@ from tools.replay_stats_v1 import grade_leg, load_results
 
 EPS = 1e-6
 L2 = 50.0
-MIN_GAIN, MIN_COVERAGE, MIN_LEGS, MAX_ECE_WORSE = 0.002, 0.60, 800, 0.005
+MIN_GAIN, MIN_COVERAGE, MIN_LEGS = 0.002, 0.60, 800
+N_BOOT_ECE = 500  # fixture-bootstrap resamples for the ECE-not-worse test
 BINS = 10
 
 
@@ -185,6 +186,13 @@ def evaluate(rows, x, n_sources=1, min_train=300, n_boot=2000, seed=7, lookahead
     lo, hi = np.percentile(bs, [100 * (1 - level) / 2, 100 * (1 + level) / 2])
     brier_b, brier_f = float(np.mean((qb - y) ** 2)), float(np.mean((qf - y) ** 2))
     ece_b, ece_f = ece(qb, y), ece(qf, y)
+    # ECE line = bootstrap test: fail only if the feature is worse than baseline beyond sampling noise
+    groups = [np.flatnonzero(inv == g) for g in range(len(uniq))]
+    ece_diffs = []
+    for _ in range(N_BOOT_ECE):
+        ix = np.concatenate([groups[g] for g in rng.integers(0, len(uniq), len(uniq))])
+        ece_diffs.append(ece(qf[ix], y[ix]) - ece(qb[ix], y[ix]))
+    ece_worse_lo = float(np.percentile(ece_diffs, 100 * (1 - level) / 2))
     ud = sorted(set(days))
     first = np.isin(days, ud[:len(ud) // 2])
     h1 = float(gain_i[first].mean()) if first.any() else 0.0
@@ -195,14 +203,14 @@ def evaluate(rows, x, n_sources=1, min_train=300, n_boot=2000, seed=7, lookahead
     absent_max = float(np.max(np.abs(qf[~present] - qb[~present]))) if (~present).any() else 0.0
     lines = {
         "1_logloss": bool(gain >= MIN_GAIN and lo > 0),
-        "2_brier_ece": bool(brier_f <= brier_b + 1e-12 and ece_f <= ece_b + MAX_ECE_WORSE),
+        "2_brier_ece": bool(brier_f <= brier_b + 1e-12 and ece_worse_lo <= 0),
         "3_halves": bool(h1 >= -1e-12 and h2 >= -1e-12),   # float tolerance: an absent feature scores 0 gain
         "4_coverage": bool(coverage >= MIN_COVERAGE and absent_max < 1e-12),
         "5_legs_l2": bool(len(scored) >= MIN_LEGS),
         "6_flag_lookahead": True,  # default-off flag by construction; look-ahead values were dropped before fitting
     }
     res.update({"gain": gain, "ci": [float(lo), float(hi)], "brier_base": brier_b, "brier_feat": brier_f,
-                "ece_base": ece_b, "ece_feat": ece_f, "half1": h1, "half2": h2, "coverage": coverage,
+                "ece_base": ece_b, "ece_feat": ece_f, "ece_worse_lo": ece_worse_lo, "half1": h1, "half2": h2, "coverage": coverage,
                 "legs_present": int(present.sum()), "fixtures": len(fx_all), "absent_max_change": absent_max,
                 "ll_base": float(_ll(qb, y).mean()), "ll_feat": float(_ll(qf, y).mean()),
                 "ll_raw_blend": float(_ll(np.array([rows[i]["p_blend"] for i in idx]), y).mean()),
@@ -280,7 +288,7 @@ def build_report(doc):
                  f"{'PASS' if r['pass'] else 'FAIL'} |")
     L += ["", "## Bar lines per source", ""]
     names = {"1_logloss": "1. log-loss gain >= 0.002 and CI lower bound > 0",
-             "2_brier_ece": "2. Brier not worse, ECE not worse by > 0.5 pt",
+             "2_brier_ece": "2. Brier not worse, ECE not significantly worse (bootstrap)",
              "3_halves": "3. both half-windows not worse",
              "4_coverage": "4. coverage >= 60% of fixtures, absent = unchanged",
              "5_legs_l2": "5. >= 800 decided legs, L2-shrunk weights (l2 = 50)",

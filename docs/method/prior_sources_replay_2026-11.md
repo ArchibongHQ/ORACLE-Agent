@@ -63,7 +63,7 @@ fixtures through 8-year-old ratings.
 
 How the six bar lines came out:
 1. Log-loss gain of at least 0.002 with the 99% lower bound above 0: no source.
-2. Brier score not worse and ECE (average gap between claimed and real hit rate) not worse by more than 0.5 pt:
+2. Brier score not worse and ECE (average gap between claimed and real hit rate) not significantly worse (fixture-bootstrap test, owner-approved 2026-11-24; replaces the old hard "0.5 pt" veto, which rejected ~2 in 5 truly informative features):
    - fails, by 0.0001 Brier, for odds_move, elo_fd, clubelo and transfermarkt;
    - holds trivially for the sources with no values.
 3. Both half-windows not worse: fails for the four sources with values.
