@@ -133,13 +133,14 @@ def test_calibration_is_off_unless_the_flag_is_exactly_on(monkeypatch, val):
 
 def test_analyse_fixture_ignores_a_full_map_when_the_flag_is_off(snapshot, monkeypatch):  # noqa: F811 (fixture)
     monkeypatch.delenv("ORACLE_STATS_CALIBRATION", raising=False)
+    monkeypatch.setenv("ORACLE_STATS_BLEND", "off")        # the 23 Nov blend also keeps p_stats_raw; isolate the story map
     e, legs = max(snapshot, key=lambda x: len(x[1]))
     base = S.analyse_fixture(e, legs, row(), CONTRACT)
     big = {s: {"n": 900, "two_way": {"kind": "isotonic", "knots": [[0.0, 1.0], [0.0, 0.5]], "n": 900},
                "three_way": {"kind": "temperature", "T": 2, "n": 900}} for s in S.STORIES}
     out = S.analyse_fixture(e, legs, row(), CONTRACT, calib=big)
     assert [l.get("p_stats") for l in out["legs"]] == [l.get("p_stats") for l in base["legs"]]
-    assert not any("p_stats_raw" in l for l in out["legs"])
+    assert not any("p_stats_raw" in l for l in out["legs"] if not l.get("cap"))   # cap: 23 Nov corner cap
 
 
 def test_calibration_is_applied_only_from_300_settled_legs(monkeypatch):
@@ -158,6 +159,7 @@ def test_calibration_is_applied_only_from_300_settled_legs(monkeypatch):
 
 def test_analyse_fixture_applies_the_map_and_keeps_the_raw_chance(snapshot, monkeypatch):
     monkeypatch.setenv("ORACLE_STATS_CALIBRATION", "on")
+    monkeypatch.setenv("ORACLE_STATS_BLEND", "off")        # the 23 Nov blend also keeps p_stats_raw; isolate the story map
     e, legs = max(snapshot, key=lambda x: len(x[1]))
     base = S.analyse_fixture(e, legs, row(), CONTRACT)
     shrink = {"kind": "isotonic", "knots": [[0.0, 1.0], [0.0, 0.9]]}
@@ -165,7 +167,7 @@ def test_analyse_fixture_applies_the_map_and_keeps_the_raw_chance(snapshot, monk
              for s in S.STORIES}
     same = S.analyse_fixture(e, legs, row(), CONTRACT, calib=small)
     assert [l.get("p_stats") for l in same["legs"]] == [l.get("p_stats") for l in base["legs"]]
-    assert not any("p_stats_raw" in l for l in same["legs"])
+    assert not any("p_stats_raw" in l for l in same["legs"] if not l.get("cap"))   # cap: 23 Nov corner cap
     big = {s: {"n": 300, "two_way": dict(shrink, n=300), "three_way": {"kind": "temperature", "T": 2, "n": 300}}
            for s in S.STORIES}
     out = S.analyse_fixture(e, legs, row(), CONTRACT, calib=big)
@@ -173,7 +175,8 @@ def test_analyse_fixture_applies_the_map_and_keeps_the_raw_chance(snapshot, monk
     cal = [l for l in out["legs"] if l.get("p_stats_raw") is not None]
     assert cal
     for l in cal:
-        assert l["p_stats_raw"] == by_key[l["key"]]["p_stats"] and l["calibration"] in ("isotonic", "temperature")
+        base_p = by_key[l["key"]].get("p_stats_raw") or by_key[l["key"]]["p_stats"]   # base may be corner-capped
+        assert l["p_stats_raw"] == base_p and l["calibration"] in ("isotonic", "temperature")
         assert l["p_stats_win"] == pytest.approx(l["p_stats"] * (1 - l["p_stats_push"]), abs=2e-6)
         assert l["ev"] == pytest.approx(l["odds"] * l["p_stats_win"] + l["p_stats_push"] - 1, abs=1e-5 * l["odds"])
         if l["calibration"] == "isotonic":

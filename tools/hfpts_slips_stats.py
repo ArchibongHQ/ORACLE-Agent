@@ -22,7 +22,10 @@ STORY_KINDS = tuple(KIND_OF.values())
 DEFAULT_MAX = 40
 REPORT_KEYS = ("story", "p_stats", "p_stats_win", "p_stats_push", "p_fair", "devig_method", "delta_p", "ev",
                "badge_value", "badge_ev", "story_scores", "story_lead", "chosen_by", "evidence_lines", "data_version",
-               "xg_src", "stats_src", "data_tier", "cs_score", "cs_se", "p_stats_raw", "calibration")
+               "xg_src", "stats_src", "data_tier", "cs_score", "cs_se", "p_stats_raw", "calibration",
+               # fix plan 2026-11-23 (PR 3): raw vs final chance, xG provenance, games behind the rates, caps
+               "p_blend", "blend_w", "calib_family", "uncalibrated", "cap", "xg_kind", "xg_source", "played_min", "tier")
+MIN_PLAYED = 5
 
 
 def _f(x):
@@ -53,6 +56,15 @@ def usable(r, band=None):
             and (_f(r.get("odds")) or 0) > 1.0 and (band is None or in_band(r, band)))
 
 
+def ranked_ok(r, cfg=None):
+    """Fix plan issue 6: a leg enters a ranked slip only when both sides have at least slips.stats.min_played games
+    behind their goals rates; thinner legs stay in the fixture report as tier 'market-only'."""
+    v = (cfg or {}).get("min_played")
+    need = MIN_PLAYED if v is None else int(v)
+    pm = r.get("played_min")
+    return need <= 0 or (pm is not None and int(pm) >= need)
+
+
 def _mx(cfg):
     v = (cfg or {}).get("max_legs")
     return int(DEFAULT_MAX if v is None else v)
@@ -67,8 +79,9 @@ def _one_per_fixture(legs):
     return sorted(best.values(), key=rank_key)
 
 
-def _ranked(legs, pred, band, mx):
-    return [view(r) for r in _one_per_fixture([r for r in legs if usable(r, band) and pred(r)])[:mx]]
+def _ranked(legs, pred, band, mx, cfg=None):
+    return [view(r) for r in _one_per_fixture([r for r in legs if usable(r, band) and ranked_ok(r, cfg)
+                                               and pred(r)])[:mx]]
 
 
 def build_best(chosen, live, cfg=None, band=None):
@@ -76,14 +89,14 @@ def build_best(chosen, live, cfg=None, band=None):
     mx = _mx(cfg)
     if not live:
         return [], "Stats Best: no story is live yet (slips.stats.live_stories is empty); never filled from the price"
-    out = _ranked(chosen, lambda r: r.get("story") in live, band, mx)
+    out = _ranked(chosen, lambda r: r.get("story") in live, band, mx, cfg)
     return out, S6._short("Stats Best", out, mx, "a chosen in-band leg of a live story")
 
 
 def build_story(chosen, story, cfg=None, band=None):
     """STATS_<STORY>: the chosen legs of one story (built whether or not the story is live)."""
     mx = _mx(cfg)
-    out = _ranked(chosen, lambda r: r.get("story") == story, band, mx)
+    out = _ranked(chosen, lambda r: r.get("story") == story, band, mx, cfg)
     if not out:
         return [], f"{KIND_OF[story]}: no fixture picked the {story} story today"
     return out, S6._short(KIND_OF[story], out, mx, f"a chosen {story} leg")
@@ -97,6 +110,6 @@ def build_ko(chosen, kind, median, live, cfg=None, band=None):
         return [], f"{kind}: no story is live yet; never filled from the price"
     m, morning, mx = S6._ts(median), kind == "MORNING_KO", _mx(cfg)
     out = _ranked(chosen, lambda r: r.get("story") in live and r.get("ko")
-                  and ((S6._ts(r["ko"]) <= m) == morning), band, mx)
+                  and ((S6._ts(r["ko"]) <= m) == morning), band, mx, cfg)
     side = "at or before" if morning else "after"
     return out, S6._short(kind, out, mx, f"a chosen leg kicking off {side} the median {median}")

@@ -98,7 +98,8 @@ def test_stats_layout_is_live_with_every_story_booked():
 # ------------------------------------------------------------------ builders (pure)
 def _leg(eid, story, p, dp=0.05, odds=1.8, ko='2026-11-12T12:00:00Z', key='k'):
     return {'eventId': eid, 'key': key, 'story': story, 'p_stats': p, 'p_stats_win': p, 'p_stats_push': 0.0,
-            'delta_p': dp, 'odds': odds, 'ko': ko, 'mid': '18', 'book_as': {'market_name': 'Over/Under'}}
+            'delta_p': dp, 'odds': odds, 'ko': ko, 'mid': '18', 'book_as': {'market_name': 'Over/Under'},
+            'played_min': 10}
 
 
 BAND = {'leg_odds_min': 1.3, 'leg_odds_max': 5.0, 'cs_mids': ['551'], 'cs_leg_odds_max': 15.0}

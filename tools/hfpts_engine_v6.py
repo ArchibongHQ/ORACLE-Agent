@@ -399,7 +399,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             row['player_rates'] = _player_rates_of(e, date)   # pre-match per-player shots/90 (cache, or live Google AI Mode when ORACLE_PLAYER_RATES=on)
             stats_src[src] += 1
             try:
-                an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal)
+                an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal, maps)
                 an['stats_src'] = src
             except Exception as err:
                 an = {'chosen': None, 'no_bet_reason': f'stats engine failed: {type(err).__name__}: {str(err)[:80]}'}
@@ -589,7 +589,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             ch = an.get('chosen') or {}
             rec['stats'] = {k: an.get(k) for k in ('story_scores', 'story_lead', 'story_order', 'story_unscored',
                                                    'story_no_line', 'no_bet_reason', 'metrics', 'data_version',
-                                                   'xg_src', 'coverage', 'stats_src')}
+                                                   'xg_src', 'xg_kind', 'xg_source', 'played_min', 'coverage',
+                                                   'stats_src')}
             rec['stats']['chosen'] = ({k: ch.get(k) for k in ('story', 'key', 'odds', 'p_stats', 'delta_p', 'ev',
                                                               'chosen_by')} if ch else None)
         if eid in pick_rows and rec_status is None and not is_dup:
@@ -658,9 +659,22 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                                   'modelled_legs': n_ev}}
         if not n_ev:
             warnings.append('evidence-v1: no leg carries the v7 model fields, so every evidence slip is empty (never filled from the price)')
+    stats_cal = None
     if stats:                             # [stats-v1] run-level counts for the report header
         nb = collections.Counter((a.get('no_bet_reason') or '').split(':')[0] for a in analyses.values()
                                  if not a.get('chosen'))
+        sc_eff = {**STY.DEFAULT_STATS, **cfg_s}
+        stats_cal = {'blend': STY.blend_enabled(), 'blend_w': STY.blend_weight(cfg_s),
+                     'family_maps': STY.family_maps_enabled(), 'maps_as_of': (maps or {}).get('as_of'),
+                     'applied_legs': sum(1 for r in chosen if r.get('p_blend') is not None),
+                     'skipped_legs': sum(1 for r in chosen if r.get('uncalibrated')),
+                     'mapped_legs': sum(1 for r in chosen if r.get('calib_family')),
+                     'corner_capped_legs': sum(1 for r in chosen if r.get('cap')),
+                     'gate': {'min_p': float(sc_eff['gate_min_p']), 'max_edge': float(sc_eff['gate_max_edge']),
+                              'failed_legs': sum(int(a.get('gate_failed_legs') or 0) for a in analyses.values()),
+                              'no_bet_fixtures': nb.get('gate', 0)},
+                     'market_only_chosen': sum(1 for r in chosen if r.get('tier') == 'market-only'),
+                     'min_played': int(sc_eff['min_played'])}
         cov = [a['coverage'] for a in analyses.values() if a.get('coverage')]
         method['stats'] = {
             'layout': layout, 'rule': 'stats-story-one-line-per-fixture', 'live_stories': live,
@@ -675,6 +689,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                      'calibration_path': cal_path, 'calibration_loaded': story_cal is not None,
                      'calibration_enabled': STY.calibration_enabled(),
                      'calibrated_legs': sum(1 for r in chosen if r.get('p_stats_raw') is not None)},
+            # fix plan 2026-11-23 (PR 3): what the blend / map / gate / min-games rules did on this run
+            'calibration': stats_cal,
             'coverage': {'market_ids': sum(c['total'] for c in cov), 'scored': sum(c['n_scored'] for c in cov),
                          'logged_only': sum(c['n_logged_only'] for c in cov)}}
         if suspended:
@@ -695,7 +711,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                    'analystStatus': 'off', 'analystResumed': False, 'analystUnreviewed': 0, 'inputsHash': inputs_hash,
                    'sidecar': os.path.basename(str(sidecars[0])) if sidecars else None, 'sidecarSha256': sidecar_sha,
                    'webGateBlocked': bool(inputs.get('webGateBlocked')), 'ledgerN': inputs.get('ledgerN', 0),
-                   'calibrationFactor': inputs.get('calibrationFactor'),
+                   # stats-v1: what the blend/map step did (fix plan PR 3); other layouts: the TS input as before
+                   'calibrationFactor': (dict(stats_cal, ts_factor=inputs.get('calibrationFactor')) if stats_cal
+                                         else inputs.get('calibrationFactor')),
                    'enrichmentInputs': {'newsByTeam': inputs.get('newsByTeam') or {}, 'lakeBaselines': inputs.get('lakeBaselines'),
                                         'calibrationFactor': inputs.get('calibrationFactor')},
                    'census': census, 'warnings': warnings, 'method': em_method, 'elapsedSec': round(clock() - t_start, 1)}

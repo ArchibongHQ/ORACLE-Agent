@@ -177,3 +177,65 @@ walk-forward evidence supports it, and it does not.
 - Wunderlich, Memmert (2018), *The Betting Odds Rating System*. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC5988281/
 - Goto, Takeishi, Yairi (2026), *Forecast Sports Outcomes under Efficient Market Hypothesis*. https://arxiv.org/abs/2604.17194
 - Logarithmic (log-odds) pooling of forecasts: https://ar5iv.labs.arxiv.org/html/1502.04206
+
+## 23 Nov replay gate (fix plan 2026-11-23, PR 3)
+
+Replay 1-23 Nov 2026 (`tools.replay_stats_v1`), PR 3 code vs main (e960d775), same snapshots and results; 1-22 Nov graded.
+Walk-forward: `python -m tools.stats_v1_calibration_wf --replay-dir <new> --results-dir .tmp/results --out <dir>
+--maps-data-root .tmp --maps-cache-dir <copy of .tmp/learning/v6_days>`; maps refitted before each scored day.
+15 scored days (6-22 Nov), 1,993 decided priced story-slip legs, hit 72.3%.
+
+| method | mean p | log-loss | minus market [95% by day] | Brier | ECE |
+|---|---|---|---|---|---|
+| raw model | 78.0% | 0.6058 | +0.0192 [+0.0092, +0.0302] | 0.2054 | 0.061 |
+| market (de-vigged price) | 71.3% | 0.5866 | 0 | 0.1988 | 0.017 |
+| lin50 (shipped: 0.5 model + 0.5 price) | 74.6% | 0.5902 | +0.0036 [-0.0009, +0.0085] | 0.2002 | 0.024 |
+| lin50 + family map | 76.7% | 0.5944 | +0.0078 [+0.0012, +0.0150] | 0.2016 | 0.045 |
+| logit50 (diagnostic) | 74.9% | 0.5909 | +0.0043 [-0.0006, +0.0097] | 0.2004 | 0.027 |
+| fitted logit blend | 72.2% | 0.5886 | +0.0019 [-0.0008, +0.0049] | 0.1995 | 0.006 |
+
+Verdict:
+1. Family maps FAIL the gate (worse than the blend alone, interval above 0). `ORACLE_STATS_FAMILY_MAPS` stays off.
+   Expected: the maps were fitted on price chances and push the blend back up.
+2. Blend ships default on (`ORACLE_STATS_BLEND`): it beats the raw model on log-loss, Brier and ECE (0.061 -> 0.024).
+   It is not better than the price alone (interval includes 0), the same finding as the 1-21 Nov run.
+3. The fitted weight on the model is 0.03-0.08 (pooled) on the last days, far below 0.5. The 0.5 weight is the owner's
+   decision and is tunable (`slips.stats.blend_w`, `ORACLE_STATS_BLEND_W`) without code.
+
+Board effect (Stats Best, 1-22 Nov, decided legs): claimed 86.0% -> 76.9%, hit 68.5% -> 74.0%;
+mean (chance minus fair price) +19.8 -> +3.9 pts. 23 Nov Stats Best: +13.0 -> +4.0 pts.
+Top 5: claimed 93.7% -> 80.3%, hit 66.7% -> 74.2%. The gate made 880 fixture-days NO BET (picks 7,507 -> 6,627).
+TOP39 (price only) hit 75.1% on the same days.
+
+### Re-run at blend_w 0.2 (owner decision 23 Nov; shipped default)
+
+Same replay days and results, `slips.stats.blend_w` 0.2. Line choice uses the blended chance, so the slips hold a
+slightly different set of legs: 2,090 decided priced story-slip legs in the walk-forward, hit 69.2%.
+
+| method | mean p | log-loss | minus market [95% by day] | Brier | ECE |
+|---|---|---|---|---|---|
+| raw model | 73.4% | 0.5895 | +0.0185 [+0.0112, +0.0274] | 0.1988 | 0.058 |
+| market (de-vigged price) | 68.9% | 0.5709 | 0 | 0.1921 | 0.012 |
+| lin20 (shipped: 0.2 model + 0.8 price) | 69.8% | 0.5716 | +0.0007 [-0.0006, +0.0021] | 0.1924 | 0.008 |
+| lin50 | 71.1% | 0.5752 | +0.0043 [+0.0010, +0.0081] | 0.1938 | 0.030 |
+| lin50 + family map | 73.0% | 0.5779 | +0.0070 [+0.0017, +0.0124] | 0.1947 | 0.044 |
+
+Verdict: 0.2 is the best-calibrated arm (ECE 0.008, log-loss within 0.001 of the price, interval includes 0); 0.5 is
+now significantly worse than the price. Family maps still fail and stay off.
+
+Board effect (1-22 Nov, decided legs), main -> w 0.2 (w 0.5 in brackets):
+
+| slip | claimed | hit | mean chance minus fair |
+|---|---|---|---|
+| Stats Best | 86.0% -> 74.6% (76.9%) | 68.5% -> 74.0% (74.0%) | +19.8 -> +0.9 pts (+3.9) |
+| Stats Best Top 5 | 93.7% -> 76.9% (80.3%) | 66.7% -> 75.0% (74.2%) | +30.1 -> +1.2 pts (+5.6) |
+| Stats Best Top 10 | 91.9% -> 76.5% (79.5%) | 66.4% -> 75.3% (74.4%) | +26.4 -> +1.2 pts (+5.1) |
+| Morning KO | 82.8% -> 73.3% (75.6%) | 68.2% -> 71.5% (71.8%) | +16.9 -> +0.7 pts (+3.4) |
+| Evening KO | 82.1% -> 73.3% (75.3%) | 69.9% -> 72.3% (72.7%) | +15.3 -> +0.5 pts (+3.2) |
+
+The gate made 803 fixture-days NO BET at 0.2 (880 at 0.5; picks 7,507 -> 6,704). TOP39 (price only) unchanged, 75.1%.
+
+Issue 13 recount, 23 Nov (all priced legs, 111 fixtures), main / w 0.5 / w 0.2:
+- Over 1.5: 67 priced, median final chance 78.4% / 77.2% / 75.8%; 35 of 67 priced below 1.26 (15 at 1.20-1.25).
+- Over 2.5: 64 priced, median 53.0% / 53.2% / 52.9%; at or above 70%: 6 / 2 / 2.
+- Team Over 0.5: chosen line on 23 / 13 / 12 fixtures (of 97 / 94 / 94 chosen); 46 of 112 priced below 1.26.

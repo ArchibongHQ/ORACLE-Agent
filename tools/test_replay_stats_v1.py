@@ -44,7 +44,9 @@ def _replay(tmp_path, results=None, days=None):
 def test_replay_without_results_has_every_section_and_no_grades(tmp_path):
     days, agg, rep = _replay(tmp_path)
     d = days[0]
+    # 13 picks: at blend_w 0.2 (owner 23 Nov) every fixture with stats keeps a line that passes the leg gate
     assert d['error'] is None and d['analysed'] == 15 and d['picked'] == 13 and d['booked_slips'] >= 3
+    assert d['no_bet_by_reason'] == {'insufficient stats': 2}
     assert d['graded'] is False and agg['days_graded'] == 0
     for h in ('## 1. Per-day engine output', '## 2. Graded results', '## 3. Totals', '## 4. Detail day 2026-11-12',
               '## 5. Caveats', 'STATS_BEST_TOP5', 'No results file'):

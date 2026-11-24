@@ -44,6 +44,7 @@ from tools import hfpts_pool_v6 as pool
 from tools import market_registry as registry
 from tools import player_shots_model as psm
 from tools.hfpts_devig import devig_market
+from tools.hfpts_families import family_of_mid
 from tools.hfpts_model_v7 import count_lambda, fit_dispersion, nb_pmf, shrunk_rate
 from tools.settlement import grading
 
@@ -52,7 +53,11 @@ STORIES = ("GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_
 DEFAULT_STATS = {"story_weights": {}, "arbitration_lead": 0.10, "line_tie_pts": 0.03, "badge_value_dp": 0.04,
                  "badge_ev_tiers": {"main": 0.03, "niche": 0.04, "player": 0.07}, "min_venue_n": 1,
                  "cs_model": "M2", "cs_k": 1.0, "live_stories": [], "availability_adjust": True,
-                 "availability_cap": [0.90, 1.10]}
+                 "availability_cap": [0.90, 1.10],
+                 # fix plan 2026-11-23 (PR 3): blend weight on the model chance, leg gate, min games, corner cap
+                 "blend_w": 0.2, "gate_min_p": 0.60, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90,
+                 # owner 2026-11-23 (option B): these stories skip the gate_min_p floor, keep the edge cap
+                 "gate_floor_exempt_stories": ["CORRECT_SCORE"]}
 DEFAULT_BAND = {"leg_odds_min": 1.26, "leg_odds_max": 5.00, "cs_mids": ["551"], "cs_leg_odds_max": 15.0}
 TIER_OF = {"GOALS": "main", "BTTS": "main", "RESULT_HANDICAP": "main", "PLAYER_SHOTS": "player"}   # else niche
 SIGNAL_CV = 0.25            # default league spread of a ratio signal (no fitted reference): pct = Phi((r - 1) / 0.25)
@@ -79,6 +84,9 @@ PHRASE = {"over_2_5": "saw over 2.5 goals", "btts": "saw both teams score", "tea
           "match_cards_over_3_5": "saw over 3.5 cards", "match_cards_over_4_5": "saw over 4.5 cards"}
 #: [PR 4b] a story's recalibration map component (tools/stats_story_gate) is applied only from this many settled legs
 CAL_MIN_N = 300
+#: corners need about twice the games before a team's own rate is trusted (fix plan issue 9; other counts keep SHRINK_N)
+CORNER_SHRINK_N = 12
+GATE_REASON = "gate: blended p below the floor or model over the fair price by more than the edge cap"
 _HALF_RX = re.compile(r"1st Half|2nd Half|^HT\b|^1st H\b", re.IGNORECASE)
 _TEAM_RX = re.compile(r"^(Home|Away)\b|Home Team|Away Team|- (Home|Away)\b", re.IGNORECASE)
 
@@ -192,6 +200,74 @@ def calibrate(p, leg, story_map):
     return (min(max(q, 1e-4), 0.995), comp["kind"]) if math.isfinite(q) else None
 
 
+# ------------------------------------------------------------------ blend + family map + gate (fix plan 2026-11-23, PR 3)
+def _flag(name, default):
+    v = os.environ.get(name, "").strip().lower()
+    return default if v not in ("on", "off") else v == "on"
+
+
+def blend_enabled():
+    """ORACLE_STATS_BLEND=on|off (default on, after the 23 Nov replay gate): final chance = w * model + (1-w) * fair."""
+    return _flag("ORACLE_STATS_BLEND", True)
+
+
+def family_maps_enabled():
+    """ORACLE_STATS_FAMILY_MAPS=on|off (default off: the 23 Nov replay gate decides; maps were fitted on price chances)."""
+    return _flag("ORACLE_STATS_FAMILY_MAPS", False)
+
+
+def blend_weight(sc):
+    """Weight on the model chance: ORACLE_STATS_BLEND_W, else slips.stats.blend_w; clamped to [0, 1]."""
+    try:
+        w = float(os.environ.get("ORACLE_STATS_BLEND_W") or sc.get("blend_w", 0.2))
+    except (TypeError, ValueError):
+        w = 0.2
+    return min(1.0, max(0.0, w))
+
+
+def final_p(p, p_fair, family, maps, w):
+    """(final chance given no push, p_blend, map_applied). Linear pool w * p + (1 - w) * p_fair, then the family map
+    when on and loaded (fail-open: hfpts_calibration.apply_map returns its input on any problem). No p_fair -> p."""
+    if p_fair is None:
+        return p, None, False
+    pb = w * p + (1 - w) * p_fair
+    if maps is None or not family_maps_enabled():
+        return pb, pb, False
+    from tools.hfpts_calibration import apply_map
+    q = apply_map(maps, family, pb)
+    return (q if math.isfinite(q) else pb), pb, math.isfinite(q)
+
+
+def gate_ok(leg, sc):
+    """Leg gate (fix plan issue 2): a priced chance of at least gate_min_p and a model chance (before blend) no more
+    than gate_max_edge above the fair price. A leg with no fair price (player shots) cannot be checked and fails,
+    unless the gate is rolled back (gate_min_p <= 0 and gate_max_edge >= 1: then everything priced by the model
+    passes, as before the gate). Stories in gate_floor_exempt_stories (Correct Score: exact scores win 10-25%) skip
+    the floor and keep the edge cap."""
+    p, pf = leg.get("p_stats"), leg.get("p_fair")
+    if p is None:
+        return False
+    if pf is None:
+        return float(sc["gate_min_p"]) <= 0 and float(sc["gate_max_edge"]) >= 1
+    raw = leg.get("p_stats_raw") if leg.get("p_stats_raw") is not None else p
+    floor_ok = leg.get("story") in (sc.get("gate_floor_exempt_stories") or ()) or p >= float(sc["gate_min_p"]) - 1e-12
+    return floor_ok and raw - pf <= float(sc["gate_max_edge"]) + 1e-12
+
+
+def played_min(row):
+    """Fewest games behind either side's goals rates (gf_n / ga_n of the venue blocks; table sources carry n games)."""
+    ns = [((row.get(s) or {}).get("last10") or {}).get(k) for s in ("venue_home", "venue_away") for k in ("gf_n", "ga_n")]
+    return None if any(n is None for n in ns) else int(min(ns))
+
+
+def xg_source(kinds):
+    """'derived' when either side's xG is mirrored / copied / proxy, 'measured' when a side has real xG, else 'none'."""
+    ks = [k for k in kinds if k]
+    if any(k in ("mirrored", "copied", "proxy_shots") for k in ks):
+        return "derived"
+    return "measured" if "real" in ks else "none"
+
+
 # ------------------------------------------------------------------ expected metrics
 def _rate(block, key):
     """(mean, n) of one venue-block statistic; bookings = yellow + 2 * red."""
@@ -214,7 +290,8 @@ def count_means(row, avg, stat):
     if vals[0][0] is None or vals[2][0] is None:
         return None
     vals = [v if v[0] is not None else (lg, 0) for v in vals]
-    hf, aa, af, ha = (shrunk_rate(v, n, lg, cs.SHRINK_N) for v, n in vals)
+    k = CORNER_SHRINK_N if stat == "corners" else cs.SHRINK_N
+    hf, aa, af, ha = (shrunk_rate(v, n, lg, k) for v, n in vals)
     return count_lambda(hf, aa, lg), count_lambda(af, ha, lg)
 
 
@@ -590,17 +667,26 @@ def _r6(x):
     return None if x is None else round(float(x), 6)
 
 
-def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
+def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, maps=None):
     """{"chosen", "no_bet_reason", "story_scores", "story_unscored", "story_lead", "coverage", "legs", ...} for one
     fixture. `legs` are its priced v6 pool legs (pool.price_event_v6); they are returned as annotated copies.
     `calib` = {story: map} (tools/stats_story_gate.load_calibration): p_stats is recalibrated (p_stats_raw kept)
-    where the leg's map component has >= CAL_MIN_N settled legs; None = no change."""
+    where the leg's map component has >= CAL_MIN_N settled legs; None = no change.
+    `maps` = the per-family calibration maps (tools/hfpts_calibration.load_maps), used when ORACLE_STATS_FAMILY_MAPS=on.
+    Fix plan 2026-11-23 (PR 3): CORNERS legs capped at corner_cap, the chance blended with the fair price
+    (ORACLE_STATS_BLEND), legs failing gate_ok never chosen, played_min stamped (slips need min_played)."""
     sc, band = _cfg(cfg)
     row = features_row or {}
     H, A = row.get("venue_home") or {}, row.get("venue_away") or {}
     xg_src = {"home": ((H.get("last10") or {}).get("xg_src")), "away": ((A.get("last10") or {}).get("xg_src"))}
+    xg_kind = {"home": ((H.get("last10") or {}).get("xg_kind")), "away": ((A.get("last10") or {}).get("xg_kind"))}
+    pmin = played_min(row)
     stamp = {"data_version": row.get("data_version"), "xg_src": xg_src, "stats_src": row.get("stats_src"),
-             "data_tier": data_tier(row)}
+             "data_tier": data_tier(row), "xg_kind": xg_kind,
+             "xg_source": xg_source([xg_kind["home"] or xg_src["home"], xg_kind["away"] or xg_src["away"]]),
+             "played_min": pmin}
+    if pmin is None or pmin < int(sc.get("min_played") or 0):
+        stamp["tier"] = "market-only"
     out_legs = []
     for leg in legs:
         # the pool's own p_stats / ev are price-based (p_stats = p_mkt): reset so only this model's numbers remain
@@ -637,6 +723,7 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
     pctx = player_ctx(event, row, avg)
     ctx = {"grid": G, "s1": s1, "metrics": metrics, "disp": (cs_params or {}).get("count_disp") or {}, "player": pctx}
     idx = _market_index(event)
+    w_blend = blend_weight(sc)
     for leg in out_legs:
         if leg.get("stats_skip_reason"):
             continue
@@ -658,6 +745,21 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
             leg.update(p_stats_raw=_r6(p_stats), calibration=cal[1])
             p_stats, p_win = cal[0], cal[0] * (1 - p_push)
         p_fair, method = p_fair_of(leg, idx)
+        if leg.get("story") == "CORNERS" and p_stats > float(sc["corner_cap"]):   # issue 9: until corner maps settle
+            if leg.get("p_stats_raw") is None:
+                leg["p_stats_raw"] = _r6(p_stats)
+            leg["cap"] = f"corner_{float(sc['corner_cap']):.2f}"
+            p_stats, p_win = float(sc["corner_cap"]), float(sc["corner_cap"]) * (1 - p_push)
+        if blend_enabled():               # issue 1: linear pool with the fair price, then the family map (flagged)
+            fam = family_of_mid(leg.get("mid"))
+            q, pb, mapped = final_p(p_stats, p_fair, fam, maps, w_blend)
+            if leg.get("p_stats_raw") is None:
+                leg["p_stats_raw"] = _r6(p_stats)
+            leg.update(p_blend=_r6(pb), blend_w=w_blend if pb is not None else None,
+                       calib_family=fam if mapped else None)
+            if pb is None:
+                leg["uncalibrated"] = "no price"
+            p_stats, p_win = q, q * (1 - p_push)
         leg.update(p_stats=_r6(p_stats), p_stats_win=_r6(p_win), p_stats_push=_r6(p_push), p_fair=_r6(p_fair),
                    devig_method=method, delta_p=_r6(None if p_fair is None else p_stats - p_fair),
                    ev=_r6(odds * p_win + p_push - 1))
@@ -674,10 +776,20 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
     ranked = sorted(scores, key=lambda s: (-scores[s], STORIES.index(s)))
     lead = round(scores[ranked[0]] - scores[ranked[1]], 4) if len(ranked) >= 2 else None
     tie, lines, no_line = float(sc["line_tie_pts"]), {}, {}
+    gated = 0
     for s in ranked:
-        cands = [l for l in out_legs if l.get("story") == s and l.get("p_stats") is not None
-                 and not l.get("stats_skip_reason") and in_band(l, band)]
-        if s == "CORRECT_SCORE":
+        in_b = [l for l in out_legs if l.get("story") == s and l.get("p_stats") is not None
+                and not l.get("stats_skip_reason") and in_band(l, band)]
+        cands = []
+        for l in in_b:                    # issue 2: a failing line is replaced by the next line, never chosen
+            if gate_ok(l, sc):
+                cands.append(l)
+            else:
+                l["gate_fail"] = True
+                gated += 1
+        if in_b and not cands:
+            lines[s], no_line[s] = None, GATE_REASON
+        elif s == "CORRECT_SCORE":
             lines[s], no_line[s] = _cs_line(cands, event, G, s1, band, float(sc.get("cs_k", 1.0))) if cands \
                 else (None, "no priced correct-score leg in band")
         else:
@@ -692,15 +804,20 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None):
         if leg.get("p_stats") is None:
             continue
         s = leg["story"]
-        leg.update(badge_value=leg.get("delta_p") is not None and leg["delta_p"] >= float(sc["badge_value_dp"]),
+        # +VALUE = the MODEL chance beats the fair price by badge_value_dp (raw edge). delta_p is now the blended
+        # edge (w * raw edge), which the gate's 0.15 cap kept below the 0.04 / w bar, so the badge never fired.
+        raw_edge = (leg["p_stats_raw"] - leg["p_fair"]) if leg.get("p_stats_raw") is not None and leg.get("p_fair") is not None else leg.get("delta_p")
+        leg.update(badge_value=raw_edge is not None and raw_edge >= float(sc["badge_value_dp"]),
                    badge_ev=leg["ev"] >= float(ev_bars.get(TIER_OF.get(s, "niche"), 0.04)),
                    evidence_lines=story_ev.get(s, []) + _player_line(leg.get("player_detail")))
     result.update(story_scores=scores, story_unscored=unscored, story_lead=lead, metrics=_metrics_out(metrics),
                   story_order=order, story_no_line={s: no_line[s] for s in order if no_line.get(s)},
-                  coverage=coverage(event, out_legs))
+                  coverage=coverage(event, out_legs), gate_failed_legs=gated)
     if chosen_story is None:
         tried = "; ".join(f"{s}: {no_line[s]}" for s in order) or "no story could be scored"
-        result["no_bet_reason"] = f"no in-band line ({tried})"
+        gate = any(no_line.get(s) == GATE_REASON for s in order)
+        result["no_bet_reason"] = (f"gate: no line passes p >= {float(sc['gate_min_p']):.2f} and edge <= "
+                                   f"{float(sc['gate_max_edge']):.2f} ({tried})") if gate else f"no in-band line ({tried})"
         return result
     if chosen_story != order[0]:
         how = "fallback: higher stories had no in-band line"
