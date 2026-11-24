@@ -189,3 +189,47 @@ class TestEnrichPositiveRowPin:
         rows = en.enrich("2026-09-24", use_perplexity=False, quiet=True)
         assert rows == []
         assert written, "even an empty run must leave a (possibly empty) partition write"
+
+
+# ── [2026-11-23 Issue 10] STRICT title-only relevance + U+FFFD guard ─────────
+
+_GUARDIAN = {
+    "title": "Thomas Frank\u2019s to-do list: lift mood, fix defence and fire up Sarr and Mateta",
+    "link": "https://www.theguardian.com/football/2026/nov/17/thomas-frank-crystal-palace",
+    "pubDate": "Tue, 17 Nov 2026 08:00:08 GMT",
+    "description": "<p>newly installed Crystal Palace manager ... Brentford\u2019s training ground</p>",
+}
+
+
+def test_guardian_frank_story_is_rejected_for_brentford_and_crystal_palace():
+    feeds = {"guardian_football": [_GUARDIAN]}
+    assert en._rss_headlines_for_team("Brentford", feeds) == []
+    assert en._rss_headlines_for_team("Crystal Palace", feeds) == []  # accepted trade-off
+
+
+def test_short_club_names_match_and_ambiguous_core_never_does():
+    """[review P2, 23 Nov] mirrors packages/runtime/test/newsRelevance.test.ts."""
+    t = en.title_names_team
+    assert t("Wolves sign midfielder", "Wolverhampton Wanderers")
+    assert t("Spurs eye new keeper", "Tottenham Hotspur")
+    assert t("Man Utd confirm injury", "Manchester United")
+    assert t("Brighton boss on Welbeck", "Brighton & Hove Albion")
+    assert not t("Inter Milan sign striker", "AC Milan")  # 'ac milan' must not become 'milan'
+    assert t("AC Milan sign striker", "AC Milan")
+    assert not t("Wolves sign midfielder", "Wolverhampton Wanderers U21")  # senior short name, not the youth side
+
+
+def test_title_match_is_word_bounded_case_and_diacritics_insensitive():
+    assert en.title_names_team("Atlético Madrid sign striker", "Atletico Madrid")
+    assert en.title_names_team("BRENTFORD sweat on Mbeumo", "Brentford FC")
+    assert not en.title_names_team("Brentfordshire derby", "Brentford")
+    assert not en.title_names_team("Arsenal win", "Brentford")
+
+
+def test_items_still_holding_u_fffd_are_dropped_and_counted():
+    en.RSS_FFFD_DROPPED.clear()
+    bad = {**_GUARDIAN, "title": "Brentford\ufffds new signing", "link": "x"}
+    good = {**_GUARDIAN, "title": "Brentford\u2019s new signing", "link": "y"}
+    hits = en._rss_headlines_for_team("Brentford", {"g": [bad, good]})
+    assert [h["link"] for h in hits] == ["y"]
+    assert len(en.RSS_FFFD_DROPPED) == 1

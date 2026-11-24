@@ -38,6 +38,10 @@ Additive — one source failing degrades that row to a skip, never a block. All 
 | **FotMob** (`source="fotmob"`) | Playwright headless, response interception | Free | Full slate | `tools/fetch_fotmob.py`'s `fetch_fotmob_batch()` — ONE shared browser context (not one browser per team — that would recreate the BSOD incident), browser-page swarm cap (`browser_swarm_max_workers`, 4 local / unbounded VPS) |
 | **Sofascore** (`source="sofascore"`) | Playwright **non-headless**, response interception | Free | Full slate | `tools/fetch_sofascore.py`'s `fetch_sofascore_batch()` — same shared-context pattern as FotMob, but needs a real display (`headless=False` is required for this site specifically — see that module's docstring). Degrades to zero rows (not a crash) on a VPS without a virtual display (Xvfb) configured |
 
+### Relevance rule (2026-11-23, owner: STRICT title-only)
+
+An RSS headline is attached to team T only when T's name appears in the headline TITLE as whole words (case- and diacritics-insensitive; a leading/trailing generic club token such as "FC" is ignored; the TS side also tries the `teamNames.ts` alias). The teaser/description is ignored on purpose: news is context only, so a wrongly attached story costs more than a missed one. Example: the Guardian story "Thomas Frank’s to-do list: lift mood, fix defence and fire up Sarr and Mateta" attaches to neither Brentford nor Crystal Palace (accepted trade-off). Items whose text still holds U+FFFD (a decoding failure) are dropped and counted (`[enrich_news] rss … fffd_dropped:N`, `[news] dropped N item(s) …`). Python: `tools/enrich_news.py` `title_names_team`; TS: `packages/runtime/src/newsRelevance.ts` (applied in `buildNewsByTeam` and `newsIntel.ts` lake reads). Rollback: `ORACLE_NEWS_RELEVANCE=off` (TS side).
+
 ### RSS feed URLs
 
 Generic (`_RSS_FEEDS` → `source="rss_news"` → LLM kind `news`):

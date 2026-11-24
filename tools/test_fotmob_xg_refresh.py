@@ -14,8 +14,22 @@ except ImportError:  # repo root on sys.path instead of tools/
     from tools import acquire_daily as ad
 
 
+import pytest
+
+_LISTING_REAL = ad._listing_events
+
+
+@pytest.fixture(autouse=True)
+def _no_live_listing(monkeypatch):
+    """No network: the SportyBet listing is empty unless a test says otherwise,
+    so these legacy tests keep exercising the sidecar fallback."""
+    monkeypatch.setattr(ad, "_listing_events", lambda date_str: [])
+
+
 def _stub_maybe_fetch_live_xg(monkeypatch, captured):
-    def fake(events, quiet=False, date_str=None):
+    def fake(events, quiet=False, date_str=None, tomorrow_events=None, other_teams=None):
+        captured["tomorrow_events"] = tomorrow_events
+        captured["other_teams"] = other_teams
         captured["events"] = events
         captured["quiet"] = quiet
         captured["date_str"] = date_str
@@ -88,3 +102,80 @@ def test_non_list_events_field_degrades_to_empty(tmp_path, monkeypatch):
     ad.run_live_xg_refresh(quiet=True)
 
     assert captured["events"] == []
+
+
+# ── [2026-11-23 finding F] today's listing beats yesterday's sidecar ─────────
+
+def test_todays_listing_replaces_yesterdays_sidecar_and_feeds_tomorrow(tmp_path, monkeypatch):
+    sidecar = tmp_path / "sportybet_today.json"
+    sidecar.write_text(
+        json.dumps({"date": "2026-11-22", "events": [{"home": "Old A", "away": "Old B"}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ad.sf, "SPORTYBET_SIDECAR", sidecar)
+    monkeypatch.setattr(ad.ds, "wat_today", lambda: "2026-11-23")
+    listings = {
+        "2026-11-23": [{"home": "Today A", "away": "Today B"}],
+        "2026-11-24": [{"home": "Tom A", "away": "Tom B"}],
+    }
+    monkeypatch.setattr(ad, "_listing_events", lambda d: listings.get(d, []))
+    captured: dict = {}
+    _stub_maybe_fetch_live_xg(monkeypatch, captured)
+
+    ad.run_live_xg_refresh(quiet=True)
+
+    assert captured["events"] == [{"home": "Today A", "away": "Today B"}]
+    assert captured["date_str"] == "2026-11-23"
+    assert captured["tomorrow_events"] == [{"home": "Tom A", "away": "Tom B"}]
+    assert captured["other_teams"] == ["Old A", "Old B"]
+
+
+def test_empty_listing_falls_back_to_the_sidecar_legacy_call(tmp_path, monkeypatch):
+    sidecar = tmp_path / "sportybet_today.json"
+    sidecar.write_text(
+        json.dumps({"date": "2026-11-22", "events": [{"home": "Old A", "away": "Old B"}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ad.sf, "SPORTYBET_SIDECAR", sidecar)
+    captured: dict = {}
+    _stub_maybe_fetch_live_xg(monkeypatch, captured)
+
+    ad.run_live_xg_refresh(quiet=True)
+
+    assert captured["events"] == [{"home": "Old A", "away": "Old B"}]
+    assert captured["date_str"] == "2026-11-22"
+    assert captured["tomorrow_events"] is None
+
+
+# ── [2026-11-23 owner decision] no-network boot = NOT done (worker retries once) ──
+
+def test_unreachable_listing_marks_the_refresh_not_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(ad.sf, "SPORTYBET_SIDECAR", tmp_path / "nope.json")
+    monkeypatch.setattr(ad.ds, "wat_today", lambda: "2026-11-23")
+    monkeypatch.setattr(
+        ad.sf, "_sportybet_http_listing_events", lambda d, quiet=True: ([], 0, 0, 0)
+    )
+    monkeypatch.setattr(ad, "_listing_events", _LISTING_REAL)
+    _stub_maybe_fetch_live_xg(monkeypatch, {})
+    assert ad.run_live_xg_refresh(quiet=True) is False
+
+
+def test_reachable_listing_with_events_is_done(tmp_path, monkeypatch):
+    monkeypatch.setattr(ad.sf, "SPORTYBET_SIDECAR", tmp_path / "nope.json")
+    monkeypatch.setattr(ad.ds, "wat_today", lambda: "2026-11-23")
+    monkeypatch.setattr(
+        ad.sf,
+        "_sportybet_http_listing_events",
+        lambda d, quiet=True: ([{"home": "A", "away": "B"}], 1, 1, 1),
+    )
+    monkeypatch.setattr(ad, "_listing_events", _LISTING_REAL)
+    _stub_maybe_fetch_live_xg(monkeypatch, {})
+    assert ad.run_live_xg_refresh(quiet=True) is True
+
+
+def test_xg_fallback_network_failure_detector():
+    assert ad.xg_fallback_network_failed(
+        "fetch-xg-fallback: ok — fresh=0 added=0", "WARN: query failed: net::ERR_NAME_NOT_RESOLVED"
+    )
+    assert not ad.xg_fallback_network_failed("fresh=0 added=0", "")  # genuinely nothing found
+    assert not ad.xg_fallback_network_failed("fresh=4 added=4", "getaddrinfo failed")

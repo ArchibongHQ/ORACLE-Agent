@@ -1545,6 +1545,18 @@ def test_episode1_panels_state_absence_when_censuses_missing(tmp_path):
     assert html.count("Not computed this run") == 6
 
 
+def test_harness_line_names_degraded_inputs(tmp_path):
+    # [2026-11-23 Issue 4] engineMeta.inputHealth.degraded turns a plain PASS
+    # into "PASS (degraded inputs: ...)"; a clean record leaves it untouched.
+    payload = _payload_with_censuses()
+    payload["engineMeta"] = {"inputHealth": {"degraded": ["platform_preds", "cs_model"]}}
+    html = _render(tmp_path, payload)
+    assert "PASS (degraded inputs: platform_preds, cs_model)" in html
+    payload["engineMeta"] = {"inputHealth": {"degraded": []}}
+    html = _render(tmp_path / "clean", payload)
+    assert "degraded inputs" not in html
+
+
 def test_governance_panel_omits_details_on_pre_ep2_11_payload(tmp_path):
     # [EP2-11] Fail-open: an artifact without `governance` renders the title
     # with the honest one-line absence — never invented numbers.

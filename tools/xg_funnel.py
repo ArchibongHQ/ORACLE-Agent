@@ -268,6 +268,91 @@ def format_tier_write(stats: Mapping[str, Any]) -> str:
         f"{' [preserve off]' if stats.get('preserved') is False else ''}"
     )
 
+
+# ── Google-AI-Mode slot order (2026-11-23 owner rule, fix plan findings E/F) ──
+
+#: Tiers whose records carry a `fetched_at` stamp; undated or older than
+#: XG_STALE_DAYS counts as stale. Understat/FBref rows are rebuilt from files.
+XG_DATED_SRCS = ("google_ai", "fotmob")
+XG_STALE_DAYS = 14
+
+
+def xg_refresh_need(rec: Any, today: str, stale_days: int = XG_STALE_DAYS) -> Optional[str]:
+    """'missing' (no row, or only a goals proxy), 'stale' (dated tier older than
+    `stale_days`, or undated) or None (fresh enough). `today` is YYYY-MM-DD."""
+    if not isinstance(rec, Mapping) or str(rec.get("src") or "").startswith("gismo-proxy"):
+        return "missing"
+    if rec.get("src") not in XG_DATED_SRCS:
+        return None
+    try:
+        from datetime import date as _date
+        age = (_date.fromisoformat(today[:10]) - _date.fromisoformat(str(rec.get("fetched_at"))[:10])).days
+    except (TypeError, ValueError):
+        return "stale"
+    return "stale" if age > stale_days else None
+
+
+def _richness(event: Mapping[str, Any]) -> int:
+    """Data-rich first: count of truthy `statscoverage` flags when the event
+    carries them (enriched sidecar), else the listing's `marketCount`."""
+    cov = event.get("statscoverage")
+    if isinstance(cov, Mapping) and cov:
+        return sum(1 for v in cov.values() if v)
+    try:
+        return int(event.get("marketCount") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def order_xg_fallback_slots(
+    table: Mapping[str, Any],
+    today: str,
+    today_events: Sequence[Mapping[str, Any]] = (),
+    tomorrow_events: Sequence[Mapping[str, Any]] = (),
+    other_teams: Sequence[str] = (),
+    *,
+    skip: Any = None,
+    junior: Any = None,
+    stale_days: int = XG_STALE_DAYS,
+) -> tuple[list[str], dict[str, int]]:
+    """The capped Google-AI-Mode xG queue, in the owner-approved order:
+    1. today's slate teams missing from the table, 2. today's slate teams whose
+    dated row is stale, 3. tomorrow's slate teams (missing or stale),
+    4. everyone else still missing, A->Z. Inside 1-3: senior before
+    women/youth/reserve (`junior(text)` true), then data-rich first, then name.
+    `skip(text)` drops SRL/virtual names. Returns (teams, bucket counts)."""
+    seen: set[str] = set()
+
+    def _slate(events: Sequence[Mapping[str, Any]], needs: tuple[str, ...]) -> list[str]:
+        rows: list[tuple[int, int, str]] = []
+        for ev in events or ():
+            if not isinstance(ev, Mapping):
+                continue
+            league = str(ev.get("league") or "")
+            for side in ("home", "away"):
+                team = str(ev.get(side) or "").strip()
+                if not team or team in seen or (skip and (skip(team) or skip(league))):
+                    continue
+                found = find_record(table, team)
+                if xg_refresh_need(found[1] if found else None, today, stale_days) not in needs:
+                    continue
+                seen.add(team)
+                is_junior = bool(junior and (junior(team) or junior(league)))
+                rows.append((1 if is_junior else 0, -_richness(ev), team))
+        return [t for _, _, t in sorted(rows)]
+
+    b1 = _slate(today_events, ("missing",))
+    b2 = _slate(today_events, ("stale",))
+    b3 = _slate(tomorrow_events, ("missing", "stale"))
+    b4: list[str] = []
+    for team in sorted({str(t).strip() for t in other_teams or () if str(t).strip()}):
+        if team in seen or (skip and skip(team)) or find_record(table, team) is not None:
+            continue
+        seen.add(team)
+        b4.append(team)
+    counts = {"today_missing": len(b1), "today_stale": len(b2), "tomorrow": len(b3), "other": len(b4)}
+    return b1 + b2 + b3 + b4, counts
+
 # ── Slate coverage measurement ───────────────────────────────────────────────
 
 def _xg_block_of(event: Mapping[str, Any]) -> Mapping[str, Any]:
