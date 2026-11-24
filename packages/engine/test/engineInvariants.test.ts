@@ -98,7 +98,7 @@ const ALL_TUPLES = [...LAMBDAS, ...RANDOM_TUPLES];
 // goes through it.
 const OFF_GRID = (mt: string): boolean =>
   isPhysicalFamilyType(mt) ||
-  /^(gb_match_|gb_(home|away)_3$|sh_draw$|team_(home|away)_over(25|35)$)/.test(mt);
+  /^(gb_match_|gb_(home|away)_3$|sh_draw$|sfpt_|team_(home|away)_over(25|35)$)/.test(mt);
 const MARKET_KEYS = Object.keys(MARKET_LABELS) as MarketType[];
 
 // ── 1. Market vocabulary is exhaustively classified ─────────────────────────
@@ -614,6 +614,30 @@ const EXPECTED_UNCHECKED = [
   // book-internal check runs regardless via the hardcoded devigged-draw
   // qFair branch + the consensus gate, both extended to the draw leg.
   "match_result_draw",
+  // [2026-11-23 PR 5] sfpt_* family tokens come from the Python engine and are never
+  // priced here: "other", no Gate-5 grid check.
+  "sfpt_clean_sheet_win_to_nil",
+  "sfpt_excluded_goals",
+  "sfpt_fh_sh_result_btts",
+  "sfpt_goal_bounds",
+  "sfpt_halves_specials",
+  "sfpt_team_goals",
+  "sfpt_1up",
+  "sfpt_1x2",
+  "sfpt_asian_handicap",
+  "sfpt_btts",
+  "sfpt_corner_handicap",
+  "sfpt_corners_total",
+  "sfpt_dnb_no_bet",
+  "sfpt_double_chance",
+  "sfpt_fh_sh_goals",
+  "sfpt_fh_sh_team_goals",
+  "sfpt_first_goal",
+  "sfpt_goals_o_u",
+  "sfpt_multigoals",
+  "sfpt_result_goals_combos",
+  "sfpt_team_corners",
+  "sfpt_win_either_half",
 ].sort();
 
 describe("invariant: [B3] Gate-5 family classification", () => {

@@ -104,6 +104,14 @@ def test_evidence_method_file_layout_keys_and_rungs(tmp_path, monkeypatch):
     assert slate['top39'] and all(r['stakePct'] == 0 for r in slate['top39'])      # the slate stays the price-only list
 
 
+def _floor(l):
+    """Owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 from 1.20, every other market 1.26."""
+    b = l.get('book_as') or {}
+    o15 = b.get('market_name') == 'Over/Under' and b.get('specifier') == 'total=1.5'
+    t05 = b.get('market_name') in ('Home O/U', 'Away O/U') and b.get('specifier') == 'total=0.5'
+    return 1.20 if (o15 or t05) and str(b.get('selection_desc') or '').startswith('Over') else 1.26
+
+
 def test_no_slip_leg_outside_the_owner_price_band(tmp_path, monkeypatch):
     """Owner directive 2026-11-21: 1.01/1.02 legs must disappear from every slip; every leg is priced 1.30-5.00 (floor >1.25, i.e. 1.26, since 2026-11-22),
     with the value gate off (the live setting) and on."""
@@ -111,7 +119,7 @@ def test_no_slip_leg_outside_the_owner_price_band(tmp_path, monkeypatch):
     for v7 in ({}, {'value_gate': True}):
         _, slate, m = _run(tmp_path, v7=v7)
         legs = [l for k, sl in m['slips'].items() for l in sl]
-        bad = [l for l in legs if not 1.26 <= float(l['odds']) <= (15.0 if str(l.get('mid')) == '551' else 5.00)]
+        bad = [l for l in legs if not _floor(l) <= float(l['odds']) <= (15.0 if str(l.get('mid')) == '551' else 5.00)]
         assert legs and not bad, sorted({float(l['odds']) for l in bad})
         assert any('price band 1.26-5.00' in w for w in slate['engineMeta']['warnings'])
 

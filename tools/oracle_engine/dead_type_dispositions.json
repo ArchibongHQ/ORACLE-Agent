@@ -1,5 +1,5 @@
 {
- "note": "Generated from the 2026-10-23 post-fix walk by tools/build_dead_type_dispositions.py (fold: gates.dead), then the 20 `superseded` shots_* 4.5-13.5 entries were removed deliberately -- see `pendingDeletion`. Each remaining entry is a RECOMMENDATION: contract/market_types.json is generated from TypeScript and is not edited here. WHY THE 20 ARE NOT IN `dispositions`: a disposition is the written justification of a WORD THE ENGINE SHIPS, and review D3 (docs/evidence/REVIEW_9423772B_2026-10-24.md) found that block to be the 2026-10-24 split's own residue -- 20 types nothing can emit, labelled byte for byte like the new sot_* words. The retirement has LANDED, so the vocabulary this file describes is the post-retirement one: 221 types, 37 dead, 184 named. WHY `walkNamed` MOVED WITHOUT A NEW WALK: the 31.5 and 32.5 rungs of id 900394 were added to `market_types.ts` after the 2026-10-23 scrape, so that walk could not have called them dead -- it never saw the names. They are live words (market_map emits them, `shots_over_31_5` through `shots_under_32_5`), so a disposition for them would be a death certificate for a word the engine ships, which is exactly the D3 error in reverse. The identity `walkNamed` + `count` == `contractTypes` therefore has to absorb them on the named side, and this sentence is the only place that the 180 measured names and the 184 recorded ones are reconciled: 180 from the walk plus those 4. A field that distinguishes `named by a walk` from `added after it` would say this better, and `walk.namedTypes` below still holds the measured 180 unchanged. `walkNamed` + `count` == `contractTypes` is the arithmetic the fold gate in test_dead_type_dispositions.py re-checks from committed files. WHAT THIS FILE STILL CANNOT DO: re-running tools/build_dead_type_dispositions.py against the same walk reproduces 57 entries, because the walk still saw the 20 as dead words; the removal survives as this note plus `pendingDeletion`, so a regeneration must re-apply it until the generator learns about retirements.",
+ "note": "Generated from the 2026-10-23 post-fix walk by tools/build_dead_type_dispositions.py (fold: gates.dead), then the 20 `superseded` shots_* 4.5-13.5 entries were removed deliberately -- see `pendingDeletion`. Each remaining entry is a RECOMMENDATION: contract/market_types.json is generated from TypeScript and is not edited here. WHY THE 20 ARE NOT IN `dispositions`: a disposition is the written justification of a WORD THE ENGINE SHIPS, and review D3 (docs/evidence/REVIEW_9423772B_2026-10-24.md) found that block to be the 2026-10-24 split's own residue -- 20 types nothing can emit, labelled byte for byte like the new sot_* words. The retirement has LANDED, so the vocabulary this file describes is the post-retirement one: 221 types, 37 dead, 184 named. WHY `walkNamed` MOVED WITHOUT A NEW WALK: the 31.5 and 32.5 rungs of id 900394 were added to `market_types.ts` after the 2026-10-23 scrape, so that walk could not have called them dead -- it never saw the names. They are live words (market_map emits them, `shots_over_31_5` through `shots_under_32_5`), so a disposition for them would be a death certificate for a word the engine ships, which is exactly the D3 error in reverse. The identity `walkNamed` + `count` == `contractTypes` therefore has to absorb them on the named side, and this sentence is the only place that the 180 measured names and the 184 recorded ones are reconciled: 180 from the walk plus those 4. A field that distinguishes `named by a walk` from `added after it` would say this better, and `walk.namedTypes` below still holds the measured 180 unchanged. `walkNamed` + `count` == `contractTypes` is the arithmetic the fold gate in test_dead_type_dispositions.py re-checks from committed files. WHAT THIS FILE STILL CANNOT DO: re-running tools/build_dead_type_dispositions.py against the same walk reproduces 57 entries, because the walk still saw the 20 as dead words; the removal survives as this note plus `pendingDeletion`, so a regeneration must re-apply it until the generator learns about retirements. PR 5 (2026-11-24): the 22 sfpt_* HFPTS types were registered in market_types.json; they are dead to this census by construction, so each carries an `other_engine` / keep disposition and contractTypes moved 221 -> 243. walkNamed is unchanged (the walk never saw them).",
  "date": "2026-10-23",
  "walk": {
   "file": ".tmp/market_census_2026-10-23_followup.json (75 MB, gitignored -- NOT committed, so this fold cannot be repeated in CI)",
@@ -12,16 +12,17 @@
   "contractTypesAtWalk": 237,
   "siblingWalk": "the pre-split .tmp/market_census_2026-10-23_postfix.json gave named 162 / dead 75 of 237; e1ea8e23 recovered 18 of those (corner and team-total lines), leaving 57. The 20 pending deletions below were among the 57."
  },
- "contractTypes": 221,
+ "contractTypes": 243,
  "walkNamed": 184,
- "count": 37,
+ "count": 59,
  "recoverableCount": 1,
  "byCause": {
   "feed_absent": 30,
-  "line_excluded": 7
+  "line_excluded": 7,
+  "other_engine": 22
  },
  "byDisposition": {
-  "keep": 36,
+  "keep": 58,
   "widen": 1
  },
  "pendingDeletion": {
@@ -380,6 +381,226 @@
     "18"
    ],
    "evidence": "the quarter lines 1.75/2.25/2.75/3.25 have no quote on id 18 in this slate: its refused specifiers are 5.5, 5, 6, 6.5 only."
+  },
+  {
+   "type": "sfpt_1up",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_1x2",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_asian_handicap",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_btts",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_clean_sheet_win_to_nil",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_corner_handicap",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_corners_total",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_dnb_no_bet",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_double_chance",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_excluded_goals",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_fh_sh_goals",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_fh_sh_result_btts",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_fh_sh_team_goals",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_first_goal",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_goal_bounds",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_goals_o_u",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_halves_specials",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_multigoals",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_result_goals_combos",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_team_corners",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_team_goals",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
+  },
+  {
+   "type": "sfpt_win_either_half",
+   "family": "sfpt",
+   "cause": "other_engine",
+   "disposition": "keep",
+   "ids": [
+    "hfpts"
+   ],
+   "evidence": "sfpt_* words are produced by tools/hfpts_selection_engine.py (the HFPTS engine), not by market_map.py or the SportyBet census this walk folds, so the census can never name them. Registered for contract validation (PR 5), not retired."
   },
   {
    "type": "sh_draw",

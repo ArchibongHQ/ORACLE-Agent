@@ -175,8 +175,8 @@ function deps(method: Json): DirectiveBookingDeps {
 }
 
 describe("[stats-v1] kinds and gates", () => {
-  it("the thirteen stats kinds are v6 kinds with names and a 40-leg ceiling", () => {
-    expect(SLIP_KINDS_STATS).toHaveLength(13);
+  it("the seventeen stats kinds (13 + 4 goals ladders) are v6 kinds with names and a 40-leg ceiling", () => {
+    expect(SLIP_KINDS_STATS).toHaveLength(17);
     for (const k of SLIP_KINDS_STATS) {
       expect(isV6Kind(k)).toBe(true);
       expect(SLIP_NAMES[k]).toBe(CONTRACT.slips.stats.labels[k]);
@@ -203,10 +203,18 @@ describe("[stats-v1] kinds and gates", () => {
 });
 
 describe("[stats-v1] directive guard", () => {
-  it("the live contract is stats-v1 with the sixteen kinds, TOP39 last", () => {
+  it("the live contract is stats-v1 with the twenty kinds, TOP39 last", () => {
     expect(SLIP_LAYOUTS).toContain("stats-v1");
     expect(CONTRACT.slips.layout).toBe("stats-v1");
     expect(CONTRACT.slips.kinds_by_layout["stats-v1"]).toEqual([...STATS_V1_SLIP_KINDS]);
+    // fix plan issue 13: the four goals-ladder kinds are in every kind list (contract, guard, policy, caption)
+    for (const k of ["LADDER_OVER15", "LADDER_OVER25", "LADDER_UNDER25", "LADDER_BTTS_YES"]) {
+      expect(STATS_V1_SLIP_KINDS).toContain(k);
+      expect(SLIP_KINDS_STATS as readonly string[]).toContain(k);
+      expect(CONTRACT.slips.stats.labels[k]).toBe(SLIP_NAMES[k as keyof typeof SLIP_NAMES]);
+      expect(CAPTION_SHORT_NAMES[k as keyof typeof CAPTION_SHORT_NAMES]).toBeTruthy();
+    }
+    expect(CONTRACT.slips.stats.ladder_max).toBe(20);
     expect(STATS_V1_SLIP_KINDS.at(-1)).toBe("TOP39");
     expect(checkDirectiveContract(CONTRACT)).toEqual([]);
   });

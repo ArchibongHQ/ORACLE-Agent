@@ -251,6 +251,11 @@ SLIP_LABELS_V6 = {
     "STATS_FOULS": "Stats: Fouls",
     "STATS_OFFSIDES": "Stats: Offsides",
     "STATS_PLAYER_SHOTS": "Stats: Player shots",
+    # fix plan issue 13: goals-ladder slips
+    "LADDER_OVER15": "Ladder: Over 1.5 goals",
+    "LADDER_OVER25": "Ladder: Over 2.5 goals",
+    "LADDER_UNDER25": "Ladder: Under 2.5 goals",
+    "LADDER_BTTS_YES": "Ladder: Both teams to score",
 }
 #: [v7 phase 4] Fallback labels used only in an evidence-v1 file (the method's `slips_meta[k].label` wins).
 SLIP_LABELS_EVIDENCE = {
@@ -3725,6 +3730,10 @@ def stats_leg_block(leg) -> str:
                         + (f" (lead {st['story_lead']:.2f})" if _is_num(st.get("story_lead")) else ""))
     if _v7_text(st.get("chosen_by")):
         more.append("picked by: " + _v7_text(st["chosen_by"]))
+    alt = st.get("alt")
+    if isinstance(alt, dict) and _is_num(alt.get("odds")) and _v7_text(alt.get("selection_desc")):
+        more.append(f"better price: {_v7_text(alt.get('market_name'))} {_v7_text(alt.get('selection_desc'))} "
+                    f"@ {float(alt['odds']):.2f}")
     tier = {0: "full match rows", 1: "season averages (no match rows)", 2: "table goals (no match rows)"}.get(
         st.get("data_tier")) if isinstance(st.get("data_tier"), int) else None
     src = ", ".join(x for x in (_v7_text(st.get("stats_src")), tier) if x)
