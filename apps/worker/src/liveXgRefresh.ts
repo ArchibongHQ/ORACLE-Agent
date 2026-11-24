@@ -39,19 +39,38 @@ interface LiveXgState {
   ok?: boolean;
   elapsedMs?: number;
   at?: string;
+  /** Runs today (a pre-2026-11-23 heartbeat has none: counted as 1). */
+  attempts?: number;
 }
 
-/** True only when the refresh already SUCCEEDED for today's WAT date. */
-export function isLiveXgFreshForToday(): boolean {
+/** [2026-11-23 owner decision] A failed run (e.g. a no-network boot: acquire_daily exits 3 when
+ *  today's SportyBet listing got no answer) is retried ONCE on a later tick, then the day is
+ *  closed: done = succeeded today, or LIVE_XG_MAX_ATTEMPTS runs today. Bounded, never a loop. */
+export const LIVE_XG_MAX_ATTEMPTS = 2;
+
+export function liveXgDoneForToday(state: LiveXgState | undefined, today: string): boolean {
+  if (state?.date !== today) return false;
+  return state.ok === true || (state.attempts ?? 1) >= LIVE_XG_MAX_ATTEMPTS;
+}
+
+function readLiveXgState(): LiveXgState | undefined {
   try {
-    if (!existsSync(LIVE_XG_HEARTBEAT)) return false;
-    const state = JSON.parse(readFileSync(LIVE_XG_HEARTBEAT, "utf8")) as {
-      liveXg?: LiveXgState;
-    };
-    return state.liveXg?.date === watDateString() && state.liveXg?.ok === true;
+    if (!existsSync(LIVE_XG_HEARTBEAT)) return undefined;
+    return (JSON.parse(readFileSync(LIVE_XG_HEARTBEAT, "utf8")) as { liveXg?: LiveXgState }).liveXg;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** True only when the refresh SUCCEEDED today (heartbeat verdicts). */
+export function isLiveXgOkForToday(): boolean {
+  const s = readLiveXgState();
+  return s?.date === watDateString() && s.ok === true;
+}
+
+/** True when the refresh SUCCEEDED today, or already used its one retry today. */
+export function isLiveXgFreshForToday(): boolean {
+  return liveXgDoneForToday(readLiveXgState(), watDateString());
 }
 
 /** Run the standalone FotMob live-xG refresh (tools/acquire_daily.py
@@ -78,9 +97,11 @@ export async function runLiveXgRefresh(): Promise<void> {
   } catch (err) {
     process.stderr.write(`[live-xg] refresh threw: ${String(err)}\n`);
   }
+  const prior = readLiveXgState();
   const state = {
     date: watDateString(),
     ok,
+    attempts: (prior?.date === watDateString() ? (prior.attempts ?? 1) : 0) + 1,
     elapsedMs: Date.now() - startedAt,
     at: new Date().toISOString(),
   };
