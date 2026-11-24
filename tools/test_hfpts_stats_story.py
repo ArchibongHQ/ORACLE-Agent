@@ -229,7 +229,8 @@ def test_leg_fields_badges_and_coverage(snapshot):
         assert 0 <= l["p_stats"] <= 1 and l["data_version"] == "abc123@2026-11-10" and l["xg_src"]["home"]
         assert l["ev"] == pytest.approx(l["odds"] * l["p_stats_win"] + l["p_stats_push"] - 1, abs=1e-5 * l["odds"])
         if l.get("delta_p") is not None:
-            assert l["badge_value"] == (l["delta_p"] >= 0.04)
+            raw_edge = l["p_stats_raw"] - l["p_fair"] if l.get("p_fair") is not None else l["delta_p"]
+            assert l["badge_value"] == (raw_edge >= 0.04)
         assert l["badge_ev"] == (l["ev"] >= bars[S.TIER_OF.get(l["story"], "niche")])
         assert l["story_scores"] == out["story_scores"] and isinstance(l["evidence_lines"], list)
     ch = out["chosen"]
