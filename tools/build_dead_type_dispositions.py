@@ -42,13 +42,22 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-CAUSES = ("superseded", "id_unmapped", "line_excluded", "feed_absent")
+CAUSES = ("superseded", "id_unmapped", "line_excluded", "feed_absent", "other_engine")
 DISPOSITIONS = ("delete", "keep", "map", "widen")
 
 #: family prefix -> the rule that explains its dead members. The ``ids`` are the
 #: SportyBet ids the family belongs to, and the ``evidence`` numbers are measured
 #: from the pinned 2026-10-23 walk, never estimated.
 RULES: dict[str, dict[str, Any]] = {
+    "sfpt": {
+        "cause": "other_engine",
+        "disposition": "keep",
+        "ids": ["hfpts"],
+        "evidence": ("sfpt_* words are produced by tools/hfpts_selection_engine.py (the "
+                     "HFPTS engine), not by market_map.py or the SportyBet census this "
+                     "walk folds, so the census can never name them. Registered for "
+                     "contract validation (PR 5), not retired."),
+    },
     "shots": {
         "cause": "superseded",
         "disposition": "delete",

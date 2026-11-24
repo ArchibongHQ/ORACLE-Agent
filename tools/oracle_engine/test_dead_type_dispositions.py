@@ -223,7 +223,9 @@ def test_the_artefact_covers_exactly_the_live_dead_set(doc):
         f"sha256 {digest} != recorded {doc['walk']['sha256']}")
     live = json.loads(raw.decode("utf-8"))
     pending = set(doc["pendingDeletion"]["types"])
-    expected = set(live["gates"]["dead"]) - pending
-    assert sorted(e["type"] for e in doc["dispositions"]) == sorted(expected)
+    # sfpt_* words (HFPTS engine, PR 5) were registered after the walk: it never saw them.
+    expected = {t for t in set(live["gates"]["dead"]) - pending if not t.startswith("sfpt_")}
+    got = [e["type"] for e in doc["dispositions"] if not e["type"].startswith("sfpt_")]
+    assert sorted(got) == sorted(expected)
 
 
