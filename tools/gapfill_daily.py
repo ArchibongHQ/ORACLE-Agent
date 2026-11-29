@@ -331,6 +331,10 @@ def _prep_squad(_steps: dict) -> tuple[list[str], Optional[str]]:
             f"{KAGGLE_PLAYER_SCORES.as_posix()}); fetch with `kaggle datasets download -d "
             "davidcariboo/player-scores` (see workflows/kaggle_datasets.md)"
         )
+    # the source is a weekly Kaggle dump with its own weekly job; rebuilding it daily only times out a busy box (2026-11-29)
+    out = ROOT / ".tmp" / "squad-availability" / "availability_features.csv"
+    if out.exists() and datetime.now().timestamp() - out.stat().st_mtime < 8 * 86400:
+        return [], "skipped:availability_features.csv is fresh (<8 days; weekly source refreshed by its own job)"
     return [], None
 
 

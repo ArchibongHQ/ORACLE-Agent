@@ -205,7 +205,8 @@ def test_method_file_layout_order_and_top39_not_booked(tmp_path):
     assert m['slip_layout'] == 'stats-v1' and m['method']['slip_layout'] == 'stats-v1'
     assert list(m['slip_policy']['fill_order']) == KINDS
     assert 'TOP39' not in m['slip_order'] and m['slips_meta']['TOP39']['booked'] is False
-    assert m['slip_order'][:3] == ['STATS_BEST', 'STATS_BEST_TOP5', 'STATS_BEST_TOP10']
+    # four of the fifteen fixtures are youth (U20 / U23) and take no story, so the slate has too few legs for a Top 10
+    assert m['slip_order'][:2] == ['STATS_BEST', 'STATS_BEST_TOP5']
     assert m['slips_meta']['STATS_BEST']['label'] == 'Stats Best 40'
     assert m['slips_meta']['TOP39']['label'] == 'Top best 40 (price only)'
     assert m['slips']['STATS_BEST'] and slate['top39'] and not slate['noBet']
@@ -257,7 +258,10 @@ def test_records_carry_story_report_and_coverage_that_adds_up(tmp_path):
     recs = [r for r in m['records'] if r.get('stats')]
     assert recs
     for r in recs:
-        c = r['stats']['coverage']
+        c = r['stats'].get('coverage')
+        if c is None:                      # a youth / women / reserve fixture is skipped before any pricing
+            assert r['stats']['no_bet_reason'].startswith('non-senior')
+            continue
         assert c['n_scored'] + c['n_logged_only'] == c['total']
         if r['status'] == 'PICK':
             assert r['stats']['chosen']['story'] in STORIES
@@ -289,9 +293,9 @@ def _params_layout(tmp_path, layout):
 def test_no_stats_anywhere_means_no_bet_with_reason_never_the_price(tmp_path):
     _, slate, m = _run(tmp_path, fd=False, strip_stats=True)
     assert all(not m['slips'][k] for k in KINDS if k != 'TOP39')
-    nb = [r for r in m['records'] if r.get('stats')]
+    nb = [r for r in m['records'] if r.get('stats') and not str(r['stats'].get('no_bet_reason') or '').startswith('non-senior')]
     assert nb and all(r['status'] == 'NO_BET' and 'insufficient stats' in r['no_bet']['detail'] for r in nb)
-    assert m['stats']['counts']['no_bet_by_reason'] == {'insufficient stats': len(nb)}
+    assert m['stats']['counts']['no_bet_by_reason'] == {'insufficient stats': len(nb), 'non-senior': 4}
     assert slate['noBet'] and 'Stats Best' in slate['noBetCause']
 
 

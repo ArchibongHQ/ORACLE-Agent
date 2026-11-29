@@ -795,10 +795,16 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
     an["story_legs"] = []
     if not legs:
         # the old line picker's "no in-band line" says nothing about the data: there was simply nothing priced to read
-        an["no_bet_reason"] = "no priced markets reached the engine for this fixture (the scrape returned no odds)"
-        return an
+        if not an.get("no_bet_reason") or str(an["no_bet_reason"]).startswith(("no in-band", "gate:")):
+            an["no_bet_reason"] = "no priced markets reached the engine for this fixture (the scrape returned no odds)"
+        return an                               # "insufficient stats ..." and the like are already the true reason
     ctx = build_ctx(event)
     c = central(ctx, event)
+    if c.get("mu_total") is None:
+        # priced markets exist but no goals model or venue split could be built: say so, do not call it "no story"
+        an["chosen"], an["best_leg"] = None, None
+        an["no_bet_reason"] = "insufficient stats: no expected-goals estimate (no goals model or venue split in the combined data)"
+        return an
     seen = {}
     why_none = []
     for story, strength, evid in stories_of(ctx, c):

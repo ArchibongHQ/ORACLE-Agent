@@ -1650,6 +1650,8 @@ export async function sendDailyFixtureReport(
         root: ROOT,
         token: env.TELEGRAM_BOT_TOKEN as string,
         chatId: env.TELEGRAM_CHAT_ID as string,
+        forceRedelivery: opts.forceRedeliver === true,
+        redeliveryReason: opts.redeliveryReason ?? null,
       });
       process.stdout.write(`[story-board] ${board2.status}: ${board2.detail}\n`);
     } else {

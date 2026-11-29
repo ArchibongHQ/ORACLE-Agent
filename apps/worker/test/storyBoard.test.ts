@@ -28,11 +28,37 @@ describe("deliverStoryBoard (HTML 2 board)", () => {
     const r = await deliverStoryBoard(OPTS, d);
     expect(r.status).toBe("delivered");
     const { html } = storyBoardPaths(OPTS.root, OPTS.date);
-    expect(d.send).toHaveBeenCalledWith("t", "c", html, expect.stringContaining("257 of 600"), {
-      deliveryDate: "2026-11-29",
-      ledgerRoot: "C:/repo",
+    expect(d.send).toHaveBeenCalledWith(
+      "t",
+      "c",
+      html,
+      expect.stringContaining("257 of 600"),
+      expect.objectContaining({
+        deliveryDate: "2026-11-29",
+        ledgerRoot: "C:/repo",
+        ledgerKind: "board2",
+        forceRedelivery: false,
+      })
+    );
+  });
+
+  it("passes the owner's forced re-delivery and reason through to the ledger", async () => {
+    const reason = "owner approved re-send after fix";
+    const d = deps();
+    const r = await deliverStoryBoard(
+      { ...OPTS, forceRedelivery: true, redeliveryReason: reason },
+      d
+    );
+    expect(r.status).toBe("delivered");
+    const opts = (d.send as ReturnType<typeof vi.fn>).mock.calls[0][4];
+    expect(opts).toMatchObject({
+      forceRedelivery: true,
+      redeliveryReason: reason,
       ledgerKind: "board2",
     });
+    const plain = deps();
+    await deliverStoryBoard(OPTS, plain);
+    expect((plain.send as ReturnType<typeof vi.fn>).mock.calls[0][4].forceRedelivery).toBeFalsy();
   });
 
   it("skips quietly when the engine wrote no board data", async () => {

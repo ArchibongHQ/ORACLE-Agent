@@ -69,7 +69,14 @@ export function storyBoardCaption(date: string, counts: BoardCounts): string {
 }
 
 export async function deliverStoryBoard(
-  opts: { date: string; root: string; token: string; chatId: string },
+  opts: {
+    date: string;
+    root: string;
+    token: string;
+    chatId: string;
+    forceRedelivery?: boolean;
+    redeliveryReason?: string | null;
+  },
   deps: StoryBoardDeps = DEFAULT_DEPS
 ): Promise<StoryBoardResult> {
   const { json, html } = storyBoardPaths(opts.root, opts.date);
@@ -90,7 +97,13 @@ export async function deliverStoryBoard(
       opts.chatId,
       html,
       storyBoardCaption(opts.date, board.counts),
-      { deliveryDate: opts.date, ledgerRoot: opts.root, ledgerKind: "board2" }
+      {
+        deliveryDate: opts.date,
+        ledgerRoot: opts.root,
+        ledgerKind: "board2",
+        forceRedelivery: opts.forceRedelivery === true,
+        redeliveryReason: opts.redeliveryReason ?? null,
+      }
     );
     return ok
       ? { status: "delivered", detail: html }

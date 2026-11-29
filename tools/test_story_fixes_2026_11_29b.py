@@ -109,3 +109,11 @@ def test_heavy_event_page_is_retried_on_a_timeout_but_normal_calls_keep_one_boun
     assert SF._sb_get("https://x/y", timeout=25, attempts=3) == {"ok": 1} and calls["n"] == 3
     calls["n"] = 0
     assert SF._sb_get("https://x/y") is None and calls["n"] == 1      # a normal call is not retried on a timeout
+
+
+def test_priced_fixture_with_no_goals_estimate_is_too_little_data_not_no_story():
+    ctx = _ctx(1.4, 1.2, xg=False)
+    an = {"legs": _goals_rows(), "chosen": None, "no_bet_reason": None}
+    M.apply_to_analysis({"home": "Foo", "away": "Bar"}, an, lambda e: ctx, lambda l: True)
+    assert an["chosen"] is None and an["no_bet_reason"].startswith("insufficient stats")
+    assert SB.reason_group("NO_BET", an["no_bet_reason"]) == "Too little data"
