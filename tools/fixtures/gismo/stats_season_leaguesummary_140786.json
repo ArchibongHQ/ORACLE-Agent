@@ -1,0 +1,18 @@
+{
+  "_doc": "summary",
+  "matches": { "played": 162, "home_wins": 53.09, "draws": 17.9, "away_wins": 29.01 },
+  "goals": { "total": 555, "pr_match": 3.426, "pr_match_home": 2.025, "pr_match_away": 1.401 },
+  "overunder": {
+    "0.5": 96.91,
+    "1.5": 83.95,
+    "2.5": 64.2,
+    "3.5": 45.06,
+    "4.5": 30.86,
+    "5.5": 12.96
+  },
+  "clean_sheet": { "total": 68, "pr_match": 0.4198 },
+  "both_teams_to_score": { "total": 94, "pr_match": 0.5802 },
+  "cards": { "red": { "total": 36 }, "yellow": { "total": 627 } },
+  "goalsbyperiod": null,
+  "pr_match_stats": null
+}

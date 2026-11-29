@@ -287,6 +287,52 @@ IGNORED_RAW_FIELDS.update({
     },
 })
 
+# [2026-11-24 PR 9] the eight extra endpoints (live captures; top level only).
+_PR9 = "PR 9 extra endpoint"
+PARSED_RAW_FIELDS.update({
+    "match_insights.top": {"insights"},
+    "stats_formtable.top": {"teams"},
+    "stats_match_get.top": {"neutralground", "round", "week", "manager"},
+    "stats_season_leaguesummary.top": {"matches", "goals", "overunder", "both_teams_to_score", "clean_sheet", "cards"},
+    "stats_season_meta.top": {"season", "statscoverage", "cupids"},
+    "stats_season_referees.top": {"referees"},
+    "stats_season_topcards.top": {"players"},
+    "stats_team_transfers.top": {"transfers"},
+})
+IGNORED_RAW_FIELDS.update({
+    "match_insights.top": {"match": DUP + " (match_info)", "uniquetournament": "competition record; not used"},
+    "stats_formtable.top": {
+        "currentround": "CANDIDATE: current round, no consumer", "losspoints": "points per loss (0)",
+        "winpoints": "points per win (3)", "matchtype": "table-variant legend (all/home/away)",
+        "tabletype": "table-variant legend (full time / 1st half); the query picks tabletype 2",
+        "season": "season record; the season id is already known",
+    },
+    "stats_match_get.top": {
+        **{k: META for k in ("_doc", "_doctype", "_id", "_rcid", "_seasonid", "_sid", "_tid", "_utid")},
+        **{k: STATE for k in ("canceled", "disqualified", "inlivescore", "periods", "postponed", "result", "retired",
+                              "status", "tobeannounced", "walkover")},
+        "bestof": "cup-tie format", "comment": "free-text note", "numberofperiods": "always 2",
+        "periodlength": "always 45", "overtimelength": "cup-only", "roundname": "round label",
+        "history": "previous/next match pointers; not used", "teamhistory": "per-team previous/next pointers; not used",
+        "jerseys": "kit colours; report-only elsewhere", "referee": DUP + " (match_info.referee)",
+        "stadium": DUP + " (match_info.stadium)", "stadiumid": "stadium pointer", "statscoverage": DUP + " (match_info)",
+        "teams": DUP + " (match_info)", "time": "kickoff; the listing has it", "tournament": "competition record",
+        "uniquetournament": "competition record", "realcategory": "country/category record", "season": "season record",
+        "sport": "always soccer",
+    },
+    "stats_season_leaguesummary.top": {"_doc": META, "goalsbyperiod": "null in captures",
+                                       "pr_match_stats": "null in captures"},
+    "stats_season_meta.top": {
+        "brackets": "cup bracket ids; not used", "tableids": "table ids; not used",
+        "tournamentids": "tournament ids; not used", "realcategory": "country/category record",
+        "sport": "always soccer", "uniquetournament": "competition record",
+    },
+    "stats_season_referees.top": {"season": "season record; the season id is already known"},
+    "stats_season_topcards.top": {"season": "season record", "teams": "uid -> team record; players carry the uid keys"},
+    "stats_team_transfers.top": {"team": "team identity; the query is keyed by uid",
+                                 "uniqueteams": "counterpart clubs; not used"},
+})
+
 # Parsed fields the scraper builds dynamically (f-strings), so a literal "field" is not in the source.
 _DYNAMIC_PARSED = {
     "homematches": 'f"{own_key}matches"', "awaymatches": 'f"{own_key}matches"',

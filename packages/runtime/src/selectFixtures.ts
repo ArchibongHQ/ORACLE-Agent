@@ -170,7 +170,13 @@ export interface SportyBetOdds {
     desc?: string | null;
     group?: string | null;
     specifier?: string | null;
-    outcomes: Array<{ id: string; desc?: string | null; odds?: string | null }>;
+    /** `p_sb` [PR 9]: SportyBet's own `probability` for the outcome (0-1), logged only. */
+    outcomes: Array<{
+      id: string;
+      desc?: string | null;
+      odds?: string | null;
+      p_sb?: number | null;
+    }>;
   }> | null;
 }
 
@@ -544,6 +550,55 @@ export interface SportyBetStats {
   teamProfiles?: {
     home?: SportyBetTeamProfile | null;
     away?: SportyBetTeamProfile | null;
+  } | null;
+  /** [PR 9] Extra gismo blocks from the budgeted pass (tools/scrape_fixtures.py
+   *  _run_gismo_extra, ORACLE_GISMO_EXTRA_BUDGET). Logged only. */
+  referees?: {
+    referee_id?: number;
+    on_roster?: boolean;
+    roster_size?: number;
+    referee_name?: string;
+    referee_country?: string;
+  } | null;
+  /** First-half table row per side (stats_formtable/{season}/2). */
+  formtable?: {
+    league_fh_goals_pm?: number;
+    home?: Record<string, number> | null;
+    away?: Record<string, number> | null;
+  } | null;
+  leagueSummary?: Record<string, number> | null;
+  topCards?: {
+    home?: { carded_players?: number; yellow_total?: number; red_total?: number } | null;
+    away?: { carded_players?: number; yellow_total?: number; red_total?: number } | null;
+  } | null;
+  seasonMeta?: {
+    season_name?: string;
+    season_start_uts?: number;
+    season_end_uts?: number;
+    coverage_true?: string[];
+    cup?: boolean;
+  } | null;
+  matchInsights?: Array<{ insight: string; relevancy: number; text: string }> | null;
+  matchGet?: {
+    neutralground?: boolean;
+    round?: number;
+    week?: number;
+    manager_home?: string;
+    manager_away?: string;
+  } | null;
+  teamTransfers?: {
+    home?: {
+      in_total?: number;
+      in_recent?: number;
+      out_total?: number;
+      out_recent?: number;
+    } | null;
+    away?: {
+      in_total?: number;
+      in_recent?: number;
+      out_total?: number;
+      out_recent?: number;
+    } | null;
   } | null;
 }
 
