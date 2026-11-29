@@ -77,6 +77,11 @@ jobs:
       - name: Runner health (preflight, warn-only)
         run: python tools/ci_runner_health.py --preflight
 
+      # Courtesy wait (owner close-out 2026-11-29): the daily engine and this job share one 8 GB box, and a starved
+      # engine times out and ships the old engine's board. Waits while the production pipeline holds its lock; capped, never fails.
+      - name: Wait for the production pipeline to be idle
+        run: python tools/ci_wait_for_engine.py --max-wait-s 2700
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
@@ -154,6 +159,11 @@ jobs:
       # the next run's preflight names it.
       - name: Runner health (preflight, warn-only)
         run: python tools/ci_runner_health.py --preflight
+
+      # Courtesy wait (owner close-out 2026-11-29): the daily engine and this job share one 8 GB box, and a starved
+      # engine times out and ships the old engine's board. Waits while the production pipeline holds its lock; capped, never fails.
+      - name: Wait for the production pipeline to be idle
+        run: python tools/ci_wait_for_engine.py --max-wait-s 2700
 
       - name: Install (requirements + test deps)
         run: |
