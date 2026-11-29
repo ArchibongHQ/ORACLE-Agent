@@ -371,6 +371,27 @@ def entity_mismatch(event):
     return entity_gate(event)
 
 
+def referee_of(event):
+    """{"name", "id", "cardsRate"} of the fixture's referee, or {} (wire-scraped-data, owner 2026-11-29).
+
+    The gismo scrape stores the referee at `stats.conditions.referee` ({name, id}; 124 of 623 events on 2026-11-29),
+    the premierleague.com merge at top-level `event.referee` (5 of 623). Every reader used to look only at the latter.
+    Order: event.referee, stats.conditions.referee, stats.referee. Sportradar writes "Surname, First"; it is turned
+    into "First Surname" so tools.compute_referee_cards.normalise_referee keys it like football-data's "M Oliver"."""
+    e = event if isinstance(event, dict) else {}
+    st = _d(e.get("stats"))
+    for ref in (e.get("referee"), _d(st.get("conditions")).get("referee"), st.get("referee")):
+        if isinstance(ref, str):
+            ref = {"name": ref}
+        if isinstance(ref, dict) and isinstance(ref.get("name"), str) and ref["name"].strip():
+            name = ref["name"].strip()
+            if name.count(",") == 1:
+                last, first = (p.strip() for p in name.split(","))
+                name = f"{first} {last}".strip()
+            return {"name": name, "id": ref.get("id"), "cardsRate": _f(ref.get("cardsRate"))}
+    return {}
+
+
 def sidecar_row(event, scraped_at=None, now=None, min_n=5):
     """A features row (football_data_features shape) from the event's own stats, or None when it has no recent
     matches on either side or its stats belong to another entity (E12)."""
@@ -382,10 +403,10 @@ def sidecar_row(event, scraped_at=None, now=None, min_n=5):
     if not (h["n"] or a["n"]):
         return None
     latest = max((d for d in (h["last_match_date"], a["last_match_date"]) if d), default=None)
-    ref = e.get("referee") if isinstance(e.get("referee"), dict) else {}
+    from tools.football_data_features import event_referee_factor     # lazy: reads the referee-cards table once
     return {"div": f"sb:{e.get('leagueId') or e.get('league') or 'unknown'}", "stats_src": "sidecar",
             "venue_home": h, "venue_away": a, "league_avg": league_avg_of(st), "h1_share": h1_share_of(st),
-            "referee": {"referee": ref.get("name"), "factor": 1.0, "ref_src": "none"},
+            "referee": event_referee_factor(e),
             "data_version": f"sidecar:{scraped_at or 'unknown'}@{latest}", **gismo_extra_of(st)}
 
 

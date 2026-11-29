@@ -465,6 +465,35 @@ def referee_factor(name, div, ref_tables):
     return none
 
 
+#: Sportradar tournament id (SportyBet event.leagueId) -> football-data.co.uk division, for the leagues the referee
+#: cards table (tools/compute_referee_cards, FDCO_TO_NAME) covers
+SR_TOURNAMENT_FDCO = {"sr:tournament:17": "E0", "sr:tournament:18": "E1", "sr:tournament:8": "SP1",
+                      "sr:tournament:35": "D1", "sr:tournament:23": "I1", "sr:tournament:34": "F1",
+                      "sr:tournament:37": "N1", "sr:tournament:238": "P1", "sr:tournament:36": "SC0",
+                      "sr:tournament:38": "B1"}
+#: bounded weight of the referee on expected cards (wire-scraped-data 2026-11-29): the table's shrunk rate / league
+#: mean is already pulled toward 1.0 by k=10 games; the clamp keeps one official from moving cards by more than 15%
+REF_FACTOR_CLAMP = (0.85, 1.15)
+_REF_TABLES = []
+
+
+def event_referee_factor(event, ref_tables=None):
+    """The referee row of a SportyBet event: {"referee", "factor", "ref_src", ...}; factor 1.0 / ref_src "none" when
+    the referee, the league or the table row is unknown. The name is read with stats_sidecar_features.referee_of
+    (event.referee, else stats.conditions.referee where the scrape stores it)."""
+    from tools.stats_sidecar_features import referee_of
+    e = event if isinstance(event, dict) else {}
+    name = referee_of(e).get("name")
+    if ref_tables is None:
+        if not _REF_TABLES:
+            _REF_TABLES.append(load_referee_cards())
+        ref_tables = _REF_TABLES[0]
+    out = referee_factor(name, SR_TOURNAMENT_FDCO.get(str(e.get("leagueId") or "")), ref_tables)
+    if out.get("ref_src") == "empirical":
+        out["factor"] = round(min(REF_FACTOR_CLAMP[1], max(REF_FACTOR_CLAMP[0], out["factor"])), 4)
+    return out
+
+
 def _agg(recs):
     """{stat: mean, stat_n: n, ..., xg_src, xg_src_counts} over match records (None when no value)."""
     out = {}
@@ -518,8 +547,8 @@ def build_fixture_features(ctx, h_row, a_row, kickoff, event=None):
     dates = [d for d in (home["last_match_date"], away["last_match_date"]) if d]
     latest = max(dates) if dates else None
     ev = event or {}
-    ref = ev.get("referee") or (ev.get("stats") or {}).get("referee")
-    name = ref.get("name") if isinstance(ref, dict) else ref
+    from tools.stats_sidecar_features import referee_of     # event.referee, else stats.conditions.referee
+    name = referee_of(ev).get("name")
     return {"venue_home": home, "venue_away": away, "kickoff_cutoff_utc": ko.isoformat(),
             "referee": referee_factor(name if isinstance(name, str) else None, h_row["div"], ctx["referee"]),
             "data_sha": ctx["data_sha"], "latest_match_date": latest,
