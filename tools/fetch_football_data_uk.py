@@ -237,9 +237,11 @@ def run(root, seasons, leagues, extra, force=False, fetch=http_fetch, sleep=time
     man = _read_manifest(mpath)
     files, st = man.setdefault("files", {}), dict(checked=0, downloaded=0, unchanged=0, failed=0)
     last = 0.0
+    budget_stopped = False
     t0 = time.monotonic()
     for url, rel, _season in targets(seasons, leagues, extra):
         if budget_s is not None and time.monotonic() - t0 >= budget_s:
+            budget_stopped = True
             break  # budget spent: no new requests, cached files stay
         st["checked"] += 1
         meta, path, hdr = files.get(rel, {}), root / rel, {}
@@ -304,7 +306,20 @@ def run(root, seasons, leagues, extra, force=False, fetch=http_fetch, sleep=time
     if not mpath.exists() or mpath.read_text(encoding="utf-8") != new:
         _atomic_bytes(mpath, new.encode("utf-8"))
     st["matches"] = man.get("matches_written", 0)
+    st["complete"] = not budget_stopped
+    _write_last_run(root, st)
     return st, out.exists() and bool(files)
+
+
+def _write_last_run(root, st):
+    """Freshness stamp the worker reads (apps/worker/src/footballDataFresh.ts). The manifest is rewritten only when a
+    file changed, so a healthy all-304 run left no trace and a skipped run looked the same (2026-11-29: the box was
+    off at 05:30 WAT for 3 mornings and nothing could tell). Best effort: never fails a fetch."""
+    try:
+        doc = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **{k: st[k] for k in st}}
+        _atomic_bytes(Path(root) / "last_run.json", json.dumps(doc, indent=1, sort_keys=True).encode("utf-8"))
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def main(argv=None):

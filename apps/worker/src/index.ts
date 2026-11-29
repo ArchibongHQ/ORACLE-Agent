@@ -63,6 +63,7 @@ import {
 } from "./dailyAcquisition.js";
 import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
+import { footballDataNeedsFetch } from "./footballDataFresh.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
 import { INPUT_PREFLIGHT_FLAG, runInputPreflight } from "./inputHealth.js";
 import { flagEnabled, LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
@@ -567,6 +568,34 @@ let lastUnreachableRetryAt = 0;
 // finished today's run — never a duplicate.
 /** football-data.co.uk download (05:30 WAT). Fail-open: logs only; the 06:00 chain never waits on it. */
 async function runFootballDataFetch(): Promise<void> {
+  // One fetch at a time: the 05:30 cron, the 06:00 chain and the scrape-complete hook can all ask for it.
+  if (fdFetchInFlight) return fdFetchInFlight;
+  fdFetchInFlight = runFootballDataFetchOnce().finally(() => {
+    fdFetchInFlight = null;
+  });
+  return fdFetchInFlight;
+}
+let fdFetchInFlight: Promise<void> | null = null;
+
+/** Catch-up for a missed 05:30 cron (box off/asleep): fetch now when the copy is a day old. Fail-open, never throws. */
+function ensureFootballDataFresh(reason: string): Promise<void> {
+  if (fdFetchInFlight) return fdFetchInFlight;
+  let stamp: unknown = null;
+  try {
+    stamp = JSON.parse(
+      readFileSync(join(ROOT, ".tmp", "football_data_uk", "last_run.json"), "utf8")
+    ) as unknown;
+  } catch {
+    stamp = null;
+  }
+  if (!footballDataNeedsFetch(stamp, Date.now())) return Promise.resolve();
+  process.stdout.write(
+    `[fd-fetch] ${reason}: the local football-data copy is stale or unstamped - fetching now (the 05:30 slot was missed)\n`
+  );
+  return runFootballDataFetch();
+}
+
+async function runFootballDataFetchOnce(): Promise<void> {
   try {
     const r = await runPythonScript(
       PYTHON_BIN,
@@ -715,6 +744,12 @@ setPreEngineHook(ensureInputPreflight);
 function onScrapeComplete(count: number): void {
   if (count > 0)
     logJob("unified-batch@scrape-complete", async () => {
+      // [2026-11-29] Backstop for a missed 05:30 fetch: the engine must not read a stale football-data copy. Normally
+      // already done (started with the chain, below) or in flight; capped so a slow site can never hold the engine.
+      await Promise.race([
+        ensureFootballDataFresh("scrape-complete"),
+        new Promise<void>((resolve) => setTimeout(resolve, 9 * 60_000).unref()),
+      ]);
       // [2026-11-01] The sidecar-dependent gap-fill steps (injuries/referee AI-mode + remerge) can only run
       // once today's sidecar exists, so they run HERE, before the engine reads it. Best-effort, bounded.
       try {
@@ -781,6 +816,7 @@ async function runDailyChain(): Promise<void> {
   // "chain first, fallback second" a fact rather than a ten-minute assumption.
   dailyChainInFlight = true;
   try {
+    void ensureFootballDataFresh("daily-run"); // background: gap-fill + live-xG + the scrape take far longer than the fetch
     await runStatsGapFill();
     await runLiveXgRefresh();
     await acquireDailyJob(onScrapeComplete);
@@ -1100,6 +1136,7 @@ async function checkHeartbeatFreshness(): Promise<void> {
     // retry goals until the next calendar day; same class of gap as any other
     // logJob() failure here, which logs and does not auto-retry.)
     logJob("acquire-daily@back-online", async () => {
+      void ensureFootballDataFresh("back-online");
       await acquireDailyJob(onScrapeComplete);
       // [2026-09-21 outage-day recovery fix] acquireDailyJob() only stamps
       // lastAcquire when fixtures were actually acquired (see its comment), so
