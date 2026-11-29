@@ -1300,6 +1300,17 @@ export async function sendDailyFixtureReport(
           process.stdout.write(
             `[fixture-report] DELIVERED engine top39 report for ${today} (${pipeline.selectedCount} picks / ${pipeline.viableCount} viable)\n`
           );
+          // [owner 2026-11-29] HTML 2 board beside the canonical one. This is the path every real day takes, so the
+          // call must live here too (the later call only ran on the spreadsheet fallback). Never throws.
+          const board2 = await deliverStoryBoard({
+            date: today,
+            root: ROOT,
+            token: env.TELEGRAM_BOT_TOKEN as string,
+            chatId: env.TELEGRAM_CHAT_ID as string,
+            forceRedelivery: opts.forceRedeliver === true,
+            redeliveryReason: opts.redeliveryReason ?? null,
+          });
+          process.stdout.write(`[story-board] ${board2.status}: ${board2.detail}\n`);
           return;
         }
         process.stdout.write(
