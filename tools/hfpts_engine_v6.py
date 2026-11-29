@@ -139,7 +139,7 @@ def load_fd_features(date, warnings=None, path=None):
         return {str(k): v for k, v in feats.items()}
     except Exception as err:
         if warnings is not None:
-            warnings.append(f'football-data features not used ({type(err).__name__}: {p}); fd = none, zero weight anyway')
+            warnings.append(f'football-data features not used ({type(err).__name__}: {p}); fd = none: no football-data input (Elo, rates) for any fixture')
         return {}
 
 

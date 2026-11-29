@@ -4,9 +4,12 @@ football_data_features.py - per-team numbers from football-data.co.uk, joined to
 What it does: reads <data-root>/football_data_uk/matches.jsonl.gz (written by
 tools.fetch_football_data_uk), builds a per-(division, team) table from matches played
 strictly BEFORE an as-of date (Elo rating + last-10-match averages), and attaches those
-numbers to slate fixtures it can identify with confidence.  It decides nothing: the
-owner's rule is that unproven statistics get zero ranking weight and are only logged so
-they can be scored nightly.
+numbers to slate fixtures it can identify with confidence.  It decides nothing itself; the
+engine counts what it builds (owner 2026-11-29, superseding the older "unproven statistics
+get zero ranking weight" rule): the venue blocks feed the goals / count rates
+(tools.stats_sidecar_features.merge_rows), the Elo-implied 1X2 is pooled into the result /
+handicap chances and the story selector's side strength (tools.hfpts_stats_story.elo_of,
+tools.hfpts_story_market.central), and the fd_* flags count in tools.hfpts_flags.
 
 Elo (standard "World Football Elo" form, per division, every team starts at 1500):
     expected home score  E = 1 / (1 + 10 ** (-(R_home + 60 - R_away) / 400))

@@ -28,7 +28,8 @@ All of it is scraped before kickoff from matches already played (leakage-safe). 
 `pick_row(fd_row, event, min_n)`: the sidecar row is the PRIMARY input for every fixture; the football-data.co.uk row
 (local DB, refreshed daily, `tools/football_data_features`) is blended in when the fixture is matched there
 (`merge_rows`: n-weighted rates and shares, the better-provenance xG pair, the FD league `div` for the fitted league
-parameters, the FD empirical referee factor; rest days stay the sidecar's because the FD DB has no cup matches).
+parameters, the FD empirical referee factor, the FD Elo ratings and Elo-implied 1X2; rest days stay the sidecar's
+because the FD DB has no cup matches).
 """
 from __future__ import annotations
 
@@ -390,15 +391,21 @@ def _merge_block(sc, fd):
     return out
 
 
+#: football-data Elo keys carried onto every merged row (owner 2026-11-29: the Elo-implied 1X2 counts in the analysis,
+#: tools/hfpts_stats_story.elo_of); fd_home / fd_away hold each side's elo_n (games rated) for the shrinkage
+FD_ELO_KEYS = ("elo_home", "elo_away", "elo_p_home", "elo_p_draw", "elo_p_away", "fd_home", "fd_away")
+
+
 def merge_rows(sc, fd):
     """Sidecar row primary, football-data row blended in (its league `div` so the league fit applies, its empirical
-    referee factor). Either may be None."""
+    referee factor, its Elo keys). Either may be None."""
+    elo = {k: fd[k] for k in FD_ELO_KEYS if k in fd} if fd else {}
     if not fd or not (fd.get("venue_home") and fd.get("venue_away")):
-        return sc
+        return dict(sc, **elo) if sc and elo else sc
     if not sc:
         return dict(fd, stats_src="football-data")
     ref = fd.get("referee") if ((fd.get("referee") or {}).get("ref_src") or "none") != "none" else sc.get("referee")
-    return dict(sc, div=fd.get("div") or sc.get("div"), stats_src="sidecar+football-data", referee=ref,
+    return dict(sc, **elo, div=fd.get("div") or sc.get("div"), stats_src="sidecar+football-data", referee=ref,
                 venue_home=_merge_block(sc["venue_home"], fd["venue_home"]),
                 venue_away=_merge_block(sc["venue_away"], fd["venue_away"]),
                 data_version=f"{sc.get('data_version')}+fd:{fd.get('data_version')}",

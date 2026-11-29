@@ -12,7 +12,9 @@ built only from matches before kickoff) and the fixture's priced v6 pool legs:
 2. Chance of every leg, by grading it with its own settlement rule (tools/settlement/book_as_grade) on every grid
    cell: goals markets on the score grid (half markets on the half tensor), count markets on a home x away
    negative-binomial count grid. Push-aware: p_stats = P(win | no push), ev = odds * P(win) + P(push) - 1.
-   A leg that cannot be priced carries `stats_skip_reason` and is never selected.
+   A leg that cannot be priced carries `stats_skip_reason` and is never selected. Full-time result / handicap legs
+   (1X2, double chance, draw no bet, handicap, to nil) also take the football-data Elo-implied 1X2 (owner 2026-11-29,
+   elo_of / elo_grid): chance = (1 - w) * goals model + w * Elo, w = ELO_W * n / (n + ELO_SHRINK_N).
 3. Twelve story scores (0-1): mean signal strength x consistency. A signal's league percentile is read two-sided,
    strength = max(pct, 1 - pct) (a story is strong when the fixture sits far from the league middle, either way);
    consistency = mean of max(share, 1 - share) over the story's venue patterns (0.5 when it has none).
@@ -96,6 +98,12 @@ CAL_MIN_N = 300
 #: corners need about twice the games before a team's own rate is trusted (fix plan issue 9; other counts keep SHRINK_N)
 CORNER_SHRINK_N = 12
 GATE_REASON = "gate: blended p below the floor or model over the fair price by more than the edge cap"
+#: [owner 2026-11-29] football-data.co.uk Elo-implied 1X2 counts in the analysis (it was shown only). Linear-pool weight
+#: ELO_W, shrunk by the fewer games rated of the two sides, n / (n + ELO_SHRINK_N) (the n/(n+k) convention of the venue
+#: rates); a side rated on fewer than ELO_MIN_N games gives no Elo input (data-integrity guard, not a chance gate).
+ELO_W = 0.25
+ELO_SHRINK_N = 10
+ELO_MIN_N = 5
 _HALF_RX = re.compile(r"1st Half|2nd Half|^HT\b|^1st H\b", re.IGNORECASE)
 _TEAM_RX = re.compile(r"^(Home|Away)\b|Home Team|Away Team|- (Home|Away)\b", re.IGNORECASE)
 
@@ -382,6 +390,58 @@ def expected_metrics(row, event, avg, min_n=5):
         why["offsides"] = w
     out["reasons"] = why
     return out
+
+
+# ------------------------------------------------------------------ football-data Elo (owner 2026-11-29)
+def elo_of(row):
+    """The fixture's football-data Elo input, or None.
+
+    {"p_home", "p_draw", "p_away", "elo_home", "elo_away", "n", "w"} from a features row carrying the
+    tools/football_data_features keys (elo_p_* and fd_home / fd_away elo_n; the strict team join already happened
+    there). w = ELO_W * n / (n + ELO_SHRINK_N), n = the fewer games rated of the two sides. None when a chance is
+    missing or out of (0, 1), or a side has fewer than ELO_MIN_N rated games."""
+    r = row or {}
+    try:
+        ps = [float(r[k]) for k in ("elo_p_home", "elo_p_draw", "elo_p_away")]
+        n = min(int((r.get("fd_home") or {}).get("elo_n") or 0), int((r.get("fd_away") or {}).get("elo_n") or 0))
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not all(math.isfinite(p) and 0 < p < 1 for p in ps) or n < ELO_MIN_N:
+        return None
+    t = sum(ps)
+    return {"p_home": ps[0] / t, "p_draw": ps[1] / t, "p_away": ps[2] / t, "elo_home": r.get("elo_home"),
+            "elo_away": r.get("elo_away"), "n": n, "w": round(ELO_W * n / (n + ELO_SHRINK_N), 4)}
+
+
+def elo_text(elo):
+    """Plain-English line for the board: 'Elo ratings (football-data): home 1612 v away 1488, implied win 52% / ...'."""
+    eh, ea = elo.get("elo_home"), elo.get("elo_away")
+    rat = f"home {float(eh):.0f} v away {float(ea):.0f}, " if isinstance(eh, (int, float)) and isinstance(ea, (int, float)) else ""
+    return (f"Elo ratings (football-data): {rat}implied win {elo['p_home']:.0%} / draw {elo['p_draw']:.0%} / "
+            f"loss {elo['p_away']:.0%} (weight {elo['w']:.0%} in the result chance, {elo['n']} games rated)")
+
+
+def elo_grid(G, elo):
+    """The score grid G with its home-win / draw / away-win regions rescaled to the Elo-implied 1X2: the Elo chance of
+    each result, with the model's own score shape inside each result (so handicap and to-nil lines are priced too)."""
+    i, j = np.indices(G.shape)
+    out = np.array(G, dtype=float)
+    for mask, p in ((i > j, elo["p_home"]), (i == j, elo["p_draw"]), (i < j, elo["p_away"])):
+        s = float(out[mask].sum())
+        if s > 0:
+            out[mask] *= p / s
+    return out / out.sum()
+
+
+def elo_applies(leg):
+    """True for a full-time result / handicap leg (1X2, double chance, draw no bet, handicap, to nil): the legs the
+    Elo-implied 1X2 speaks about. Half markets, counts and player markets are left to the goals model."""
+    if leg.get("story") != "RESULT_HANDICAP":
+        return False
+    b = leg.get("book_as") or {}
+    if count_spec(b.get("market_name")) or registry.player_shots_entry(b.get("market_name")):
+        return False
+    return cs.goal_masks(b)[0] == "ft"
 
 
 # ------------------------------------------------------------------ pricing
@@ -808,6 +868,10 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, 
     ctx = {"grid": G, "s1": s1, "metrics": metrics, "disp": (cs_params or {}).get("count_disp") or {}, "player": pctx}
     idx = _market_index(event)
     w_blend = blend_weight(sc)
+    elo = elo_of(row)
+    G_elo = elo_grid(G, elo) if elo else None
+    if elo:
+        result["elo"] = elo
     for leg in out_legs:
         if leg.get("stats_skip_reason"):
             continue
@@ -816,6 +880,12 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, 
             leg["stats_skip_reason"] = f"unpriced: {why or 'always refunded'}"
             continue
         p_win, p_push = pr
+        if G_elo is not None and elo_applies(leg):   # [owner 2026-11-29] the Elo-implied result chance counts
+            pe, _ = cs.price_goal(G_elo, leg.get("book_as") or {}, s1)
+            if pe is not None and pe[1] < 1 - 1e-9:
+                we = elo["w"]
+                leg.update(p_elo=_r6(pe[0] / (1 - pe[1])), elo_w=we, p_model_goals=_r6(p_win / (1 - p_push)))
+                p_win, p_push = (1 - we) * p_win + we * pe[0], (1 - we) * p_push + we * pe[1]
         try:
             odds = float(leg["odds"])
         except (KeyError, TypeError, ValueError):
@@ -883,6 +953,8 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, 
     chosen_story = next((s for s in order if lines[s]), None)
     ev_bars = sc["badge_ev_tiers"]
     story_ev = {s: evidence_lines(s, row, event, lam, metrics, G) for s in STORIES}
+    if elo:
+        story_ev["RESULT_HANDICAP"].append(elo_text(elo))
     for leg in out_legs:
         leg.update(story_scores=scores, story_lead=lead)
         if leg.get("p_stats") is None:
