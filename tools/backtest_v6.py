@@ -1133,9 +1133,10 @@ def _v6_report(per_day, rows, tops, rstat, pushes, slip_rows, smod, slips, routi
             "slips": sl}
 
 
-#: Printed with every v6 replay: the refund model's constants were fitted on these same days.
-PUSH_LEAK_NOTE = ("caveat: tools.hfpts_push constants (PUSH_RATE_TABLE, CORNER_PHI, ENABLED_FAMILIES) were fitted "
-                  "on the same archive days this replay scores, so refund-leg numbers are in-sample")
+#: Printed with every v6 replay. Owner directive 2026-11-29: the refund model no longer uses any constant fitted on the
+#: archive (every family priced, corners plain Poisson, no measured push-rate table).
+PUSH_LEAK_NOTE = ("note: tools.hfpts_push prices every refund-capable family from each fixture's own goals grid / "
+                  "corner prices; no constant fitted on the archive days is used")
 
 
 def _print_v6(rep):

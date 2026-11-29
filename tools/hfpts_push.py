@@ -28,16 +28,15 @@ Method
   Poisson rates fitted to the de-vigged prices; Dixon-Coles rho from rho_for_league, default off). Refund chance = grid
   mass of the cells where the settled margin is exactly 0 (P(diff == -x), P(total == n), P(draw) for DNB). Half-time
   markets use the model's half tensor (first-half share h1_share). Source "grid".
-  Fallback ("devig"): when the grid fit is missing or inconsistent (fit_rmse > RMSE_MAX), a selection that has a priced
-  partner in its market is priced as p_push = the measured historical refund rate of that family and line
-  (PUSH_RATE_TABLE, from ``validate``), p_win = de-vigged no-push chance * (1 - p_push). No table entry -> omitted.
-  Corners: negative binomial with variance = phi * mean (Yip et al. 2024 report corner over-dispersion). phi per scope
-  (total / team) is fitted by maximum likelihood on settled fixtures (``validate``) and stored in CORNER_PHI. The mean
-  of each fixture is solved from that fixture's own corner over/under prices (all lines, de-vigged proportionally,
-  least squares); fit rmse > CORNER_RMSE_MAX -> omitted. Source "corners_nb".
+  Fallback ("devig"): when the grid fit is inconsistent (fit_rmse > RMSE_MAX), a selection that has a priced partner
+  in its market is priced as p_push = that (inconsistent) grid's own refund chance for the selection, p_win =
+  de-vigged no-push chance * (1 - p_push). No grid at all -> omitted. No measured historical rate is used.
+  Corners: plain Poisson (CORNER_PHI = 1.0 for total and team; no fitted over-dispersion). The mean of each fixture is
+  solved from that fixture's own corner over/under prices (all lines, de-vigged proportionally, least squares); fit
+  rmse > CORNER_RMSE_MAX -> omitted. Source "corners_nb".
   No manufactured value: when the selection's market overround s is known, p_win is capped so that
   odds * p_win + p_push <= s (the expected return can exceed the fair, vig-free return by no more than the margin).
-  Families not in ENABLED_FAMILIES (set from the real-data validation) are omitted.
+  Every push-capable family is priced (ENABLED_FAMILIES = ALL_FAMILIES, owner directive 2026-11-29).
 
 CLI: ``python -m tools.hfpts_push validate [--archive DIR] [--results DIR] [--out .tmp/push_validation.json]``
 """
@@ -68,27 +67,9 @@ _EPS = 1e-9
 CORNER_RMSE_MAX = 0.03      # corner mean fit: rmse (probability units) above this -> unpriceable
 CORNER_K_MAX = 60           # pmf support 0..60 corners
 CORNER_MU_BOUNDS = (0.2, 30.0)
-#: variance / mean of corner counts, fitted by validate() (MLE given the market-implied fixture means). 1.0 = Poisson.
-CORNER_PHI = {'total': 1.2, 'team': 1.0}      # validate 2026-11-12: MLE 1.2 total (both folds), 1.0 (Poisson) team
-#: Measured refund (stake-fraction) rate per family / home-perspective line, from validate(); used only by the devig
-#: fallback. {family: {line_key: rate}}; line_key '' = the family's pooled rate.
-PUSH_RATE_TABLE: dict = {        # validate 2026-11-12, 23 days, 4,465 fixtures; enabled whole-line families only
-    'no_bet': {'12': 0.462, '13': 0.3087, '': 0.3854},
-    'total_whole': {'18|1': 0.1715, '18|2': 0.234, '18|3': 0.2272, '18|4': 0.1527, '18|5': 0.1071, '18|6': 0.0748, '': 0.1788},
-    'team_total_whole': {'19|1': 0.3224, '19|2': 0.251, '19|3': 0.1354, '19|4': 0.0792, '19|5': 0.0412, '19|6': 0.0541,
-                         '20|1': 0.3429, '20|2': 0.2293, '20|3': 0.1019, '20|4': 0.0595, '20|5': 0.0437, '': 0.2228},
-    'half_team_total_whole': {'69|1': 0.3571, '69|2': 0.1356, '69|3': 0.0424, '70|1': 0.3077, '70|2': 0.1033, '70|3': 0.0197,
-                              '91|1': 0.3424, '91|2': 0.1734, '91|3': 0.0571, '92|1': 0.3325, '92|2': 0.1445, '92|3': 0.0352,
-                              '': 0.2105},
-}
-#: Families push_probs prices (validation decides; see validate()).
-#: Gate (validate 2026-11-12): >= 50 fixtures, fixture-clustered 95% CI of observed - predicted refund covers 0, Brier
-#: <= the other-fold (family, line) base rate, and - where real priced legs exist - the realised - expected return CI
-#: covers 0. Failed: dnb, ah_whole, half_total_whole (return over-stated: CI below 0), ah_quarter (refund under-predicted
-#: 0.8 pt), corners_team_whole (refund over-predicted 1.2 pt). No validation rows (never offered, not generated):
-#: team_total_quarter, half_total_quarter, half_team_total_quarter, corners_team_quarter.
-ENABLED_FAMILIES = frozenset({'no_bet', 'total_whole', 'total_quarter', 'team_total_whole', 'half_team_total_whole',
-                              'corners_total_whole', 'corners_total_quarter'})
+#: variance / mean of corner counts. 1.0 = plain Poisson (owner directive 2026-11-29: no fitted over-dispersion from the
+#: 2026-11-12 validation reaches the engine).
+CORNER_PHI = {'total': 1.0, 'team': 1.0}
 DEFAULT_MAX_OVERROUND = 1.25
 
 _TOT = {'18': ('ft', 't'), '19': ('ft', 'h'), '20': ('ft', 'a'), '68': ('h1', 't'), '90': ('h2', 't'),
@@ -98,6 +79,10 @@ _TOT_FAM = {'18': 'total', '19': 'team_total', '20': 'team_total', '68': 'half_t
             '69': 'half_team_total', '70': 'half_team_total', '91': 'half_team_total', '92': 'half_team_total'}
 ALL_FAMILIES = frozenset(['dnb', 'no_bet'] + [f'{b}_{k}' for b in ('ah', 'total', 'team_total', 'half_total',
                           'half_team_total', 'corners_total', 'corners_team') for k in ('whole', 'quarter')])
+#: Families push_probs prices: all of them. Owner directive 2026-11-29: whole-line and quarter Asian handicaps, Draw No
+#: Bet and every other refund-capable family are priced and selectable whenever the combined data points to them; the
+#: 2026-11-12 validation (``validate``, a standalone CLI) has no effect on the engine and nothing here reads its output.
+ENABLED_FAMILIES = ALL_FAMILIES
 
 
 # =====================================================================  key grammar
@@ -339,8 +324,8 @@ def _clamp(pw, pp, odds, s):
 # =====================================================================  public
 def push_probs(event, sels, *, enabled=None, corner_phi=None, fit=None) -> dict:
     """{sel_key: {"p_win", "p_push", "source"}} for every push-capable selection of ``sels`` that can be priced.
-    ``enabled`` (default ENABLED_FAMILIES), ``corner_phi`` (default CORNER_PHI) and a pre-computed goals ``fit`` are
-    for validation / tests. Never raises."""
+    ``enabled`` (default ENABLED_FAMILIES = every family), ``corner_phi`` (default CORNER_PHI) and a pre-computed goals
+    ``fit`` are for validation / tests. Never raises."""
     enabled = ENABLED_FAMILIES if enabled is None else enabled
     phi = CORNER_PHI if corner_phi is None else corner_phi
     sels = [s for s in (sels or []) if isinstance(s, dict)]
@@ -371,11 +356,9 @@ def push_probs(event, sels, *, enabled=None, corner_phi=None, fit=None) -> dict:
                     res = corner_wp(cf[0], phi[scope], q) + ('corners_nb',)
             elif grid_ok:
                 res = grid_wp(gfit, q) + ('grid',)
-            elif share is not None:
-                tab = PUSH_RATE_TABLE.get(q['family']) or {}
-                rate = tab.get(_line_key(q), tab.get(''))
-                if rate is not None and q['lk'] == 'whole':   # quarter lines: the refund mass is side-dependent
-                    res = (share * (1 - rate), rate, 'devig')
+            elif share is not None and gfit is not None:
+                rate = grid_wp(gfit, q)[1]                    # the model's own refund chance for this selection
+                res = (share * (1 - rate), rate, 'devig')
             if res is None:
                 continue
             pw, pp = _clamp(res[0], res[1], _odds(s), s_over)
@@ -661,7 +644,7 @@ def _analyse(fx):
         rate[fam][''] = _r(sum(r['yp'] for _, r in rs) / len(rs))
     return dict(days=days, fold_split=half, fixtures=len(eids), corner_phi_cv=phi_fold,
                 corner_phi_all={k: (None if v is None else dict(phi=v[0], loglik=_r(v[1], 2), n=v[2])) for k, v in phi_all.items()},
-                families=table, push_rate_table=rate)
+                families=table, push_rate_table=rate)      # report only: the engine never reads it (owner 2026-11-29)
 
 
 def validate(archive=None, results=None, out=None, days=None):
