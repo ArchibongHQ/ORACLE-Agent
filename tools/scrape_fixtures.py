@@ -1748,7 +1748,9 @@ def _sb_fail_kind(exc: BaseException) -> str:
     return "other"
 
 
-def _sb_get(url: str) -> Optional[dict]:
+def _sb_get(url: str, timeout: float = 8, attempts: int = 2) -> Optional[dict]:
+    """`timeout` / `attempts` are raised only for the one-off heavy event page (see _SB_EVENT_URL): a 1,400-market
+    match (Arsenal v Man City) did not fit 8 s and silently came back with no odds (2026-11-29)."""
     _t0 = time.perf_counter()
     _ok = False
     _kind = ""
@@ -1758,13 +1760,13 @@ def _sb_get(url: str) -> Optional[dict]:
         # Big cards (683 fixtures) push the 8-way pool hard enough that a
         # throttled answer is the expected failure; a second try is cheap and
         # still bounded (max 2 x 8s socket timeout + ≤5s wait).
-        for attempt in (0, 1):
+        for attempt in range(max(2, attempts)):
             try:
                 # [2026-08-30 stall-proof] 15s timeout allowed a single stalled socket to
                 # hang a worker for the full window × 12 requests × 289 fixtures = the
                 # multi-hour enrichment stall. Sportradar answers in 1-3s normally; 8s
                 # bounds a dead socket without cutting healthy ones.
-                with urllib.request.urlopen(req, timeout=8) as r:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
                     data = json.load(r)
                 break
             except urllib.error.HTTPError as e:
@@ -1774,6 +1776,11 @@ def _sb_get(url: str) -> Optional[dict]:
                     except (TypeError, ValueError):
                         wait = 0.0
                     time.sleep(min(5.0, wait) if wait > 0 else 1.5 + random.random())
+                    continue
+                raise
+            except (TimeoutError, urllib.error.URLError, OSError) as e:
+                if attempt < max(2, attempts) - 1 and attempts > 2:   # a slow heavy page is retried; normal calls keep their old bound
+                    time.sleep(1.5 + random.random())
                     continue
                 raise
         # [2026-09-05 Phase 7] enrichment-phase capture (best-effort, off by default)
@@ -5348,7 +5355,7 @@ def _fetch_fixture_detail(
 
     # 1. Markets (factsCenter/event)
     import time as _time
-    event_data = _sb_get(_SB_EVENT_URL.format(eid=eid_enc))
+    event_data = _sb_get(_SB_EVENT_URL.format(eid=eid_enc), timeout=25, attempts=3)
     _time.sleep(_SB_PACE)
 
     odds: Optional[dict] = None

@@ -65,6 +65,8 @@ def reason_group(status, reason):
     r = str(reason or "").lower()
     if status == "BETTING_CLOSED":
         return "Already kicked off"
+    if r.startswith("no priced markets"):
+        return "Markets not scraped (no odds reached the engine)"
     if r.startswith("story") or "no marketable story" in r or r.startswith("no in-band") or "no priced line" in r:
         return "No marketable story in the combined data"
     if "insufficient stats" in r or "no stats" in r:
