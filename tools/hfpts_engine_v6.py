@@ -17,7 +17,6 @@ import sys
 import time
 from pathlib import Path
 
-from tools import agreement_compare as AC
 from tools import hfpts_pool_v6 as pool
 from tools import market_registry as registry
 from tools import hfpts_cs_model as CSM
@@ -105,17 +104,16 @@ for _s, _k in SS.KIND_OF.items():
                       'of that story in the band (Correct Score up to 15.00), ranked by stats chance; up to {n}, never padded')
 #: fix plan issue 13: goals-ladder slips (the best fixtures for one market, not the best bet per fixture)
 for _k, _name in (('LADDER_OVER15', 'Over 1.5 goals'), ('LADDER_OVER25', 'Over 2.5 goals'),
-                  ('LADDER_UNDER25', 'Under 2.5 goals'), ('LADDER_BTTS_YES', 'Both teams to score: Yes')):
+                  ('LADDER_WEH', 'Either team to win a half')):
     DESC_STATS[_k] = (f'{_name} ladder: every analysed fixture priced in the band for this one market, gated and with '
                       'enough games, one leg per fixture, ranked by blended chance; up to {n}, never padded'
                       + ('; Goal Bounds 3-5+ shown beside a leg when it pays more' if _k == 'LADDER_OVER25' else ''))
-#: fix plan issue 7: standing slips from the agreement pool (stats model and market both >= 70%, odds 1.25-3.00)
-_AGREE = ('legs where the stats model and the market both give at least 70%, priced 1.25-3.00, gated, enough games, '
-          'one leg per fixture')
-DESC_STATS['STATS_TOP20'] = f'Top 20: the {{n}} {_AGREE}, with the highest blended chance; never padded'
+#: standing slips (owner 2026-11-29): the story pool ranked by story conviction, one leg per fixture, no agreement gate
+_STORY = 'story legs of a live story (modelled, priced, in the band, enough games), one leg per fixture'
+DESC_STATS['STATS_TOP20'] = f'Top 20: the {{n}} most convicted {_STORY}; never padded'
 for _k, _t in (('STATS_ODDS100', 100), ('STATS_ODDS1000', 1000)):
-    DESC_STATS[_k] = (f'{_t}-odds: {_AGREE}, added by highest blended chance until the total odds reach {_t}; never '
-                      f'padded (a short pool ships the shorter slip and says how far it got)')
+    DESC_STATS[_k] = (f'{_t} odds: the most convicted {_STORY}, added until the total odds first reach {_t} (up to '
+                      '{n} legs); never padded (a short pool ships the shorter slip and says how far it got)')
 
 
 # ------------------------------------------------------------------ inputs
@@ -498,20 +496,17 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                     'MULTISCORE': lambda: S7.build_multiscore(legs, cfg7), 'ODDS3': lambda: S7.build_odds3(legs, cfg7),
                     'NONSENIOR': lambda: S7.build_nonsenior(legs, cfg7)}
         builders.update({k: (lambda k=k: S7.build_theme(legs, k, cfg7)) for k in THEME_KINDS})
-    arm, arm_src, agree_pool = 'engine', 'not stats-v1', []
+    arm = 'engine'                        # owner 2026-11-29: the story selector always drives selection; no arm switch
     if stats:                             # [stats-v1] one leg per fixture from its story; TOP39 = the price-only benchmark
         # fix plan issue 13: goals-ladder slips read EVERY analysed leg of each fixture, not only its chosen one
         ladder_pool = [l for an in analyses.values() for l in (an.get('legs') or [])]
         sc_full, band_s = STY._cfg(P)
-        # fix plan issues 7-8: the agreement pool (standing slips + shadow arm); the arm decides the Stats Best pool
-        # [story-market] in story mode the agreement pool reads the same story-picked legs as Stats Best (best_pool),
-        # so a standing slip never books a market the story selector turned down; story mode off = every analysed leg
-        agree_pool = SS.agreement_pool(best_pool if story_on else ladder_pool, cfg_s, band_s, sc_full, live)
-        arm, arm_src = AC.resolve_arm(Path(os.environ.get('ORACLE_ARM_STATE') or out.parent / 'learning' / AC.STATE_NAME))
-        agree = arm == 'agreement'
-        best_src = agree_pool if agree else best_pool if story_on else chosen
-        ko_src = agree_pool if agree else chosen
-        story_src = agree_pool if agree else story_pool if story_on else chosen
+        # owner 2026-11-29: the standing slips read the story pool (every story leg, ranked by story conviction, one
+        # per fixture) with no agreement gate; story mode off = each fixture's chosen leg
+        std_pool = SS.standing_pool(story_pool if story_on else chosen, cfg_s, band, live)
+        best_src = best_pool if story_on else chosen
+        ko_src = chosen
+        story_src = story_pool if story_on else chosen
         builders = {'STATS_BEST': lambda: SS.build_best(best_src, live, cfg_s, band),
                     'TOP39': lambda: S.build_top_price_only([r for r in legs if not r.get('stats_only')], cfg),
                     'MORNING_KO': lambda: SS.build_ko(ko_src, 'MORNING_KO', med, live, cfg_s, band),
@@ -521,8 +516,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         builders.update({k: (lambda s=s: SS.build_story(story_src, s, cfg_s, band)) for s, k in SS.KIND_OF.items()})
         builders.update({k: (lambda k=k: SS.build_market_ladder(ladder_pool, k, cfg_s, band_s, sc_full))
                          for k in SS.GOALS_LADDER_KINDS})
-        builders['STATS_TOP20'] = lambda: SS.build_top20(agree_pool, cfg_s)
-        builders.update({k: (lambda k=k: SS.build_target_odds(agree_pool, k, cfg_s)) for k in SS.STANDING_TARGETS})
+        builders['STATS_TOP20'] = lambda: SS.build_top20(std_pool, cfg_s)
+        builders.update({k: (lambda k=k: SS.build_target_odds(std_pool, k, cfg_s)) for k in SS.STANDING_TARGETS})
     kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(layout) or LADDER_KINDS) if k in builders]
     for kind in kinds:
         try:
@@ -644,7 +639,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     top_eids = [str(r['eventId']) for r in slips.get(lead) or []]
     top_lids = {H.leg_id(r) for r in slips.get(lead) or []}
     pick_rows = {}
-    chosen_ids = {H.leg_id(c) for c in (agree_pool if stats and arm == 'agreement' else chosen)}   # the agreement arm's legs once it is selected
+    chosen_ids = {H.leg_id(c) for c in chosen}
     for eid, rs in ship_by_eid.items():
         t = next(((r, tp) for r, tp in rs if H.leg_id(r) in top_lids), None)      # the Top best leg, else the best shipped
         if stats:                         # stats-v1: the fixture's chosen stats leg is its pick; TOP39 alone is no pick
@@ -813,19 +808,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                             + '; '.join(f'{s} ({r})' for s, r in sorted(suspended.items())))
         if not live:
             warnings.append('stats-v1: slips.stats.live_stories is empty, so no stats slip is booked (shadow only)')
-        # fix plan issue 8: which arm built the board, and the shadow file beside the engine arm (fail-open)
-        method['stats']['selection_arm'] = {'arm': arm, 'source': arm_src, 'agreement_pool': len(agree_pool)}
-        if arm == 'agreement':
-            warnings.append(f'stats-v1: the board is built from the AGREEMENT arm ({arm_src})')
-        try:
-            eng_arm = ((slips.get('STATS_BEST') or []) if arm == 'engine'
-                       else SS.build_best(chosen, live, cfg_s, band)[0])
-            agr_arm = [SS.view(r) for r in agree_pool[:int(SS._standing(cfg_s)['arm_max'])]]
-            shadow_dir = Path(os.environ.get('ORACLE_AGREEMENT_SHADOW_DIR') or out.parent / AC.SHADOW_SUBDIR)
-            AC.write_shadow(shadow_dir / f'{date}.json', date, eng_arm, agr_arm, arm,
-                            'agreement: stats model and market both >= 0.70, odds 1.25-3.00, gated, one leg per fixture')
-        except Exception as err:
-            warnings.append(f'agreement shadow not written: {type(err).__name__}: {str(err)[:80]}')
+        method['stats']['selection_arm'] = {'arm': arm, 'source': 'story selector (owner 2026-11-29)'}
     method['verifier'] = verifier
     rows = []
     for r in slips.get('STATS_BEST' if stats else 'TOP39') or []:

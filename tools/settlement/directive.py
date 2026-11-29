@@ -71,8 +71,8 @@ V7_SLIP_KINDS: tuple[str, ...] = ("EVIDENCE40",)
 STATS_SLIP_KINDS: tuple[str, ...] = ("STATS_BEST",) + tuple(f"STATS_{s}" for s in (
     "GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS", "SHOTS", "FOULS",
     "OFFSIDES", "PLAYER_SHOTS")) + (
-    "LADDER_OVER15", "LADDER_OVER25", "LADDER_UNDER25", "LADDER_BTTS_YES") + (   # fix plan issue 13: goals ladders
-    "STATS_TOP20", "STATS_ODDS100", "STATS_ODDS1000")   # fix plan issue 7: standing slips
+    "LADDER_OVER15", "LADDER_OVER25", "LADDER_WEH") + (   # fix plan issue 13: goals ladders
+    "STATS_TOP20", "STATS_ODDS100", "STATS_ODDS1000")   # standing slips (story pool, owner 2026-11-29)
 
 
 def _layout_of(method: Optional[dict]) -> str:
@@ -142,7 +142,7 @@ SLIP_LABELS: dict[str, str] = {
     # [stats-v1] kinds (rungs read "<label> (Top N)")
     "STATS_BEST": "Stats Best 40",
     "STATS_GOALS": "Stats: Goals",
-    "STATS_BTTS": "Stats: BTTS",
+    "STATS_BTTS": "Both teams to score (BTTS)",
     "STATS_TEAM_GOALS": "Stats: Team goals",
     "STATS_RESULT_HANDICAP": "Stats: Result & handicap",
     "STATS_HALVES": "Stats: Halves",
@@ -156,12 +156,10 @@ SLIP_LABELS: dict[str, str] = {
     # fix plan issue 13: goals-ladder slips
     "LADDER_OVER15": "Ladder: Over 1.5 goals",
     "LADDER_OVER25": "Ladder: Over 2.5 goals",
-    "LADDER_UNDER25": "Ladder: Under 2.5 goals",
-    "LADDER_BTTS_YES": "Ladder: Both teams to score",
-    # fix plan issue 7: standing slips
-    "STATS_TOP20": "Top 20 (stats and market agree)",
-    "STATS_ODDS100": "100 odds (stats and market agree)",
-    "STATS_ODDS1000": "1000 odds (stats and market agree)",
+    "LADDER_WEH": "Ladder: Either team to win a half",
+    "STATS_TOP20": "Top 20",
+    "STATS_ODDS100": "100 odds",
+    "STATS_ODDS1000": "1000 odds",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).

@@ -15,7 +15,7 @@ import type { PythonResult } from "../src/learningLoop.js";
 
 const ROOT = "/repo";
 const LINE =
-  "AGREEMENT vs ENGINE d3: 61/80 76.3% vs 58/80 72.5%, diff +3.8 (90% CI -4.1..+11.7), arm=engine";
+  "AGREEMENT vs ENGINE d3: 61/80 76.3% vs 58/80 72.5%, diff +3.8 (90% CI -4.1..+11.7) (read-only report; the story selector books every slip)";
 
 function fakes(over: Partial<AgreementCompareDeps> & { result?: Partial<PythonResult> } = {}) {
   const calls: Array<{ script: string; args: string[] }> = [];
@@ -51,8 +51,8 @@ describe("runAgreementCompare", () => {
     expect(sent).toEqual([LINE]);
   });
 
-  it("passes a switch notice or the owner question through unchanged", async () => {
-    const text = `${LINE}\nORACLE question: ... reply with ONE word: SWITCH ...`;
+  it("passes a multi-line report through unchanged", async () => {
+    const text = `${LINE}\nsecond line`;
     const { deps, sent } = fakes({ result: { stdout: text } });
     expect(await runAgreementCompare(deps)).toBe("sent");
     expect(sent).toEqual([text]);

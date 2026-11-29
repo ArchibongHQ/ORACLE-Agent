@@ -1,16 +1,13 @@
-/** [fix plan 2026-11-23, issue 8] Agreement shadow vs engine arm — nightly, after the stats-story gate.
+/** [fix plan 2026-11-23, issue 8; read-only since owner 2026-11-29] Agreement shadow vs engine arm report.
  *
  *  Runs `python -m tools.agreement_compare --data-root <root>/.tmp --as-of <WAT today>`, which grades both arms of
- *  every `.tmp/learning/agreement_shadow/<date>.json` with results (decided won/lost legs only), appends one row to
- *  `.tmp/learning/agreement_compare.jsonl`, and keeps `.tmp/learning/arm_state.json`: the one-way switch to the
- *  agreement arm happens only when both arms have >= 200 settled legs (ORACLE_AGREEMENT_MIN_SETTLED) AND the lower
- *  bound of the 90% fixture-bootstrap interval of the hit-rate difference is above 0. The engine reads that state
- *  on its next run (ORACLE_SELECTION_ARM=engine|agreement|auto overrides). The printed text (one line a day, plus
- *  a switch notice or the one-time ask-the-owner question) goes to Telegram once per run.
+ *  every `.tmp/learning/agreement_shadow/<date>.json` with results (decided won/lost legs only) and appends one row
+ *  to `.tmp/learning/agreement_compare.jsonl`. It is a READ-ONLY report: the story-to-market selector books every
+ *  slip, there is no arm switch, no arm state and no owner question. The printed line goes to Telegram once per run.
  *
  *  Fail-open: a Python failure, a timeout, missing Telegram credentials or a send error is logged and never
- *  throws into the cron daemon; the engine keeps the last arm state. Flag ORACLE_AGREEMENT_COMPARE (default on;
- *  off / false / 0 / no disables). Same shape as statsStoryGate.ts: runner, root and sender are injected. */
+ *  throws into the cron daemon. Flag ORACLE_AGREEMENT_COMPARE (default on; off / false / 0 / no disables). Same
+ *  shape as statsStoryGate.ts: runner, root and sender are injected. */
 import { join } from "node:path";
 import { flagEnabled, type PythonResult } from "./learningLoop.js";
 import { watDate } from "./statsStoryGate.js";

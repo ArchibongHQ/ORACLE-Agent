@@ -168,9 +168,7 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   // fix plan issue 13: goals-ladder slips
   LADDER_OVER15: "🪜",
   LADDER_OVER25: "🪜",
-  LADDER_UNDER25: "🪜",
-  LADDER_BTTS_YES: "🪜",
-  // fix plan issue 7: standing slips
+  LADDER_WEH: "🪜",
   STATS_TOP20: "🤝",
   STATS_ODDS100: "💯",
   STATS_ODDS1000: "🎯",
@@ -234,7 +232,7 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   // [stats-v1] story slips: the story name alone (the stats-v1 caption has no other slip of that name)
   STATS_BEST: "Stats Best",
   STATS_GOALS: "Goals",
-  STATS_BTTS: "BTTS",
+  STATS_BTTS: "Both teams to score (BTTS)",
   STATS_TEAM_GOALS: "Team goals",
   STATS_RESULT_HANDICAP: "Result & AH",
   STATS_HALVES: "Halves",
@@ -247,9 +245,8 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   STATS_PLAYER_SHOTS: "Player shots",
   LADDER_OVER15: "Over 1.5 ladder",
   LADDER_OVER25: "Over 2.5 ladder",
-  LADDER_UNDER25: "Under 2.5 ladder",
-  LADDER_BTTS_YES: "BTTS Yes ladder",
-  STATS_TOP20: "Top 20 agree",
+  LADDER_WEH: "Either team to win a half ladder",
+  STATS_TOP20: "Top 20",
   STATS_ODDS100: "100 odds",
   STATS_ODDS1000: "1000 odds",
 };

@@ -9,12 +9,12 @@ Slips (owner decision 5; never padded, an empty slip carries its reason):
 - STATS_<STORY>: the chosen legs of one story, same order; up to max_legs. Built for every story; booked only when
   the story is in slips.stats.live_stories (the caller decides booking).
 - MORNING_KO / EVENING_KO: STATS_BEST split at the median kickoff (at or before / after).
-- LADDER_OVER15 / LADDER_OVER25 / LADDER_UNDER25 / LADDER_BTTS_YES (fix plan issue 13): build_market_ladder over
+- LADDER_OVER15 / LADDER_OVER25 / LADDER_WEH (fix plan issue 13): build_market_ladder over
   EVERY analysed leg (not only `chosen`), one exact market, one leg per fixture, up to slips.stats.ladder_max (20).
-- STATS_TOP20 / STATS_ODDS100 / STATS_ODDS1000 (fix plan issue 7): standing slips from the agreement pool
-  (agreement_pool: stats model and market both >= 0.70, odds 1.25-3.00, gated, one leg per fixture); TOP20 = the
-  first 20, ODDS = greedy until the product of odds reaches 100 / 1000, never padded. The same pool is the
-  agreement shadow arm (issue 8, tools/agreement_compare.py).
+- STATS_TOP20 / STATS_ODDS100 / STATS_ODDS1000 (owner 2026-11-29): standing slips from the story pool
+  (standing_pool: usable, min games, live story, one leg per fixture, ranked by story conviction - rank_key); no
+  agreement / chance / edge gate. TOP20 = the 20 most convicted fixtures, ODDS = greedy until the product of odds
+  first reaches 100 / 1000 (at most 40 legs), never padded.
 TOP39 stays the v6 price-only list (hfpts_slips_v6.build_top_price_only); the caller builds it.
 """
 from __future__ import annotations
@@ -116,8 +116,9 @@ def build_story(chosen, story, cfg=None, band=None):
 #: (tools/hfpts_families) + specifier + side, never by name text. kind -> (family, specifier, side prefix, story)
 LADDER_MARKETS = {"LADDER_OVER15": ("totals", "total=1.5", "over", "GOALS"),
                   "LADDER_OVER25": ("totals", "total=2.5", "over", "GOALS"),
-                  "LADDER_UNDER25": ("totals", "total=2.5", "under", "GOALS"),
-                  "LADDER_BTTS_YES": ("btts", "", "yes", "BTTS")}
+                  # owner 2026-11-29: "mid:50,51" = the home / away Win Either Half markets (no family id exists for them);
+                  # one leg per fixture, so each fixture offers whichever side the blended chance prefers
+                  "LADDER_WEH": ("mid:50,51", "", "yes", "HALVES")}
 GOALS_LADDER_KINDS = tuple(LADDER_MARKETS)   # not hfpts_engine_v6.LADDER_KINDS (the ladder-v1 layout)
 LADDER_MAX = 20
 GOAL_BOUNDS_MID, GOAL_BOUNDS_3_PLUS = "450001", "3-5+"   # Goal Bounds 3-5+: the same bet as Over 2.5, its own market
@@ -127,7 +128,8 @@ def is_ladder_market(r, kind):
     """True when leg r is exactly the ladder kind's market (id family + specifier + side)."""
     fam, spec, side, _ = LADDER_MARKETS[kind]
     b = r.get("book_as") or {}
-    return (family_of_mid(r.get("mid")) == fam and str(b.get("specifier") or "") == spec
+    in_family = (str(r.get("mid")) in fam[4:].split(",")) if fam.startswith("mid:") else family_of_mid(r.get("mid")) == fam
+    return (in_family and str(b.get("specifier") or "") == spec
             and str(b.get("selection_desc") or "").strip().lower().startswith(side))
 
 
@@ -183,72 +185,38 @@ def build_market_ladder(legs_all, kind, cfg=None, band=None, sc=None):
     return out, S6._short(kind, out, mx, "a gated in-band leg of this market")
 
 
-#: Fix plan issues 7 and 8 (owner 2026-11-23): the agreement rule. A leg "agrees" when the stats model's own chance
-#: (before the blend, p_stats_raw) AND the market's de-vigged chance (p_fair, else the pool's p_mkt) are both at
-#: least agree_min_p, its price is agree_odds_min-agree_odds_max, and it passes usable + gate_ok + ranked_ok.
+#: Standing slips (owner 2026-11-29, supersedes fix plan issues 7-8): built from the story pool and ranked by story
+#: conviction (rank_key). Only the data-integrity guards apply (usable: modelled, priced, in band; ranked_ok: min games
+#: played) plus the live-story filter every booked stats slip uses; no agreement, chance floor or edge cap.
 STANDING_KINDS = ("STATS_TOP20", "STATS_ODDS100", "STATS_ODDS1000")
 STANDING_TARGETS = {"STATS_ODDS100": 100.0, "STATS_ODDS1000": 1000.0}
-STANDING = {"agree_min_p": 0.70, "agree_odds_min": 1.25, "agree_odds_max": 3.0, "top_max": 20, "odds_max_legs": 40,
-            "arm_max": 40}
+STANDING = {"top_max": 20, "odds_max_legs": 40}
 
 
 def _standing(cfg):
     return dict(STANDING, **((cfg or {}).get("standing") or {}))
 
 
-def p_model(r):
-    """The stats model's own chance (before the blend with the price): p_stats_raw, else p_stats."""
-    v = r.get("p_stats_raw")
-    return _f(r.get("p_stats") if v is None else v)
-
-
-def p_market(r):
-    """The market's chance for the leg: its own de-vigged price p_fair, else the pool's de-vigged p_mkt."""
-    v = r.get("p_fair")
-    return _f(r.get("p_mkt") if v is None else v)
-
-
-def agreeing(r, cfg=None, band=None, sc=None, live=None):
-    """True when leg r enters the agreement pool (see STANDING_KINDS). live = the live stories (None = any story)."""
-    st = _standing(cfg)
-    pm, pk, o = p_model(r), p_market(r), _f(r.get("odds"))
-    return (usable(r, band) and ranked_ok(r, cfg) and gate_ok(r, dict(DEFAULT_STATS, **(sc or {})))
-            and (live is None or r.get("story") in live)
-            and pm is not None and pk is not None and o is not None
-            and pm >= float(st["agree_min_p"]) - 1e-12 and pk >= float(st["agree_min_p"]) - 1e-12
-            and float(st["agree_odds_min"]) - 1e-9 <= o <= float(st["agree_odds_max"]) + 1e-9)
-
-
-def agree_key(r):
-    """Agreement ranking: the blended chance (p_stats), then the larger delta_p, then a stable tie-break."""
-    dp = r.get("delta_p")
-    return (-float(r["p_stats"]), -(dp if dp is not None else -1.0), str(r["eventId"]), str(r.get("key")))
-
-
-def agreement_pool(legs_all, cfg=None, band=None, sc=None, live=None):
-    """Every analysed leg that agrees, best leg per fixture (agree_key), in agree_key order. Raw legs (not views)."""
-    best = {}
-    for r in legs_all:
-        if not agreeing(r, cfg, band, sc, live):
-            continue
-        e = str(r["eventId"])
-        if e not in best or agree_key(r) < agree_key(best[e]):
-            best[e] = r
-    return sorted(best.values(), key=agree_key)
+def standing_pool(legs, cfg=None, band=None, live=None):
+    """The standing slips' pool: the most convicted usable leg of each fixture (rank_key), in rank_key order. live =
+    the live stories (None = any story). Raw legs (not views)."""
+    return _one_per_fixture([r for r in legs if usable(r, band) and ranked_ok(r, cfg)
+                             and (live is None or r.get("story") in live)])
 
 
 def build_top20(pool, cfg=None):
-    """STATS_TOP20: the first top_max (20) legs of the agreement pool, by blended chance; never padded."""
+    """STATS_TOP20: the top_max (20) most convicted fixtures of the standing pool; never padded."""
     mx = int(_standing(cfg)["top_max"])
     out = [view(r) for r in pool[:mx]]
     if not out:
-        return [], "STATS_TOP20: no fixture has an agreeing leg today (stats and market both >= 70%, odds 1.25-3.00)"
-    return out, S6._short("STATS_TOP20", out, mx, "an agreeing leg")
+        return [], "STATS_TOP20: no fixture has a usable story leg today"
+    return out, S6._short("STATS_TOP20", out, mx, "a usable story leg")
 
 
 def build_target_odds(pool, kind, cfg=None):
-    """STATS_ODDS100 / STATS_ODDS1000: agreement-pool legs added greedily by blended chance until the product of
-    their odds reaches the target; never padded. A pool that runs out ships the shorter slip, saying how far it got."""
+    """STATS_ODDS100 / STATS_ODDS1000: standing-pool legs added greedily by story conviction until the product of
+    their odds first reaches the target (at most odds_max_legs); never padded. A pool that runs out (or hits the cap)
+    ships the shorter slip, saying how far it got."""
     target, mx = STANDING_TARGETS[kind], int(_standing(cfg)["odds_max_legs"])
     out, tot = [], 1.0
     for r in pool:
@@ -257,10 +225,10 @@ def build_target_odds(pool, kind, cfg=None):
         out.append(view(r))
         tot *= float(r["odds"])
     if not out:
-        return [], f"{kind}: no fixture has an agreeing leg today; reached 0 of {target:g}"
+        return [], f"{kind}: no fixture has a usable story leg today; reached 0 of {target:g}"
     if tot < target - 1e-9:
-        return out, (f"{kind}: reached {tot:.2f} of {target:g} with {len(out)} legs (the agreeing pool ran out); "
-                     "never padded")
+        why = "the leg cap was reached" if len(out) >= mx else "the story pool ran out"
+        return out, f"{kind}: reached {tot:.2f} of {target:g} with {len(out)} legs ({why}); never padded"
     return out, ""
 
 
