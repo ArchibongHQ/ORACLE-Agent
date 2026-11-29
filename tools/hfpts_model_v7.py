@@ -1057,9 +1057,15 @@ class _Fixture:
                 f["bad_weather"] = float((rain or 0) >= 2.0) + float((wind or 0) >= 30.0) + float((temp or 0) >= 30.0)
         else:
             f["bad_weather"] = None
-        ref = self.event.get("referee") if isinstance(self.event.get("referee"), dict) else {}
-        rate, lgc = _fl(ref.get("cardsRate")), _fl(self.lg.get("cards_avg"))
+        # the referee: event.referee, else stats.conditions.referee where the gismo scrape stores it (2026-11-29)
+        from tools.stats_sidecar_features import referee_of
+        from tools.football_data_features import event_referee_factor
+        ref = referee_of(self.event)
+        rate, lgc = ref.get("cardsRate"), _fl(self.lg.get("cards_avg"))
         f["ref_cards"] = rate / lgc - 1 if rate is not None and lgc else None
+        if f["ref_cards"] is None and ref:          # no scraped rate: the lake table (compute_referee_cards), clamped
+            rf = event_referee_factor(self.event)
+            f["ref_cards"] = rf["factor"] - 1 if rf.get("ref_src") == "empirical" else None
         self.facts = f
 
     # -------------------------------------------------- data-chance models (§5.2)

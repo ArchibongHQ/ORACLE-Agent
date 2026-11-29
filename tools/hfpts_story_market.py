@@ -115,12 +115,26 @@ def blocks(event):
         }
     out["conditions"] = s.get("conditions") or {}
     out["injuries"] = event.get("liveInjuries") or {}
-    out["referee"] = event.get("referee") or {}
-    out["weather"] = event.get("weather") or {}
+    out["referee"] = _referee_block(event)
+    # the scrape stores the forecast in stats.conditions (wind_kmh / precip_mm / temp_c); event.weather is the legacy key
+    out["weather"] = event.get("weather") if isinstance(event.get("weather"), dict) and event.get("weather") \
+        else {k: out["conditions"][k] for k in ("wind_kmh", "precip_mm", "temp_c") if k in out["conditions"]}
     out["commentary"] = s.get("commentary") or []
     out["coverage"] = event.get("statscoverage") or {}
     out["league"] = s.get("league") or {}
     return out
+
+
+def _referee_block(event):
+    """{"name", "id", "factor", "ref_src"} - stats.conditions.referee is read when event.referee is absent (2026-11-29);
+    the card factor comes from the lake referee table (tools/compute_referee_cards), 1.0 when unknown."""
+    from tools.stats_sidecar_features import referee_of
+    ref = referee_of(event)
+    if not ref:
+        return {}
+    from tools.football_data_features import event_referee_factor
+    rf = event_referee_factor(event)
+    return dict(ref, factor=float(rf.get("factor") or 1.0), ref_src=rf.get("ref_src") or "none")
 
 
 def _pois(k, mu):
@@ -173,6 +187,11 @@ def central(ctx, event=None):
     used instead, because that block is always present. Every other acquired block is folded
     in as its own signal (`blk`), so the story can cite form, splits, clean sheets, corners,
     injuries, congestion and conditions rather than only the goal models.
+
+    Scraped-data wiring (owner 2026-11-29, each bounded and a no-op when its block is missing): injuries / suspensions
+    (hfpts_availability, 0.90-1.10), bad weather (x0.97 per rain / wind flag), head to head (total pulled toward the
+    meetings' average with weight n/(n+20), >= 4 meetings), specialsRecent corners (n >= 6), the E7 first-half share
+    rule, and expected bookings with the referee factor (`cards_mu`). Each applied change is listed in `adjustments`.
     """
     models = ctx.get("models") or []
     wsum = sum(max(float(getattr(m, "w", 1.0)), 1e-9) for m in models) or 0.0
@@ -213,14 +232,11 @@ def central(ctx, event=None):
         h2h_home_cs = sum(1 for x in h2h if x[1] == 0) / len(h2h)
         h2h_away_cs = sum(1 for x in h2h if x[0] == 0) / len(h2h)
 
-    # corners: prefer the dedicated recentCorners blocks, fall back to the long-form cf/ca rows
+    # corners: specialsRecent (n >= SPECIALS_CORNERS_N) per side, else the dedicated recentCorners blocks, else the
+    # long-form cf/ca rows
     corners_mu = corners_min = None
     if blk:
-        per_side = []
-        for sd in ("home", "away"):
-            cf_, ca_ = _f(blk[sd].get("corners_for")), _f(blk[sd].get("corners_against"))
-            if cf_ is not None and ca_ is not None:
-                per_side.append(cf_ + ca_)
+        per_side = [v for v in (_side_corners(blk[sd]) for sd in ("home", "away")) if v is not None]
         if per_side:
             corners_mu = sum(per_side) / len(per_side)
             corners_min = min(per_side)
@@ -232,13 +248,18 @@ def central(ctx, event=None):
         have_sides = [v for v in side_corner.values() if v is not None]
         corners_min = min(have_sides) if have_sides else None
 
-    # first-half share: the season halves block is exact; the league p1 share is the fallback
-    s1 = _f(ctx.get("s1")) or 0.45
-    if blk:
-        p1 = sum(_f(blk[sd].get("goals_p1")) or 0.0 for sd in ("home", "away"))
-        p2 = sum(_f(blk[sd].get("goals_p2")) or 0.0 for sd in ("home", "away"))
-        if p1 > 0 and p2 > 0:          # both halves must have goals, else the share is an artefact
-            s1 = p1 / (p1 + p2)
+    # first-half share: the season halves block (E7 rule: both sides >= 5 matches, clamped); the league p1 share is
+    # the fallback
+    s1 = _season_halves_s1(blk) or _f(ctx.get("s1")) or 0.45
+
+    # wire-scraped-data (owner 2026-11-29): every scraped block that bears on expected goals moves it, each capped;
+    # `adj` carries one plain-English line per applied adjustment for the board
+    adj = []
+    if mu_h is not None and mu_a is not None:
+        mu_h, mu_a = _adjust_availability(event, mu_h, mu_a, adj)
+        mu_h, mu_a = _adjust_weather(blk, mu_h, mu_a, adj)
+        mu_h, mu_a = _adjust_h2h(ctx.get("h2h") or [], mu_h, mu_a, adj)
+    cards = _cards_estimate(blk)
 
     p_home = p_draw = p_away = None
     if mu_h is not None and mu_a is not None:
@@ -258,8 +279,152 @@ def central(ctx, event=None):
         "tier": ctx.get("tier"),
         "sources": [getattr(m, "name", "model") for m in models],
         "blk": blk,
+        "adjustments": adj, **cards,
     }
     return out
+
+
+# ------------------------------------------------------------------ scraped-data wiring (owner 2026-11-29)
+#: bounded weights; every helper returns its input unchanged when its block is missing
+SPECIALS_CORNERS_N = 6          # specialsRecent corners for+against replace the 5-game recentCorners average from 6 games
+HALVES_MIN_N, HALVES_CLAMP = 5, (0.40, 0.50)     # E7 first-half share rule (stats_sidecar_features.h1_share_of)
+WEATHER_RAIN_MM, WEATHER_WIND_KMH = 2.0, 30.0    # hfpts_model_v7 bad-weather thresholds
+WEATHER_DAMP = 0.97             # each bad-weather flag (rain, wind) takes 3% off both sides' expected goals
+H2H_MIN_N, H2H_PRIOR_N = 4, 20  # the total moves toward the meetings' average with weight n / (n + 20)
+ROTATION_SCALE = 0.80           # a favourite at rotation risk: dominant / to-nil stories at 80% strength
+FORM_NUDGE = 0.05               # form direction: +-0.05 on win-either-half / draw-no-bet strength
+FORM_TREND_MIN, FORM_POINTS_MIN = 3, 4           # table places over the last 5 rounds / last-5 points gap that count
+CARDS_SPECIALS_N = 4            # specialsRecent bookings need this many games, else disciplinary (own bookings only)
+CARDS_HIGH_MU = 4.80            # expected match bookings (yellow 1, red 2) at or above which cards is a story
+CARDS_HIGH_LG = 1.10            # ... and at least 10% above the league's own bookings average when it is known
+CARDS_MARGIN = 0.60             # the Over line must sit this far under the expected bookings
+
+
+def _side_corners(b):
+    """Corners in a side's games (for + against): specialsRecent when n >= SPECIALS_CORNERS_N, else recentCorners."""
+    sp = (b or {}).get("specials") or {}
+    if (_f(sp.get("n")) or 0) >= SPECIALS_CORNERS_N:
+        cf, ca = _f((sp.get("for") or {}).get("corners")), _f((sp.get("against") or {}).get("corners"))
+        if cf is not None and ca is not None:
+            return cf + ca
+    cf, ca = _f((b or {}).get("corners_for")), _f((b or {}).get("corners_against"))
+    return cf + ca if cf is not None and ca is not None else None
+
+
+def _season_halves_s1(blk):
+    """First-half share from seasonHalves when both sides have >= HALVES_MIN_N matches, clamped; else None."""
+    if not blk:
+        return None
+    if min(_f(blk[sd].get("half_matches")) or 0 for sd in ("home", "away")) < HALVES_MIN_N:
+        return None
+    p1 = sum(_f(blk[sd].get("goals_p1")) or 0.0 for sd in ("home", "away"))
+    p2 = sum(_f(blk[sd].get("goals_p2")) or 0.0 for sd in ("home", "away"))
+    if p1 + p2 <= 0:
+        return None
+    return min(HALVES_CLAMP[1], max(HALVES_CLAMP[0], p1 / (p1 + p2)))
+
+
+def _adjust_availability(event, mu_h, mu_a, adj):
+    """Injuries / suspensions: the capped factors the stats engine applies (tools/hfpts_availability, 0.90-1.10)."""
+    if not event:
+        return mu_h, mu_a
+    from tools import hfpts_availability as AV
+    av = AV.availability_factors(event)
+    if not av.get("applied"):
+        return mu_h, mu_a
+    adj.append(AV.evidence_text(av, event.get("home", "Home"), event.get("away", "Away")))
+    return mu_h * av["home"], mu_a * av["away"]
+
+
+def _bad_weather(blk):
+    """[plain-English reasons] for rain >= 2 mm and wind >= 30 km/h in the scraped forecast."""
+    w = (blk or {}).get("weather") or {}
+    rain, wind = _f(w.get("precip_mm")), _f(w.get("wind_kmh"))
+    out = []
+    if rain is not None and rain >= WEATHER_RAIN_MM:
+        out.append(f"rain {rain:g} mm")
+    if wind is not None and wind >= WEATHER_WIND_KMH:
+        out.append(f"wind {wind:g} km/h")
+    return out
+
+
+def _adjust_weather(blk, mu_h, mu_a, adj):
+    bad = _bad_weather(blk)
+    if not bad:
+        return mu_h, mu_a
+    k = WEATHER_DAMP ** len(bad)
+    adj.append(f"Weather: {' and '.join(bad)} forecast, expected goals x{k:.2f}")
+    return mu_h * k, mu_a * k
+
+
+def _adjust_h2h(h2h, mu_h, mu_a, adj):
+    """Shrink the expected total toward the head-to-head average (>= H2H_MIN_N meetings, weight n / (n + 20)); the
+    home / away split is kept."""
+    n = len(h2h)
+    if n < H2H_MIN_N or mu_h + mu_a <= 0:
+        return mu_h, mu_a
+    avg = sum(x[0] + x[1] for x in h2h) / n
+    w = n / (n + H2H_PRIOR_N)
+    tot = mu_h + mu_a
+    new = (1 - w) * tot + w * avg
+    adj.append(f"Head to head: {n} meetings averaging {avg:.2f} goals pull the total {tot:.2f} -> {new:.2f}")
+    return mu_h * new / tot, mu_a * new / tot
+
+
+def _side_bookings(b, which):
+    """A side's bookings per game (yellow 1, red 2) from specialsRecent `which` ("for" / "against"), or None."""
+    sp = (b or {}).get("specials") or {}
+    if (_f(sp.get("n")) or 0) < CARDS_SPECIALS_N:
+        return None
+    x = sp.get(which) or {}
+    y, r = _f(x.get("yellow")), _f(x.get("red"))
+    if y is not None:
+        return y + 2 * (r or 0.0)
+    return _f(x.get("cards"))
+
+
+def _cards_estimate(blk):
+    """{"cards_mu", "cards_league", "ref_factor", "cards_src"}: expected match bookings from each side's own bookings
+    (specialsRecent, else disciplinary) averaged with what its opponent's opponents collect, times the referee factor.
+    All None when a side has no bookings data."""
+    none = {"cards_mu": None, "cards_league": None, "ref_factor": None, "cards_src": None}
+    if not blk:
+        return none
+    per = []
+    src = "specialsRecent"
+    for sd, od in (("home", "away"), ("away", "home")):
+        own = _side_bookings(blk[sd], "for")
+        if own is None:
+            y = _f(blk[sd].get("yellow_avg"))
+            own = y + 2 * (_f(blk[sd].get("red_avg")) or 0.0) if y is not None else None
+            src = "disciplinary"
+        if own is None:
+            return none
+        opp = _side_bookings(blk[od], "against")
+        per.append(own if opp is None else (own + opp) / 2)
+    ref = blk.get("referee") or {}
+    rf = float(ref.get("factor") or 1.0)
+    lg = blk.get("league") or {}
+    ly = _f(lg.get("yellow_avg"))
+    league = ly + 2 * (_f(lg.get("red_avg")) or 0.0) if ly is not None else None
+    return {"cards_mu": sum(per) * rf, "cards_league": league, "ref_factor": rf, "cards_src": src}
+
+
+def _momentum(blk, fav_sd):
+    """(+1 | -1 | 0, reason): is the favourite's form going the right way against the other side's?"""
+    if not blk:
+        return 0, None
+    opp = "away" if fav_sd == "home" else "home"
+    score, why = 0, []
+    tf, to = _f(blk[fav_sd].get("trend_last5")), _f(blk[opp].get("trend_last5"))
+    if tf is not None and to is not None and abs(tf - to) >= FORM_TREND_MIN:
+        score += 1 if tf > to else -1
+        why.append(f"table places over 5 rounds {tf:+g} v {to:+g}")
+    pf, po = form_points(blk, fav_sd), form_points(blk, opp)
+    if pf is not None and po is not None and abs(pf - po) >= FORM_POINTS_MIN:
+        score += 1 if pf > po else -1
+        why.append(f"last-5 points {pf} v {po}")
+    return (0, None) if score == 0 else ((1 if score > 0 else -1), "; ".join(why))
 
 
 def form_points(blk, sd):
@@ -390,6 +555,11 @@ def stories_of(ctx, c=None):
             ev.append(f"Head to head: {home} won {c['h2h_home_w']:.0%} of meetings")
         if gd < 0 and c["h2h_away_w"] is not None and c["h2h_away_w"] >= 0.6:
             ev.append(f"Head to head: {away} won {c['h2h_away_w']:.0%} of meetings")
+        # congestion (owner 2026-11-29): a favourite likely to rotate tells a weaker dominance / to-nil story
+        rot = ((c.get("blk") or {}).get("home" if gd > 0 else "away") or {}).get("rotation_risk") is True
+        if rot:
+            ds *= ROTATION_SCALE
+            ev.append(f"{side} may rotate (congested schedule): story strength x{ROTATION_SCALE:g}")
         out.append(("HOME_DOMINANT" if gd > 0 else "AWAY_DOMINANT", round(ds, 4), ev))
         # "win to nil" is a different claim from "wins": it needs clean-sheet evidence, not
         # just a weak opponent. Al-Hilal at a 2.6 v 0.6 fixture took the handicap; Inter,
@@ -400,7 +570,7 @@ def stories_of(ctx, c=None):
             cs_rate = (c["blk"].get("home" if gd > 0 else "away") or {}).get("cs_rate")
         if weak is not None and weak <= NIL_MU and ((cs_h2h is not None and cs_h2h >= 0.5)
                                                    or (cs_rate is not None and cs_rate >= 0.4)):
-            ns = ds + _strength(NIL_MU, weak, 0.30)
+            ns = ds + _strength(NIL_MU, weak, 0.30) * (ROTATION_SCALE if rot else 1.0)
             why = [f"{away if gd > 0 else home} expected to score only {weak:.2f}"]
             if cs_h2h is not None and cs_h2h >= 0.5:
                 why.append(f"kept a clean sheet in {cs_h2h:.0%} of meetings")
@@ -411,6 +581,14 @@ def stories_of(ctx, c=None):
         if cs is not None and cs >= 0:
             out.append(("CORNERS_HIGH", round(cs, 4),
                         [f"Corner data: {c['corners_mu']:.1f} total per game, weaker side {c['corners_min']:.1f}"]))
+
+    cm = c.get("cards_mu")
+    if cm is not None:
+        lg_c = c.get("cards_league")
+        edge = max(CARDS_HIGH_MU, CARDS_HIGH_LG * lg_c) if lg_c else CARDS_HIGH_MU
+        ks = _strength(cm, edge, 1.0)
+        if ks >= 0:
+            out.append(("CARDS_HIGH", round(ks, 4), [cards_line(c)]))
 
     if c["btts_rows"] is not None:
         ev = [f"Both teams scored in {c['btts_rows']:.0%} of last games"]
@@ -437,12 +615,15 @@ def stories_of(ctx, c=None):
         favn, weakn = (home, away) if gd > 0 else (away, home)
         pf, po = (ph, pa_) if gd > 0 else (pa_, ph)
         gd_line = f"Expected goal difference {gd:+.2f} ({home} {mu_h:.2f}, {away} {mu_a:.2f})"
+        mom, mom_why = _momentum(c.get("blk"), "home" if gd > 0 else "away")
+        nudge = FORM_NUDGE * mom
+        mom_ev = [f"Form direction {'favours' if mom > 0 else 'is against'} {favn} ({mom_why})"] if mom else []
         if WEH_GD <= agd < DOMINANT_GD:
-            out.append((f"{fav}_WEH", round(_strength(agd, WEH_GD, 0.5), 4),
-                        [gd_line, f"{favn} are the clearer side but not a runaway, so winning one half is likelier than winning the match"]))
+            out.append((f"{fav}_WEH", round(max(0.0, _strength(agd, WEH_GD, 0.5) + nudge), 4),
+                        [gd_line, f"{favn} are the clearer side but not a runaway, so winning one half is likelier than winning the match"] + mom_ev))
         if DNB_MIN_P <= pf <= DNB_MAX_P and pf - po >= DNB_LEAD:
-            out.append((f"{fav}_DNB", round(_strength(pf - po, DNB_LEAD, 0.15), 4),
-                        [f"{favn} win chance {pf:.0%} against {po:.0%} for {weakn}, with a {pdr:.0%} draw risk the stake is refunded on"]))
+            out.append((f"{fav}_DNB", round(max(0.0, _strength(pf - po, DNB_LEAD, 0.15) + nudge), 4),
+                        [f"{favn} win chance {pf:.0%} against {po:.0%} for {weakn}, with a {pdr:.0%} draw risk the stake is refunded on"] + mom_ev))
         if pdr <= NO_DRAW_P:
             out.append(("NO_DRAW", round(_strength(NO_DRAW_P, pdr, 0.04) * 0.5, 4),
                         [f"Draw chance only {pdr:.0%} in the goals model: one of the two sides wins"]))
@@ -500,6 +681,7 @@ SLIP_STORIES = {
     "HALVES": ("HALVES_HIGH", "HALVES_LOW"),
     "STATS_HALVES": ("HALVES_HIGH", "HALVES_LOW", "BH_UNDER_NO", "EXCLUDED_1H_1", "EXCLUDED_1H_2"),
     "STATS_TEAM_GOALS": ("HOME_TEAM_OVER", "AWAY_TEAM_OVER", "HOME_TEAM_UNDER", "AWAY_TEAM_UNDER"),
+    "STATS_CARDS": ("CARDS_HIGH",),
     "ELITE_BANKERS": None, "STATS_BEST": None, "TOP39": None, "LOWCONF": None,
     "RANDOM_25": None, "MORNING_KO": None, "EVENING_KO": None,
 }
@@ -608,6 +790,10 @@ def match_market(story, c, rows, ctx=None):
         r = _pick_line(rows, "corners total", "over", base, CORNER_MARGIN)
         return (r, f"the weaker side's corner split is {base:.1f}; {r.get('selection')} is the line both clear") if r \
             else (None, "no corners Over line priced")
+    if story == "CARDS_HIGH":
+        r = _pick_bookings_over(rows, c["cards_mu"])
+        return (r, f"the data says {c['cards_mu']:.1f} bookings; {r.get('selection')} is the line it clears") if r \
+            else (None, "no bookings Over line priced")
     if story in ("BTTS_YES", "BTTS_NO"):
         want = "yes" if story == "BTTS_YES" else "no"
         for r in _rows_of(rows, "btts"):
@@ -620,6 +806,38 @@ def match_market(story, c, rows, ctx=None):
         r = _pick_line(rows, "fh/sh goals", side, fh, CLEAR_MARGIN)
         return (r, f"first-half expectation {fh:.2f}; {r.get('selection')}") if r else (None, "no first-half line priced")
     return _match_extra(story, c, rows, home, away)
+
+
+BOOKINGS_OU = "Bookings - Over/Under"
+
+
+def _pick_bookings_over(rows, mu):
+    """The match-bookings Over line the expected bookings clear by CARDS_MARGIN (the lowest Over when none does,
+    mirroring corners). Only the full-time match total (market 139): its selection reads 'Bookings - Over/Under
+    Over 4.5', so the side is parsed from the text after the market name."""
+    cands = []
+    for r in rows:
+        sel = str(r.get("selection") or "")
+        if not sel.startswith(BOOKINGS_OU + " "):
+            continue
+        side, line = _side_line(sel[len(BOOKINGS_OU):])
+        if side == "over" and line is not None:
+            cands.append((line, r))
+    if not cands:
+        return None
+    ok = [x for x in cands if x[0] <= mu - CARDS_MARGIN + 1e-9]
+    return (max(ok, key=lambda x: x[0]) if ok else min(cands, key=lambda x: x[0]))[1]
+
+
+def cards_line(c):
+    """One plain sentence on the bookings estimate and what fed it."""
+    s = f"Bookings data: {c['cards_mu']:.1f} expected (each side's own bookings with what its opponents collect, " \
+        f"{c.get('cards_src')})"
+    if c.get("cards_league"):
+        s += f"; league average {c['cards_league']:.1f}"
+    if c.get("ref_factor") not in (None, 1.0):
+        s += f"; referee card rate x{c['ref_factor']:.2f}"
+    return s
 
 
 def _sel_rows(rows, fam_kw, test):
@@ -772,7 +990,7 @@ def is_pivot_selection(story_name, selection):
     'Both Halves Under 1.5 - No' is the opposite claim (a half with 2+ goals), so it is not pivoted."""
     if str(story_name or "") == "BH_UNDER_NO":
         return False
-    low = str(selection or "").lower()
+    low = str(selection or "").lower().replace("over/under", "")    # a market name ('Bookings - Over/Under Over 4.5')
     if "both halves under" in low:
         return False
     return bool(re.search(r"\bunder\b", low)) or str(story_name or "") in ("BTTS_NO", "LEAN_BTTS_NO") or bool(
@@ -847,7 +1065,7 @@ def apply_pivot(event, seen, c, ctx, legs):
 #: the engine's own story family of each story the combined data can tell (SLIP builders and the nightly gate use these)
 ENGINE_STORY = {
     "GOALS_HIGH": "GOALS", "GOALS_LOW": "GOALS", "BTTS_YES": "BTTS", "BTTS_NO": "BTTS",
-    "HALVES_HIGH": "HALVES", "HALVES_LOW": "HALVES", "CORNERS_HIGH": "CORNERS",
+    "HALVES_HIGH": "HALVES", "HALVES_LOW": "HALVES", "CORNERS_HIGH": "CORNERS", "CARDS_HIGH": "CARDS",
     "HOME_DOMINANT": "RESULT_HANDICAP", "AWAY_DOMINANT": "RESULT_HANDICAP",
     "HOME_TO_NIL": "RESULT_HANDICAP", "AWAY_TO_NIL": "RESULT_HANDICAP",
     # owner 2026-11-29: the markets his own pick lists use
@@ -978,7 +1196,7 @@ def verdict(listed, chosen):
 STORY_LABEL = {
     "GOALS_HIGH": "High-scoring game", "GOALS_LOW": "Low-scoring game", "BTTS_YES": "Both teams to score",
     "BTTS_NO": "One side may not score", "HALVES_HIGH": "Early goals", "HALVES_LOW": "Quiet half",
-    "CORNERS_HIGH": "Corner-heavy game", "HOME_DOMINANT": "Home side dominant", "AWAY_DOMINANT": "Away side dominant",
+    "CORNERS_HIGH": "Corner-heavy game", "CARDS_HIGH": "Card-heavy game", "HOME_DOMINANT": "Home side dominant", "AWAY_DOMINANT": "Away side dominant",
     "HOME_TO_NIL": "Home win without conceding", "AWAY_TO_NIL": "Away win without conceding",
     "HOME_WEH": "Home side to win a half", "AWAY_WEH": "Away side to win a half",
     "HOME_DNB": "Home favourite, draw covered", "AWAY_DNB": "Away favourite, draw covered",
@@ -991,8 +1209,8 @@ STORY_LABEL = {
     "LEAN_GOALS": "Model lean: goals", "LEAN_BTTS": "Model lean: both teams to score", "LEAN_RESULT": "Model lean: result",
 }
 FAMILY_LABEL = {"GOALS": "Goals", "BTTS": "Both teams to score", "HALVES": "Halves", "CORNERS": "Corners",
-                "RESULT_HANDICAP": "Result and handicap", "TEAM_GOALS": "Team goals"}
-FAMILY_ORDER = ("GOALS", "BTTS", "HALVES", "CORNERS", "RESULT_HANDICAP", "TEAM_GOALS")
+                "RESULT_HANDICAP": "Result and handicap", "TEAM_GOALS": "Team goals", "CARDS": "Cards"}
+FAMILY_ORDER = ("GOALS", "BTTS", "HALVES", "CORNERS", "CARDS", "RESULT_HANDICAP", "TEAM_GOALS")
 
 
 def _ord(n):
@@ -1044,6 +1262,22 @@ def key_data(c, blk):
         out["Corners per game"] = f"{_fmt(c['corners_mu'], 1)} (weaker side {_fmt(c.get('corners_min'), 1)})"
     if c.get("h2h_total") is not None:
         out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game"
+    # wire-scraped-data (owner 2026-11-29): which other scraped blocks were read, in plain English
+    if c.get("cards_mu") is not None:
+        out["Bookings per game"] = f"{_fmt(c['cards_mu'], 1)} expected" + (
+            f" (league {_fmt(c['cards_league'], 1)})" if c.get("cards_league") else "")
+    ref = (blk or {}).get("referee") or {}
+    if ref.get("name"):
+        out["Referee"] = ref["name"] + (f" (cards x{float(ref['factor']):.2f} v league)"
+                                         if ref.get("ref_src") == "empirical" else " (no card record on file)")
+    w = (blk or {}).get("weather") or {}
+    if any(w.get(k) is not None for k in ("precip_mm", "wind_kmh", "temp_c")):
+        out["Weather"] = ", ".join(t for t in (
+            f"rain {_fmt(w.get('precip_mm'), 1)} mm" if w.get("precip_mm") is not None else "",
+            f"wind {_fmt(w.get('wind_kmh'), 0)} km/h" if w.get("wind_kmh") is not None else "",
+            f"{_fmt(w.get('temp_c'), 0)} C" if w.get("temp_c") is not None else "") if t)
+    if c.get("adjustments"):
+        out["Adjusted for"] = "; ".join(c["adjustments"])
     return {k: v for k, v in out.items() if v}
 
 
@@ -1065,6 +1299,9 @@ def caveats_of(c, blk, event):
         out.append(f"altitude {cond['altitude_m']} m")
     if cond.get("travel_km") and _f(cond["travel_km"]) and _f(cond["travel_km"]) >= 800:
         out.append(f"long trip ({int(_f(cond['travel_km']))} km)")
+    bad = _bad_weather(blk)
+    if bad:
+        out.append(f"bad weather forecast ({', '.join(bad)})")
     if c.get("mu_source") and c["mu_source"] != "models":
         out.append("no xG / form model: estimate rests on the league table's venue splits")
     return out
@@ -1091,7 +1328,9 @@ def explain(event, ctx, c, story, row, evid):
         if c.get("h2h_home_w") is not None:
             h += f", {home} winning {c['h2h_home_w']:.0%} of meetings"
         parts.append(h + ".")
-    extra = [e for e in (evid[1:4] if len(evid) > 1 else []) if e and e not in parts]
+    for a in c.get("adjustments") or []:          # injuries, weather, head-to-head pull on the expected goals
+        parts.append(a + ".")
+    extra =[e for e in (evid[1:4] if len(evid) > 1 else []) if e and e not in parts]
     parts += [e + "." for e in extra if not str(e).endswith(".")]
     pm, pf = _f(row.get("p_stats")), _f(row.get("p_fair"))
     if pm is not None and pf is not None:
