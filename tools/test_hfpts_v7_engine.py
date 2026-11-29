@@ -104,24 +104,25 @@ def test_evidence_method_file_layout_keys_and_rungs(tmp_path, monkeypatch):
     assert slate['top39'] and all(r['stakePct'] == 0 for r in slate['top39'])      # the slate stays the price-only list
 
 
-def _floor(l):
-    """Owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 from 1.20, every other market 1.26."""
-    b = l.get('book_as') or {}
-    o15 = b.get('market_name') == 'Over/Under' and b.get('specifier') == 'total=1.5'
-    t05 = b.get('market_name') in ('Home O/U', 'Away O/U') and b.get('specifier') == 'total=0.5'
-    return 1.20 if (o15 or t05) and str(b.get('selection_desc') or '').startswith('Over') else 1.26
+def _band():
+    """The contract's slips.band, whatever it is today (owner 2026-11-28: floor 1.01, cap 5.00, Correct Score 15.00)."""
+    return json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']['band']
 
 
 def test_no_slip_leg_outside_the_owner_price_band(tmp_path, monkeypatch):
-    """Owner directive 2026-11-21: 1.01/1.02 legs must disappear from every slip; every leg is priced 1.30-5.00 (floor >1.25, i.e. 1.26, since 2026-11-22),
-    with the value gate off (the live setting) and on."""
+    """Owner directive 2026-11-21: no slip leg is priced outside the contract's slips.band, with the value gate off
+    (the live setting) and on. The band follows the contract: owner 2026-11-28 lowered the floor to 1.01 (any bookable
+    price; the 1.26 floor of 2026-11-22 and the 1.20 market floors of 2026-11-23 are rollbacks), cap 5.00, Correct
+    Score up to 15.00. The engine's warning names the contract band."""
+    band = _band()
+    lo, hi = E.STY.band_of({'mid': None, 'book_as': {}}, band)
     _inject(monkeypatch, weight=lambda r: 10.0 * float(r['p_win']))      # strongest evidence = the shortest price
     for v7 in ({}, {'value_gate': True}):
         _, slate, m = _run(tmp_path, v7=v7)
         legs = [l for k, sl in m['slips'].items() for l in sl]
-        bad = [l for l in legs if not _floor(l) <= float(l['odds']) <= (15.0 if str(l.get('mid')) == '551' else 5.00)]
+        bad = [l for l in legs if not E.STY.in_band(l, band)]
         assert legs and not bad, sorted({float(l['odds']) for l in bad})
-        assert any('price band 1.26-5.00' in w for w in slate['engineMeta']['warnings'])
+        assert any(f'price band {lo:.2f}-{hi:.2f}' in w for w in slate['engineMeta']['warnings'])
 
 
 def test_band_filter_unit():
@@ -166,8 +167,10 @@ def test_report_reaches_the_renderer_and_top39_records_stay_price_only(tmp_path,
     EVIDENCE40 and TOP39 must keep its price-only chance in records[].pick (the slate row's modelProb)."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'packages' / 'runtime' / 'scripts'))
     import render_directive as rd
-    # strongest evidence = the likeliest in-band favourite leg, so EVIDENCE40 and TOP39 share legs
-    _inject(monkeypatch, weight=lambda r: (1.20 <= r['odds'] <= 3.0 and not r.get('dog_or_draw')) + float(r['p_win']))
+    # strongest evidence = the likeliest favourite leg inside the price-only list's own floor (contract slips.v6.top,
+    # 1.26; the pool floor is 1.01 since owner 2026-11-28), so EVIDENCE40 and TOP39 share legs
+    top_lo = float(json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']['v6']['top']['leg_odds_min'])
+    _inject(monkeypatch, weight=lambda r: (top_lo <= r['odds'] <= 3.0 and not r.get('dog_or_draw')) + float(r['p_win']))
     _, slate, m = _run(tmp_path)
     ev = m['slips']['EVIDENCE40']
     assert ev and all(l['v7'] == l['v6']['v7'] for l in ev)
