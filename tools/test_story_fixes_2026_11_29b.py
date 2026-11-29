@@ -189,3 +189,9 @@ def test_the_pivot_takes_a_whole_line_when_it_is_the_hardest_line_clearing_the_c
     c, sel = pick(0.75, 1.0, (-1.5, -1.0, -0.5, 1.0, 1.5))
     assert -c["gd"] + 1.0 >= M.AH_CUSHION > -c["gd"] - 0.5, c["gd"]
     assert sel == "Bar +1"                                    # no half line between -0.5 and +1.5: the whole +1 wins
+
+def test_a_team_name_containing_under_is_not_an_under_selection():
+    for sel in ("Sunderland to win", "Sunderland Over 1.5 Goals", "Sunderland -0.5", "Underwood FC +0.5"):
+        assert not M.is_pivot_selection("HOME_DOMINANT", sel)
+    for sel in ("Under 2.5 Goals", "Foo Under 1.5 Goals", "Home Under 0.5"):
+        assert M.is_pivot_selection("GOALS_LOW", sel)

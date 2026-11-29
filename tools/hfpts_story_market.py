@@ -775,7 +775,7 @@ def is_pivot_selection(story_name, selection):
     low = str(selection or "").lower()
     if "both halves under" in low:
         return False
-    return "under" in low or str(story_name or "") in ("BTTS_NO", "LEAN_BTTS_NO") or bool(
+    return bool(re.search(r"\bunder\b", low)) or str(story_name or "") in ("BTTS_NO", "LEAN_BTTS_NO") or bool(
         re.search(r"(btts|gg/ng|both teams to score)\W*(-|:)?\s*no\b", low))
 
 
