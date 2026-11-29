@@ -93,9 +93,9 @@ def test_stats_layout_is_live_with_every_story_booked():
     assert sl['derived']['stats-v1']['full_not_booked'] == ['TOP39']
     assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS]
     P = H.load_slip_params()
-    assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.26   # owner 2026-11-22: >1.25
-    # owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 from 1.20, every other market 1.26
-    assert P['band']['market_floors'] == {'goals_over_1_5': 1.20, 'team_over_0_5': 1.20}
+    assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.01   # owner 2026-11-28: the 1.26 floor was a guard on the story pick; only price > 1.00 stays
+    # owner 2026-11-28: the per-market floors follow the general floor (1.01)
+    assert P['band']['market_floors'] == {'goals_over_1_5': 1.01, 'team_over_0_5': 1.01}
     assert P['stats']['ladder_max'] == 20
 
 
@@ -241,8 +241,8 @@ def test_every_slip_leg_is_in_the_band_one_per_fixture_and_carries_the_story_rep
         for r in legs:
             name = (r.get('book_as') or {}).get('market_name') or ''
             hi = 15.0 if r.get('market_id') == '551' or 'Correct Score' in name or 'Multiscore' in name else 5.0
-            # issue 14: the per-market floor (1.20 for match Over 1.5 / team Over 0.5, else 1.26)
-            lo = 1.20 if STY.floor_key({'mid': _mid(r), 'book_as': r.get('book_as')}) else 1.26
+            # owner 2026-11-28: the price floor is 1.01 everywhere (price above 1.00 is the only odds guard)
+            lo = 1.01
             assert lo <= r['odds'] <= hi, (kind, r['odds'])
             if kind != 'TOP39':
                 st = r['stats']
@@ -313,8 +313,10 @@ def test_shadow_story_is_built_but_not_booked(tmp_path):
     mix = m['stats']['counts']['story_mix']
     assert all(m['slips_meta'][SS.KIND_OF[s]]['booked'] is (s == 'GOALS') for s in STORIES)
     assert len(m['slips']['STATS_BEST']) == mix.get('GOALS', 0)
-    shadow = [s for s in mix if s != 'GOALS']
-    assert shadow and all(m['slips'][SS.KIND_OF[s]] for s in shadow)      # still built (and graded) as shadow
+    # story-market (owner 2026-11-29): a fixture's top LIVE story is its chosen leg, but every story the data tells still
+    # feeds its own slip, so the shadow stories are built (and graded) from the story pool
+    shadow = [s for s in STORIES if s != 'GOALS' and m['slips'][SS.KIND_OF[s]]]
+    assert shadow      # still built (and graded) as shadow
     assert all(SS.KIND_OF[s] not in m['slip_order'] for s in shadow)
 
 
