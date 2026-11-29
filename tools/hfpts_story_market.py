@@ -556,8 +556,8 @@ def stories_of(ctx, c=None):
         if gd < 0 and c["h2h_away_w"] is not None and c["h2h_away_w"] >= 0.6:
             ev.append(f"Head to head: {away} won {c['h2h_away_w']:.0%} of meetings")
         # congestion (owner 2026-11-29): a favourite likely to rotate tells a weaker dominance / to-nil story
-        rot = ((c.get("blk") or {}).get("home" if gd > 0 else "away") or {}).get("rotation_risk") is True
-        if rot:
+        rot = ((c.get("blk") or {}).get("home" if gd > 0 else "away") or {}).get("rotation_risk") in (True, "high", "High")
+        if rot:                                     # same test as caveats_of
             ds *= ROTATION_SCALE
             ev.append(f"{side} may rotate (congested schedule): story strength x{ROTATION_SCALE:g}")
         out.append(("HOME_DOMINANT" if gd > 0 else "AWAY_DOMINANT", round(ds, 4), ev))

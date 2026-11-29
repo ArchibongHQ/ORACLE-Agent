@@ -92,7 +92,7 @@ def test_cards_high_story_matches_the_bookings_over_line_it_clears():
     assert abs(c["cards_mu"] - 2 * (2.8 + 0.2)) < 1e-9                # bookings: yellow 1, red 2
     st = _story(M.stories_of(ctx, c), "CARDS_HIGH")
     assert st is not None and st[1] > 0
-    row, why = M.match_market("CARDS_HIGH", c, BOOKINGS, ctx)
+    row, _why = M.match_market("CARDS_HIGH", c, BOOKINGS, ctx)
     assert row["selection"] == "Bookings - Over/Under Over 4.5"      # 6.0 - 0.6 margin = 5.4: clears 4.5, not 5.5
     assert not M.is_pivot_selection("CARDS_HIGH", row["selection"])   # 'Over/Under' in the market name is not an Under
     assert M.is_pivot_selection("CARDS_HIGH", "Bookings - Over/Under Under 4.5")
