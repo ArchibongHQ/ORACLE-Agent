@@ -54,8 +54,7 @@ export const STATS_V1_SLIP_KINDS: readonly string[] = [
   "STATS_PLAYER_SHOTS",
   "LADDER_OVER15", // fix plan issue 13: goals-ladder slips
   "LADDER_OVER25",
-  "LADDER_UNDER25",
-  "LADDER_BTTS_YES",
+  "LADDER_WEH",
   "MORNING_KO",
   "EVENING_KO",
   "TOP39",

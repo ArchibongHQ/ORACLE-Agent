@@ -165,7 +165,7 @@ def test_over25_ladder_takes_every_fixtures_over25_even_when_another_market_is_c
     assert [r['eventId'] for r in out] == ['b', 'a']                  # one leg per fixture, highest blended chance first
     assert all(r['book_as']['selection_desc'] == 'Over 2.5' for r in out)
     assert [r['eventId'] for r in SS.build_market_ladder(legs, 'LADDER_OVER15', {}, BAND)[0]] == ['c']
-    assert SS.build_market_ladder(legs, 'LADDER_UNDER25', {}, BAND)[0] == []
+    assert SS.build_market_ladder(legs, 'LADDER_WEH', {}, BAND)[0] == []
 
 
 def test_ladder_gates_band_min_games_cap_and_never_pads():
@@ -176,8 +176,8 @@ def test_ladder_gates_band_min_games_cap_and_never_pads():
     many = [_o25(str(i), 0.61 + i / 1000) for i in range(30)]
     assert len(SS.build_market_ladder(many, 'LADDER_OVER25', {}, BAND)[0]) == SS.LADDER_MAX == 20
     assert len(SS.build_market_ladder(many, 'LADDER_OVER25', {'ladder_max': 5}, BAND)[0]) == 5
-    empty, why = SS.build_market_ladder([], 'LADDER_BTTS_YES', {}, BAND)
-    assert empty == [] and 'LADDER_BTTS_YES: no fixture' in why
+    empty, why = SS.build_market_ladder([], 'LADDER_WEH', {}, BAND)
+    assert empty == [] and 'LADDER_WEH: no fixture' in why
 
 
 def test_over25_and_goal_bounds_stay_apart_with_the_better_price_shown():
@@ -190,11 +190,15 @@ def test_over25_and_goal_bounds_stay_apart_with_the_better_price_shown():
     assert 'alt' not in SS.build_market_ladder([_o25('a', 0.70, odds=1.85), cheaper], 'LADDER_OVER25', {}, BAND)[0][0]['stats']
 
 
-def test_btts_yes_ladder_and_all_legs_chance():
-    legs = [_lad('a', '29', 'GG/NG', '', 'Yes', 0.70, story='BTTS'), _lad('a', '29', 'GG/NG', '', 'No', 0.65, story='BTTS'),
-            _lad('b', '29', 'GG/NG', '', 'Yes', 0.80, story='BTTS')]
-    out, _ = SS.build_market_ladder(legs, 'LADDER_BTTS_YES', {}, BAND)
-    assert [r['eventId'] for r in out] == ['b', 'a'] and SS.p_all_legs(out) == pytest.approx(0.56)
+def test_either_team_to_win_a_half_ladder_and_all_legs_chance():
+    # owner 2026-11-29: one leg per fixture from the home (mid 50) / away (mid 51) Win Either Half markets
+    legs = [_lad('a', '50', 'Home To Win Either Half', '', 'Yes', 0.70, story='HALVES'),
+            _lad('a', '51', 'Away To Win Either Half', '', 'Yes', 0.65, story='HALVES'),
+            _lad('b', '51', 'Away To Win Either Half', '', 'Yes', 0.80, story='HALVES'),
+            _lad('c', '50', 'Home To Win Either Half', '', 'No', 0.90, story='HALVES')]
+    out, _ = SS.build_market_ladder(legs, 'LADDER_WEH', {}, BAND)
+    assert [(r['eventId'], r['mid']) for r in out] == [('b', '51'), ('a', '50')]   # best side per fixture; 'No' is not the market
+    assert SS.p_all_legs(out) == pytest.approx(0.56)
     assert SS.chance_sentence(out) == 'chance every leg wins: 56.00% (legs treated as independent)'
     assert SS.p_all_legs([]) is None and SS.chance_sentence([]) is None
 
@@ -215,7 +219,7 @@ def test_method_file_layout_order_and_top39_not_booked(tmp_path):
 
 def _mid(r):
     """A slip leg's SportyBet market id, recovered from its family (slip legs carry market_id in the old naming)."""
-    return {'totals': '18', 'team_totals': '19', 'btts': '29'}.get(r['v6'].get('family'))
+    return {'totals': '18', 'team_totals': '19', 'btts': '29'}.get(r['v6'].get('family')) or {'weh_h': '50', 'weh_a': '51'}.get(r.get('market_id'))   # WEH has no family
 
 
 def test_ladder_slips_are_built_booked_and_state_their_all_legs_chance(tmp_path):
@@ -335,7 +339,7 @@ def test_ladders_are_not_booked_when_their_story_is_not_live(tmp_path):
     _, _, m = _run(tmp_path, live=['BTTS'])
     booked = set(m['slip_order'])
     assert not {'LADDER_OVER15', 'LADDER_OVER25'} & booked
-    assert not {'LADDER_UNDER25'} & booked and 'STATS_BEST' in m['slips']   # BTTS ladder may book; goals ladders do not
+    assert not {'LADDER_WEH'} & booked and 'STATS_BEST' in m['slips']   # the Either-team-to-win-a-half ladder follows HALVES
 
 
 def test_stats_engine_failure_on_one_fixture_is_no_bet_not_a_crash(tmp_path, monkeypatch):
