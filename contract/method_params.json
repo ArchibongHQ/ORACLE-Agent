@@ -1101,6 +1101,7 @@
       "max_legs": 40,
       "_doc_ladder": "Fix plan issue 13 (owner 2026-11-23): goals-ladder slips LADDER_OVER15 / LADDER_OVER25 / LADDER_UNDER25 / LADDER_BTTS_YES (tools/hfpts_slips_stats.build_market_ladder): the best fixtures for one exact market, drawn from every analysed leg (not only each fixture's chosen line), gated (gate_min_p / gate_max_edge), min_played, in the band, one leg per fixture, up to ladder_max, never padded. Each card states its chance every leg wins (product of the blended chances, legs assumed independent). Goal Bounds 3-5+ stays its own market, shown beside an Over 2.5 leg when it pays more. A ladder books while its story (GOALS, or BTTS for BTTS Yes) is live. Rollback: remove the four kinds from kinds_by_layout.stats-v1.",
       "ladder_max": 20,
+      "top_min_odds": 1.19,
       "live_stories": [
         "GOALS",
         "BTTS",

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from tools import hfpts_slips_v7 as S7
 from tools import hfpts_stats_story as STY
 from tools import hfpts_story_market as SM
 from tools import hfpts_market_coverage as MC
+from tools import hfpts_story_board as SB
 from tools import stats_sidecar_features as SSF
 from tools import stats_story_gate as SG
 from tools import hfpts_verifier_v7 as V
@@ -349,6 +351,10 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     st_state = SG.load_state(st_path, today=date) if stats else None
     suspended = {s: str((v or {}).get('reason') or '') for s, v in ((st_state or {}).get('suspended') or {}).items()
                  if s in live}
+    if stats and SM.enabled() and suspended:      # [story-market, owner 2026-11-29] the nightly gate measures how well the
+        warnings.append('stats-v1: nightly gate suspensions ignored by the story-market selector: '    # old chance model was
+                        + ', '.join(sorted(suspended)))                                                 # calibrated; selection no
+        suspended = {}                                                                                  # longer rests on it
     live = [s for s in live if s not in suspended]
     cal_path = str(os.environ.get('HFPTS_STATS_CALIBRATION') or SG.CALIB_PATH)
     story_cal = SG.load_calibration(cal_path, today=date) if stats else None
@@ -384,6 +390,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     status, legs, exc = {}, [], collections.Counter()
     analyses, chosen = {}, []             # [stats-v1] eventId -> analyse_fixture result; the chosen leg of each fixture
     story_pool = []                       # [story-market] every fixture's matched leg per story family (the story slips)
+    best_pool = []                        # [story-market] each fixture's best story leg priced at the Top 40 floor (top_min_odds)
     story_on = stats and SM.enabled()
     band_s0 = STY._cfg(P)[1] if stats else {}
     stats_src = collections.Counter()     # [stats-v1] which source fed each fixture's venue blocks
@@ -429,11 +436,17 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             row['player_rates'] = _player_rates_of(e, date)   # pre-match per-player shots/90 (cache, or live Google AI Mode when ORACLE_PLAYER_RATES=on)
             stats_src[src] += 1
             try:
+                if story_on and SM.is_non_senior(e):     # [owner 2026-11-29] youth / women / reserve: not a senior-level story
+                    an = {'chosen': None, 'legs': [], 'stats_src': src,
+                          'no_bet_reason': 'non-senior: youth / women / reserve fixture, no story is told'}
+                    analyses[eid] = an
+                    continue
                 an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal, maps)
                 an['stats_src'] = src
                 if story_on and an.get('legs'):    # [owner 2026-11-29] the combined data picks the market, not the line picker
                     try:
-                        SM.apply_to_analysis(e, an, H.build_ctx, lambda l: _story_usable(l, band_s0, cfg_s), live)
+                        SM.apply_to_analysis(e, an, H.build_ctx, lambda l: _story_usable(l, band_s0, cfg_s), live,
+                                         top_min_odds=cfg_s.get('top_min_odds', 1.19))
                     except Exception as err:       # the old pick stands; the failure is reported, never silent
                         warnings.append(f'fixture {eid}: story-market failed ({type(err).__name__}: {str(err)[:80]}); old pick kept')
             except Exception as err:
@@ -443,6 +456,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             if an.get('chosen'):
                 chosen.append(an['chosen'])
             story_pool.extend(an.get('story_legs') or [])
+            if an.get('best_leg'):
+                best_pool.append(an['best_leg'])
     if story_on and story_pool:           # one scale for every story, so the board mixes stories instead of one taking all
         SM.normalise_strengths(story_pool)
     if fstats['errors']:
@@ -476,7 +491,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                     'NONSENIOR': lambda: S7.build_nonsenior(legs, cfg7)}
         builders.update({k: (lambda k=k: S7.build_theme(legs, k, cfg7)) for k in THEME_KINDS})
     if stats:                             # [stats-v1] one leg per fixture from its story; TOP39 = the price-only benchmark
-        builders = {'STATS_BEST': lambda: SS.build_best(chosen, live, cfg_s, band),
+        builders = {'STATS_BEST': lambda: SS.build_best(best_pool if story_on else chosen, live, cfg_s, band),
                     'TOP39': lambda: S.build_top_price_only([r for r in legs if not r.get('stats_only')], cfg),
                     'MORNING_KO': lambda: SS.build_ko(chosen, 'MORNING_KO', med, live, cfg_s, band),
                     'EVENING_KO': lambda: SS.build_ko(chosen, 'EVENING_KO', med, live, cfg_s, band)}
@@ -795,6 +810,12 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     errs = H.validate_slate(slate)
     if errs:
         raise H.SchemaViolation('; '.join(errs))
+    if stats and story_on:                # [HTML 2 board, owner 2026-11-29] the data the second Telegram board renders
+        try:
+            H._atomic_write(out / f'story_board_{date}.json',
+                            SB.build(date, now_iso, events, analyses, status, m_slips, H.METHOD_VERSION, live))
+        except Exception as err:         # the board is an extra deliverable: never block the slate on it
+            print(f'warning: story board data not written: {type(err).__name__}: {str(err)[:120]}', file=sys.stderr)
     H.write_method(out / f'method_{date}.json', method)
     spath = out / f'slate_{date}.json'
     H._atomic_write(spath, slate)

@@ -98,3 +98,26 @@ def test_normalised_strengths_put_different_stories_on_one_scale():
     corners = [l["story_strength"] for l in legs if l["story_name"] == "CORNERS_HIGH"]
     assert goals == corners and goals == sorted(goals) and goals[-1] > goals[0]   # same percentile scale
     assert legs[-1]["story_strength"] == 0.5 and legs[0]["story_strength_raw"] == 0.1
+
+
+def test_women_and_reserve_fixtures_are_non_senior():
+    for ev in ({"home": "Peru", "away": "Dominican Republic", "league": "Int. Friendly Games W"},
+               {"home": "Real Madrid Castilla", "away": "Foo", "league": "Primera RFEF"},
+               {"home": "Milan Futuro", "away": "Foo", "league": "Serie C"},
+               {"home": "Hamburger SV II", "away": "Foo", "league": "Regionalliga"},
+               {"home": "Peterborough United Lfc", "away": "Rugby Borough Women", "league": "FA Cup"},
+               {"home": "Foo", "away": "Bar", "league": "U21 Elite League"}):
+        assert M.is_non_senior(ev), ev
+    for ev in ({"home": "Bayern Munich", "away": "Dortmund", "league": "Bundesliga"},
+               {"home": "Arsenal", "away": "Chelsea", "league": "Premier League"}):
+        assert not M.is_non_senior(ev), ev
+
+
+def test_the_top_40_leg_must_clear_the_odds_floor_but_other_slips_keep_the_chosen_leg():
+    ctx = _ctx(3.1, 0.8, league_o25=0.55)
+    cheap = _leg(2.5, odds=1.05, p=0.9)
+    pricey = _leg(3.5, odds=1.80, p=0.55)
+    an = _an([cheap, pricey])
+    M.apply_to_analysis({"home": "H", "away": "A"}, an, lambda e: ctx, lambda l: True, top_min_odds=1.19)
+    assert an["chosen"] is not None
+    assert an["best_leg"] is None or an["best_leg"]["odds"] >= 1.19

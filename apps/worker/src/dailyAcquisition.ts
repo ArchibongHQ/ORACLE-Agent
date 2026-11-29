@@ -65,6 +65,7 @@ import {
 } from "./closingOddsSweep.js";
 import { buildFixtureFeeds } from "./fixtureFeed.js";
 import { persistGapManifestFromBoard } from "./gapManifest.js";
+import { deliverStoryBoard } from "./storyBoard.js";
 import {
   type LoopDeps,
   runLearningHealthCheck,
@@ -1642,6 +1643,15 @@ export async function sendDailyFixtureReport(
         );
         writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "delivery-failed" });
       }
+      // [owner 2026-11-29] HTML 2 board: the second daily document (story-to-market selections with rationale).
+      // Its own ledger slot (date-scoped, write-once); a failure here never touches the canonical delivery.
+      const board2 = await deliverStoryBoard({
+        date: today,
+        root: ROOT,
+        token: env.TELEGRAM_BOT_TOKEN as string,
+        chatId: env.TELEGRAM_CHAT_ID as string,
+      });
+      process.stdout.write(`[story-board] ${board2.status}: ${board2.detail}\n`);
     } else {
       // Was a silent skip — now explicit so an unconfigured box is obvious in logs.
       process.stderr.write(

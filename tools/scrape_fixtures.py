@@ -7209,12 +7209,44 @@ def write_sportybet_sidecar(
     }
     if coverage:
         payload["coverage"] = coverage
+    # [2026-11-29 incident] A mid-enrich checkpoint (no coverage block, partial by design) of a run that was killed
+    # replaced the day's complete 623-event sidecar with 50 events: the engine then analysed zero fixtures all day.
+    # A checkpoint may never replace a complete same-day sidecar that holds more events; it goes beside it instead.
+    if _checkpoint_would_shrink(date_str, events, coverage):
+        part = SPORTYBET_SIDECAR.with_name("sportybet_today.partial.json")
+        part.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"[sidecar] WARN checkpoint of {len(events)} events NOT written over today's complete sidecar "
+              f"({_sidecar_meta().get('n_events')} events); saved to {part.name}", file=sys.stderr)
+        return
     tmp = SPORTYBET_SIDECAR.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
     # [2026-09-15] Bounded retry on WinError 32/33 — the destination is briefly
     # held open by a concurrent process (Defender scan / bot service reader) and
     # a bare os.replace killed the 09:30-WAT acquire that day.
     atomic_replace_with_retry(tmp, SPORTYBET_SIDECAR)
+    try:
+        SPORTYBET_SIDECAR_META.write_text(json.dumps({"date": date_str, "n_events": len(events),
+                                                      "has_coverage": bool(coverage)}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+SPORTYBET_SIDECAR_META = SPORTYBET_SIDECAR.with_name("sportybet_today.meta.json")
+
+
+def _sidecar_meta() -> dict:
+    try:
+        return json.loads(SPORTYBET_SIDECAR_META.read_text(encoding="utf-8")) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _checkpoint_would_shrink(date_str: str, events: list, coverage) -> bool:
+    """True when this write is a coverage-less checkpoint smaller than a complete same-day sidecar already on disk."""
+    if coverage:
+        return False
+    m = _sidecar_meta()
+    return bool(m.get("date") == date_str and m.get("has_coverage") and int(m.get("n_events") or 0) > len(events))
 
 
 def parse_existing_line(line: str) -> Optional[tuple[str, str, str]]:
