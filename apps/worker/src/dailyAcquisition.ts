@@ -77,6 +77,7 @@ import {
   refreshClvLedgerIfBoardChanged,
 } from "./oracleBetCandidates.js";
 import { acquireRunLock, releaseRunLock } from "./runLock.js";
+import { deliverStoryBoard } from "./storyBoard.js";
 import {
   config,
   env,
@@ -1299,6 +1300,17 @@ export async function sendDailyFixtureReport(
           process.stdout.write(
             `[fixture-report] DELIVERED engine top39 report for ${today} (${pipeline.selectedCount} picks / ${pipeline.viableCount} viable)\n`
           );
+          // [owner 2026-11-29] HTML 2 board beside the canonical one. This is the path every real day takes, so the
+          // call must live here too (the later call only ran on the spreadsheet fallback). Never throws.
+          const board2 = await deliverStoryBoard({
+            date: today,
+            root: ROOT,
+            token: env.TELEGRAM_BOT_TOKEN as string,
+            chatId: env.TELEGRAM_CHAT_ID as string,
+            forceRedelivery: opts.forceRedeliver === true,
+            redeliveryReason: opts.redeliveryReason ?? null,
+          });
+          process.stdout.write(`[story-board] ${board2.status}: ${board2.detail}\n`);
           return;
         }
         process.stdout.write(
@@ -1642,6 +1654,17 @@ export async function sendDailyFixtureReport(
         );
         writeHeartbeat("fixtureReportPlaceholder", { date: today, reason: "delivery-failed" });
       }
+      // [owner 2026-11-29] HTML 2 board: the second daily document (story-to-market selections with rationale).
+      // Its own ledger slot (date-scoped, write-once); a failure here never touches the canonical delivery.
+      const board2 = await deliverStoryBoard({
+        date: today,
+        root: ROOT,
+        token: env.TELEGRAM_BOT_TOKEN as string,
+        chatId: env.TELEGRAM_CHAT_ID as string,
+        forceRedelivery: opts.forceRedeliver === true,
+        redeliveryReason: opts.redeliveryReason ?? null,
+      });
+      process.stdout.write(`[story-board] ${board2.status}: ${board2.detail}\n`);
     } else {
       // Was a silent skip — now explicit so an unconfigured box is obvious in logs.
       process.stderr.write(

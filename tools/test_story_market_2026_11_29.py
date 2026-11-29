@@ -184,6 +184,7 @@ def test_verdict_removes_when_the_data_supports_nothing():
 def test_the_old_line_pick_rules_are_gone_from_this_path():
     """Neither the shortest line nor the biggest price disagreement may decide the market."""
     import inspect
-    src = inspect.getsource(M)
+    # the selection functions only; explain() / the board data print our chance and the price's chance as information
+    src = "".join(inspect.getsource(f) for f in (M.match_market, M._match_extra, M._pick_line, M.stories_of, M.match_for_slip))
     assert "delta_p" not in src, "the absolute-gap rule must not drive selection"
     assert "p_stats" not in src, "the highest-probability rule must not drive selection"

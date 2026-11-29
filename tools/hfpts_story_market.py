@@ -123,6 +123,48 @@ def blocks(event):
     return out
 
 
+def _pois(k, mu):
+    return math.exp(-mu) * mu ** k / math.factorial(k)
+
+
+def outcome_probs(mu_h, mu_a, n=10):
+    """(P home, P draw, P away) from independent Poisson goals with the central estimates."""
+    ph = pd = pa = 0.0
+    for i in range(n + 1):
+        for j in range(n + 1):
+            p = _pois(i, mu_h) * _pois(j, mu_a)
+            if i > j:
+                ph += p
+            elif i == j:
+                pd += p
+            else:
+                pa += p
+    t = ph + pd + pa
+    return (ph / t, pd / t, pa / t) if t else (None, None, None)
+
+
+#: story thresholds for the markets beyond goals / BTTS / corners (owner 2026-11-29: Win Either Half, Double Chance,
+#: DNB, "side or Over 2.5", Both Halves Under No, 1H Excluded Goals, team totals, handicap cover)
+WEH_GD = 0.50              # expected goal difference at which a favourite is "to win either half"
+NO_DRAW_P = 0.18           # draw chance at or below this: either side wins (Double Chance 12)
+DNB_MIN_P, DNB_MAX_P, DNB_LEAD = 0.40, 0.55, 0.10
+FAV_OVER_GD, FAV_OVER_MU = 0.30, 2.60
+BH_NO_MU = 2.50            # at or above this some half has 2+ goals (Both Halves Under 1.5: No)
+EXCL_1H_P = 0.26           # first-half goal count with at most this chance is the one to exclude
+EXCL_1H_MU = 1.50          # only a goal-rich first half makes "not exactly 1" a story (a quiet one makes every N look unlikely)
+TEAM_OVER_MU, TEAM_UNDER_MU = 1.60, 1.20   # a side expected to score at least / at most this many goals tells a team-total story
+TEAM_OVER_MARGIN, TEAM_UNDER_MARGIN = 0.45, 0.60   # the line is chosen by distance from the side's own expected goals
+TEAM_LINES = (0.5, 1.5, 2.5, 3.5)
+COVER_GD_LO, COVER_GD_HI = 0.50, 1.40
+RESERVE_RX = re.compile(r"\b(Castilla|Futuro|Next Gen|Jong|Jeugd|Youth|Women|Womens|Ladies|Primavera|Academy|Reserves?)\b|\(R\)|\sB$|\sII$|\sW$|\bU-?(15|16|17|18|19|20|21|23)\b", re.I)
+
+
+def is_non_senior(event):
+    """Youth, women's and reserve fixtures: not a senior-level story (owner 2026-11-29)."""
+    lg = str(event.get("league") or "")
+    return bool(any(RESERVE_RX.search(str(event.get(k) or "").strip()) for k in ("home", "away")) or re.search(r"women|femenin|frauen|youth|u-?(15|16|17|18|19|20|21|23)\b|reserve|\sW$", lg, re.I))
+
+
 def central(ctx, event=None):
     """The fixture's central estimate from the combined data, and where each number came from.
 
@@ -198,7 +240,11 @@ def central(ctx, event=None):
         if p1 > 0 and p2 > 0:          # both halves must have goals, else the share is an artefact
             s1 = p1 / (p1 + p2)
 
+    p_home = p_draw = p_away = None
+    if mu_h is not None and mu_a is not None:
+        p_home, p_draw, p_away = outcome_probs(mu_h, mu_a)
     out = {
+        "p_home": p_home, "p_draw": p_draw, "p_away": p_away,
         "mu_home": mu_h, "mu_away": mu_a,
         "mu_total": (mu_h + mu_a) if mu_h is not None and mu_a is not None else None,
         "gd": (mu_h - mu_a) if mu_h is not None and mu_a is not None else None,
@@ -383,6 +429,47 @@ def stories_of(ctx, c=None):
     if s is not None and s >= 0:
         out.append(("HALVES_LOW", round(s, 4), [f"First-half share {c['s1']:.2f} gives {fh:.2f} first-half goals"]))
 
+    # ---- stories beyond goals / BTTS / corners (owner 2026-11-29)
+    ph, pdr, pa_ = c.get("p_home"), c.get("p_draw"), c.get("p_away")
+    if gd is not None and ph is not None:
+        agd = abs(gd)
+        fav = "HOME" if gd > 0 else "AWAY"
+        favn, weakn = (home, away) if gd > 0 else (away, home)
+        pf, po = (ph, pa_) if gd > 0 else (pa_, ph)
+        gd_line = f"Expected goal difference {gd:+.2f} ({home} {mu_h:.2f}, {away} {mu_a:.2f})"
+        if WEH_GD <= agd < DOMINANT_GD:
+            out.append((f"{fav}_WEH", round(_strength(agd, WEH_GD, 0.5), 4),
+                        [gd_line, f"{favn} are the clearer side but not a runaway, so winning one half is likelier than winning the match"]))
+        if DNB_MIN_P <= pf <= DNB_MAX_P and pf - po >= DNB_LEAD:
+            out.append((f"{fav}_DNB", round(_strength(pf - po, DNB_LEAD, 0.15), 4),
+                        [f"{favn} win chance {pf:.0%} against {po:.0%} for {weakn}, with a {pdr:.0%} draw risk the stake is refunded on"]))
+        if pdr <= NO_DRAW_P:
+            out.append(("NO_DRAW", round(_strength(NO_DRAW_P, pdr, 0.04) * 0.5, 4),
+                        [f"Draw chance only {pdr:.0%} in the goals model: one of the two sides wins"]))
+        if agd >= FAV_OVER_GD and mu_t >= FAV_OVER_MU:
+            s = min(_strength(mu_t, FAV_OVER_MU, 0.6), _strength(agd, FAV_OVER_GD, 0.5))
+            out.append((f"{fav}_OR_OVER", round(s, 4),
+                        [f"{favn} favoured ({gd_line}) in a {mu_t:.2f}-goal fixture: the win alone, or 3+ goals, lands it"]))
+        if COVER_GD_LO <= agd <= COVER_GD_HI:
+            out.append((("AWAY" if gd > 0 else "HOME") + "_COVER", round(_strength(1.5 - agd, 0.30, 0.5), 4),
+                        [gd_line, f"{weakn} only need to lose by one goal or avoid defeat to cover the handicap"]))
+        for sd, nm, mu in (("HOME", home, mu_h), ("AWAY", away, mu_a)):
+            if mu >= TEAM_OVER_MU:   # raw strength keeps its old 1.90 / 0.80 reference points: a wider trigger must not outrank a told story
+                out.append((f"{sd}_TEAM_OVER", round(max(0.05, _strength(mu, 1.90, 0.5)), 4),
+                            [f"{nm} expected {mu:.2f} goals from the combined data"]))
+            if mu <= TEAM_UNDER_MU:
+                out.append((f"{sd}_TEAM_UNDER", round(max(0.05, _strength(0.80, mu, 0.3)), 4),
+                            [f"{nm} expected only {mu:.2f} goals from the combined data"]))
+    if mu_t is not None and mu_t >= BH_NO_MU:
+        out.append(("BH_UNDER_NO", round(_strength(mu_t, BH_NO_MU, 0.6) * 0.6, 4),
+                    [f"{mu_t:.2f} goals expected: at least one half should reach 2 goals"]))
+    if mu_t is not None:
+        mu1 = mu_t * (c["s1"] or 0.45)
+        best = (1, _pois(1, mu1))
+        if mu1 >= EXCL_1H_MU and best[1] <= EXCL_1H_P:
+            out.append((f"EXCLUDED_1H_{best[0]}", round(_strength(0.30, best[1], 0.10) * 0.5, 4),
+                        [f"First-half goals expected {mu1:.2f}: exactly {best[0]} has only a {best[1]:.0%} chance"]))
+
     out.sort(key=lambda x: (-x[1], x[0]))
     return out
 
@@ -399,7 +486,7 @@ def story_of(ctx, c=None):
 #: combined data chooses the line and the side. None = any story (the open slips).
 SLIP_STORIES = {
     "GOALS_ONLY": ("GOALS_HIGH", "GOALS_LOW"),
-    "STATS_GOALS": ("GOALS_HIGH", "GOALS_LOW"),
+    "STATS_GOALS": ("GOALS_HIGH", "GOALS_LOW", "HOME_OR_OVER", "AWAY_OR_OVER"),
     "LADDER_OVER15": ("GOALS_HIGH",),
     "LADDER_OVER25": ("GOALS_HIGH",),
     "LADDER_UNDER25": ("GOALS_LOW",),
@@ -409,10 +496,11 @@ SLIP_STORIES = {
     "CORNERS_OVER": ("CORNERS_HIGH",),
     "STATS_CORNERS": ("CORNERS_HIGH",),
     "RESULTS": ("HOME_TO_NIL", "AWAY_TO_NIL", "HOME_DOMINANT", "AWAY_DOMINANT"),
-    "STATS_RESULT_HANDICAP": ("HOME_TO_NIL", "AWAY_TO_NIL", "HOME_DOMINANT", "AWAY_DOMINANT"),
+    "STATS_RESULT_HANDICAP": ("HOME_TO_NIL", "AWAY_TO_NIL", "HOME_DOMINANT", "AWAY_DOMINANT", "HOME_WEH", "AWAY_WEH",
+                              "HOME_DNB", "AWAY_DNB", "NO_DRAW", "HOME_COVER", "AWAY_COVER"),
     "HALVES": ("HALVES_HIGH", "HALVES_LOW"),
-    "STATS_HALVES": ("HALVES_HIGH", "HALVES_LOW"),
-    "STATS_TEAM_GOALS": ("HOME_DOMINANT", "AWAY_DOMINANT", "GOALS_HIGH"),
+    "STATS_HALVES": ("HALVES_HIGH", "HALVES_LOW", "BH_UNDER_NO", "EXCLUDED_1H_1", "EXCLUDED_1H_2"),
+    "STATS_TEAM_GOALS": ("HOME_TEAM_OVER", "AWAY_TEAM_OVER", "HOME_TEAM_UNDER", "AWAY_TEAM_UNDER"),
     "ELITE_BANKERS": None, "STATS_BEST": None, "TOP39": None, "LOWCONF": None,
     "RANDOM_25": None, "MORNING_KO": None, "EVENING_KO": None,
 }
@@ -532,6 +620,139 @@ def match_market(story, c, rows, ctx=None):
         side = "over" if story == "HALVES_HIGH" else "under"
         r = _pick_line(rows, "fh/sh goals", side, fh, CLEAR_MARGIN)
         return (r, f"first-half expectation {fh:.2f}; {r.get('selection')}") if r else (None, "no first-half line priced")
+    return _match_extra(story, c, rows, home, away)
+
+
+def _sel_rows(rows, fam_kw, test):
+    return [r for r in _rows_of(rows, fam_kw) if test(str(r.get("selection") or ""))]
+
+
+def _match_extra(story, c, rows, home, away):
+    """Markets of the stories beyond goals / BTTS / corners / results (owner 2026-11-29)."""
+    def team_of(sd):
+        return home if sd == "HOME" else away
+
+    if story.endswith("_WEH"):
+        t = team_of(story.split("_")[0]).lower()
+        got = _sel_rows(rows, "win either half", lambda s: t in s.lower() and s.lower().endswith("- yes"))
+        return (got[0], f"{team_of(story.split('_')[0])} to win either half") if got else (None, "no win-either-half price")
+    if story.endswith("_DNB"):
+        t = team_of(story.split("_")[0]).lower()
+        got = _sel_rows(rows, "dnb", lambda s: t in s.lower() and s.lower().endswith("draw no bet"))
+        return (got[0], f"{team_of(story.split('_')[0])} draw no bet") if got else (None, "no draw-no-bet price")
+    if story == "NO_DRAW":
+        got = _sel_rows(rows, "double chance", lambda s: "(12)" in s)
+        return (got[0], f"draw chance {c['p_draw']:.0%}; home or away") if got else (None, "no home-or-away double chance price")
+    if story.endswith("_OR_OVER"):
+        sd = story.split("_")[0]
+        t = team_of(sd).lower()
+        got = _sel_rows(rows, "result/goals combos", lambda s: t in s.lower() and " or over 2.5 - yes" in s.lower())
+        return (got[0], f"{team_of(sd)} or Over 2.5") if got else (None, "no side-or-over-2.5 price")
+    if story == "BH_UNDER_NO":
+        got = _sel_rows(rows, "halves specials", lambda s: s.lower() == "both halves under 1.5 - no")
+        return (got[0], f"{c['mu_total']:.2f} goals: one half gets 2+") if got else (None, "no both-halves-under price")
+    if story.startswith("EXCLUDED_1H_"):
+        n = story.rsplit("_", 1)[1]
+        got = _sel_rows(rows, "excluded goals", lambda s: s == f"1H Total goals NOT {n}")
+        return (got[0], f"first-half goals not exactly {n}") if got else (None, "no first-half excluded-goals price")
+    if story.endswith("_TEAM_OVER") or story.endswith("_TEAM_UNDER"):
+        sd = story.split("_")[0]
+        team = team_of(sd)
+        over = story.endswith("OVER")
+        mu = c["mu_home"] if sd == "HOME" else c["mu_away"]
+        cands = []
+        for r in _rows_of(rows, "team goals"):
+            sel = str(r.get("selection") or "")
+            if not sel.startswith(team + " "):
+                continue
+            side, line = _side_line(sel[len(team):])
+            if line is not None and line in TEAM_LINES and side == ("over" if over else "under"):
+                cands.append((line, r))
+        if not cands:
+            return None, "no team total price"
+        if over:
+            ok = [x for x in cands if x[0] <= mu - TEAM_OVER_MARGIN + 1e-9]
+            pick = max(ok, key=lambda x: x[0]) if ok else None
+        else:
+            ok = [x for x in cands if x[0] >= mu + TEAM_UNDER_MARGIN - 1e-9 and x[0] >= 1.5]
+            pick = min(ok, key=lambda x: x[0]) if ok else None
+        if pick is None:
+            return None, f"no team total line fits {team}'s {mu:.2f} expected goals"
+        return pick[1], f"{team} expected {mu:.2f} goals; {pick[1].get('selection')} is the line that fits"
+    if story.endswith("_COVER"):
+        sd = story.split("_")[0]
+        t = team_of(sd)
+        for h in ("+1", "+1.5"):
+            got = _sel_rows(rows, "asian handicap", lambda s, h=h: s == f"{t} {h}")
+            if got:
+                return got[0], f"{t} {h} handicap"
+        return None, "no +1 / +1.5 handicap price"
+    return None, f"story {story} has no market mapping"
+
+
+# ------------------------------------------------------------------ the model's lean (owner 2026-11-29)
+LEAN_GOALS_LINE = 2.55      # a total above this leans Over, below it leans Under
+LEAN_SCALE = 0.30           # a lean never outranks a told story: its percentile is scaled into the "Lean" band
+
+
+def lean_stories(c, ctx):
+    """[(story, strength, evidence)] - what the central estimate leans to when no story clears its own bar.
+
+    Mid-range fixtures (neither a high nor a low total, no runaway side) still have a best-supported direction: the
+    totals side of the expected goals, whether both sides score, and which side the goal model prefers. Each lean is
+    a plain reading of the same combined data, never a price judgement."""
+    out = []
+    e = (ctx or {}).get("e") or {}
+    home, away = e.get("home", "Home"), e.get("away", "Away")
+    mu_t, mu_h, mu_a = c.get("mu_total"), c.get("mu_home"), c.get("mu_away")
+    if mu_t is None or mu_h is None or mu_a is None:
+        return out
+    base = f"Expected goals {home} {mu_h:.2f} + {away} {mu_a:.2f} = {mu_t:.2f}"
+    out.append(("LEAN_GOALS", min(1.0, abs(mu_t - LEAN_GOALS_LINE) / 0.90),
+                [base, "No total is clearly high or low, so this is the side of the goals line the data leans to"]))
+    pb = (1 - math.exp(-mu_h)) * (1 - math.exp(-mu_a))
+    out.append(("LEAN_BTTS", min(1.0, abs(pb - 0.5) / 0.25),
+                [base, f"Goal model gives both sides scoring a {pb:.0%} chance"]))
+    ph, pa_ = c.get("p_home"), c.get("p_away")
+    if ph is not None and pa_ is not None and abs(ph - pa_) >= 0.08:
+        fav, po, pf = (home, pa_, ph) if ph > pa_ else (away, ph, pa_)
+        out.append(("LEAN_RESULT", min(1.0, (pf - po) / 0.40),
+                    [base, f"Goal model gives {fav} a {pf:.0%} win chance against {po:.0%}: the side the data prefers"]))
+    return sorted(out, key=lambda x: -x[1])
+
+
+def match_lean(story, c, rows, ctx=None):
+    """(row, reason) for a lean story: the priced line nearest the estimate, on the side the data leans to."""
+    e = (ctx or {}).get("e") or {}
+    home, away = e.get("home", "Home"), e.get("away", "Away")
+    mu_t, mu_h, mu_a = c["mu_total"], c["mu_home"], c["mu_away"]
+    live = [r for r in rows if "derived" not in str(r.get("selection") or "").lower()]
+    if story == "LEAN_GOALS":
+        if mu_t >= LEAN_GOALS_LINE:
+            r = _pick_line(live, "goals o/u", "over", mu_t, 0.30, lo=1.5, hi=GOALS_CAP_LINE)
+            ok = r is not None and _side_line(r.get("selection"))[1] <= mu_t
+            return (r, f"data says {mu_t:.2f} goals; {r.get('selection')} sits under it") if ok else (None, "no totals Over line fits")
+        r = _pick_line(live, "goals o/u", "under", mu_t, 0.30, lo=GOALS_UNDER_MIN, hi=GOALS_UNDER_MAX)
+        ok = r is not None and _side_line(r.get("selection"))[1] >= mu_t
+        return (r, f"data says {mu_t:.2f} goals; {r.get('selection')} sits above it") if ok else (None, "no totals Under line fits")
+    if story == "LEAN_BTTS":
+        pb = (1 - math.exp(-mu_h)) * (1 - math.exp(-mu_a))
+        want = "yes" if pb >= 0.5 else "no"
+        for r in _rows_of(live, "btts"):
+            if want in str(r.get("selection") or "").lower():
+                return r, f"goal model gives both teams scoring {pb:.0%}"
+        return None, "no BTTS price"
+    if story == "LEAN_RESULT":
+        ph, pa_ = c["p_home"], c["p_away"]
+        team, code = (home, "1X") if ph > pa_ else (away, "X2")
+        dc = _sel_rows(live, "double chance", lambda s: s.endswith(f"({code})"))
+        if dc:
+            return dc[0], f"{team} are the side the goal model prefers; the draw is covered"
+        nb = _sel_rows(live, "dnb", lambda s: s.lower().startswith(team.lower()) and s.lower().endswith("draw no bet"))
+        if nb:
+            return nb[0], f"{team} are the side the goal model prefers"
+        w = _team_row(live, "1x2", team, "win")
+        return (w, f"{team} are the side the goal model prefers") if w else (None, f"no {team} result price")
     return None, f"story {story} has no market mapping"
 
 
@@ -542,6 +763,15 @@ ENGINE_STORY = {
     "HALVES_HIGH": "HALVES", "HALVES_LOW": "HALVES", "CORNERS_HIGH": "CORNERS",
     "HOME_DOMINANT": "RESULT_HANDICAP", "AWAY_DOMINANT": "RESULT_HANDICAP",
     "HOME_TO_NIL": "RESULT_HANDICAP", "AWAY_TO_NIL": "RESULT_HANDICAP",
+    # owner 2026-11-29: the markets his own pick lists use
+    "HOME_WEH": "RESULT_HANDICAP", "AWAY_WEH": "RESULT_HANDICAP", "HOME_DNB": "RESULT_HANDICAP",
+    "AWAY_DNB": "RESULT_HANDICAP", "NO_DRAW": "RESULT_HANDICAP", "HOME_COVER": "RESULT_HANDICAP",
+    "AWAY_COVER": "RESULT_HANDICAP", "HOME_OR_OVER": "GOALS", "AWAY_OR_OVER": "GOALS",
+    "BH_UNDER_NO": "HALVES", "EXCLUDED_1H_1": "HALVES", "EXCLUDED_1H_2": "HALVES",
+    "HOME_TEAM_OVER": "TEAM_GOALS", "AWAY_TEAM_OVER": "TEAM_GOALS",
+    "HOME_TEAM_UNDER": "TEAM_GOALS", "AWAY_TEAM_UNDER": "TEAM_GOALS",
+    # owner 2026-11-29: no fixture with a priced pool is left without a selection - the model's own lean
+    "LEAN_GOALS": "GOALS", "LEAN_BTTS": "BTTS", "LEAN_RESULT": "RESULT_HANDICAP",
 }
 
 
@@ -551,7 +781,7 @@ def enabled():
     return str(os.environ.get("ORACLE_STORY_MARKET", "on")).strip().lower() not in ("off", "0", "false", "no")
 
 
-def apply_to_analysis(event, an, build_ctx, usable, live=None):
+def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None):
     """Replace the fixture's analysed `chosen` leg by the market its combined data selects.
 
     `an` is STY.analyse_fixture's result; `build_ctx(event)` is the reference context builder; `usable(leg)` is the
@@ -564,9 +794,17 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None):
     an["chosen_old"] = an.get("chosen")
     an["story_legs"] = []
     if not legs:
-        return an
+        # the old line picker's "no in-band line" says nothing about the data: there was simply nothing priced to read
+        if not an.get("no_bet_reason") or str(an["no_bet_reason"]).startswith(("no in-band", "gate:")):
+            an["no_bet_reason"] = "no priced markets reached the engine for this fixture (the scrape returned no odds)"
+        return an                               # "insufficient stats ..." and the like are already the true reason
     ctx = build_ctx(event)
     c = central(ctx, event)
+    if c.get("mu_total") is None:
+        # priced markets exist but no goals model or venue split could be built: say so, do not call it "no story"
+        an["chosen"], an["best_leg"] = None, None
+        an["no_bet_reason"] = "insufficient stats: no expected-goals estimate (no goals model or venue split in the combined data)"
+        return an
     seen = {}
     why_none = []
     for story, strength, evid in stories_of(ctx, c):
@@ -578,10 +816,28 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None):
         if fam is None or fam in seen:          # the strongest story of each engine family wins its slip
             continue
         seen[fam] = dict(row, story=fam, story_name=story, story_strength=float(strength),
-                         chosen_by=f"story-market: {story} - {why}", evidence_lines=list(evid)[:8])
+                         chosen_by=f"story-market: {story} - {why}", evidence_lines=list(evid)[:8],
+                         story_label=STORY_LABEL.get(story, story),
+                         rationale=explain(event, ctx, c, story, row, evid),
+                         key_data=key_data(c, c.get("blk")), caveats=caveats_of(c, c.get("blk"), event))
+    if not seen:                                  # no told story could be priced: fall back to the model's own lean
+        for story, strength, evid in lean_stories(c, ctx):
+            row, why = match_lean(story, c, legs, ctx)
+            fam = ENGINE_STORY.get(story)
+            if row is None or fam in seen:
+                continue
+            seen[fam] = dict(row, story=fam, story_name=story, story_strength=float(strength), lean=True,
+                             chosen_by=f"story-market: {story} - {why}", evidence_lines=list(evid)[:8],
+                             story_label=STORY_LABEL.get(story, story),
+                             rationale=explain(event, ctx, c, story, row, evid),
+                             key_data=key_data(c, c.get("blk")), caveats=caveats_of(c, c.get("blk"), event))
     an["story_legs"] = sorted(seen.values(), key=lambda r: -r["story_strength"])
     top = next((r for r in an["story_legs"] if live is None or r["story"] in live), None)
     an["chosen"] = top
+    # the Top 40 only (owner 2026-11-29): the best story whose price is at least `top_min_odds` (1.19), so a near-certain
+    # 1.03 price cannot take a top slot; the other slips keep `chosen`
+    an["best_leg"] = next((r for r in an["story_legs"] if (live is None or r["story"] in live)
+                           and (top_min_odds is None or (_f(r.get("odds")) or 0) >= float(top_min_odds))), None)
     if top is None:
         an["no_bet_reason"] = ("story: the combined data tells no marketable story on this fixture"
                                + (f" ({'; '.join(why_none[:2])})" if why_none else ""))
@@ -603,11 +859,12 @@ def normalise_strengths(legs, min_n=5):
         for l in lst:
             raw = float(l["story_strength"])
             l["story_strength_raw"] = raw
+            scale = LEAN_SCALE if l.get("lean") else 1.0
             if len(lst) >= min_n:
                 below = sum(1 for v in vals if v < raw) + 0.5 * sum(1 for v in vals if v == raw)
-                l["story_strength"] = round(below / len(vals), 4)
+                l["story_strength"] = round(scale * below / len(vals), 4)
             else:
-                l["story_strength"] = 0.5
+                l["story_strength"] = round(scale * 0.5, 4)
     return legs
 
 
@@ -624,3 +881,131 @@ def verdict(listed, chosen):
         return "KEEP", "listed market is the one the data selects"
     return "MODIFY", (f"data selects {chosen.get('selection')} @{float(chosen.get('odds') or 0):.2f} "
                       f"instead of {listed.get('selection')} @{float(listed.get('odds') or 0):.2f}")
+
+
+# ------------------------------------------------------------------ plain-English rationale + HTML 2 board data (owner 2026-11-29)
+STORY_LABEL = {
+    "GOALS_HIGH": "High-scoring game", "GOALS_LOW": "Low-scoring game", "BTTS_YES": "Both teams to score",
+    "BTTS_NO": "One side may not score", "HALVES_HIGH": "Early goals", "HALVES_LOW": "Quiet half",
+    "CORNERS_HIGH": "Corner-heavy game", "HOME_DOMINANT": "Home side dominant", "AWAY_DOMINANT": "Away side dominant",
+    "HOME_TO_NIL": "Home win without conceding", "AWAY_TO_NIL": "Away win without conceding",
+    "HOME_WEH": "Home side to win a half", "AWAY_WEH": "Away side to win a half",
+    "HOME_DNB": "Home favourite, draw covered", "AWAY_DNB": "Away favourite, draw covered",
+    "NO_DRAW": "Decisive result likely", "HOME_COVER": "Home side stays close", "AWAY_COVER": "Away side stays close",
+    "HOME_OR_OVER": "Home side or goals", "AWAY_OR_OVER": "Away side or goals", "BH_UNDER_NO": "A half with 2+ goals",
+    "EXCLUDED_1H_1": "First-half goal count not 1", "EXCLUDED_1H_2": "First-half goal count not 2",
+    "HOME_TEAM_OVER": "Home side to score twice", "AWAY_TEAM_OVER": "Away side to score twice",
+    "HOME_TEAM_UNDER": "Home side held low", "AWAY_TEAM_UNDER": "Away side held low",
+    "LEAN_GOALS": "Model lean: goals", "LEAN_BTTS": "Model lean: both teams to score", "LEAN_RESULT": "Model lean: result",
+}
+FAMILY_LABEL = {"GOALS": "Goals", "BTTS": "Both teams to score", "HALVES": "Halves", "CORNERS": "Corners",
+                "RESULT_HANDICAP": "Result and handicap", "TEAM_GOALS": "Team goals"}
+FAMILY_ORDER = ("GOALS", "BTTS", "HALVES", "CORNERS", "RESULT_HANDICAP", "TEAM_GOALS")
+
+
+def _ord(n):
+    n = int(n)
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _fmt(v, nd=1):
+    v = _f(v)
+    return None if v is None else (f"{v:.{nd}f}".rstrip("0").rstrip(".") if nd else f"{v:.0f}")
+
+
+def team_line(blk, sd, name):
+    """One plain sentence about a side from the acquired blocks; only facts that exist are stated."""
+    b = (blk or {}).get(sd) or {}
+    bits = []
+    if b.get("pos") is not None:
+        rec = f"{_ord(b['pos'])} in the table"
+        if b.get("gf") is not None and b.get("ga") is not None and b.get("played"):
+            rec += f" ({b['gf']} scored, {b['ga']} conceded in {b['played']})"
+        bits.append(rec)
+    if b.get("last5"):
+        bits.append(f"last five {b['last5']}")
+    if b.get("venue_gf") is not None and b.get("venue_ga") is not None and b.get("venue_played"):
+        vp = _f(b["venue_played"]) or 0
+        if vp:
+            bits.append(f"{'at home' if sd == 'home' else 'away'} {_fmt(_f(b['venue_gf']) / vp, 2)} scored and "
+                        f"{_fmt(_f(b['venue_ga']) / vp, 2)} conceded per game")
+    if b.get("clean_sheets") is not None and b.get("pv_matches"):
+        bits.append(f"{b['clean_sheets']} clean sheets in {b['pv_matches']}")
+    return f"{name}: " + ", ".join(bits) + "." if bits else ""
+
+
+def key_data(c, blk):
+    """The numbers behind a pick, for the board's data table."""
+    out = {"Expected goals": None, "Win / draw / lose": None, "First-half share": None, "Recent games over 2.5": None,
+           "Both scored (recent)": None, "Corners per game": None, "Head to head goals": None}
+    if c.get("mu_total") is not None:
+        out["Expected goals"] = f"{_fmt(c['mu_home'], 2)} + {_fmt(c['mu_away'], 2)} = {_fmt(c['mu_total'], 2)}"
+    if c.get("p_home") is not None:
+        out["Win / draw / lose"] = f"{c['p_home']:.0%} / {c['p_draw']:.0%} / {c['p_away']:.0%}"
+    if c.get("s1") is not None:
+        out["First-half share"] = f"{c['s1']:.0%}"
+    if c.get("row_over25") is not None:
+        out["Recent games over 2.5"] = f"{c['row_over25']:.0%}"
+    if c.get("btts_rows") is not None:
+        out["Both scored (recent)"] = f"{c['btts_rows']:.0%}"
+    if c.get("corners_mu") is not None:
+        out["Corners per game"] = f"{_fmt(c['corners_mu'], 1)} (weaker side {_fmt(c.get('corners_min'), 1)})"
+    if c.get("h2h_total") is not None:
+        out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game"
+    return {k: v for k, v in out.items() if v}
+
+
+def caveats_of(c, blk, event):
+    """Things that could undo the pick, from the injuries, congestion, conditions and data-depth blocks."""
+    out = []
+    inj = (blk or {}).get("injuries") or {}
+    for sd, nm in (("home", event.get("home")), ("away", event.get("away"))):
+        n = ((inj.get(sd) or {}).get("count")) if isinstance(inj.get(sd), dict) else None
+        if n:
+            out.append(f"{n} {nm} player(s) listed out")
+        b = (blk or {}).get(sd) or {}
+        if b.get("rotation_risk") in (True, "high", "High"):
+            out.append(f"{nm} may rotate (congested schedule)")
+        if b.get("rest_days") is not None and _f(b["rest_days"]) is not None and _f(b["rest_days"]) <= 3:
+            out.append(f"{nm} on {int(_f(b['rest_days']))} days' rest")
+    cond = (blk or {}).get("conditions") or {}
+    if cond.get("altitude_m"):
+        out.append(f"altitude {cond['altitude_m']} m")
+    if cond.get("travel_km") and _f(cond["travel_km"]) and _f(cond["travel_km"]) >= 800:
+        out.append(f"long trip ({int(_f(cond['travel_km']))} km)")
+    if c.get("mu_source") and c["mu_source"] != "models":
+        out.append("no xG / form model: estimate rests on the league table's venue splits")
+    return out
+
+
+def explain(event, ctx, c, story, row, evid):
+    """The plain-English rationale for one pick, in the owner's review style: the story first, then each side's facts,
+    then the head-to-head, then what the price implies."""
+    home, away = event.get("home", "Home"), event.get("away", "Away")
+    blk = c.get("blk")
+    sel = str(row.get("selection") or "").strip()
+    odds = _f(row.get("odds"))
+    head = f"{home} v {away}: {sel}" + (f" ({odds:.2f})" if odds else "") + f". {STORY_LABEL.get(story, story)}."
+    lead = (evid[0] if evid else "")
+    parts = [head]
+    if lead:
+        parts.append(lead + ".")
+    for sd, nm in (("home", home), ("away", away)):
+        t = team_line(blk, sd, nm)
+        if t:
+            parts.append(t)
+    if c.get("h2h_total") is not None:
+        h = f"Head to head averages {_fmt(c['h2h_total'], 1)} goals"
+        if c.get("h2h_home_w") is not None:
+            h += f", {home} winning {c['h2h_home_w']:.0%} of meetings"
+        parts.append(h + ".")
+    extra = [e for e in (evid[1:4] if len(evid) > 1 else []) if e and e not in parts]
+    parts += [e + "." for e in extra if not str(e).endswith(".")]
+    pm, pf = _f(row.get("p_stats")), _f(row.get("p_fair"))
+    if pm is not None and pf is not None:
+        parts.append(f"Our blended chance is {pm:.0%} against {pf:.0%} implied by the price.")
+    return " ".join(p for p in parts if p)
+
+
+def strength_band(pct):
+    return "Strong" if pct is not None and pct >= 0.75 else ("Medium" if pct is not None and pct >= 0.40 else "Lean")
