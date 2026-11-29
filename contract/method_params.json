@@ -4,137 +4,537 @@
   "seven": true,
   "markets": {
     "_doc": "§23.13 (2026-10-18.1, PR D WS9-F): every priced market's rollout status. shadow = priced, screened, logged and settled from day one with stake 0, never enters real slips, shown in the Shadow picks section; live = the 17 pre-WS9 markets plus any market promoted by PR once it meets markets_promotion (n >= min_n, model log-loss below the market's, ROI >= min_roi). Promotion is a PR flipping status, never automatic. slip_eligible = the slips a leg may join once live (shadow legs never join any). excluded = never priced on the normative path: banned / no-edge families, or a market grading.py can settle but no engine row prices yet (its excluded_reason says which). promotion_hold = a shadow market the promotion report must not pass until the stated rule is confirmed (audit 2026-10-18).",
-    "ou_o15": { "status": "live" },
-    "ou_o2": { "status": "live" },
-    "ou_o25": { "status": "live" },
-    "ou_o3": { "status": "live" },
-    "ou_u35": { "status": "live" },
-    "ou_u45": { "status": "live" },
-    "tth_o05": { "status": "live" },
-    "tta_o05": { "status": "live" },
-    "tth_o15": { "status": "live" },
-    "tta_o15": { "status": "live" },
-    "orh25": { "status": "live" },
-    "ora25": { "status": "live" },
-    "bhu15_no": { "status": "live" },
-    "btts_yes": { "status": "live" },
-    "cor_t_o": { "status": "live" },
-    "cor_h_o": { "status": "live" },
-    "cor_a_o": { "status": "live" },
+    "ou_o15": {
+      "status": "live"
+    },
+    "ou_o2": {
+      "status": "live"
+    },
+    "ou_o25": {
+      "status": "live"
+    },
+    "ou_o3": {
+      "status": "live"
+    },
+    "ou_u35": {
+      "status": "live"
+    },
+    "ou_u45": {
+      "status": "live"
+    },
+    "tth_o05": {
+      "status": "live"
+    },
+    "tta_o05": {
+      "status": "live"
+    },
+    "tth_o15": {
+      "status": "live"
+    },
+    "tta_o15": {
+      "status": "live"
+    },
+    "orh25": {
+      "status": "live"
+    },
+    "ora25": {
+      "status": "live"
+    },
+    "bhu15_no": {
+      "status": "live"
+    },
+    "btts_yes": {
+      "status": "live"
+    },
+    "cor_t_o": {
+      "status": "live"
+    },
+    "cor_h_o": {
+      "status": "live"
+    },
+    "cor_a_o": {
+      "status": "live"
+    },
     "ou_o05": {
       "status": "live",
-      "slip_eligible": ["TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO"]
+      "slip_eligible": [
+        "TOP39",
+        "ELITE_BANKERS",
+        "MORNING_KO",
+        "EVENING_KO"
+      ]
     },
     "ou_o35": {
       "status": "live",
-      "slip_eligible": ["TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO"]
+      "slip_eligible": [
+        "TOP39",
+        "ELITE_BANKERS",
+        "MORNING_KO",
+        "EVENING_KO"
+      ]
     },
     "fh_o05": {
       "status": "live",
-      "slip_eligible": ["TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO", "HALVES"]
+      "slip_eligible": [
+        "TOP39",
+        "ELITE_BANKERS",
+        "MORNING_KO",
+        "EVENING_KO",
+        "HALVES"
+      ]
     },
-    "ou_u15": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "ou_u25": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "ou_1h_o15": { "status": "live", "slip_eligible": ["HALVES"] },
-    "ou_1h_u15": { "status": "live", "slip_eligible": ["HALVES"] },
-    "ou_2h_o15": { "status": "live", "slip_eligible": ["HALVES"] },
-    "ou_2h_u15": { "status": "live", "slip_eligible": ["HALVES"] },
+    "ou_u15": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "ou_u25": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "ou_1h_o15": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "ou_1h_u15": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "ou_2h_o15": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "ou_2h_u15": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
     "tth_o25": {
       "status": "live",
-      "slip_eligible": ["TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO"]
+      "slip_eligible": [
+        "TOP39",
+        "ELITE_BANKERS",
+        "MORNING_KO",
+        "EVENING_KO"
+      ]
     },
     "tta_o25": {
       "status": "live",
-      "slip_eligible": ["TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO"]
+      "slip_eligible": [
+        "TOP39",
+        "ELITE_BANKERS",
+        "MORNING_KO",
+        "EVENING_KO"
+      ]
     },
-    "tth_1h_o05": { "status": "live", "slip_eligible": ["HALVES"] },
-    "tta_1h_o05": { "status": "live", "slip_eligible": ["HALVES"] },
-    "x12_h": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "x12_a": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "dnb_h": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "dnb_a": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "dc_1x": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "dc_x2": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "dc_12": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "weh_h": { "status": "live", "slip_eligible": ["HALVES"] },
-    "weh_a": { "status": "live", "slip_eligible": ["HALVES"] },
-    "bh_o05": { "status": "live", "slip_eligible": ["HALVES"] },
-    "bh_o15": { "status": "live", "slip_eligible": ["HALVES"] },
-    "wtn_both_h": { "status": "live", "slip_eligible": ["HALVES"] },
-    "wtn_both_a": { "status": "live", "slip_eligible": ["HALVES"] },
-    "wbh_h": { "status": "live", "slip_eligible": ["HALVES"] },
-    "wbh_a": { "status": "live", "slip_eligible": ["HALVES"] },
-    "hsh_1h": { "status": "live", "slip_eligible": ["HALVES"] },
-    "hsh_2h": { "status": "live", "slip_eligible": ["HALVES"] },
-    "hsh_eq": { "status": "live", "slip_eligible": ["HALVES"] },
-    "btts_1h": { "status": "live", "slip_eligible": ["HALVES"] },
-    "btts_2h": { "status": "live", "slip_eligible": ["HALVES"] },
-    "cs_h": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "cs_a": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "wtn_h": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "wtn_a": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "btts_no": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "bh_u15": { "status": "live", "slip_eligible": ["HALVES"] },
-    "cor_t_u": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_h_u": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_a_u": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_hcp": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_1x2": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_1h_t_o": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_1h_t_u": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_1h_h": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_1h_a": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_1h_hcp": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "cor_1h_1x2": { "status": "live", "slip_eligible": ["SPECIALS"] },
+    "tth_1h_o05": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "tta_1h_o05": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "x12_h": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "x12_a": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "dnb_h": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "dnb_a": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "dc_1x": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "dc_x2": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "dc_12": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "weh_h": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "weh_a": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "bh_o05": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "bh_o15": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "wtn_both_h": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "wtn_both_a": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "wbh_h": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "wbh_a": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "hsh_1h": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "hsh_2h": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "hsh_eq": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "btts_1h": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "btts_2h": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "cs_h": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "cs_a": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "wtn_h": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "wtn_a": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "btts_no": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "bh_u15": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "cor_t_u": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_h_u": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_a_u": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_hcp": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_1x2": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_1h_t_o": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_1h_t_u": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_1h_h": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_1h_a": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_1h_hcp": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "cor_1h_1x2": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
     "cards": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"]
+      "slip_eligible": [
+        "SPECIALS"
+      ]
     },
     "cards_1h": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"]
+      "slip_eligible": [
+        "SPECIALS"
+      ]
     },
     "cards_1x2": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"]
+      "slip_eligible": [
+        "SPECIALS"
+      ]
     },
     "points": {
       "status": "live",
-      "slip_eligible": ["SPECIALS"]
+      "slip_eligible": [
+        "SPECIALS"
+      ]
     },
-    "offsides": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "fouls": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "shots": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "sot": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "offsides_1x2": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "fouls_1x2": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "shots_1x2": { "status": "live", "slip_eligible": ["SPECIALS"] },
-    "sot_1x2": { "status": "live", "slip_eligible": ["SPECIALS"] },
+    "offsides": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "fouls": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "shots": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "sot": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "offsides_1x2": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "fouls_1x2": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "shots_1x2": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
+    "sot_1x2": {
+      "status": "live",
+      "slip_eligible": [
+        "SPECIALS"
+      ]
+    },
     "tth_o35": {
       "status": "live",
-      "slip_eligible": ["TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO"]
+      "slip_eligible": [
+        "TOP39",
+        "ELITE_BANKERS",
+        "MORNING_KO",
+        "EVENING_KO"
+      ]
     },
     "tta_o35": {
       "status": "live",
-      "slip_eligible": ["TOP39", "ELITE_BANKERS", "MORNING_KO", "EVENING_KO"]
+      "slip_eligible": [
+        "TOP39",
+        "ELITE_BANKERS",
+        "MORNING_KO",
+        "EVENING_KO"
+      ]
     },
-    "shdc_12": { "status": "live", "slip_eligible": ["HALVES"] },
-    "shdc_1x": { "status": "live", "slip_eligible": ["HALVES"] },
-    "shdc_x2": { "status": "live", "slip_eligible": ["HALVES"] },
-    "ah_h": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "ah_a": { "status": "live", "slip_eligible": ["RESULTS"] },
-    "ou_u2": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "ou_u3": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "tth_u": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "tta_u": { "status": "live", "slip_eligible": ["DEFENCE"] },
-    "orh25_no": { "status": "live", "slip_eligible": [] },
-    "ora25_no": { "status": "live", "slip_eligible": [] },
-    "ord25_no": { "status": "live", "slip_eligible": [] },
+    "shdc_12": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "shdc_1x": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "shdc_x2": {
+      "status": "live",
+      "slip_eligible": [
+        "HALVES"
+      ]
+    },
+    "ah_h": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "ah_a": {
+      "status": "live",
+      "slip_eligible": [
+        "RESULTS"
+      ]
+    },
+    "ou_u2": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "ou_u3": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "tth_u": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "tta_u": {
+      "status": "live",
+      "slip_eligible": [
+        "DEFENCE"
+      ]
+    },
+    "orh25_no": {
+      "status": "live",
+      "slip_eligible": []
+    },
+    "ora25_no": {
+      "status": "live",
+      "slip_eligible": []
+    },
+    "ord25_no": {
+      "status": "live",
+      "slip_eligible": []
+    },
     "x12_d": {
       "status": "excluded",
       "excluded_reason": "Draw stays banned (owner decision 2026-10-16). Covers the 2nd Half Draw too: sh_d is dropped from the normative universe by name (market_scorer.universe) and deliberately has no key here, because an excluded key would relabel the frozen 2026-10-09 reference sh_d pick track shadow -> live."
     },
-    "odd_even": { "status": "excluded", "excluded_reason": "Odd/Even: no predictive signal." },
+    "odd_even": {
+      "status": "excluded",
+      "excluded_reason": "Odd/Even: no predictive signal."
+    },
     "correct_score": {
       "status": "excluded",
       "excluded_reason": "Correct Score: long-odds outcomes; 10-15 Longshots evidence was 14W-24L."
@@ -169,15 +569,21 @@
     },
     "tth_2h": {
       "status": "live",
-      "slip_eligible": ["HALVES"]
+      "slip_eligible": [
+        "HALVES"
+      ]
     },
     "tta_2h": {
       "status": "live",
-      "slip_eligible": ["HALVES"]
+      "slip_eligible": [
+        "HALVES"
+      ]
     },
     "cs_1h": {
       "status": "live",
-      "slip_eligible": ["DEFENCE"]
+      "slip_eligible": [
+        "DEFENCE"
+      ]
     },
     "wtts": {
       "status": "excluded",
@@ -185,11 +591,15 @@
     },
     "hsh_home": {
       "status": "live",
-      "slip_eligible": ["HALVES"]
+      "slip_eligible": [
+        "HALVES"
+      ]
     },
     "hsh_away": {
       "status": "live",
-      "slip_eligible": ["HALVES"]
+      "slip_eligible": [
+        "HALVES"
+      ]
     }
   },
   "markets_promotion": {
@@ -200,7 +610,13 @@
   },
   "specials": {
     "_doc": "§23.13 (2026-10-18.1, PR D WS9-C): negative-binomial count pricers for corners Unders, cards, offsides, fouls, shots and shots on target. phi_default = overdispersion per stat until fitted in method_state; cards_referee_weight blends the referee rate when the referee has >= cards_referee_min_matches matches; min_matches gates the specialsRecent SOP screen (WS9-D).",
-    "phi_default": { "cards": 1.3, "fouls": 1.15, "offsides": 1.25, "shots": 1.1, "sot": 1.1 },
+    "phi_default": {
+      "cards": 1.3,
+      "fouls": 1.15,
+      "offsides": 1.25,
+      "shots": 1.1,
+      "sot": 1.1
+    },
     "cards_referee_weight": 0.35,
     "cards_referee_min_matches": 8,
     "min_matches": 5
@@ -323,7 +739,11 @@
       "shots_1x2_",
       "sot_1x2_"
     ],
-    "corner_prefixes": ["cor_t_o", "cor_h_o", "cor_a_o"],
+    "corner_prefixes": [
+      "cor_t_o",
+      "cor_h_o",
+      "cor_a_o"
+    ],
     "goal_ids": [
       "ou_o15",
       "ou_o2",
@@ -339,9 +759,21 @@
       "ora25",
       "bhu15_no"
     ],
-    "total_over_ids": ["ou_o15", "ou_o2", "ou_o25", "ou_o3"],
-    "total_under_ids": ["ou_u35", "ou_u45"],
-    "pick_odds_floor_exclusive": { "ou_o15": 1.25, "tth_o05": 1.25, "tta_o05": 1.25 }
+    "total_over_ids": [
+      "ou_o15",
+      "ou_o2",
+      "ou_o25",
+      "ou_o3"
+    ],
+    "total_under_ids": [
+      "ou_u35",
+      "ou_u45"
+    ],
+    "pick_odds_floor_exclusive": {
+      "ou_o15": 1.25,
+      "tth_o05": 1.25,
+      "tta_o05": 1.25
+    }
   },
   "selection": {
     "_doc": "§23.14 (2026-10-19.3, close-out WP-1.4): how a market is chosen. mode = shadow keeps rank_R driving picks while the two-objective choice is logged next to it; mode = two_objective uses weighted support (quality x n/(n+n_k)), a market-anchored p_sel, expected log-growth G x r_m for singles/board, and p_sel for accumulator legs; mode = rank_R is a TRUE off switch (no auto-flip and no shadow choice). reliability_* reads method_state.market_reliability (written by promotion_report.py); a market without n >= reliability_min_n is 1.0. [2026-10-21 owner ruling - READY, NOT PROMOTED] The owner asked for two_objective to go LIVE. Flipping `mode` is one word, and both paths are implemented and tested (the elite p_vote gate and the audit's non-universe pick trace below were fixed as part of preparing it). It is NOT flipped in this contract because the sweep is not finished: with mode=two_objective the engine suite reports 22 red tests (test_method_amendments_23 board/pick identity, test_directive_select live choice, test_selection_score auto-flip pins, test_method_params approved value, test_manifest) and the verifier reports 13 (test_method_v17/v18/v23), i.e. the exact measurement docs/PROMOTION_CHECKLIST.md requires before a selection change lands. Evidence and the failure inventory: HANDOFF.md '2026-10-21 (late)'. The kill switch remains ORACLE_SELECTION_AUTO_FLIP=off.",
@@ -372,7 +804,10 @@
     "kelly_fraction": 0.25,
     "kelly_cap": 0.05,
     "reliability_min_n": 150,
-    "reliability_clip": [0.5, 1.0],
+    "reliability_clip": [
+      0.5,
+      1.0
+    ],
     "quality": {
       "SeasonTable": 1.0,
       "Season": 1.0,
@@ -391,7 +826,11 @@
   "slips": {
     "_doc": "§23.5 seven slips (normative). Maximums, never quotas; one leg per fixture per slip; no per-market-type cap. §23.13 (2026-10-18.1, PR D WS9-G): + 4 themed slips (HALVES/DEFENCE/RESULTS/SPECIALS); TOP39/ELITE/KO draw from every live market. §23.14 (2026-10-19.1, PR E WS10): a fixture may be booked in at most max_slips_per_fixture slips; slips fill in fill_priority order and take their next-ranked fixture when the cap is reached (never padded). §23.14 (2026-10-19.3, close-out WP-1): owner decisions D1/D2/D3 — cap_exempt slips are never counted or refused by the cap, legs rank by p_sel x r_m inside every slip, fill_priority is ELITE, TOP39, the three market slips, the four themed slips, then the two kickoff slips, and a themed slip books/delivers only while its own `booked` flag is true (promoted automatically by the nightly report).",
     "max_slips_per_fixture": 3,
-    "cap_exempt": ["GOALS_ONLY", "BTTS_GG", "CORNERS_OVER"],
+    "cap_exempt": [
+      "GOALS_ONLY",
+      "BTTS_GG",
+      "CORNERS_OVER"
+    ],
     "fill_priority": [
       "ELITE_BANKERS",
       "TOP39",
@@ -566,50 +1005,116 @@
       }
     },
     "band": {
-      "_doc": "Owner directive 2026-11-21 (overrides D6 'no price band'): every v6/v7 slip leg and every booked leg must be priced within the band; Correct Score / Multiscore markets (cs_mids) up to 15.00. Owner 2026-11-22: floor lowered to >1.25 (leg_odds_min 1.26: SportyBet prices have two decimals), cap 5.00. tools/hfpts_engine_v6.py drops out-of-band legs from the pool before any slip is built; packages/runtime/src/reprice.ts drops a leg whose LIVE price is outside the band at booking.",
-      "leg_odds_min": 1.26,
+      "_doc": "Owner directive 2026-11-21 (overrides D6 'no price band'): every v6/v7 slip leg and every booked leg must be priced within the band; Correct Score / Multiscore markets (cs_mids) up to 15.00. Owner 2026-11-22: floor lowered to >1.25 (leg_odds_min 1.26: SportyBet prices have two decimals), cap 5.00. tools/hfpts_engine_v6.py drops out-of-band legs from the pool before any slip is built; packages/runtime/src/reprice.ts drops a leg whose LIVE price is outside the band at booking. SUPERSEDED 2026-11-28 (see _doc_2026_11_28).",
+      "_doc_2026_11_28": "Owner 2026-11-28: the story engine must pick the market that reflects the data, and no cap or guard may veto that pick. The 1.26 floor was itself a guard: the owner's own 37-leg example contains two 1.25 legs, so the floor had to go. Floor 1.01 = any bookable price (SportyBet's shortest). The cap STAYS at 5.00 because it is inert: replaying the 2026-11-28 slate under EV line-pick, the highest line any fixture selected was 2.50 and 0 of 2,407 picks sat above 3.00, so the cap never binds on real data - it only stops a synthetic or corrupted p from boarding a lottery ticket. This single object feeds all three enforcement points (tools/hfpts_stats_story.band_of, tools/hfpts_engine_v6.band_filter, packages/runtime/src/reprice.ts priceBandDrop), so they cannot disagree. Rollback: leg_odds_min 1.26.",
+      "leg_odds_min": 1.01,
       "leg_odds_max": 5.0,
-      "cs_mids": ["551"],
+      "cs_mids": [
+        "551"
+      ],
       "cs_leg_odds_max": 15.0,
       "_doc_market_floors": "Owner 2026-11-23 (fix plan issue 14, narrows the 21-22 Nov directive on purpose): match Over 1.5 (market id 18, total=1.5, Over) and team Over 0.5 (Home / Away O/U, ids 19 / 20, total=0.5, Over) may book from 1.20; every other market keeps leg_odds_min 1.26. Read by tools/hfpts_stats_story.band_of (also used by tools/hfpts_engine_v6.py) and packages/runtime/src/reprice.ts priceBandDrop. Rollback: set both to 1.26.",
-      "market_floors": {"goals_over_1_5": 1.20, "team_over_0_5": 1.20}
+      "market_floors": {
+        "goals_over_1_5": 1.01,
+        "team_over_0_5": 1.01
+      }
     },
     "stats": {
       "_doc": "Stats-first story engine (plan PR 3, tools/hfpts_stats_story.py), the stats-v1 layout (PR 4: tools/hfpts_slips_stats.py). Owner 2026-11-22: stats-v1 is the live layout and every story is live and booked from today (live_stories lists all twelve; this overrides the 21 Nov shadow-first rollout, and the PR 4b gate later only suspends a story by removing it from live_stories). A story slip is booked only while its story is in live_stories; Stats Best and Morning/Evening KO draw only from live stories. TOP39 is built and graded as the price-only benchmark, never booked (owner decision 4). Rollback: slips.layout = evidence-v1. story_weights = weight of each signal inside its story score (equal). A lead >= arbitration_lead picks the top story, else the larger delta_p of the top two. Line pick: highest stats chance in slips.band, within line_tie_pts the larger delta_p. Badges only (owner decisions 6-7): badge_value at delta_p >= badge_value_dp, badge_ev at EV >= its tier bar. min_venue_n (1, owner 22 Nov: every team's own stats are consumed; the n/(n+6) shrinkage to the league average handles a small sample) matches of data per side or NO BET. cs_model: DC-DI ladder rung (tools/hfpts_cs_model.py; M0 when .tmp/cs_model.json is absent). live_stories empty = every story is shadow (PR 4b go-live gate). availability_adjust (Phase 2, default true; false = off): injuries/suspensions scale each expected-goals rate (tools/hfpts_availability.py: top scorer out x0.94 own attack; each usual starter out beyond the first x0.98 own attack and x1.015 opponent attack; unknown data = 1.0), the combined factor per rate clamped to availability_cap and never outside LAMBDA_CLAMP 0.90-1.10.",
       "story_weights": {
-        "GOALS": {"combined_xg": 1.0, "xga_weakness": 1.0, "shot_pace": 1.0},
-        "BTTS": {"both_xg": 1.0, "both_concede": 1.0},
-        "TEAM_GOALS": {"side_edge": 1.0},
-        "RESULT_HANDICAP": {"xg_diff": 1.0, "home_defence": 1.0, "table_edge": 1.0},
-        "HALVES": {"goal_volume": 1.0, "first_half_share": 1.0},
-        "CORRECT_SCORE": {"top_cell": 1.0},
-        "CORNERS": {"corners_volume": 1.0, "shot_volume": 1.0},
-        "CARDS": {"fouls": 1.0, "card_rate": 1.0, "referee": 1.0},
-        "SHOTS": {"shots": 1.0, "sot": 1.0},
-        "FOULS": {"fouls": 1.0},
-        "OFFSIDES": {"offsides": 1.0},
-        "PLAYER_SHOTS": {"top_shots": 1.0, "minutes": 1.0, "opp_conceded": 1.0}
+        "GOALS": {
+          "combined_xg": 1.0,
+          "xga_weakness": 1.0,
+          "shot_pace": 1.0
+        },
+        "BTTS": {
+          "both_xg": 1.0,
+          "both_concede": 1.0
+        },
+        "TEAM_GOALS": {
+          "side_edge": 1.0
+        },
+        "RESULT_HANDICAP": {
+          "xg_diff": 1.0,
+          "home_defence": 1.0,
+          "table_edge": 1.0
+        },
+        "HALVES": {
+          "goal_volume": 1.0,
+          "first_half_share": 1.0
+        },
+        "CORRECT_SCORE": {
+          "top_cell": 1.0
+        },
+        "CORNERS": {
+          "corners_volume": 1.0,
+          "shot_volume": 1.0
+        },
+        "CARDS": {
+          "fouls": 1.0,
+          "card_rate": 1.0,
+          "referee": 1.0
+        },
+        "SHOTS": {
+          "shots": 1.0,
+          "sot": 1.0
+        },
+        "FOULS": {
+          "fouls": 1.0
+        },
+        "OFFSIDES": {
+          "offsides": 1.0
+        },
+        "PLAYER_SHOTS": {
+          "top_shots": 1.0,
+          "minutes": 1.0,
+          "opp_conceded": 1.0
+        }
       },
-      "arbitration_lead": 0.10,
+      "arbitration_lead": 0.1,
       "line_tie_pts": 0.03,
       "badge_value_dp": 0.04,
-      "badge_ev_tiers": {"main": 0.03, "niche": 0.04, "player": 0.07},
+      "badge_ev_tiers": {
+        "main": 0.03,
+        "niche": 0.04,
+        "player": 0.07
+      },
       "min_venue_n": 1,
       "cs_model": "M2",
       "availability_adjust": true,
-      "availability_cap": [0.90, 1.10],
+      "availability_cap": [
+        0.9,
+        1.1
+      ],
       "_doc_fix_2026_11_23": "Owner-approved fix plan 2026-11-23, PR 3. blend_w (0.2, owner 2026-11-23 evening; the in-sample sweep put the best log-loss at w 0.1-0.2 and the walk-forward fit at 0.03-0.08, against 0.5 in the plan): final chance = blend_w x model + (1 - blend_w) x de-vigged price (ORACLE_STATS_BLEND=off disables, ORACLE_STATS_BLEND_W overrides; the per-family maps run only with ORACLE_STATS_FAMILY_MAPS=on). gate_min_p / gate_max_edge: a line is chosen only when its final chance is at least gate_min_p and the model chance (before blend) is at most gate_max_edge above the fair price; a leg with no fair price fails; stories in gate_floor_exempt_stories (owner 2026-11-23, option B: CORRECT_SCORE, whose lines win 10-25%) skip the gate_min_p floor but keep the edge cap; failing lines fall through to the next line or story, else NO BET 'gate: ...' (rollback: gate_min_p 0, gate_max_edge 1). min_played: both sides need this many games behind their goals rates for any ranked slip (thinner legs stay in the report as tier market-only; rollback 0). corner_cap: CORNERS model chances capped here until a settled corner map exists (rollback 1.0); corner rates also shrink with n/(n+12).",
       "blend_w": 0.2,
-      "gate_min_p": 0.60,
-      "gate_max_edge": 0.15,
-      "gate_floor_exempt_stories": ["CORRECT_SCORE"],
+      "gate_min_p": 0,
+      "gate_max_edge": 1,
+      "line_pick": "chance",
+      "pick_combos": true,
+      "_doc_owner_2026_11_28": "Owner 2026-11-28: 'combined data analysed, mapped to a story and bet market, selecting the one that reflects the data the most; no cap and guard rules should affect it'. Three changes, all reversible here. (1) gate off: gate_min_p 0 + gate_max_edge 1 is the rollback path the 2026-11-23 doc already defines, so a line is never dropped for being a low chance or for sitting far above the fair price. (2) line_pick 'edge': within the chosen story the line is the one whose model chance beats the fair price by the most, not the highest chance - 'chance' always returns the shortest line on the ladder (Over 0.5 over Over 2.5), which is why a goals story could never be expressed as Over 2.5. (3) pick_combos true: combined markets ('Away or Over 2.5', 'Team Or Over 2.5') were hard-wired to 'priced and logged only, never picked'; they are now mapped to the story of their goals clause. Rollback: gate_min_p 0.60, gate_max_edge 0.15, line_pick 'chance', pick_combos false.",
+      "gate_floor_exempt_stories": [
+        "CORRECT_SCORE"
+      ],
       "min_played": 5,
-      "corner_cap": 0.90,
+      "corner_cap": 0.9,
       "max_legs": 40,
       "_doc_ladder": "Fix plan issue 13 (owner 2026-11-23): goals-ladder slips LADDER_OVER15 / LADDER_OVER25 / LADDER_UNDER25 / LADDER_BTTS_YES (tools/hfpts_slips_stats.build_market_ladder): the best fixtures for one exact market, drawn from every analysed leg (not only each fixture's chosen line), gated (gate_min_p / gate_max_edge), min_played, in the band, one leg per fixture, up to ladder_max, never padded. Each card states its chance every leg wins (product of the blended chances, legs assumed independent). Goal Bounds 3-5+ stays its own market, shown beside an Over 2.5 leg when it pays more. A ladder books while its story (GOALS, or BTTS for BTTS Yes) is live. Rollback: remove the four kinds from kinds_by_layout.stats-v1.",
       "ladder_max": 20,
-      "live_stories": ["GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS",
-                       "SHOTS", "FOULS", "OFFSIDES", "PLAYER_SHOTS"],
+      "live_stories": [
+        "GOALS",
+        "BTTS",
+        "TEAM_GOALS",
+        "RESULT_HANDICAP",
+        "HALVES",
+        "CORRECT_SCORE",
+        "CORNERS",
+        "CARDS",
+        "SHOTS",
+        "FOULS",
+        "OFFSIDES",
+        "PLAYER_SHOTS"
+      ],
       "labels": {
         "STATS_BEST": "Stats Best 40",
         "STATS_GOALS": "Stats: Goals",
@@ -631,7 +1136,8 @@
         "MORNING_KO": "Morning kickoffs",
         "EVENING_KO": "Evening kickoffs",
         "TOP39": "Top best 40 (price only)"
-      }
+      },
+      "_doc_line_pick_2026_11_29": "DEPRECATED 2026-11-29 (owner): line_pick is no longer the selection rule. 'chance' picked the shortest line (Over 0.5 on every goals fixture); 'edge' picked the highest EV, which is a price-margin rule, not a data rule, and still favoured short lines because delta_p is an absolute probability gap. Both are retired. The replacement is tools/hfpts_story_market.py: central() reads every acquired block, stories_of() scores the stories the combined data tells, and match_for_slip(slip_kind, ctx, rows) returns the market that matches the story for that slip. line_pick is kept only so an older stats-v1 caller still runs; nothing new should read it."
     },
     "layout": "stats-v1",
     "derived": {
@@ -804,24 +1310,49 @@
       "exclude_cup": true,
       "exclude_downgraded": true
     },
-    "goals": { "exclude_cup": true },
-    "btts_gg": { "exclude_cup": false },
+    "goals": {
+      "exclude_cup": true
+    },
+    "btts_gg": {
+      "exclude_cup": false
+    },
     "xg_backed": {
       "_doc": "[2026-10-22 owner audit] The xG slip is a bet list, not an accumulator: its legs are the engine's best bets from fixtures that carry an xG pair. `odds_min` keeps a 1.07 shot off the list (a price that short is a bank deposit, not a selection); `odds_max` keeps a lottery ticket off it; `ev_min` is the value floor at the slip's own probability. Ranked by EV (`directive_slips.xg_key`), one leg per fixture, maximum `max_legs.XG_BACKED`.",
       "odds_min": 1.5,
       "odds_max": 6.0,
       "ev_min": 0.0
     },
-    "morning": { "start_utc": "10:00", "end_utc": "14:00" },
-    "evening": { "start_utc": "14:00" }
+    "morning": {
+      "start_utc": "10:00",
+      "end_utc": "14:00"
+    },
+    "evening": {
+      "start_utc": "14:00"
+    }
   },
   "sop": {
     "_doc": "§23.6 per-market SOP screens; binding on picks and every slip. na (pass-through) on short data.",
-    "empirical": { "k_prior": 4, "contradict_margin": 0.1, "min_rows": 6 },
-    "over_low": { "strong_side_scored_rate_min": 0.8, "other_side_scored_rate_min": 0.4 },
-    "team_over05": { "backed_scored_min": 4, "opp_clean_sheets_max": 2 },
-    "or_over": { "side_fair_min": 0.4, "over25_fair_min": 0.5 },
-    "btts": { "scored_rate_min": 0.6, "conceded_rate_min": 0.6 },
+    "empirical": {
+      "k_prior": 4,
+      "contradict_margin": 0.1,
+      "min_rows": 6
+    },
+    "over_low": {
+      "strong_side_scored_rate_min": 0.8,
+      "other_side_scored_rate_min": 0.4
+    },
+    "team_over05": {
+      "backed_scored_min": 4,
+      "opp_clean_sheets_max": 2
+    },
+    "or_over": {
+      "side_fair_min": 0.4,
+      "over25_fair_min": 0.5
+    },
+    "btts": {
+      "scored_rate_min": 0.6,
+      "conceded_rate_min": 0.6
+    },
     "_doc_23_12": "§23.12 (2026-10-17.1, PR C WS7 E2): season_rates pools the side's own-venue D3 season block (stats.scoringConceding.<side>.<venue>.{failed_to_score_rate, clean_sheet_rate}) into the BTTS / team Over 0.5 screens AFTER the recent rows pass (it can only tighten, never rescue), weighted by its matches beyond the recent rows (max(matches - rows, 0), the /10 window already holds them), against rate bars over the 5-match window. Read only when the D3 sub-block exists (the flat pre-D3 shape is ignored) and its matches >= season_rates_min_matches. Screens run on the normative (seven) path only. The bad-weather vote is recorded in the Under screen detail and never changes a verdict.",
     "season_rates": true,
     "season_rates_min_matches": 5,
@@ -829,8 +1360,14 @@
     "under_env": {
       "_doc": "§23.15 (2026-10-19.2): LOW_ENV screen for Under 3.5 (ou_u35) / Under 4.5 (ou_u45) only. The leg FAILS when its de-vigged market fair < fair_min[id], OR the Season or Recent5 family expected total (lh + la, calibrated) > family_total_max[id], OR either family is missing (no evidence of a low-scoring game = no Under). Boundaries pass; not gated on short data; normative (seven) path only. Evidence (probe 10-11..10-18, shipped Under legs, train = days <= 16, test = 17-18): baseline test n=193 hit 0.663 ROI -7.3%, this rule test n=62 hit 0.790 ROI -3.2% (train n=13 hit 0.692 ROI -11.2%). HONEST CAVEAT: 8 days of data only; no rule makes Unders profitable; train and test disagree on the ROI direction. Re-check every threshold after >= 150 more settled Under 3.5/4.5 legs (tools/under_env_backtest.py).",
       "enabled": true,
-      "fair_min": { "ou_u35": 0.69, "ou_u45": 0.76 },
-      "family_total_max": { "ou_u35": 2.6, "ou_u45": 3.0 }
+      "fair_min": {
+        "ou_u35": 0.69,
+        "ou_u45": 0.76
+      },
+      "family_total_max": {
+        "ou_u35": 2.6,
+        "ou_u45": 3.0
+      }
     }
   },
   "flags": {
@@ -853,7 +1390,10 @@
     "pick_edge_on": "p_vote",
     "under_gap_max": 0.1,
     "_under_gap_max_doc_2026_10_19_2": "§23.15: Under 3.5 / 4.5 only. When g = p_vote - fair exceeds under_gap_max the leg ranks at the cap in rank_R (g -> under_gap_max, p_vote -> fair + under_gap_max): a large disagreement with the market is never rewarded. Same thresholds re-check as sop.under_env.",
-    "over35_asymmetric": { "enabled": true, "min_teams": 6 }
+    "over35_asymmetric": {
+      "enabled": true,
+      "min_teams": 6
+    }
   },
   "intel": {
     "_doc": "Fixture-intelligence block (docs/plans/FIXTURE_INTELLIGENCE_ENGINE_PLAN_2026_10_25.md §4.3/§4.5/§7). SHIPS INERT: enabled=false, gate=off, rank=off, so the board is byte-identical to the pre-intel engine (licence: tools/oracle_engine/test_intel_absent_is_noop.py). support is UNCALIBRATED and never enters p, fair, EV, stake or Kelly — it is a ranking and veto input only (plan §9.1 R5/R10); promoting support_calibrated to true needs a scored sample with band edges and MDE stated up front (docs/PROMOTION_CHECKLIST.md). Flipping gate to 'on' is a selection change and takes the red-test inventory route (docs/evidence/fixture_intel/phase4_redtests.md) BEFORE the flip.",
@@ -867,21 +1407,63 @@
     "require_ru_source": true,
     "support_min": 60,
     "switch_delta": 10,
-    "weights": { "matrix": 0.4, "sources": 0.4, "green": 0.2 },
-    "row_weight": { "model": 1.0, "source": 0.7, "soft": 0.25 },
+    "weights": {
+      "matrix": 0.4,
+      "sources": 0.4,
+      "green": 0.2
+    },
+    "row_weight": {
+      "model": 1.0,
+      "source": 0.7,
+      "soft": 0.25
+    },
     "max_fixtures": 60,
     "max_panel_calls_per_day": 120,
     "max_confirm_fetches_per_fixture": 3,
-    "ttl_minutes": { "predictions": 360, "news": 120, "matrix": 10080 },
+    "ttl_minutes": {
+      "predictions": 360,
+      "news": 120,
+      "matrix": 10080
+    },
     "retention_days": 30
   },
   "calibration": {
     "_doc": "D3: grid-search (H, rho, S) per run so model slate means of P(home), P(draw), P(over 2.5) match the de-vigged market (least squares). Iteration order is H outer, rho middle, S inner, strict '<' so the FIRST minimum wins (ties resolve by grid order; do not re-sort). Per-market-type slate-mean (p - fair) is subtracted only when n >= debias_min_n; smaller types are not selectable.",
-    "H_grid": [1.0, 1.04, 1.08, 1.12, 1.16, 1.2],
-    "rho_grid": [-0.05, -0.1, -0.15, -0.2],
-    "S_grid": [0.9, 0.95, 1.0, 1.05, 1.1],
+    "H_grid": [
+      1.0,
+      1.04,
+      1.08,
+      1.12,
+      1.16,
+      1.2
+    ],
+    "rho_grid": [
+      -0.05,
+      -0.1,
+      -0.15,
+      -0.2
+    ],
+    "S_grid": [
+      0.9,
+      0.95,
+      1.0,
+      1.05,
+      1.1
+    ],
     "debias_min_n": 15,
-    "kappa_grid": [1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5],
+    "kappa_grid": [
+      1.0,
+      1.05,
+      1.1,
+      1.15,
+      1.2,
+      1.25,
+      1.3,
+      1.35,
+      1.4,
+      1.45,
+      1.5
+    ],
     "kappa_min_n": 15
   },
   "grid": {
@@ -901,16 +1483,31 @@
     "h2h_max_years": 6,
     "h2h_weight_base": 0.35,
     "h2h_weight_cap_meetings": 6,
-    "h2h_mu_hfa": [1.08, 0.93],
+    "h2h_mu_hfa": [
+      1.08,
+      0.93
+    ],
     "fh_share_prior": 0.44,
     "fh_share_prior_weight": 25,
-    "fh_share_clamp": [0.4, 0.5],
+    "fh_share_clamp": [
+      0.4,
+      0.5
+    ],
     "league_mu_shrink_k": 4,
     "league_mu_min_played": 4,
     "lambda_floor": 0.12,
-    "season_hfa": [1.08, 0.93],
-    "recent_hfa": [1.04, 0.965],
-    "xg_hfa": [1.08, 0.93],
+    "season_hfa": [
+      1.08,
+      0.93
+    ],
+    "recent_hfa": [
+      1.04,
+      0.965
+    ],
+    "xg_hfa": [
+      1.08,
+      0.93
+    ],
     "season_weight_cap_games": 15,
     "recent_weight": 0.7,
     "xg_weight": 0.8,
@@ -1012,35 +1609,47 @@
       {
         "country": "Belgium",
         "league": "Pro League",
-        "aliases": ["Jupiler Pro League"],
+        "aliases": [
+          "Jupiler Pro League"
+        ],
         "tournament_id": "sr:tournament:38",
         "id_verified": true
       },
       {
         "country": "Europe",
         "league": "UEFA Champions League",
-        "aliases": ["Champions League", "UCL"],
+        "aliases": [
+          "Champions League",
+          "UCL"
+        ],
         "tournament_id": "sr:tournament:7",
         "id_verified": true
       },
       {
         "country": "Saudi Arabia",
         "league": "Saudi Pro League",
-        "aliases": ["Saudi Professional League"],
+        "aliases": [
+          "Saudi Professional League"
+        ],
         "tournament_id": "sr:tournament:955",
         "id_verified": true
       },
       {
         "country": "Australia",
         "league": "A-League",
-        "aliases": ["A League", "A-League Men"],
+        "aliases": [
+          "A League",
+          "A-League Men"
+        ],
         "tournament_id": "sr:tournament:136",
         "id_verified": false
       },
       {
         "country": "USA",
         "league": "MLS",
-        "aliases": ["Major League Soccer"],
+        "aliases": [
+          "Major League Soccer"
+        ],
         "tournament_id": "sr:tournament:242",
         "id_verified": false
       },
@@ -1053,35 +1662,46 @@
       {
         "country": "Norway",
         "league": "OBOS-ligaen",
-        "aliases": ["OBOS Ligaen", "1. Divisjon"],
+        "aliases": [
+          "OBOS Ligaen",
+          "1. Divisjon"
+        ],
         "tournament_id": "sr:tournament:22",
         "id_verified": false
       },
       {
         "country": "Iceland",
         "league": "Besta Deildin",
-        "aliases": ["Besta deild karla"],
+        "aliases": [
+          "Besta deild karla"
+        ],
         "tournament_id": "sr:tournament:188",
         "id_verified": true
       },
       {
         "country": "Singapore",
         "league": "Singapore Premier League",
-        "aliases": ["Premier League"],
+        "aliases": [
+          "Premier League"
+        ],
         "tournament_id": "sr:tournament:634",
         "id_verified": true
       },
       {
         "country": "Malaysia",
         "league": "Malaysia Super League",
-        "aliases": ["Super League"],
+        "aliases": [
+          "Super League"
+        ],
         "tournament_id": "sr:tournament:1000",
         "id_verified": true
       },
       {
         "country": "New Zealand",
         "league": "New Zealand National League",
-        "aliases": ["National League"],
+        "aliases": [
+          "National League"
+        ],
         "tournament_id": "sr:tournament:594",
         "id_verified": true
       },
@@ -1095,12 +1715,31 @@
   },
   "corners": {
     "_doc": "D11: Corners O/U priced at this line only when both teams' corner averages and a corner market exist; otherwise 'no corner data'.",
-    "lambda_clamp": [1.5, 12],
+    "lambda_clamp": [
+      1.5,
+      12
+    ],
     "fav_fair_max": 0.6,
     "slip": {
       "_doc": "§20 Corners Only slip. Groups Recent5 (recentCorners/Against, sample recentGoals.n), Recent10 (§23.12: lastx matches 6-15, the first 10 rows with corner counts of stats.recentMatchDetails_long which holds matches 6-30 so it never overlaps Recent5, both teams; weight recent10_weight, default = families.recent_weight) and SeasonTable (possessionValue.corners_avg, sample possessionValue.matches with standings.played as the fallback); Poisson per team / total; Over only; one leg per fixture by most green groups, then share, then lowest odds, then p_vote. §23.16 D4: SeasonTable is required (a Recent5+Recent10-only sample is refused).",
-      "total_lines": [5.5, 6.5, 7.5, 8.5, 9.5, 10.5, 11.5, 12.5],
-      "team_lines": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5],
+      "total_lines": [
+        5.5,
+        6.5,
+        7.5,
+        8.5,
+        9.5,
+        10.5,
+        11.5,
+        12.5
+      ],
+      "team_lines": [
+        1.5,
+        2.5,
+        3.5,
+        4.5,
+        5.5,
+        6.5
+      ],
       "rich_min_total": 10.0,
       "min_samples": 5,
       "min_groups": 2,
@@ -1111,7 +1750,10 @@
       "distribution": "negbin",
       "var_ratio": 1.2,
       "var_ratio_fit_min_n": 200,
-      "var_ratio_clamp": [1.0, 2.0],
+      "var_ratio_clamp": [
+        1.0,
+        2.0
+      ],
       "season_shrink_min_played": 2,
       "recent10_weight": 0.7,
       "require_non_recent_group": true
@@ -1137,7 +1779,13 @@
   },
   "labels": {
     "_doc": "§3.6 H2H team-name matching.",
-    "h2h_name_stopwords": ["club", "sport", "fc", "afc", "united"]
+    "h2h_name_stopwords": [
+      "club",
+      "sport",
+      "fc",
+      "afc",
+      "united"
+    ]
   },
   "reference_profile": {
     "_doc": "§13.1 overrides used ONLY by the W9 reproduction test to match myindep.json bit-for-bit. season_games_min pins the pre-2026-10-14 §2.4 gate (5) for the replay; normative reads minimums.season_games_min (1).",
@@ -1145,7 +1793,10 @@
     "season_games_min": 5,
     "odds_min": 1.25,
     "odds_max": 3.2,
-    "ah_rungs": [1, -1],
+    "ah_rungs": [
+      1,
+      -1
+    ],
     "restricted_pivot": false,
     "extra_markets": false,
     "context_family": false,
@@ -1176,7 +1827,12 @@
     "kf_market_chance": false,
     "pick_edge_on_vote": false,
     "corners_slip": false,
-    "bankers": { "max_legs": 6, "p_min": 0.7, "odds_max": 1.65, "senior_only": true },
+    "bankers": {
+      "max_legs": 6,
+      "p_min": 0.7,
+      "odds_max": 1.65,
+      "senior_only": true
+    },
     "type_cap": 12,
     "restricted": {
       "markets": [
@@ -1197,15 +1853,30 @@
         }
       ]
     },
-    "ah_ladder": { "min": -2.5, "max": 2.5 },
-    "long_shots": { "book_by_default": false, "env": "ORACLE_BOOK_LONG_SHOTS" },
+    "ah_ladder": {
+      "min": -2.5,
+      "max": 2.5
+    },
+    "long_shots": {
+      "book_by_default": false,
+      "env": "ORACLE_BOOK_LONG_SHOTS"
+    },
     "corners_line": 7.5,
     "slips": {
       "_doc": "D19 Bankers: senior men's only (see senior), every applicable family agrees (bankers_require_all_families_agree), p >= p_min, odds <= odds_max, at most max_legs.",
-      "bankers": { "max_legs": 6, "p_min": 0.7, "odds_max": 1.65, "senior_only": true },
+      "bankers": {
+        "max_legs": 6,
+        "p_min": 0.7,
+        "odds_max": 1.65,
+        "senior_only": true
+      },
       "bankers_require_all_families_agree": true,
-      "goals": { "max_legs": 39 },
-      "goalrich": { "max_legs": 39 },
+      "goals": {
+        "max_legs": 39
+      },
+      "goalrich": {
+        "max_legs": 39
+      },
       "long_shots": {
         "_doc": "§17.3 ACCA39/FULL are reported but only booked when env ORACLE_BOOK_LONG_SHOTS=on.",
         "book_by_default": false,
@@ -1242,19 +1913,44 @@
         "require_consistency": true,
         "exclude_cup": true
       },
-      "goals_rich": { "over_lines": [0.5, 2.5, 3.0, 3.5], "team_total_any_line": true },
+      "goals_rich": {
+        "over_lines": [
+          0.5,
+          2.5,
+          3.0,
+          3.5
+        ],
+        "team_total_any_line": true
+      },
       "over15": {
-        "markets": ["ou_o15", "ou_o2"],
+        "markets": [
+          "ou_o15",
+          "ou_o2"
+        ],
         "floor": 1.2,
         "ceiling": 1.5,
-        "over_lines": [1.5],
-        "asian_over_lines": [2.0],
+        "over_lines": [
+          1.5
+        ],
+        "asian_over_lines": [
+          2.0
+        ],
         "both_halves_under_1_5_no": false,
         "g_min": 0.0
       },
-      "morning": { "start_utc": "10:00", "end_utc": "14:00" },
-      "evening": { "start_utc": "14:00" },
-      "longshots": { "odds_min": 1.6, "odds_max": 2.6, "g_min": 0.05, "dq_min": 0.7 },
+      "morning": {
+        "start_utc": "10:00",
+        "end_utc": "14:00"
+      },
+      "evening": {
+        "start_utc": "14:00"
+      },
+      "longshots": {
+        "odds_min": 1.6,
+        "odds_max": 2.6,
+        "g_min": 0.05,
+        "dq_min": 0.7
+      },
       "random": {
         "g_min": 0.0,
         "weight": "fair*(1+green_group_share)",
@@ -1266,11 +1962,24 @@
         "lambda_total_min": 2.5,
         "odds_max_exclusive": 1.2,
         "g_min": 0.0,
-        "markets": ["ou_o15", "ou_o2", "ou_o05", "tth_o05", "tta_o05"]
+        "markets": [
+          "ou_o15",
+          "ou_o2",
+          "ou_o05",
+          "tth_o05",
+          "tta_o05"
+        ]
       },
-      "ah": { "uncapped": true },
-      "bhu15_no": { "max_legs": 39, "g_min": 0.03 },
-      "fh_over_lines": [0.5]
+      "ah": {
+        "uncapped": true
+      },
+      "bhu15_no": {
+        "max_legs": 39,
+        "g_min": 0.03
+      },
+      "fh_over_lines": [
+        0.5
+      ]
     }
   },
   "evidence_groups": {
@@ -1278,22 +1987,33 @@
     "groups": [
       {
         "name": "SeasonTable",
-        "members": ["Season", "Table"]
+        "members": [
+          "Season",
+          "Table"
+        ]
       },
       {
         "name": "Recent5",
-        "members": ["Recent5"]
+        "members": [
+          "Recent5"
+        ]
       },
       {
         "name": "H2H",
-        "members": ["H2H"]
+        "members": [
+          "H2H"
+        ]
       },
       {
         "name": "xG",
-        "members": ["xG(real)"]
+        "members": [
+          "xG(real)"
+        ]
       }
     ],
-    "display_only_families": ["Context"],
+    "display_only_families": [
+      "Context"
+    ],
     "strong_min_groups": 3,
     "strong_alt_min_groups": 2,
     "strong_alt_requires_all_applicable_green": true,
@@ -1302,11 +2022,22 @@
   },
   "recalibration": {
     "_doc": "§16.4 replaces per-market-type offsets (normative only). Per market class k: logit p' = a_k + b_k*logit p_raw, applied to every family p and to the combined p. Source \"slate\" (interim) = least squares of logit(fair) on logit(p_raw combined) over the slate candidates of class k; source \"outcomes\" = logistic regression on settled outcomes from contract/method_state.json once n >= outcomes_min_n for that class.",
-    "classes": ["R", "G", "H", "C"],
+    "classes": [
+      "R",
+      "G",
+      "H",
+      "C"
+    ],
     "slate_min_n": 15,
     "outcomes_min_n": 1500,
-    "b_clamp": [0.3, 1.5],
-    "p_clip": [0.01, 0.99],
+    "b_clamp": [
+      0.3,
+      1.5
+    ],
+    "p_clip": [
+      0.01,
+      0.99
+    ],
     "interim_source": "identity",
     "interim_b": 1.0
   },
@@ -1327,7 +2058,11 @@
       "min_logloss_gain": 0.002,
       "min_pass_fraction": 0.35,
       "min_roi_delta": -0.02,
-      "hysteresis": { "logloss_gain": 0.002, "pass_fraction": 0.1, "roi_delta": 0.03 }
+      "hysteresis": {
+        "logloss_gain": 0.002,
+        "pass_fraction": 0.1,
+        "roi_delta": 0.03
+      }
     },
     "_ev_gate_flip_auto_doc": "§23.14a (2026-10-18): the p_vote -> c flip is automatic. Every nightly fit (tools/settlement/gate_flip_backtest.py via fit_method_state.py) splits the graded outcomes by kickoff (earliest 70% fit the Benter calibration, latest eval_fraction judge it) and stamps method_state.ev_gate_flip = {approved, reasons, n, n_eval, logloss, brier, logloss_gain, picks, roi, thresholds, data}. approved needs ALL of: n >= outcomes_min_n; n_eval >= min_eval_rows; >= min_eval_picks p_vote-gated eval picks; logloss(p_vote) - logloss(c) >= min_logloss_gain; picks passing EV>=0 on c / picks passing on p_vote >= min_pass_fraction (the board must not be emptied); ROI(c-gated) - ROI(p_vote-gated) >= min_roi_delta. While the previous fit was approved the bars are relaxed by hysteresis (stay-on bars 0.0 / 25% / -0.05) so the gate does not flap. Both engines re-check the stamped block at read time (approved must follow from its own numbers and thresholds AND still clear the current contract bars) and fall back to p_vote on any doubt. enabled=false returns to the manual flag.",
     "_ev_gate_flip_mode_doc": "§23.14a emergency override, default auto. auto = the stamped ev_gate_flip evidence decides; off = always p_vote; on = c whenever the Benter fit is live (n >= outcomes_min_n), whatever the evidence.",
@@ -1368,7 +2103,13 @@
     "w_cap_default": 0.15,
     "w_cap_ah": 0.1,
     "outcomes_min_n": 1500,
-    "classes": ["R", "G", "H", "C", "A"]
+    "classes": [
+      "R",
+      "G",
+      "H",
+      "C",
+      "A"
+    ]
   },
   "goals_consistency": {
     "_doc": "WP3 goals consistency screen (§4.10, normative-only; the reference profile ignores it). Team Over 1.5 needs the backed side scoring 2+ in >= scored_min of its last window_n games at its venue; match Over 2.5/3.5 needs both scored-rates >= scored_min/window_n and at least one side conceding in >= concede_min (else CONSISTENCY); shippable Unders are vetoed (SLUMP) when pooled season goals/game exceeds pooled recent goals/game by > slump_gap. Short data (< minimums.recent_records_min rows) is na (pass-through, never fail).",
