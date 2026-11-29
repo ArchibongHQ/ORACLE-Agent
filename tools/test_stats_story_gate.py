@@ -244,6 +244,9 @@ def test_engine_subtracts_suspended_stories_from_live(tmp_path, monkeypatch):
         "GOALS": {"reason": "last 100 legs: ECE 0.080 > 0.06"}, "NOT_A_STORY": {"reason": "x"}}}), encoding="utf-8")
     monkeypatch.setenv("HFPTS_STATS_STATE", str(state))
     monkeypatch.delenv("ORACLE_STATS_CALIBRATION", raising=False)
+    # the gate drives selection only on the old line picker (ORACLE_STORY_MARKET=off, the rollback); the story selector
+    # ignores it by owner decision 2026-11-29 - see test_story_selector_ignores_the_nightly_suspension below
+    monkeypatch.setenv("ORACLE_STORY_MARKET", "off")
     _, slate, m = TE._run(tmp_path, live=["GOALS", "BTTS", "CORNERS"])
     assert m["stats"]["live_stories"] == ["BTTS", "CORNERS"]
     assert m["stats"]["gate"]["suspended"] == {"GOALS": "last 100 legs: ECE 0.080 > 0.06"}
@@ -252,3 +255,16 @@ def test_engine_subtracts_suspended_stories_from_live(tmp_path, monkeypatch):
     assert m["slips_meta"]["STATS_GOALS"]["booked"] is False and "STATS_GOALS" not in m["slip_order"]
     assert all((r.get("stats") or {}).get("story") != "GOALS" for r in m["slips"]["STATS_BEST"])
     assert any("suspended by the PR 4b gate" in w and "GOALS" in w for w in slate["engineMeta"]["warnings"])
+
+
+def test_story_selector_ignores_the_nightly_suspension(tmp_path, monkeypatch):
+    """Owner 2026-11-29: the story selector picks the market the data supports; a calibration suspension is reported,
+    never used to drop a story."""
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"version": 1, "as_of": TE.DATE, "suspended": {
+        "GOALS": {"reason": "last 100 legs: ECE 0.080 > 0.06"}}}), encoding="utf-8")
+    monkeypatch.setenv("HFPTS_STATS_STATE", str(state))
+    monkeypatch.delenv("ORACLE_STATS_CALIBRATION", raising=False)
+    monkeypatch.delenv("ORACLE_STORY_MARKET", raising=False)
+    _, slate, m = TE._run(tmp_path, live=["GOALS", "BTTS", "CORNERS"])
+    assert m["stats"]["live_stories"] == ["GOALS", "BTTS", "CORNERS"] and m["stats"]["gate"]["suspended"] == {}

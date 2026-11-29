@@ -82,6 +82,18 @@ import { ELEVEN_ROOT } from "./fixtures/elevenRoot.js";
 type Json = Record<string, any>;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PARAMS: BookingSafetyParams = loadBookingSafetyParams(ROOT);
+// The floor MECHANISM is tested on the 2026-11-23 band (1.26 base, 1.20 for match Over 1.5 / team Over 0.5). The live
+// contract has since lowered every floor to 1.01 (owner 2026-11-28: no price guard may veto a story pick); that is
+// pinned separately below, so these tests keep proving the floor works whatever value the contract carries.
+const FLOOR_PARAMS: BookingSafetyParams = {
+  ...PARAMS,
+  priceBand: {
+    min: 1.26,
+    max: 5.0,
+    csMax: 15.0,
+    marketFloors: { goals_over_1_5: 1.2, team_over_0_5: 1.2 },
+  },
+};
 const NOW = new Date("2026-10-15T08:30:00Z");
 const KO = "2026-10-15T18:00:00Z";
 
@@ -554,7 +566,7 @@ describe("§23.8 bookDirectiveSlips on a seven-slip file", () => {
     const out2 = await bookDirectiveSlips({
       method: m2,
       verify: null,
-      params: PARAMS,
+      params: FLOOR_PARAMS,
       deps: harness(m2).deps,
     });
     expect(out2.tickets.find((t) => t.kind === "TOP39")?.legCount ?? 0).toBe(0);
@@ -703,22 +715,29 @@ describe("§23.8 bookSlipWithSafety honours skipPriceGuard", () => {
     expect(booked).toHaveLength(1);
   });
 
-  it("owner 2026-11-22: a seven leg whose live price is not above 1.25 (band floor 1.26) is dropped (no 1.01 legs)", async () => {
+  it("owner 2026-11-28: the live contract floor is 1.01 (any bookable price) for every market", () => {
     expect(PARAMS.priceBand).toEqual({
-      min: 1.26,
+      min: 1.01,
       max: 5.0,
       csMax: 15.0,
-      marketFloors: { goals_over_1_5: 1.2, team_over_0_5: 1.2 },
+      marketFloors: { goals_over_1_5: 1.01, team_over_0_5: 1.01 },
     });
+    expect(priceBandDrop({ market: "Over 2.5" }, 1.01, PARAMS.priceBand)).toBeNull();
+    expect(priceBandDrop({ market: "Over 2.5" }, 1.0, PARAMS.priceBand)?.reason).toBe(
+      "ODDS_BELOW_MIN"
+    );
+  });
+
+  it("owner 2026-11-22: a seven leg whose live price is not above 1.25 (band floor 1.26) is dropped (no 1.01 legs)", async () => {
     for (const live of [1.01, 1.1, 1.25]) {
       const leg = mk("1", { skipPriceGuard: true, typeCapExempt: true });
       const { d } = deps({ live, bound: live });
-      const res = await bookSlipWithSafety([leg], d, PARAMS);
+      const res = await bookSlipWithSafety([leg], d, FLOOR_PARAMS);
       expect(res.drops[0]?.reason).toBe("ODDS_BELOW_MIN");
     }
     const ok = mk("1", { skipPriceGuard: true, typeCapExempt: true });
     const { d: d2, booked } = deps({ live: 1.26, bound: 1.26 });
-    expect((await bookSlipWithSafety([ok], d2, PARAMS)).drops).toEqual([]);
+    expect((await bookSlipWithSafety([ok], d2, FLOOR_PARAMS)).drops).toEqual([]);
     expect(booked).toHaveLength(1);
   });
 
@@ -744,7 +763,7 @@ describe("§23.8 bookSlipWithSafety honours skipPriceGuard", () => {
   });
 
   it("owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 keep 1.20, every other market 1.26", () => {
-    const band = PARAMS.priceBand;
+    const band = FLOOR_PARAMS.priceBand;
     const ba = (market_name: string, specifier: string, selection_desc: string) => ({
       market: "x",
       bookAs: { market_name, specifier, selection_desc },
@@ -774,11 +793,11 @@ describe("§23.8 bookSlipWithSafety honours skipPriceGuard", () => {
       });
     const { d, booked } = deps({ live: 1.22, bound: 1.22 });
     // (this stub binds every leg as Over 2.5, so only the price checks are asserted here)
-    const ok = await bookSlipWithSafety([withBa("Over 1.5", "total=1.5")], d, PARAMS);
+    const ok = await bookSlipWithSafety([withBa("Over 1.5", "total=1.5")], d, FLOOR_PARAMS);
     expect(ok.drops.filter((x) => x.reason === "ODDS_BELOW_MIN")).toEqual([]);
     expect(booked).toHaveLength(1); // passed the live re-price and reached the booker
     const { d: d2 } = deps({ live: 1.22, bound: 1.22 });
-    const res = await bookSlipWithSafety([withBa("Over 2.5", "total=2.5")], d2, PARAMS);
+    const res = await bookSlipWithSafety([withBa("Over 2.5", "total=2.5")], d2, FLOOR_PARAMS);
     expect(res.drops[0]?.reason).toBe("ODDS_BELOW_MIN");
   });
 

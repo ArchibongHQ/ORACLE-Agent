@@ -462,6 +462,15 @@ function Invoke-MissedSlotCatchUp {
     Write-WdLog "OK card delivered for $today"
     return
   }
+  # [2026-11-29] the ledger is the delivery truth: a card sent by a one-shot (or a run the task cap killed after sending)
+  # leaves no heartbeat stamp, and re-running the whole chain then starves everything else on the box.
+  try {
+    $led = Join-Path $Root '.tmp\delivery_ledger.json'
+    if (Test-Path $led) {
+      $hit = (Get-Content $led -Raw | ConvertFrom-Json).records | Where-Object { $_.date -eq $today -and $_.kind -eq 'document' }
+      if ($hit) { Write-WdLog "OK ledger has the document delivery for $today - catch-up skipped"; return }
+    }
+  } catch { Write-WdLog "WARN ledger read failed: $($_.Exception.Message)" }
 
   if (-not $ForceCatchUp) {
     if ($minutes -lt $CatchUpAfterMinutes) {

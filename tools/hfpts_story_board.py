@@ -1,0 +1,135 @@
+"""HTML 2 board data (owner 2026-11-29): every fixture the run analysed, its story-market selection, a plain-English
+rationale and the numbers behind it, ranked by DATA CONVICTION (story strength percentile, then data quality, then
+model chance), the Top 40 first, then one section per story family, then the fixtures with no selection and why.
+
+`build(...)` returns the JSON the renderer (tools/render_story_board.py) turns into the second Telegram document.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+
+from tools import hfpts_story_market as SM
+
+RANK_RULE = "data conviction"
+BAND_ORDER = {"Strong": 0, "Medium": 1, "Lean": 2}
+
+
+def _f(x):
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v else None
+
+
+def _selection_text(leg):
+    b = leg.get("book_as") or {}
+    name = str(b.get("market_name") or "").strip()
+    sel = str(b.get("selection_desc") or "").strip()
+    spec = str(b.get("specifier") or "").replace("total=", "").replace("hcp=", "").strip()
+    return {"market": name, "selection": str(leg.get("selection") or "").strip() or f"{sel} {spec}".strip(),
+            "outcome": sel, "specifier": spec}
+
+
+def _entry(event, leg, alts, slips_of):
+    pm, pf = _f(leg.get("p_stats")), _f(leg.get("p_fair"))
+    pct = _f(leg.get("story_strength"))
+    band = SM.strength_band(pct)
+    s = _selection_text(leg)
+    runner = None
+    for a in alts:
+        if a is not leg and a.get("story_name") != leg.get("story_name"):
+            runner = {"selection": str(a.get("selection") or ""), "odds": _f(a.get("odds")),
+                      "story": a.get("story_label"), "market": (a.get("book_as") or {}).get("market_name")}
+            break
+    return {
+        "eventId": str(event.get("eventId")), "home": event.get("home"), "away": event.get("away"),
+        "league": event.get("league"), "kickoff_utc": event.get("kickoff_utc"),
+        "market": s["market"], "selection": s["selection"], "odds": _f(leg.get("odds")), "key": leg.get("key"),
+        "family": leg.get("story"), "family_label": SM.FAMILY_LABEL.get(leg.get("story"), leg.get("story")),
+        "story": leg.get("story_name"), "story_label": leg.get("story_label"),
+        "strength_pct": pct, "strength_raw": _f(leg.get("story_strength_raw")), "band": band,
+        "p_model": pm, "p_price": pf, "gap_pts": None if pm is None or pf is None else round(100 * (pm - pf), 1),
+        "data_tier": int(leg.get("data_tier") or 0), "played_min": leg.get("played_min"),
+        "rationale": leg.get("rationale"), "key_data": leg.get("key_data") or {}, "caveats": leg.get("caveats") or [],
+        "runner_up": runner, "slips": sorted(slips_of.get((str(event.get("eventId")), leg.get("key")), [])),
+    }
+
+
+def _rank_key(e):
+    return (e["data_tier"], -(e["strength_pct"] if e["strength_pct"] is not None else -1.0),
+            -(e["p_model"] or 0.0), e["eventId"])
+
+
+def reason_group(status, reason):
+    r = str(reason or "").lower()
+    if status == "BETTING_CLOSED":
+        return "Already kicked off"
+    if r.startswith("no priced markets"):
+        return "Markets not scraped (no odds reached the engine)"
+    if r.startswith("story") or "no marketable story" in r or r.startswith("no in-band") or "no priced line" in r:
+        return "No marketable story in the combined data"
+    if "insufficient stats" in r or "no stats" in r:
+        return "Too little data"
+    if "entity mismatch" in r or "e12" in r:
+        return "Wrong-team data (entity mismatch)"
+    if r.startswith("non-senior"):
+        return "Youth, women's or reserve fixture"
+    return "Other"
+
+
+def build(date, now_iso, events, analyses, status, slips, method_version, live=None):
+    """events: engine events; analyses: eventId -> analyse result (with story_legs / chosen / best_leg);
+    status: eventId -> (code, bet_status, detail); slips: kind -> [slip legs]."""
+    slips_of = defaultdict(list)
+    for kind, legs in (slips or {}).items():
+        for l in legs or []:
+            k = ((l.get("sfpt") or {}).get("key")) or l.get("key")
+            slips_of[(str(l.get("eventId")), k)].append(kind)
+    ev_by = {str(e.get("eventId")): e for e in events}
+    selected, none = [], []
+    index = {}
+    for eid, e in ev_by.items():
+        an = analyses.get(eid) or {}
+        leg = an.get("chosen")
+        if leg and leg.get("rationale"):
+            ent = _entry(e, leg, an.get("story_legs") or [], slips_of)
+            selected.append(ent)
+            index[(eid, leg.get("key"))] = ent
+            for a in an.get("story_legs") or []:
+                if (eid, a.get("key")) not in index:
+                    index[(eid, a.get("key"))] = _entry(e, a, an.get("story_legs") or [], slips_of)
+        else:
+            code, _bs, detail = (status.get(eid) or ("", None, ""))
+            reason = (an.get("no_bet_reason") or detail or code or "")
+            none.append({"eventId": eid, "home": e.get("home"), "away": e.get("away"), "league": e.get("league"),
+                         "kickoff_utc": e.get("kickoff_utc"), "status": code or "NO_BET",
+                         "group": reason_group(code, reason), "reason": str(reason)[:160]})
+    selected.sort(key=_rank_key)
+    for i, ent in enumerate(selected, 1):
+        ent["rank_overall"] = i
+    fam = defaultdict(list)
+    for ent in selected:
+        fam[ent["family"]].append(ent)
+    for lst in fam.values():
+        for i, ent in enumerate(lst, 1):
+            ent["rank_family"] = i
+    top = []
+    for l in (slips or {}).get("STATS_BEST") or []:
+        k = ((l.get("sfpt") or {}).get("key")) or l.get("key")
+        ent = index.get((str(l.get("eventId")), k))
+        if ent:
+            top.append(dict(ent, top_rank=len(top) + 1))
+    families = [{"family": f, "label": SM.FAMILY_LABEL.get(f, f), "count": len(fam[f]), "fixtures": fam[f]}
+                for f in SM.FAMILY_ORDER if fam.get(f)]
+    groups = Counter(n["group"] for n in none)
+    return {
+        "schema": "story-board-1", "date": date, "generated_at": now_iso, "method_version": method_version,
+        "rank_rule": RANK_RULE,
+        "rank_text": ("Ranked by data conviction: how strongly the combined data tells the story (against the same story "
+                      "on the rest of the slate), then data quality (full match rows first), then our model chance."),
+        "counts": {"fixtures": len(ev_by), "selected": len(selected), "no_selection": len(none),
+                   "top": len(top), "by_family": {f["label"]: f["count"] for f in families},
+                   "no_selection_by_group": dict(groups)},
+        "top": top, "families": families, "no_selection": sorted(none, key=lambda n: (n["group"], str(n["kickoff_utc"]))),
+    }

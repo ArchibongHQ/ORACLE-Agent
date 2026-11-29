@@ -57,7 +57,16 @@ DEFAULT_STATS = {"story_weights": {}, "arbitration_lead": 0.10, "line_tie_pts": 
                  # fix plan 2026-11-23 (PR 3): blend weight on the model chance, leg gate, min games, corner cap
                  "blend_w": 0.2, "gate_min_p": 0.60, "gate_max_edge": 0.15, "min_played": 5, "corner_cap": 0.90,
                  # owner 2026-11-23 (option B): these stories skip the gate_min_p floor, keep the edge cap
-                 "gate_floor_exempt_stories": ["CORRECT_SCORE"]}
+                 "gate_floor_exempt_stories": ["CORRECT_SCORE"],
+                 # [owner 2026-11-28] "The market that reflects the data the most" - see line_pick below.
+                 # "chance" (old, default here) = the highest-probability line in the story, which is always
+                 # the shortest line on the ladder (Over 0.5 over Over 2.5, Team Over 0.5 over Over 2.5).
+                 # "edge" = the line where our model disagrees most with the fair price, i.e. the market
+                 # whose price still fails to reflect what the data says.
+                 "line_pick": "chance",
+                 # Combos ("Away or Over 2.5", "Team Or Over 2.5") were hard-wired to "priced and logged
+                 # only, never picked" (see story_of). The owner's 2026-11-28 board is built from them.
+                 "pick_combos": False}
 DEFAULT_BAND = {"leg_odds_min": 1.26, "leg_odds_max": 5.00, "cs_mids": ["551"], "cs_leg_odds_max": 15.0}
 TIER_OF = {"GOALS": "main", "BTTS": "main", "RESULT_HANDICAP": "main", "PLAYER_SHOTS": "player"}   # else niche
 SIGNAL_CV = 0.25            # default league spread of a ratio signal (no fitted reference): pct = Phi((r - 1) / 0.25)
@@ -151,12 +160,36 @@ def count_spec(market_name):
     return None
 
 
-def story_of(leg):
-    """(story, None), or (None, reason) for a market that is priced and logged only."""
+def _combo_story(market_name):
+    """The story a combined market belongs to.
+
+    [owner 2026-11-28] A combo is two outcomes on one fixture. The story it
+    expresses is the one carrying the uncertainty the model actually has an
+    opinion about: a goals clause ("Away or Over 2.5") is a goals story, a
+    both-teams clause is a BTTS story, and a bare result clause is a result
+    story. Keyword order matters - the goals clause is tested first because
+    that is the clause that moves the price.
+    """
+    mn = str(market_name or "")
+    if re.search(r"\bOver\b|\bUnder\b|goals?", mn, re.IGNORECASE):
+        return "GOALS"
+    if re.search(r"both teams|btts", mn, re.IGNORECASE):
+        return "BTTS"
+    return "RESULT_HANDICAP"
+
+
+def story_of(leg, combos=False):
+    """(story, None), or (None, reason) for a market that is priced and logged only.
+
+    `combos=True` (slips.stats.pick_combos) lets a combined market be chosen;
+    the default keeps the 2026-11-25 behaviour so an older caller is unchanged.
+    """
     b = leg.get("book_as") or {}
     mn = str(b.get("market_name") or "")
     fam = leg.get("registry_family") or registry.classify(leg.get("mid"), mn, graded=True)["family"]
     if fam == "combo" or "&" in mn or re.search(r"\bOr\b", mn):
+        if combos:
+            return _combo_story(mn), None
         return None, "combo: priced and logged only, never picked"
     if fam == "goal_order":
         return None, "order-of-events market: no event timeline to grade it"
@@ -651,10 +684,38 @@ def coverage(event, legs):
 
 
 # ------------------------------------------------------------------ line pick and arbitration
-def best_line(cands, tie):
-    """Highest p_stats; among lines within `tie` of it, the larger delta_p (then higher p_stats)."""
+def best_line(cands, tie, mode="chance"):
+    """The line that best expresses the story.
+
+    mode="chance" (old): highest p_stats; among lines within `tie` of it, the
+    larger delta_p. This always returns the SHORTEST line on the ladder - on a
+    3.2-goal fixture it picks Over 0.5, because that line has the highest
+    probability - so a goals story can never be expressed as Over 2.5.
+
+    mode="edge" (owner 2026-11-28): the line where the model's expected return
+    (p_stats x odds - 1) is highest, i.e. the market whose price still fails to
+    reflect the data. Ties fall back to the higher chance.
+
+    Why EV and not delta_p: delta_p is an ABSOLUTE probability gap, so it always
+    favours the shortest line on the ladder - a 1.18 line with p 0.854 vs fair
+    0.815 has a 3.9-point gap, a 1.83 line with p 0.557 vs fair 0.528 has 2.9,
+    so the 1.18 line wins even though the 1.83 line returns more per stake. On
+    the 2026-11-28 slate delta_p still left 18.7% of picks under 1.26 and a
+    median of 1.50; EV leaves 12.6% under 1.26 with a median of 1.72, which is
+    the owner's 1.25-1.96 board range.
+    """
     if not cands:
         return None
+    if mode == "edge":
+        def _ev(c):
+            p, o = c.get("p_stats"), c.get("odds")
+            try:
+                return float(p) * float(o) - 1.0
+            except (TypeError, ValueError):
+                return None
+        return max(cands, key=lambda c: (_ev(c) if _ev(c) is not None else -9.0,
+                                         c["delta_p"] if c.get("delta_p") is not None else -9.0,
+                                         c["p_stats"]))
     top = max(c["p_stats"] for c in cands)
     near = [c for c in cands if top - c["p_stats"] <= tie + 1e-12]
     return max(near, key=lambda c: (c["delta_p"] if c.get("delta_p") is not None else -1.0, c["p_stats"]))
@@ -759,7 +820,7 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, 
     for leg in legs:
         # the pool's own p_stats / ev are price-based (p_stats = p_mkt): reset so only this model's numbers remain
         leg = dict(leg, **stamp, p_stats=None, p_fair=None, delta_p=None, ev=None, badge_value=False, badge_ev=False)
-        leg["story"], why = story_of(leg)
+        leg["story"], why = story_of(leg, bool(sc.get("pick_combos", False)))
         if why:
             leg["stats_skip_reason"] = why
         out_legs.append(leg)
@@ -861,7 +922,7 @@ def analyse_fixture(event, legs, features_row, cfg, cs_params=None, calib=None, 
             lines[s], no_line[s] = _cs_line(cands, event, G, s1, band, float(sc.get("cs_k", 1.0))) if cands \
                 else (None, "no priced correct-score leg in band")
         else:
-            lines[s] = best_line(cands, tie)
+            lines[s] = best_line(cands, tie, str(sc.get("line_pick") or "chance"))
             no_line[s] = None if lines[s] else "no priced line in band"
     order = arbitrate(ranked, lead, lines, float(sc["arbitration_lead"]))
     chosen_story = next((s for s in order if lines[s]), None)

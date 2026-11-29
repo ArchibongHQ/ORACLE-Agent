@@ -3191,6 +3191,31 @@ def sfpt_obj(r):
             **({'non_senior': True} if r.get('volatile') and lowconf_nonsenior_on() else {})}
 
 
+def leg_tier(green, opposing, applicable):
+    """The label a leg has EARNED, not a constant.
+
+    [2026-11-26 board audit] This field was hardcoded to 'STRONG' on every leg of
+    every slate, and the census "self-audit" then reported `STRONG = count(PICK)`,
+    which made the constant look verified. Measured on the 2026-11-25 board: 247
+    of 247 slip legs carried tier STRONG with `n_src=None` and
+    `(green, opposing, applicable) = (0, 0, 0)` - i.e. every card claimed an
+    evidence verdict for a leg no evidence source had looked at.
+
+    The vocabulary stays three-valued because the renderers already distinguish
+    them: STRONG is the green chip, SUPPORTED is the green-flag-backed slip, and
+    PRICE_ONLY is the warn chip. PRICE_ONLY is the honest name for "boarded
+    because its price and probability cleared the gate, with nothing measured" -
+    which is what the stats-story path produces (hfpts_stats_story.py gates on
+    p_stats and price, not on evidence groups).
+
+    Thresholds deliberately live in the renderer: this field states whether a leg
+    was MEASURED, the renderer's per-row checks state whether it PASSED.
+    """
+    if not (green or opposing or applicable):
+        return 'PRICE_ONLY'
+    return 'STRONG'
+
+
 def leg_of(r, analyst=None):
     """Slip-entry dict (booking, renderer, settlement, verifier read these keys)."""
     cat, side, tk = market_names(r)
@@ -3198,7 +3223,7 @@ def leg_of(r, analyst=None):
     fam_blocks, green, opp, appl = blocks_of(r)
     ba = dict(r['book_as']) if r.get('book_as') else None
     return {'eventId': r['eventId'], 'type_key': tk, 'market_id': mi, 'cap_type': f"{cat}|{(ba or {}).get('specifier') or ''}",
-            'tier': 'STRONG', 'odds': r['odds'], 'fair': r['p_mkt'] * (1 - r['push']), 'p': r['p_win'], 'p_sel': r['p_comb'],
+            'tier': leg_tier(green, opp, appl), 'odds': r['odds'], 'fair': r['p_mkt'] * (1 - r['push']), 'p': r['p_win'], 'p_sel': r['p_comb'],
             'p_vote': r['p_stats'], 'g': r['p_stats'] - r['p_mkt'], 'push': r['push'], 'kickoff_utc': r['ko'],
             # the lowest price at which the engine's own maths still likes the leg (price guard, sharp plan step 2); additive, selection unchanged
             'fair_odds': round((1 - r['push']) / r['p_win'], 4) if r['p_win'] > 0 else None,
@@ -3221,7 +3246,7 @@ def pick_of(r, position=None, slips=None, analyst=None):
          'edge': r['p_stats'] - r['p_mkt'], 'ev': r['ev'], 'c': r['p_comb'], 'ev_gate': r['ev'], 'ev_pick': r['ev'],
          'per_family': fam_blocks, 'green': green, 'opposing': opp, 'applicable': appl,
          'green_groups': green, 'opposing_groups': opp, 'applicable_groups': appl,
-         'contract_market_type': mt, 'tier': 'STRONG', 'p_vote': r['p_stats'], 'p_sel': r['p_comb'],
+         'contract_market_type': mt, 'tier': leg_tier(green, opp, appl), 'p_vote': r['p_stats'], 'p_sel': r['p_comb'],
          'g': r['p_stats'] - r['p_mkt'], 'kickoff_utc': r['ko'], 'key': r['key'], 'family': r['fam'],
          'selection': r['selection'], 'sfpt': sfpt_obj(r)}
     if position is not None:
@@ -6257,10 +6282,15 @@ def run_pipeline(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on
     coverage_floor = coverage_floor_block(floor_rows, rows_by_eid, ctx_by_eid, P, verdict_of, slips[LOWCONF])
     # ---- census
     st_counts = collections.Counter(r['status'] for r in records)
+    # [2026-11-26 board audit] Count the tiers the legs actually carry. This used
+    # to read `STRONG: count(PICK), SUPPORTED: 0` with the comment "every PICK is
+    # tier STRONG" - a self-audit that could only ever confirm its own constant.
+    tier_counts = collections.Counter((r.get('pick') or {}).get('tier') for r in records if r.get('pick'))
     census = {'events': len(records), 'analysed': len(ctx_by_eid), 'priced': sum(len(v) for v in rows_by_eid.values()),
               'gated': len(pool), 'duplicates': len(dups), 'banned': sum(1 for e in events if str(e.get('eventId')) in banned),
               **{k: st_counts.get(k, 0) for k in ('PICK', 'NO_BET', 'BETTING_CLOSED', 'INSUFFICIENT_DATA', 'DATA_ENTITY_MISMATCH')},
-              'STRONG': st_counts.get('PICK', 0), 'SUPPORTED': 0,     # renderer self-audit: every PICK is tier STRONG
+              'STRONG': tier_counts.get('STRONG', 0), 'SUPPORTED': tier_counts.get('SUPPORTED', 0),
+              'PRICE_ONLY': tier_counts.get('PRICE_ONLY', 0),
               'no_bet_reasons': dict(collections.Counter(n['reason'] for n in nobet)),
               'selectionMode': 'directive', 'engine': ENGINE_ID,
               'slips': {k: len(slips[k]) for k in SLIP_KINDS}, 'cores': {k: len(cores[k]) for k in SLIP_KINDS if k not in DISPLAY_ONLY},

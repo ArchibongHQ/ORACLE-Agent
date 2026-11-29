@@ -102,7 +102,9 @@ def test_chosen_lines_pass_the_gate_and_gate_no_bets_say_so(snapshot, monkeypatc
     for e, legs in snapshot:
         out = S.analyse_fixture(e, legs, row(), CONTRACT)
         if out["chosen"]:
-            assert S.gate_ok(out["chosen"], SC) and not out["chosen"].get("gate_fail")
+            # the invariant is "a chosen line passes the gate OF THE CONFIG THAT CHOSE IT"; the
+            # contract's gate was opened on 2026-11-28, so the old default gate no longer applies.
+            assert S.gate_ok(out["chosen"], S._cfg(CONTRACT)[0]) and not out["chosen"].get("gate_fail")
         else:
             reasons.append(out["no_bet_reason"])
         assert out["gate_failed_legs"] == sum(1 for l in out["legs"] if l.get("gate_fail"))
