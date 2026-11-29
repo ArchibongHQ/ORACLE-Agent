@@ -104,6 +104,7 @@ def test_rank_mode_v6_runs_the_pattern_board(monkeypatch):
 @pytest.mark.parametrize('rank', [None, 'v6'])
 def test_legacy_method_byte_identical_to_golden(tmp_path, monkeypatch, rank):
     """No-v6 run (and the v6/core-v1 mismatch) writes the exact pre-edit method file."""
+    # Golden regenerated 2026-11-29: only diff was the new census.PRICE_ONLY key (0) from the earned-tier change (53d7da69).
     if rank:
         monkeypatch.setenv('HFPTS_RANK', rank)
     _run(tmp_path, str(CORE_PARAMS))
@@ -126,7 +127,9 @@ def test_load_slip_params_copy_through(tmp_path):
     assert core['extra_kinds'] == [] and 'v6' not in core and 'kinds_by_layout' not in core
     P = H.load_slip_params(_params(tmp_path, 'ladder-v1'))
     assert P['extra_kinds'] == H.V6_EXTRA_KINDS and P['kinds_by_layout']['ladder-v1'] == LADDER
-    assert P['v6']['top']['leg_odds_max'] == 5.0 and P['band']['leg_odds_min'] == 1.26 and P['labels']['MULTISCORE'] == 'Multiscore'
+    band = json.loads(CONTRACT.read_text(encoding='utf-8'))['slips']['band']   # owner 2026-11-28: band floor 1.01
+    assert P['v6']['top']['leg_odds_max'] == 5.0 and P['band']['leg_odds_min'] == band['leg_odds_min'] == 1.01
+    assert P['labels']['MULTISCORE'] == 'Multiscore'
     assert P['max_legs']['ODDS3'] == 5
 
 
@@ -143,7 +146,7 @@ def test_contract_slips_block():
                          'pattern_min_p_win': 0.6, 'value_check': True}
     assert v6['evidence']['rule'] == 'v6-interim-1' and v6['theme_max'] == 40 and v6['nonsenior_max'] == 40
     assert v6['theme'] == {'leg_odds_min': 1.26, 'leg_odds_max': 5.0}
-    assert sl['band']['leg_odds_min'] == 1.26 and sl['band']['leg_odds_max'] == 5.0   # owner 2026-11-21, floor >1.25 since 2026-11-22
+    assert sl['band']['leg_odds_min'] == 1.01 and sl['band']['leg_odds_max'] == 5.0   # owner 2026-11-21 cap; floor 1.01 since owner 2026-11-28
     assert 'LOTTERY' not in sl['booked'] and sl['booked']['PATTERN40'] is True    # Lottery: meta book_by_default false only
 
 

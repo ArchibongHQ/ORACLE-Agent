@@ -1,4 +1,37 @@
-# SESSION — 2026-11-14: A LEDGER THAT SAID "DELIVERED" AND A CHAT THAT STAYED SILENT — A 2xx WAS NEVER READ
+# SESSION - 2026-11-26: A DNS-DEAD MORNING COST 2h49m — THE ONLY RETRY AFTER AN UNREACHABLE SCRAPE WAS THE HOURLY TICK
+
+Owner question: "has today's board been sent to Telegram — if not, why?" It had not, at 08:22 WAT.
+Causal chain, read from the artifacts rather than guessed: the 06:00 WAT chain ran into a dead
+network (`ERR_INTERNET_DISCONNECTED` on every Playwright source, `getaddrinfo failed` for
+`www.sportybet.com`), wrote an empty partition, and stamped
+`fixtureReportPlaceholder {date: 2026-11-26, reason: "scrape-unreachable"}` at 05:00:23Z. The next
+hourly tick retried **2 minutes later**, still inside the outage, and burned itself on
+`CARD GATE — card 0 events` at 06:02:05Z. The tick after that (07:00Z) found the network back:
+`lastAcquire 07:13:31Z, fixtures: 104`, `SportyBet PARTIAL CARD: 108 events vs apiTotalNum=126
+(85.7%)`, delivered 07:49:39Z as **message 2736** (1,106,041 B, 40 picks / 11,795 viable).
+
+| Item | State | Evidence |
+|---|---|---|
+| Phase A | **closed by the system, no intervention** | `.tmp/delivery_ledger.json` gains `2026-11-26` · `telegramMessageId 2736` · 07:49:39.115Z; `worker_heartbeat.fixtureReportDelivered {picks: 40, viable: 11795}` |
+| The defect | **only one retry cadence existed** | `checkHeartbeatFreshness` is the sole retry after an unreachable scrape and runs at `0 * * * *`; one of those ticks is always spent retrying 2 min after the chain's own failure. ~1h of the 2h49m had no attempt scheduled at all |
+| The fix | **15-min retry lane** | `cron.schedule("*/15 * * * *") → retryUnreachableScrape` in `apps/worker/src/index.ts`; predicate in the new leaf module `apps/worker/src/unreachableRetry.ts` |
+| Bounds | **cannot become a churn loop** | requires today's `scrape-unreachable` placeholder AND no delivered board (the stamp is *not cleared* on success — today's heartbeat carries both `deliveredDate 2026-11-26` and `placeholderDate 2026-11-26`, so a reason-only check would loop all day) AND 15 min spacing AND before the 12:00 WAT cutoff. `no-fixtures` is never retried |
+| Two plan items dropped | **already satisfied** | the card gate's log line already names the count (`card 0 events is below the 100-event gate`); the 09:00/11:00 WAT heartbeats already page the owner and re-run the chain on a miss (`dailyHeartbeatVerdict` → `notifyAll`) |
+| Not live yet | **`OracleWorker` restart is Administrator-only** | built to `apps/worker/dist`; `servy-cli restart` returns `Access Denied` in this session (same constraint recorded on 2026-11-14) |
+
+Gates: `@oracle/worker` typecheck exit 0, `biome check` clean, **tests 395/395** (35 files; +9 new in
+`test/unreachableRetry.test.ts`), build exit 0. Dry-run against the **live** heartbeat state:
+shipped board → `false`; replay of the 06:01Z state → `true`; 5 min after an attempt → `false`;
+15 min → `true`; 12:00 WAT → `false`; `no-fixtures` day → `false`.
+
+**Open (owner ruling, 2026-11-26):** combos are **NOT** excluded. Combos are already priced and
+gated (`census.families_gated["Result/Goals Combos"] = 2666` on 25 Nov) yet boarded only **43 of
+3,590** ledger legs in 40 slates — and they are not worse than the field (−7.36% vs −7.86% for
+115k non-combo legs). The work is a boarding-path trace, not an exclusion decision.
+
+---
+
+# SESSION - 2026-11-14: A LEDGER THAT SAID "DELIVERED" AND A CHAT THAT STAYED SILENT - A 2xx WAS NEVER READ
 
 Owner report: the 2026-11-12 card never reached Telegram, yet the machine believed it had shipped. The
 ledger record is real (`2026-11-12T05:47:02.309Z`, 333,114 bytes) and `sendTelegramDocument` only writes
