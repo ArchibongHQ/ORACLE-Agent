@@ -302,7 +302,8 @@ def test_constants_are_consistent():
     if F.BLEND["fitted"]:                                      # a fitted n must sit inside its own measured interval
         lo, hi = F.BLEND["fit"]["1.20-3.00"]["n_at_N20_ci95"]
         assert lo <= F.BLEND["n"] <= hi
-    assert all(F.FLAG_WEIGHTS[k] == 0.0 for k in F.FLAG_WEIGHTS if k.startswith("fd_"))
+    # owner 2026-11-29: football-data signals count with the same equal weight as every other signal
+    assert all(F.FLAG_WEIGHTS[k] == 1.0 and k in F.COUNTED for k in F.FLAG_WEIGHTS if k.startswith("fd_"))
     assert F.MIN_AGREE == 3 and F.RED_GAP == 0.15
 
 
@@ -316,7 +317,8 @@ def test_rows_dated_on_or_after_kickoff_day_are_ignored():
     assert _flag(res, "recent5")["value"] == 1.0 and _flag(res, "recent5")["n"] == 10
 
 
-def test_football_data_flags_are_shown_but_not_counted():
+def test_football_data_flags_are_counted():
+    """Owner 2026-11-29 (supersedes plan decision 23): football-data Elo / goals flags count in the rule and in d."""
     fd = {"elo_p_home": 0.6, "elo_p_draw": 0.22, "elo_p_away": 0.18,
           "fd_home": {"gf": 2.0, "ga": 1.0, "gf_n": 10, "elo_n": 40},
           "fd_away": {"gf": 1.0, "ga": 2.0, "gf_n": 10, "elo_n": 40}}
@@ -326,10 +328,12 @@ def test_football_data_flags_are_shown_but_not_counted():
     with_fd = F.flags_for_leg(e, leg, fd=fd)
     assert _flag(base, "fd_elo") is None
     elo, goals = _flag(with_fd, "fd_elo"), _flag(with_fd, "fd_goals")
-    assert elo["value"] == 0.6 and elo["counted"] is False and elo["weight"] == 0.0
-    assert goals["counted"] is False and 0.5 < goals["value"] < 1.0
-    assert (with_fd["n_agree"], with_fd["n_red"], with_fd["n_flags"], with_fd["d"]) == \
-           (base["n_agree"], base["n_red"], base["n_flags"], base["d"])
+    assert elo["value"] == 0.6 and elo["counted"] is True and elo["weight"] == 1.0
+    assert goals["counted"] is True and 0.5 < goals["value"] < 1.0
+    assert with_fd["n_flags"] == base["n_flags"] + 2
+    assert elo["agrees"] is False                              # 60% is under the 1 / 1.60 = 62.5% break-even
+    assert with_fd["n_agree"] == base["n_agree"] + int(goals["agrees"])
+    assert with_fd["d"] != base["d"]
     assert with_fd["r"] > base["r"]
 
 

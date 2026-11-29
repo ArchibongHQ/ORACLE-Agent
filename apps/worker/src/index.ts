@@ -658,7 +658,7 @@ async function runCsModelFit(today: string): Promise<void> {
   }
 }
 
-/** Per-team football-data numbers for today's slate (logged only, zero ranking weight). Fail-open. */
+/** Per-team football-data numbers for today's slate (Elo, venue rates; counted by the Python engine since owner 2026-11-29). Fail-open. */
 async function runFootballDataFeatures(today: string): Promise<void> {
   try {
     const r = await runPythonScript(

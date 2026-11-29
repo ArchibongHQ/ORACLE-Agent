@@ -173,6 +173,12 @@ def central(ctx, event=None):
     used instead, because that block is always present. Every other acquired block is folded
     in as its own signal (`blk`), so the story can cite form, splits, clean sheets, corners,
     injuries, congestion and conditions rather than only the goal models.
+
+    ctx["elo"] (owner 2026-11-29; tools/hfpts_stats_story.elo_of, set by apply_to_analysis when the fixture is matched
+    in the football-data DB) blends the Elo-implied 1X2 in with its shrunk weight w: the expected goal difference
+    becomes (1 - w) x the models' + w x the Elo one (elo_gd), the total is unchanged, and win / draw / loss become
+    (1 - w) x the goals model's + w x Elo's. So Elo moves the result stories (dominance, win either half, draw no bet,
+    no draw, cover), the team totals and the handicap pivot's side and line.
     """
     models = ctx.get("models") or []
     wsum = sum(max(float(getattr(m, "w", 1.0)), 1e-9) for m in models) or 0.0
@@ -243,6 +249,16 @@ def central(ctx, event=None):
     p_home = p_draw = p_away = None
     if mu_h is not None and mu_a is not None:
         p_home, p_draw, p_away = outcome_probs(mu_h, mu_a)
+    elo, gd_model, gd_elo = ctx.get("elo"), None, None
+    if elo and mu_h is not None and mu_a is not None:
+        # [owner 2026-11-29] the football-data Elo-implied 1X2 counts: a linear pool with weight elo["w"] on the side
+        # strength (expected goal difference) and on the win / draw / loss chances. The total stays the goals models'.
+        w = float(elo["w"])
+        gd_model, gd_elo = mu_h - mu_a, elo_gd(mu_h + mu_a, elo["p_home"] - elo["p_away"])
+        gd = (1 - w) * gd_model + w * gd_elo
+        mu_h, mu_a = (mu_h + mu_a + gd) / 2, (mu_h + mu_a - gd) / 2
+        p_home, p_draw, p_away = ((1 - w) * p_home + w * elo["p_home"], (1 - w) * p_draw + w * elo["p_draw"],
+                                  (1 - w) * p_away + w * elo["p_away"])
     out = {
         "p_home": p_home, "p_draw": p_draw, "p_away": p_away,
         "mu_home": mu_h, "mu_away": mu_a,
@@ -259,7 +275,36 @@ def central(ctx, event=None):
         "sources": [getattr(m, "name", "model") for m in models],
         "blk": blk,
     }
+    if gd_elo is not None:
+        out.update(elo=elo, gd_model=gd_model, gd_elo=gd_elo)
     return out
+
+
+#: the largest expected goal difference elo_gd may return, as a share of the total (each side keeps some goals)
+ELO_GD_CAP = 0.95
+
+
+def elo_gd(mu_t, diff):
+    """The expected goal difference that gives P(home) - P(away) = `diff` with `mu_t` total goals under independent
+    Poisson (outcome_probs): how the Elo-implied result reads on the goals scale. Bisection; capped at +/- ELO_GD_CAP
+    x the total so neither side's expectation reaches zero."""
+    lim = ELO_GD_CAP * mu_t
+    lo, hi = -lim, lim
+
+    def f(g):
+        ph, _, pa = outcome_probs((mu_t + g) / 2, (mu_t - g) / 2)
+        return ph - pa - diff
+    if f(hi) <= 0:
+        return hi
+    if f(lo) >= 0:
+        return lo
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if f(mid) < 0:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
 
 
 def form_points(blk, sd):
@@ -888,6 +933,8 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
             an["no_bet_reason"] = "no priced markets reached the engine for this fixture (the scrape returned no odds)"
         return an                               # "insufficient stats ..." and the like are already the true reason
     ctx = build_ctx(event)
+    if an.get("elo"):                            # football-data Elo (tools/hfpts_stats_story.elo_of) counts in central()
+        ctx = dict(ctx, elo=an["elo"])
     c = central(ctx, event)
     if c.get("mu_total") is None:
         # priced markets exist but no goals model or venue split could be built: say so, do not call it "no story"
@@ -1044,7 +1091,18 @@ def key_data(c, blk):
         out["Corners per game"] = f"{_fmt(c['corners_mu'], 1)} (weaker side {_fmt(c.get('corners_min'), 1)})"
     if c.get("h2h_total") is not None:
         out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game"
+    if c.get("elo"):
+        out["Elo ratings (football-data)"] = elo_line(c)
     return {k: v for k, v in out.items() if v}
+
+
+def elo_line(c):
+    """'home 1612 v away 1488, implied win 52% / draw 25% / loss 23% (weight 21%; goal difference +0.62 from Elo)'."""
+    e = c["elo"]
+    eh, ea = _f(e.get("elo_home")), _f(e.get("elo_away"))
+    rat = f"home {eh:.0f} v away {ea:.0f}, " if eh is not None and ea is not None else ""
+    return (f"{rat}implied win {e['p_home']:.0%} / draw {e['p_draw']:.0%} / loss {e['p_away']:.0%} "
+            f"(weight {float(e['w']):.0%}; goal difference {c['gd_elo']:+.2f} from Elo, {c['gd_model']:+.2f} from the goal models)")
 
 
 def caveats_of(c, blk, event):
@@ -1093,6 +1151,8 @@ def explain(event, ctx, c, story, row, evid):
         parts.append(h + ".")
     extra = [e for e in (evid[1:4] if len(evid) > 1 else []) if e and e not in parts]
     parts += [e + "." for e in extra if not str(e).endswith(".")]
+    if c.get("elo") and ENGINE_STORY.get(story) in ("RESULT_HANDICAP", "TEAM_GOALS"):
+        parts.append(f"Elo ratings (football-data): {elo_line(c)}.")
     pm, pf = _f(row.get("p_stats")), _f(row.get("p_fair"))
     if pm is not None and pf is not None:
         parts.append(f"Our blended chance is {pm:.0%} against {pf:.0%} implied by the price.")
