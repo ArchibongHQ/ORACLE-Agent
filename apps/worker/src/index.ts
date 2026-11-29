@@ -87,6 +87,7 @@ import { runStatsStoryGate, STATS_GATE_CRON, STATS_GATE_NAME } from "./statsStor
 // slot-floor/6h-repeat/crash-loop gate for both back-online triggers below.
 import { TriggerGate } from "./triggerGate.js";
 import { isDailyBatchFreshForToday, runUnifiedBatchOnce } from "./unifiedBatch.js";
+import { shouldRetryUnreachableScrape } from "./unreachableRetry.js";
 import { config, env, MARKET_CATALOG_OVERLAY_PATH, PYTHON_BIN, ROOT } from "./workerContext.js";
 import {
   HEARTBEAT_FILE,
@@ -541,6 +542,14 @@ const chainPreambleGate = new TriggerGate({
   repeatMs: 6 * 60 * 60 * 1000,
 });
 
+// [2026-11-26 DNS outage] Spacing state for the unreachable-scrape retry lane
+// (the `*/15 * * * *` schedule below). Deliberately in-process only: after a
+// restart the lane should retry SOONER, not later — recovering a board the
+// network cost us is the whole job, so a lost timestamp errs in the safe
+// direction. 0 = never fired in this process, which the predicate reads as
+// "infinitely long ago".
+let lastUnreachableRetryAt = 0;
+
 // readFixtureReportState/isLakeFreshForToday live in ./workerUtils.js — both
 // read the same HEARTBEAT_FILE imported above.
 
@@ -922,6 +931,48 @@ async function runDailyHeartbeat(): Promise<void> {
     }).confirmed,
     reran: true,
   });
+}
+
+/** [2026-11-26 DNS outage] Retry lane for a scrape that could not REACH the
+ *  source. Runs every 15 min and does exactly what the hourly back-online block
+ *  does — acquire, then report — while the day's placeholder says
+ *  `scrape-unreachable` and no board has shipped.
+ *
+ *  Why the hourly tick alone is not enough (measured 2026-11-26): the chain
+ *  failed at 05:00Z, the very next hourly tick retried 2 min later inside the
+ *  same outage and burned itself on `CARD GATE — card 0 events`, and the tick
+ *  after that (07:00Z) is the one that finally found the network back. Recovery
+ *  took 2h49m, of which ~1h was "no attempt was even scheduled". With this lane
+ *  the same morning has five attempts in that hour instead of none.
+ *
+ *  Bounded by design: only an unreachable SOURCE qualifies (a real empty day
+ *  stamps `no-fixtures`, which must never be retried), the spacing is 15 min,
+ *  and the lane stops at 12:00 WAT — by then the 11:00 WAT final-word heartbeat
+ *  has paged the owner and re-run the chain, so more background scraping can
+ *  only duplicate work. All state and thresholds live in ./unreachableRetry.ts. */
+async function retryUnreachableScrape(): Promise<void> {
+  const today = watDateString();
+  const state = readFixtureReportState();
+  const retry = shouldRetryUnreachableScrape({
+    today,
+    deliveredDate: state.deliveredDate,
+    placeholderDate: state.placeholderDate,
+    placeholderReason: state.placeholderReason,
+    minutesSinceMidnight: watMinutesSinceMidnight(),
+    msSinceLastAttempt: Date.now() - lastUnreachableRetryAt,
+  });
+  if (!retry) return;
+  lastUnreachableRetryAt = Date.now();
+  process.stdout.write(
+    `[worker] ${today}: scrape was unreachable and no board has shipped — retry lane re-acquiring (the hourly tick would wait up to 60 min)\n`
+  );
+  // The same pair as the back-online block above, for the same reasons:
+  // acquireDailyJob's run lock turns a second in-flight attempt into a no-op,
+  // its onScrapeComplete hook starts the batch the moment fixtures land, and the
+  // report call covers the case where the scrape landed but the hook did not.
+  // Nothing here can double-send: sendDailyFixtureReport is delivery-guarded.
+  await acquireDailyJob(onScrapeComplete);
+  await sendDailyFixtureReport();
 }
 
 async function checkHeartbeatFreshness(): Promise<void> {
@@ -1639,6 +1690,32 @@ if (!IS_ONE_SHOT) {
   // 7. Heartbeat freshness check — every hour, on the hour (timezone is a
   // no-op for an every-hour cadence, but pinned for consistency).
   cron.schedule("0 * * * *", () => void checkHeartbeatFreshness(), { timezone: WAT_TZ });
+
+  // [2026-11-26 DNS outage] UNREACHABLE-SCRAPE RETRY LANE — the hourly tick
+  // above is the only retry after a scrape that could not reach SportyBet, and
+  // one of those ticks is always spent retrying too early (2 min after the
+  // chain's own failure, on 2026-11-26), which is how a board that was ready at
+  // 07:13Z shipped at 07:49Z instead of ~07:20Z. Every 15 min, and a no-op on
+  // every day that is not an unreachable-source day: the predicate in
+  // ./unreachableRetry.ts requires today's `scrape-unreachable` placeholder,
+  // no delivered board, 15 min of spacing and a 12:00 WAT cutoff.
+  //
+  // Deliberately NOT wrapped in logJob: logJob writes a start/ok pair on every
+  // tick whether or not the lane fires, i.e. 96 no-op lines a day on a healthy
+  // morning. The function logs its own line when it acts, and this catch keeps
+  // a rejection from becoming an unhandled rejection (which would kill the
+  // daemon) without the idle noise.
+  cron.schedule(
+    "*/15 * * * *",
+    () => {
+      retryUnreachableScrape().catch((err: unknown) => {
+        process.stderr.write(
+          `[unreachable-retry] FAILED - ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`
+        );
+      });
+    },
+    { timezone: WAT_TZ }
+  );
 
   // [2026-09-24 incident] DAILY-COVERAGE WATCHDOG — the morning acquisition had
   // exactly two chances to notice it had not run: the acquire cron and the

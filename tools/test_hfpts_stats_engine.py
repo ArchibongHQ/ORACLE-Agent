@@ -95,9 +95,9 @@ def test_stats_layout_is_live_with_every_story_booked():
     assert sl['derived']['stats-v1']['full_not_booked'] == ['TOP39']
     assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS]
     P = H.load_slip_params()
-    assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.26   # owner 2026-11-22: >1.25
-    # owner 2026-11-23 (fix plan issue 14): match Over 1.5 and team Over 0.5 from 1.20, every other market 1.26
-    assert P['band']['market_floors'] == {'goals_over_1_5': 1.20, 'team_over_0_5': 1.20}
+    assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.01   # owner 2026-11-28: the 1.26 floor was a guard on the story pick; only price > 1.00 stays
+    # owner 2026-11-28: the per-market floors follow the general floor (1.01)
+    assert P['band']['market_floors'] == {'goals_over_1_5': 1.01, 'team_over_0_5': 1.01}
     assert P['stats']['ladder_max'] == 20
 
 
@@ -255,6 +255,28 @@ def test_standing_slips_are_built_booked_one_per_fixture_and_state_their_chance(
     assert len({r['eventId'] for r in shadow['agreement_arm']}) == len(shadow['agreement_arm']) <= 40
 
 
+def test_standing_slips_read_the_story_pool_in_story_mode_and_every_leg_when_off(tmp_path, monkeypatch):
+    # story mode on: the agreement pool reads the same story-picked best leg per fixture as Stats Best, so a standing
+    # slip never books a market the story selector turned down; story mode off keeps every analysed leg
+    seen, real = {}, SS.agreement_pool
+    monkeypatch.setattr(SS, 'agreement_pool', lambda legs, *a, **k: seen.setdefault('in', list(legs)) and real(legs, *a, **k))
+    for d in ('on', 'off'):
+        (tmp_path / d).mkdir()
+    monkeypatch.setenv('ORACLE_STORY_MARKET', 'on')
+    _, _, m = _run(tmp_path / 'on')
+    src = seen.pop('in')
+    assert src and len({r['eventId'] for r in src}) == len(src)                 # one story leg per fixture
+    assert all(str(r.get('chosen_by', '')).startswith('story-market') for r in src)
+    assert all(float(r['odds']) >= 1.19 for r in src)                            # the Top 40 odds floor
+    keys = {(str(r['eventId']), str(r.get('key'))) for r in src}
+    for k in SS.STANDING_KINDS:
+        assert all((str(r['eventId']), str(r['key'])) in keys for r in m['slips'][k]), k
+    monkeypatch.setenv('ORACLE_STORY_MARKET', 'off')
+    _run(tmp_path / 'off')
+    off = seen.pop('in')
+    assert len(off) > len({r['eventId'] for r in off})                          # every analysed leg, many per fixture
+
+
 def test_agreement_arm_builds_stats_best_only_when_selected(tmp_path, monkeypatch):
     for d in ('e', 'a'):
         (tmp_path / d).mkdir()
@@ -277,7 +299,8 @@ def test_method_file_layout_order_and_top39_not_booked(tmp_path):
     assert m['slip_layout'] == 'stats-v1' and m['method']['slip_layout'] == 'stats-v1'
     assert list(m['slip_policy']['fill_order']) == KINDS
     assert 'TOP39' not in m['slip_order'] and m['slips_meta']['TOP39']['booked'] is False
-    assert m['slip_order'][:3] == ['STATS_BEST', 'STATS_BEST_TOP5', 'STATS_BEST_TOP10']
+    # four of the fifteen fixtures are youth (U20 / U23) and take no story, so the slate has too few legs for a Top 10
+    assert m['slip_order'][:2] == ['STATS_BEST', 'STATS_BEST_TOP5']
     assert m['slips_meta']['STATS_BEST']['label'] == 'Stats Best 40'
     assert m['slips_meta']['TOP39']['label'] == 'Top best 40 (price only)'
     assert m['slips']['STATS_BEST'] and slate['top39'] and not slate['noBet']
@@ -313,8 +336,8 @@ def test_every_slip_leg_is_in_the_band_one_per_fixture_and_carries_the_story_rep
         for r in legs:
             name = (r.get('book_as') or {}).get('market_name') or ''
             hi = 15.0 if r.get('market_id') == '551' or 'Correct Score' in name or 'Multiscore' in name else 5.0
-            # issue 14: the per-market floor (1.20 for match Over 1.5 / team Over 0.5, else 1.26)
-            lo = 1.20 if STY.floor_key({'mid': _mid(r), 'book_as': r.get('book_as')}) else 1.26
+            # owner 2026-11-28: the price floor is 1.01 everywhere (price above 1.00 is the only odds guard)
+            lo = 1.01
             assert lo <= r['odds'] <= hi, (kind, r['odds'])
             if kind != 'TOP39':
                 st = r['stats']
@@ -330,7 +353,10 @@ def test_records_carry_story_report_and_coverage_that_adds_up(tmp_path):
     recs = [r for r in m['records'] if r.get('stats')]
     assert recs
     for r in recs:
-        c = r['stats']['coverage']
+        c = r['stats'].get('coverage')
+        if c is None:                      # a youth / women / reserve fixture is skipped before any pricing
+            assert r['stats']['no_bet_reason'].startswith('non-senior')
+            continue
         assert c['n_scored'] + c['n_logged_only'] == c['total']
         if r['status'] == 'PICK':
             assert r['stats']['chosen']['story'] in STORIES
@@ -362,9 +388,9 @@ def _params_layout(tmp_path, layout):
 def test_no_stats_anywhere_means_no_bet_with_reason_never_the_price(tmp_path):
     _, slate, m = _run(tmp_path, fd=False, strip_stats=True)
     assert all(not m['slips'][k] for k in KINDS if k != 'TOP39')
-    nb = [r for r in m['records'] if r.get('stats')]
+    nb = [r for r in m['records'] if r.get('stats') and not str(r['stats'].get('no_bet_reason') or '').startswith('non-senior')]
     assert nb and all(r['status'] == 'NO_BET' and 'insufficient stats' in r['no_bet']['detail'] for r in nb)
-    assert m['stats']['counts']['no_bet_by_reason'] == {'insufficient stats': len(nb)}
+    assert m['stats']['counts']['no_bet_by_reason'] == {'insufficient stats': len(nb), 'non-senior': 4}
     assert slate['noBet'] and 'Stats Best' in slate['noBetCause']
 
 
@@ -386,8 +412,10 @@ def test_shadow_story_is_built_but_not_booked(tmp_path):
     mix = m['stats']['counts']['story_mix']
     assert all(m['slips_meta'][SS.KIND_OF[s]]['booked'] is (s == 'GOALS') for s in STORIES)
     assert len(m['slips']['STATS_BEST']) == mix.get('GOALS', 0)
-    shadow = [s for s in mix if s != 'GOALS']
-    assert shadow and all(m['slips'][SS.KIND_OF[s]] for s in shadow)      # still built (and graded) as shadow
+    # story-market (owner 2026-11-29): a fixture's top LIVE story is its chosen leg, but every story the data tells still
+    # feeds its own slip, so the shadow stories are built (and graded) from the story pool
+    shadow = [s for s in STORIES if s != 'GOALS' and m['slips'][SS.KIND_OF[s]]]
+    assert shadow      # still built (and graded) as shadow
     assert all(SS.KIND_OF[s] not in m['slip_order'] for s in shadow)
 
 

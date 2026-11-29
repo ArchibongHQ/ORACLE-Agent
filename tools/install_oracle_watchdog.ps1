@@ -98,7 +98,7 @@ $settings = New-ScheduledTaskSettingsSet `
   -DontStopIfGoingOnBatteries `
   -StartWhenAvailable `
   -MultipleInstances IgnoreNew `
-  -ExecutionTimeLimit (New-TimeSpan -Minutes 30) `
+  -ExecutionTimeLimit (New-TimeSpan -Hours 3) `
   -RestartCount 3 `
   -RestartInterval (New-TimeSpan -Minutes 5)
 

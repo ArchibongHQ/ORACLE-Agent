@@ -205,7 +205,8 @@ def _run_git(args: list[str], timeout: int = GIT_TIMEOUT_S) -> Optional[subproce
     (or a nonzero returncode) as 'skip this step', never raises."""
     try:
         return subprocess.run(
-            ["git", *args],
+            # git ignores a repo-local safe.directory; the SYSTEM service account needs it per command (2026-11-29)
+            ["git", "-c", f"safe.directory={ROOT.as_posix()}", *args],
             cwd=ROOT,
             capture_output=True,
             text=True,

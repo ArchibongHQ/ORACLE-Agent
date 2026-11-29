@@ -2849,6 +2849,7 @@ th[aria-sort=descending] button:after{content:" \\2193";color:var(--acc)}
 .chip.warn{background:var(--warnbg);color:var(--warn)}
 .ok{color:var(--good);font-weight:600}
 .no{color:var(--bad);font-weight:600}
+.na{color:var(--mut);font-weight:600}
 .mut{color:var(--mut)}
 .mono{font-family:ui-monospace,Consolas,monospace}
 .code{font-family:ui-monospace,Consolas,monospace;font-weight:700;letter-spacing:.04em}
@@ -2970,8 +2971,17 @@ def _chip(text, kind="", data=False) -> str:
     return f'<span class="chip {kind}{" badge" if data else ""}">{esc(text)}</span>'
 
 
+# [2026-11-26 board audit] The tier chip used to print the raw field, and the
+# field was the constant "STRONG" on every leg. PRICE_ONLY is the honest value
+# for a leg boarded on price and probability with no evidence source behind it,
+# so it is the one value that needs spelling out: "STRONG" and "SUPPORTED" are
+# names a reader already meets in the method, "PRICE_ONLY" is not.
+_TIER_TEXT = {"PRICE_ONLY": "PRICE ONLY, no evidence"}
+
+
 def _tier_chip(tier) -> str:
-    return _chip(tier, "good" if tier == "STRONG" else "warn", data=True)
+    text = _TIER_TEXT.get(str(tier or ""), tier)
+    return _chip(text, "good" if tier == "STRONG" else "warn", data=str(tier or "") not in _TIER_TEXT)
 
 
 def _name(rec: dict) -> str:
@@ -3168,6 +3178,11 @@ def render_header(m: dict) -> str:
     picks, cen = m["picks"], m["census"]
     n_strong = sum(1 for r in picks if r["pick"].get("tier") == "STRONG")
     n_sup = sum(1 for r in picks if r["pick"].get("tier") == "SUPPORTED")
+    # [2026-11-26 board audit] The third tier is shown, not hidden: on a
+    # stats-story slate every leg is PRICE_ONLY, and leaving it out of the KPI
+    # row made "146 selections in all" sit beside "0 STRONG, 0 SUPPORTED" with
+    # no line accounting for the gap.
+    n_price = sum(1 for r in picks if r["pick"].get("tier") == "PRICE_ONLY")
     # [audit 2026-10-12] A match that kicked off (or had too little data) was never
     # analysed: counting it as a NO BET made 731 "NO BET" tiles on 10-11 against a
     # census NO_BET of 176. The two populations are shown apart.
@@ -3178,6 +3193,7 @@ def render_header(m: dict) -> str:
         _kpi(len(picks), "selections in all"),
         _kpi(n_strong, f"{_badge('STRONG')} selections"),
         _kpi(n_sup, f"{_badge('SUPPORTED')} selections"),
+        _kpi(n_price, f"{_badge('PRICE ONLY')} selections (no evidence source)"),
         _kpi(len(m["nobets"]) - not_analysed, f"matches with {_badge('NO BET')} after analysis"),
         _kpi(not_analysed, "matches not analysed (started, near the start, or not enough data)"),
     ]
@@ -4318,11 +4334,70 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
 
 def _flag_text(p: dict) -> str:
     g, o, a, by_group = flag_counts(p)
+    # [2026-11-26 board audit] "0/0 green" is a ratio nobody measured, printed
+    # in a column headed Flags. On the 25 Nov slate that was every row, so the
+    # column read as a failed check on 146 cards that had no evidence inputs.
+    if not (g or o or a):
+        return "not measured"
     unit = (" group green" if a == 1 else " groups green") if by_group else " green"
     return f"{g}/{a}{unit}" + (f", {o} against" if o else "")
 
 
+def _flag_kind(p: dict) -> str:
+    """Chip colour for the flag summary: warn when nothing was measured.
+
+    [2026-11-26 board audit] The summary chip was coloured by "no opposing
+    groups" alone, so an evidence-free leg got a GREEN chip reading "0/0 green".
+    A leg nobody looked at is neither good nor bad; it is unmeasured.
+    """
+    g, o, a, _by_group = flag_counts(p)
+    if not (g or o or a):
+        return "warn"
+    return "bad" if o else "good"
+
+
 _EV_SOURCE_PLAIN = {"p_vote": "vote probability", "c": "calibrated probability"}
+
+
+def _plain_reason(p: dict) -> str:
+    """One sentence, in plain words, that states why this leg is on the board.
+
+    [2026-11-26 board audit] Every card was a wall of technical chips and none of
+    the 146 on the 25 Nov board carried a sentence a reader could act on. This
+    sentence is built only from numbers the card already prints (our probability,
+    the market-implied probability, the edge and the tier), so it can never say
+    something the table beside it contradicts.
+    """
+    ours, fair, edge = p.get("p"), p.get("fair"), p.get("edge")
+    if _is_num(ours) and _is_num(fair) and _is_num(edge):
+        # pts() is signed on purpose ("+6.0"); here the direction is a word, so
+        # the number must not carry a second sign.
+        gap = num(abs(edge) * 100, 1)
+        if edge > 0:
+            price = (f"Our model rates this {pct(ours)} and the price implies {pct(fair)}, "
+                     f"so the price is {gap} points better than fair.")
+        elif edge < 0:
+            price = (f"Our model rates this {pct(ours)} and the price implies {pct(fair)}, "
+                     f"so the price is {gap} points worse than fair.")
+        else:
+            price = (f"Our model rates this {pct(ours)} and the price implies {pct(fair)}, "
+                     "so the price is level with fair.")
+    else:
+        price = "Our model has no probability for this leg, so there is no price comparison here."
+    tier = str(p.get("tier") or "")
+    # The sentence must agree with the card's own flag chip, so the evidence
+    # arrays win over the stored label: a stale artifact that still says
+    # "STRONG" beside empty groups must not produce "evidence groups support
+    # this leg" on a card that says "not measured".
+    g, o, a, _by_group = flag_counts(p)
+    if not (g or o or a):
+        basis = ("It is on the board because its price and its probability pass the gate. "
+                 "No evidence source was measured for this leg.")
+    elif tier == "STRONG":
+        basis = "Evidence groups support this leg and none oppose it."
+    else:
+        basis = "Its evidence did not reach the strong rule."
+    return f"{price} {basis}"
 
 
 def _ev_value(p: dict):
@@ -4402,7 +4477,7 @@ def render_summary(m: dict) -> str:
     controls = (
         '<div class="controls">'
         f'<label>Slip <select id="f-slip"><option value="">All</option>{slip_opts}</select></label>'
-        '<label>Tier <select id="f-tier"><option value="">All</option><option>STRONG</option><option>SUPPORTED</option></select></label>'
+        '<label>Tier <select id="f-tier"><option value="">All</option><option>STRONG</option><option>SUPPORTED</option><option>PRICE_ONLY</option></select></label>'
         '<input type="search" id="f-q" placeholder="Find a team or a league" aria-label="Find a team or a league">'
         '<button type="button" id="f-reset">Show all</button>'
         '<span class="mut cell">Showing <b id="f-count"></b></span></div>'
@@ -4677,16 +4752,38 @@ def _gate_rows(rec: dict, P: dict, seven: bool = False) -> str:
     e, pp = p.get("edge"), _gate_p(p)
     vote_gap = (p["p_vote"] - p["fair"]) if _is_num(p.get("p_vote")) and _is_num(p.get("fair")) else e
 
-    def row(label, rule, value, ok):
-        mark = '<span class="ok">✓ met</span>' if ok else '<span class="no">✗ not met</span>'
+    def row(label, rule, value, ok, mark=None):
+        if mark is None:
+            mark = '<span class="ok">✓ met</span>' if ok else '<span class="no">✗ not met</span>'
         return f'<tr><td>{esc(label)}</td><td>{esc(rule)}</td><td class="n">{value}</td><td>{mark}</td></tr>'
+
+    # [2026-11-26 board audit] A row whose evidence inputs are EMPTY is not a
+    # failed check — it is an unmeasured one. Before this, every card printed
+    # "Flags … 0 green, 0 against … ✗ not met", which reads as "the leg was
+    # tested and failed" when the truth is "nobody looked": on the 25 Nov board
+    # all 969 candidates carried srcs=[], green/opposing/applicable=[]. The
+    # neutral marker states the fact without accusing the leg.
+    no_evidence = g == 0 and o == 0 and a == 0
+    not_measured = '<span class="na">— not measured</span>'
 
     rows = [
         row("Edge", f"{edge_min * 100:.0f} points or more", f"{pts(e)} pts", _is_num(e) and e >= edge_min - _ZERO_TOL),
         row("Veto gap |vote p − fair|", f"{veto * 100:.0f} points or less", f"{abs(vote_gap) * 100:.1f} pts" if _is_num(vote_gap) else "—", _is_num(vote_gap) and abs(vote_gap) <= veto + _ZERO_TOL),
         row("Probability p", f"{p_min * 100:.0f}% or more", pct(pp), _is_num(pp) and pp >= p_min - _ZERO_TOL),
     ]
-    if p.get("tier") == "STRONG" and by_group:
+    if no_evidence:
+        rows.append(
+            row(
+                "Groups" if by_group else "Flags",
+                f"{grp_min}+ green, or {grp_alt}+ when all agree; 0 against"
+                if by_group
+                else f"{strong_min}+ green, 0 against",
+                "no evidence sources",
+                False,
+                mark=not_measured,
+            )
+        )
+    elif p.get("tier") == "STRONG" and by_group:
         rows.append(
             row(
                 "Groups",
@@ -5004,7 +5101,7 @@ def render_card(m: dict, rec: dict) -> str:
     summary = (
         f'<summary><b>#{esc(pos)}</b> {_fx(rec)} {_tier_chip(p.get("tier"))}'
         f'<span class="cell">{esc(market_label(p.get("type_key"), m.get("seven", False)))} @ {num(p.get("odds"))}</span>'
-        f'{_chip(_flag_text(p), "good" if not flag_counts(p)[1] else "bad", data=True)}'
+        f'{_chip(_flag_text(p), _flag_kind(p), data=True)}'
         f'{nchip}{capchip}{ggchip}'
 
         f'{"" if m.get("seven") else banker_chip(p, rec, P)}{_neg_badge(p, _pget(P, "gates.ev_min", 0.0))}'
@@ -5012,6 +5109,7 @@ def render_card(m: dict, rec: dict) -> str:
     )
     facts = _facts(
         [
+            ("Why this pick", esc(_plain_reason(p))),
             ("League", f'{esc(rec.get("league"))} {_league_badges(rec)}'),
             ("Kick-off", esc(fmt_ko(rec.get("kickoff_utc")))),
             ("SportyBet market", f'<span class="mono cell">{esc(book_txt)}</span> @ {num(book.get("odds", p.get("odds")))}'),

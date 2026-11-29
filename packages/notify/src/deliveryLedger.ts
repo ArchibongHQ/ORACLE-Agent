@@ -13,7 +13,9 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export type DeliveryKind = "document" | "text" | "notice";
+/** `board2` = the second daily HTML board (story-to-market selections, owner 2026-11-29): date-scoped and write-once
+ *  like `document`, but a separate slot so it never blocks or replaces the canonical board. */
+export type DeliveryKind = "document" | "text" | "notice" | "board2";
 
 export interface DeliveryRecord {
   /** Calendar date the delivery belongs to (YYYY-MM-DD). */

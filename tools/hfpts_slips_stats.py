@@ -53,6 +53,9 @@ def rank_key(r):
     """Fixtures whose sides have full match rows first (data_tier 0, then 1 = season averages, 2 = table goals; owner
     22 Nov), then the highest stats chance, then the larger delta_p, then a stable tie-break."""
     dp = r.get("delta_p")
+    if r.get("story_strength") is not None:    # story-market (owner 2026-11-29): the strongest story first, never the safest bet
+        return (int(r.get("data_tier") or 0), -float(r["story_strength"]), -float(r["p_stats"]), str(r["eventId"]),
+                r["key"])
     return (int(r.get("data_tier") or 0), -float(r["p_stats"]), -(dp if dp is not None else -1.0), str(r["eventId"]),
             r["key"])
 
