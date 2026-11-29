@@ -757,7 +757,7 @@ def match_lean(story, c, rows, ctx=None):
 
 # ------------------------------------------------------------------ Under / BTTS-No -> Asian handicap pivot (owner 2026-11-29)
 AH_CUSHION = 0.35           # the side's expected goal difference plus its handicap must clear zero by this much
-AH_LINES = tuple(x / 2 for x in range(-5, 6))      # -2.5 ... +2.5 in half goals; whole lines count only when priced
+AH_LINES = tuple(x / 2 for x in range(-6, 7))      # -3 ... +3 in half goals, whole lines included (owner 2026-11-29)
 
 
 def pivot_enabled():

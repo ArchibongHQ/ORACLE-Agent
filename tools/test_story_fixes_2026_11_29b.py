@@ -173,3 +173,19 @@ def test_the_pivot_can_be_switched_off(monkeypatch):
     an = {"legs": _pivot_rows(), "chosen": None, "no_bet_reason": None}
     M.apply_to_analysis({"home": "Foo", "away": "Bar"}, an, lambda e: ctx, lambda l: True)
     assert not [l for l in an["story_legs"] if l["story_name"].endswith("_AH")]
+
+
+def test_the_pivot_takes_a_whole_line_when_it_is_the_hardest_line_clearing_the_cushion():
+    # owner 2026-11-29: whole-line handicaps are priced now, so the pivot may land on -1.0 / +1.0
+    assert -3.0 in M.AH_LINES and 3.0 in M.AH_LINES and -2.0 in M.AH_LINES and 0.25 not in M.AH_LINES
+
+    def pick(lh, la, lines):
+        ctx = _ctx(lh, la, home="Foo", away="Bar")
+        c = M.central(ctx)
+        return c, M.pivot_ah(c, _ah_rows("Foo", lines) + _ah_rows("Bar", lines), ctx)[0]["selection"]
+    c, sel = pick(1.9, 0.45, (-2.0, -1.5, -1.0, -0.5, 0.5, 1.0))
+    assert c["gd"] - 1.0 >= M.AH_CUSHION and c["gd"] - 1.5 < M.AH_CUSHION, c["gd"]
+    assert sel == "Foo -1"                                    # -1.0 is the hardest line still clearing 0.35
+    c, sel = pick(0.75, 1.0, (-1.5, -1.0, -0.5, 1.0, 1.5))
+    assert -c["gd"] + 1.0 >= M.AH_CUSHION > -c["gd"] - 0.5, c["gd"]
+    assert sel == "Bar +1"                                    # no half line between -0.5 and +1.5: the whole +1 wins
