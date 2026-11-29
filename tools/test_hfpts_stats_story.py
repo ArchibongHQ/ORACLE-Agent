@@ -153,29 +153,36 @@ def test_arbitration_clear_lead_vs_close_call():
 
 def test_band_and_correct_score_band():
     band = S._cfg(CONTRACT)[1]
-    assert S.band_of({"mid": "18"}, band) == (1.26, 5.00)
-    assert S.band_of({"mid": "551"}, band) == (1.26, 15.00)
-    assert S.band_of({"mid": "45", "story": "CORRECT_SCORE"}, band) == (1.26, 15.00)
-    assert S.band_of({"mid": "x", "story": "HALVES", "book_as": _ba("1st Half - Correct Score", "1:0")}, band) == (1.26, 15.00)
-    assert not S.in_band({"mid": "18", "odds": 1.25}, band) and S.in_band({"mid": "18", "odds": 1.26}, band)
-    assert not S.in_band({"mid": "18", "odds": 1.25}, band) and S.in_band({"mid": "18", "odds": 5.0}, band)
+    # owner 2026-11-28: the floor no longer filters the story pick (1.01 = any bookable price),
+    # the cap is 10.00; Correct Score keeps its own 15.00 cap.
+    assert S.band_of({"mid": "18"}, band) == (1.01, 5.00)
+    assert S.band_of({"mid": "551"}, band) == (1.01, 15.00)
+    assert S.band_of({"mid": "45", "story": "CORRECT_SCORE"}, band) == (1.01, 15.00)
+    assert S.band_of({"mid": "x", "story": "HALVES", "book_as": _ba("1st Half - Correct Score", "1:0")}, band) == (1.01, 15.00)
+    assert not S.in_band({"mid": "18", "odds": 1.00}, band) and S.in_band({"mid": "18", "odds": 1.01}, band)
+    # the two 1.25 legs on the owner's 2026-11-28 board: refused by the old 1.26 floor, admitted now
+    assert S.in_band({"mid": "18", "odds": 1.25}, band) and S.in_band({"mid": "18", "odds": 5.0}, band)
+    assert not S.in_band({"mid": "18", "odds": 5.01}, band)
 
 
-def test_market_floors_admit_over_1_5_and_team_over_0_5_from_1_20_only():
-    # owner 2026-11-23 (fix plan issue 14): by market id family + specifier + side, never by name text
+def test_market_floors_still_resolve_by_id_family_and_no_longer_raise_the_floor():
+    # owner 2026-11-23 (fix plan issue 14): by market id family + specifier + side, never by name text.
+    # owner 2026-11-28: those floors now sit at the base (1.01), so no market is special-cased above it.
     band = S._cfg(CONTRACT)[1]
     o15 = {"mid": "18", "book_as": _ba("Over/Under", "Over 1.5", "total=1.5")}
-    assert S.floor_key(o15) == "goals_over_1_5" and S.band_of(o15, band) == (1.20, 5.00)
-    assert S.in_band(dict(o15, odds=1.20), band) and not S.in_band(dict(o15, odds=1.19), band)
+    assert S.floor_key(o15) == "goals_over_1_5" and S.band_of(o15, band) == (1.01, 5.00)
+    assert S.in_band(dict(o15, odds=1.01), band) and not S.in_band(dict(o15, odds=1.00), band)
     for mid, mn in (("19", "Home O/U"), ("20", "Away O/U")):
-        t05 = {"mid": mid, "book_as": _ba(mn, "Over 0.5", "total=0.5"), "odds": 1.20}
+        t05 = {"mid": mid, "book_as": _ba(mn, "Over 0.5", "total=0.5"), "odds": 1.01}
         assert S.floor_key(t05) == "team_over_0_5" and S.in_band(t05, band)
     o25 = {"mid": "18", "book_as": _ba("Over/Under", "Over 2.5", "total=2.5"), "odds": 1.22}
     u15 = {"mid": "18", "book_as": _ba("Over/Under", "Under 1.5", "total=1.5"), "odds": 1.22}
     h1 = {"mid": "68", "book_as": _ba("1st Half - Over/Under", "Over 1.5", "total=1.5"), "odds": 1.22}
     named = {"mid": "999", "book_as": _ba("Over/Under", "Over 1.5", "total=1.5"), "odds": 1.22}   # name alone: no
-    assert not any(S.in_band(x, band) for x in (o25, u15, h1, named))
-    assert S.band_of(o15, dict(band, market_floors={})) == (1.26, 5.00)        # rollback: no floors -> 1.26
+    assert not any(S.floor_key(x) for x in (o25, u15, h1, named))
+    assert all(S.in_band(x, band) for x in (o25, u15, h1, named))
+    # the 2026-11-23 per-market floor still works when a contract sets one
+    assert S.band_of(o15, dict(band, market_floors={"goals_over_1_5": 1.20})) == (1.20, 5.00)
 
 
 def test_story_scores_are_between_zero_and_one_and_weights_apply():
@@ -212,11 +219,20 @@ def test_none_event_and_unusable_odds_do_not_crash(snapshot):
 
 
 def test_fixture_with_only_combo_legs_is_no_bet(snapshot):
+    """Owner 2026-11-28: combos are selectable. The old behaviour (never picked) is still reachable
+    by turning pick_combos off, and that is what this fixture pins."""
     e, legs = snapshot[2]
-    combos = [l for l in legs if S.story_of(l)[0] is None]
+    combos = [l for l in legs if S.story_of(l)[0] is None and S.story_of(l, True)[0] is not None]
     assert combos
-    out = S.analyse_fixture(e, combos, row(), CONTRACT)
-    assert out["chosen"] is None and out["no_bet_reason"].startswith("no in-band line")
+    off = dict(CONTRACT, slips=dict(CONTRACT["slips"],
+                                    stats=dict(CONTRACT["slips"]["stats"], pick_combos=False)))
+    out = S.analyse_fixture(e, combos, row(), off)
+    assert out["chosen"] is None
+    assert all("never picked" in (l.get("stats_skip_reason") or "") for l in out["legs"])
+    # with combos on, the same legs carry a story and are no longer refused for being combos
+    live = S.analyse_fixture(e, combos, row(), CONTRACT)
+    assert all("never picked" not in (l.get("stats_skip_reason") or "") for l in live["legs"])
+    assert any(l.get("story") in S.STORIES for l in live["legs"])
 
 
 def test_leg_fields_badges_and_coverage(snapshot):
@@ -255,7 +271,7 @@ def test_integration_every_fixture_has_a_pick_or_a_reason_and_band_holds(snapsho
         if ch:
             n_chosen += 1
             lo, hi = S.band_of(ch, band)
-            assert lo <= ch["odds"] <= hi and 1.20 <= ch["odds"] <= 15.0   # 1.20: issue 14 market floors
+            assert lo <= ch["odds"] <= hi and ch["odds"] > 1.0   # owner 2026-11-28: the floor is the band itself
             assert ch["odds"] <= 5.0 or ch["story"] == "CORRECT_SCORE" or str(ch["mid"]) == "551"
             assert S.story_of(ch)[0] == ch["story"] and ch["story"] not in (None, "PLAYER_SHOTS")
             assert not ch.get("stats_skip_reason") and ch["p_stats"] is not None

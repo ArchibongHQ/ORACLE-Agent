@@ -94,7 +94,7 @@ def _picks(o):
     out = {}
     for r in o["records"]:
         p = r.get("pick")
-        if p and p.get("tier") in ("STRONG", "SUPPORTED"):
+        if p and p.get("tier") in ("STRONG", "SUPPORTED", "PRICE_ONLY"):
             out[r["eventId"]] = p
     return out
 
@@ -126,7 +126,7 @@ def _cross_priced(e, v):
                                    ("verifier", v, pools_e, verifier_only)):
         for r in own["records"]:
             p = r.get("pick")
-            if not (p and p.get("tier") in ("STRONG", "SUPPORTED")):
+            if not (p and p.get("tier") in ("STRONG", "SUPPORTED", "PRICE_ONLY")):
                 continue
             where = f"{r['eventId']} {p.get('cat')} / {p.get('side')}"
             q = other.get(r["eventId"], {}).get(_key(p))
