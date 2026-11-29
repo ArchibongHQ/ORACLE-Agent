@@ -144,6 +144,132 @@ def scrape_fixture_predictions(
     return []
 
 
+# ── [2026-11-23 Issue 4] Google AI Mode last tier (CLAUDE.md rule 6: a missing
+# key is never a blocked state). ONE browser page, sequential, time-boxed,
+# fail-open; same Playwright helpers as fetch_xg_fallback.py / verifier_web_evidence.
+AIMODE_MIN_PLATFORMS = 2  # prose answers rarely name 4 sites; below 2 = no consensus
+_AIMODE_PLATFORMS = (
+    "Forebet", "PredictZ", "WinDrawWin", "Soccervista", "SportyTrader", "Betimate",
+    "FootyStats", "WhoScored", "Tipstrr", "Sports Mole", "Sambafoot", "Predict Galaxy",
+)
+
+
+_AIMODE_QUERY_TAIL = "each site's predicted result, over/under 2.5 goals and both teams to score"
+
+
+def _aimode_query(home: str, away: str, league: str, date_str: str) -> str:
+    return (
+        f"{home} vs {away} ({league}) {date_str} predictions from Forebet, PredictZ, "
+        f"WinDrawWin, SportyTrader, FootyStats and Sports Mole: {_AIMODE_QUERY_TAIL}"
+    )
+
+
+def parse_aimode_predictions(text: str, home: str, away: str) -> list[dict]:
+    """Platform leans from a Google AI Mode answer. Strict JSON first (the shape
+    _parse_predictions reads); else prose: for each named platform, read the text
+    up to the next platform name (max 240 chars). Only platforms with at least
+    one recognised lean are kept — never a fabricated pick."""
+    if not text:
+        return []
+    as_json = _parse_predictions(text)
+    if as_json:
+        return as_json
+    low = text.lower()
+    # The page text echoes our query, which names six sites next to "over/under 2.5" and
+    # "both teams to score". Read only the answer AFTER the last echo, or that text
+    # becomes invented leans (review P1, 23 Nov).
+    tail = _AIMODE_QUERY_TAIL.lower()
+    cut = low.rfind(tail)
+    if cut >= 0:
+        low = low[cut + len(tail):]
+    hits = sorted(
+        (low.find(p.lower()), p) for p in _AIMODE_PLATFORMS if low.find(p.lower()) >= 0
+    )
+    out: list[dict] = []
+    for i, (pos, platform) in enumerate(hits):
+        end = hits[i + 1][0] if i + 1 < len(hits) else len(low)
+        win = low[pos + len(platform): min(end, pos + len(platform) + 240)]
+        row: dict = {"platform": platform}
+        h, a = home.lower(), away.lower()
+        if re.search(r"\bdraw\b", win):
+            row["pred1x2"] = "D"
+        elif (h and f"{h} win" in win) or re.search(r"\bhome win\b", win):
+            row["pred1x2"] = "H"
+        elif (a and f"{a} win" in win) or re.search(r"\baway win\b", win):
+            row["pred1x2"] = "A"
+        if re.search(r"\bover 2\.5\b", win):
+            row["ou25Lean"] = "over"
+        elif re.search(r"\bunder 2\.5\b", win):
+            row["ou25Lean"] = "under"
+        if re.search(r"\bbtts[:\s-]*no\b|\bnot both teams to score\b|\bboth teams not to score\b", win):
+            row["bttsLean"] = "no"
+        elif re.search(r"\bbtts[:\s-]*yes\b|\bboth teams to score\b", win):
+            row["bttsLean"] = "yes"
+        if len(row) > 1:
+            row["via"] = "google_ai_mode"
+            out.append(row)
+    return out
+
+
+async def _aimode_scrape(jobs: list[tuple[str, str, str, str]], date_str: str, budget_s: float) -> dict:
+    """jobs = [(key, home, away, league)]. One page at a time; stops at the budget."""
+    import asyncio
+    import time
+    import urllib.parse
+
+    import scrape_google_ai as sgai
+    from playwright.async_api import async_playwright
+
+    deadline = time.monotonic() + budget_s
+    found: dict[str, list] = {}
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(headless=True, args=sgai._launch_args())
+        try:
+            ctx = await browser.new_context(user_agent=sgai._CHROME_UA, locale="en-GB")
+            for key, home, away, league in jobs:
+                left = deadline - time.monotonic()
+                if left < 15:
+                    break
+                url = sgai._GOOGLE_AI_MODE.format(
+                    q=urllib.parse.quote_plus(_aimode_query(home, away, league, date_str))
+                )
+                try:
+                    res = await asyncio.wait_for(sgai._scrape_url(ctx, url, 4000), timeout=left)
+                except Exception as exc:  # noqa: BLE001 — fail-open per fixture
+                    print(f"[platform-preds] ai-mode {home} v {away}: {exc}", file=sys.stderr)
+                    continue
+                preds = parse_aimode_predictions((res or {}).get("text", ""), home, away)
+                if len(preds) >= AIMODE_MIN_PLATFORMS:
+                    found[key] = preds
+        finally:
+            await browser.close()
+    return found
+
+
+def scrape_via_google_ai_mode(
+    events: list[dict], cache: dict, date_str: str, budget_s: float = 120.0
+) -> dict:
+    """Data-rich fixtures first (marketCount), skipping cached ones. Never raises."""
+    import asyncio
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    jobs = []
+    for ev in sorted(events, key=lambda e: -int(e.get("marketCount") or 0)):
+        home, away = ev.get("home") or "", ev.get("away") or ""
+        key = f"{team_slug_of(home)}|{team_slug_of(away)}"
+        if home and away and key not in cache:
+            jobs.append((key, home, away, ev.get("league") or ""))
+    if not jobs:
+        return {}
+    try:
+        if sys.platform == "win32":
+            asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+        return asyncio.run(asyncio.wait_for(_aimode_scrape(jobs, date_str, budget_s), budget_s + 20))
+    except Exception as exc:  # noqa: BLE001 — fail-open: no Playwright, timeout, crash
+        print(f"[platform-preds] ai-mode tier failed: {exc}", file=sys.stderr)
+        return {}
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
@@ -151,6 +277,8 @@ def main() -> None:
     limit = 0
     if "--limit" in args:
         limit = int(args[args.index("--limit") + 1])
+    via = args[args.index("--via") + 1] if "--via" in args else "perplexity"
+    budget_s = float(args[args.index("--budget-s") + 1]) if "--budget-s" in args else 120.0
 
     sidecar = ROOT / ".tmp/fixtures/sportybet_today.json"
     if not sidecar.exists():
@@ -161,19 +289,25 @@ def main() -> None:
 
     env = _load_env()
     api_key = env.get("PERPLEXITY_API_KEY", "")
-    if not api_key:
-        print(
-            "[platform-preds] PERPLEXITY_API_KEY missing — cannot acquire; "
-            "stage stays UNAVAILABLE (honest)",
-            file=sys.stderr,
-        )
-        return
 
     out_path = ROOT / ".tmp/platform_preds" / f"{date_str}.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     cache: dict[str, list] = (
         json.loads(out_path.read_text(encoding="utf-8")) if out_path.exists() else {}
     )
+
+    if via == "google-ai-mode" or not api_key:
+        if not api_key and via != "google-ai-mode":
+            print("[platform-preds] PERPLEXITY_API_KEY missing — Google AI Mode tier", file=sys.stderr)
+        found = scrape_via_google_ai_mode(events, cache, date_str, budget_s)
+        if found:
+            cache.update(found)
+            out_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(
+            f"[platform-preds] google-ai-mode: cache covers {len(cache)} fixture(s); "
+            f"acquired this run: {len(found)}"
+        )
+        return
 
     new_count = 0
     for ev in events:

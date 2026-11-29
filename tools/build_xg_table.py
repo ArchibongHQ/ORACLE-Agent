@@ -50,6 +50,7 @@ import argparse
 import csv
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -58,6 +59,10 @@ try:
     from scrape_fixtures import normalise
 except ImportError:  # repo root on sys.path instead of tools/
     from tools.scrape_fixtures import normalise
+try:
+    from xg_funnel import xg_refresh_need
+except ImportError:  # repo root on sys.path instead of tools/
+    from tools.xg_funnel import xg_refresh_need
 
 XG_DIR = Path(".tmp/xg")
 FBREF_CSV = Path(".tmp/fbref/team_season_stats.csv")
@@ -420,9 +425,20 @@ def main() -> None:
     # covered by a real source is NEVER overwritten by an ai_mode row, so a
     # team gaining Understat/FotMob coverage later automatically shadows its
     # google_ai entry on the next rebuild.
+    # [2026-11-23 finding E] One exception: a DATED ai_mode row replaces a
+    # FotMob row that is stale (>14 d or undated), so the stale-refresh slot the
+    # fallback spent on that team actually reaches the table.
+    _today =datetime.now(timezone.utc).date().isoformat()
     ai_mode_added = 0
     for key, rec in _load_json_xg_table(XG_DIR / "ai_mode_xg.json").items():
-        if key not in table:
+        cur = table.get(key)
+        stale_fotmob = (
+            isinstance(cur, dict) and cur.get("src") == "fotmob"
+            and isinstance(rec, dict) and rec.get("fetched_at")
+            and xg_refresh_need(cur, _today) == "stale"
+            and xg_refresh_need(rec, _today) is None
+        )
+        if key not in table or stale_fotmob:
             table[key] = rec
             ai_mode_added += 1
 

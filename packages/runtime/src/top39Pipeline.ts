@@ -74,6 +74,7 @@ import {
   loadPlatformByFixture,
   loadSportyBetIndex,
 } from "./index.js";
+import { degradedInputsSuffix, readInputHealth, withInputHealth } from "./inputHealthMeta.js";
 import { kickoffGateCensus, stampKickoffGateRow } from "./kickoffGate.js";
 import { buildLearningRows } from "./learningLoop.js";
 import {
@@ -2754,7 +2755,7 @@ export async function runTop39Pipeline(
     });
     harnessFailed = harnessMode === "live" && harness.boardBlocked;
     process.stdout.write(
-      `[pipeline] V-HARNESS: ${harness.verdict} (mode=${harness.mode}, ` +
+      `[pipeline] V-HARNESS: ${harness.verdict}${degradedInputsSuffix(readInputHealth(TMP, date))} (mode=${harness.mode}, ` +
         `V-1 ${harness.v1.matched}/${harness.v1.sampled} matched · ${harness.v1.skipped} skipped, ` +
         `V-PI ${harness.vPi.status} ${harness.vPi.matched}/${harness.vPi.matched + harness.vPi.mismatched + harness.vPi.skipped} · ` +
         `V-DIV ${harness.vDiv.status} ${harness.vDiv.groupsChecked} groups · ` +
@@ -3193,7 +3194,10 @@ export async function runTop39Pipeline(
     // four are schema keys; absent on a plain TS slate (mode ts) ⇒ the ts board
     // is byte-identical to before.
     ...(slate.engine ? { engine: slate.engine } : {}),
-    ...(slate.engineMeta ? { engineMeta: slate.engineMeta } : {}),
+    // [2026-11-23 Issue 4] The worker's pre-engine input checklist rides along.
+    ...(slate.engineMeta
+      ? { engineMeta: withInputHealth(slate.engineMeta, readInputHealth(TMP, date)) }
+      : {}),
     ...(slate.engineFallback ? { engineFallback: slate.engineFallback } : {}),
     ...(slate.engineFallbackCause ? { engineFallbackCause: slate.engineFallbackCause } : {}),
     // [EP2-7] Kickoff-gate proof: the split the card states, stamped from the

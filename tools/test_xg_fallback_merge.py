@@ -139,12 +139,12 @@ def test_invalid_max_teams_env_falls_back_to_default(tmp_path, monkeypatch):
         return _FakeCompleted()
 
     monkeypatch.setattr(ad.subprocess, "run", fake_run)
-    teams = [f"Team {i}" for i in range(30)]
+    teams = [f"Team {i}" for i in range(50)]
     ad._maybe_fetch_xg_fallback(teams, tmp_path / "tools", quiet=True)
 
     teams_file = tmp_path / ".tmp" / "xg" / "teams_fallback_today.txt"
     written = teams_file.read_text(encoding="utf-8").splitlines()
-    assert len(written) == 25  # falls back to the documented default, not a crash
+    assert len(written) == 40  # documented default (2026-11-23: 25 -> 40), not a crash
 
 
 def test_successful_fallback_reruns_build_xg_table(tmp_path, monkeypatch):

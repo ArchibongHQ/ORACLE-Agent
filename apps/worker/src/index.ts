@@ -22,8 +22,17 @@
  *  holds and is why the slot floor moved with the chain to 06:00.
  *  All analysis/fixture/report logic lives in @oracle/runtime; this file only schedules. */
 
-import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { sendBoardWithheldNotice, sendPuntPrompt } from "@oracle/bot";
 import {
   type BatchSummary,
@@ -50,12 +59,14 @@ import {
   runCatalogDiffRefresh,
   runWeeklyKaggleRefresh,
   sendDailyFixtureReport,
+  setPreEngineHook,
 } from "./dailyAcquisition.js";
 import { dailyHeartbeatVerdict } from "./dailyHeartbeat.js";
 import { printEffectiveConfig } from "./effectiveConfig.js";
 import { runGoalsBatch } from "./goalsAccumulator.js";
-import { LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
-import { isLiveXgFreshForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
+import { INPUT_PREFLIGHT_FLAG, runInputPreflight } from "./inputHealth.js";
+import { flagEnabled, LEARNING_LOOP_CRON, LEARNING_LOOP_NAME } from "./learningLoop.js";
+import { isLiveXgFreshForToday, isLiveXgOkForToday, runLiveXgRefresh } from "./liveXgRefresh.js";
 // [2026-11-11] `--recodes`: re-issue a delivered day's missing booking codes from
 // the artifacts on disk (never re-runs the engine, never mints a second code).
 import { recodesDateArg, runRecodesCli, runResendCli } from "./recodes.js";
@@ -71,6 +82,7 @@ import { runStatsStoryGate, STATS_GATE_CRON, STATS_GATE_NAME } from "./statsStor
 // slot-floor/6h-repeat/crash-loop gate for both back-online triggers below.
 import { TriggerGate } from "./triggerGate.js";
 import { isDailyBatchFreshForToday, runUnifiedBatchOnce } from "./unifiedBatch.js";
+import { shouldRetryUnreachableScrape } from "./unreachableRetry.js";
 import { config, env, MARKET_CATALOG_OVERLAY_PATH, PYTHON_BIN, ROOT } from "./workerContext.js";
 import {
   HEARTBEAT_FILE,
@@ -525,6 +537,14 @@ const chainPreambleGate = new TriggerGate({
   repeatMs: 6 * 60 * 60 * 1000,
 });
 
+// [2026-11-26 DNS outage] Spacing state for the unreachable-scrape retry lane
+// (the `*/15 * * * *` schedule below). Deliberately in-process only: after a
+// restart the lane should retry SOONER, not later — recovering a board the
+// network cost us is the whole job, so a lost timestamp errs in the safe
+// direction. 0 = never fired in this process, which the predicate reads as
+// "infinitely long ago".
+let lastUnreachableRetryAt = 0;
+
 // readFixtureReportState/isLakeFreshForToday live in ./workerUtils.js — both
 // read the same HEARTBEAT_FILE imported above.
 
@@ -628,6 +648,70 @@ async function runFootballDataFeatures(today: string): Promise<void> {
   }
 }
 
+// [2026-11-23 Issue 4] Input-health preflight (./inputHealth.ts), once per WAT date, shared by
+// every path that reaches the engine (sendDailyFixtureReport's pre-engine hook + onScrapeComplete).
+// Only memoised once today's sidecar is on disk: a run against yesterday's file must not count.
+const inputPreflightByDate = new Map<string, Promise<unknown>>();
+function sidecarDateOnDisk(): string | null {
+  let fd: number | null = null;
+  try {
+    fd = openSync(join(ROOT, ".tmp", "fixtures", "sportybet_today.json"), "r");
+    const buf = Buffer.alloc(200);
+    const head = buf.toString("utf8", 0, readSync(fd, buf, 0, 200, 0));
+    return /"date"\s*:\s*"(\d{4}-\d{2}-\d{2})"/.exec(head)?.[1] ?? null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+function ensureInputPreflight(date: string): Promise<unknown> {
+  const prior = inputPreflightByDate.get(date);
+  if (prior) return prior;
+  if (sidecarDateOnDisk() !== date) {
+    process.stdout.write(`[input-health] skipped — sidecar on disk is not ${date} yet\n`);
+    return Promise.resolve(null);
+  }
+  const job = (async () => {
+    const { sendTelegramText } = await import("@oracle/notify");
+    const token = env.TELEGRAM_BOT_TOKEN;
+    const chat = env.TELEGRAM_CHAT_ID;
+    return runInputPreflight(date, {
+      root: ROOT,
+      python: PYTHON_BIN,
+      env: { ...env, ...process.env },
+      stat: (p) => {
+        try {
+          const s = statSync(p);
+          return { size: s.size, mtimeMs: s.mtimeMs };
+        } catch {
+          return null;
+        }
+      },
+      readJson: (p) => {
+        try {
+          return JSON.parse(readFileSync(p, "utf8")) as unknown;
+        } catch {
+          return null;
+        }
+      },
+      writeJson: (p, v) => {
+        mkdirSync(dirname(p), { recursive: true });
+        writeFileSync(p, JSON.stringify(v, null, 2), "utf8");
+      },
+      runPython: (python, script, args, opts) => runPythonScript(python, script, args, opts),
+      send: token && chat ? (text) => sendTelegramText(token, chat, text) : undefined,
+      csFitDays: csFitMaxAgeDays(process.env.ORACLE_CS_FIT_DAYS),
+    });
+  })().catch((err) => {
+    process.stderr.write(`[input-health] FAILED (ignored) - ${String(err)}\n`);
+    return null;
+  });
+  inputPreflightByDate.set(date, job);
+  return job;
+}
+setPreEngineHook(ensureInputPreflight);
+
 function onScrapeComplete(count: number): void {
   if (count > 0)
     logJob("unified-batch@scrape-complete", async () => {
@@ -642,7 +726,11 @@ function onScrapeComplete(count: number): void {
       // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
       // (booking → render → Telegram) the moment analysis completes, instead
       // of leaving it chained behind the (possibly slow/hung) acquire job.
-      await runFootballDataFeatures(watDateString());
+      // [2026-11-23 Issue 4] The preflight builds the features (and every other missing input)
+      // before the engine; the report path awaits the same run via setPreEngineHook.
+      if (flagEnabled({ ...env, ...process.env }, INPUT_PREFLIGHT_FLAG))
+        await ensureInputPreflight(watDateString());
+      else await runFootballDataFeatures(watDateString());
       return runUnifiedBatchOnce("scrape-complete", () => sendDailyFixtureReport());
     });
 }
@@ -761,7 +849,7 @@ async function runDailyHeartbeat(): Promise<void> {
   const gapFill = statsGapFillStateForToday();
   const verdict = dailyHeartbeatVerdict({
     date: today,
-    xgOk: isLiveXgFreshForToday(),
+    xgOk: isLiveXgOkForToday(),
     gapFillOk: gapFill.ranToday && !gapFill.partial,
     gapFillPartial: gapFill.ranToday && gapFill.partial,
     lakeOk,
@@ -827,7 +915,7 @@ async function runDailyHeartbeat(): Promise<void> {
     at: new Date().toISOString(),
     confirmed: dailyHeartbeatVerdict({
       date: today,
-      xgOk: isLiveXgFreshForToday(),
+      xgOk: isLiveXgOkForToday(),
       gapFillOk: statsGapFillStateForToday().ranToday && !statsGapFillStateForToday().partial,
       gapFillPartial: statsGapFillStateForToday().ranToday && statsGapFillStateForToday().partial,
       lakeOk: isLakeFreshForToday(),
@@ -838,6 +926,48 @@ async function runDailyHeartbeat(): Promise<void> {
     }).confirmed,
     reran: true,
   });
+}
+
+/** [2026-11-26 DNS outage] Retry lane for a scrape that could not REACH the
+ *  source. Runs every 15 min and does exactly what the hourly back-online block
+ *  does — acquire, then report — while the day's placeholder says
+ *  `scrape-unreachable` and no board has shipped.
+ *
+ *  Why the hourly tick alone is not enough (measured 2026-11-26): the chain
+ *  failed at 05:00Z, the very next hourly tick retried 2 min later inside the
+ *  same outage and burned itself on `CARD GATE — card 0 events`, and the tick
+ *  after that (07:00Z) is the one that finally found the network back. Recovery
+ *  took 2h49m, of which ~1h was "no attempt was even scheduled". With this lane
+ *  the same morning has five attempts in that hour instead of none.
+ *
+ *  Bounded by design: only an unreachable SOURCE qualifies (a real empty day
+ *  stamps `no-fixtures`, which must never be retried), the spacing is 15 min,
+ *  and the lane stops at 12:00 WAT — by then the 11:00 WAT final-word heartbeat
+ *  has paged the owner and re-run the chain, so more background scraping can
+ *  only duplicate work. All state and thresholds live in ./unreachableRetry.ts. */
+async function retryUnreachableScrape(): Promise<void> {
+  const today = watDateString();
+  const state = readFixtureReportState();
+  const retry = shouldRetryUnreachableScrape({
+    today,
+    deliveredDate: state.deliveredDate,
+    placeholderDate: state.placeholderDate,
+    placeholderReason: state.placeholderReason,
+    minutesSinceMidnight: watMinutesSinceMidnight(),
+    msSinceLastAttempt: Date.now() - lastUnreachableRetryAt,
+  });
+  if (!retry) return;
+  lastUnreachableRetryAt = Date.now();
+  process.stdout.write(
+    `[worker] ${today}: scrape was unreachable and no board has shipped — retry lane re-acquiring (the hourly tick would wait up to 60 min)\n`
+  );
+  // The same pair as the back-online block above, for the same reasons:
+  // acquireDailyJob's run lock turns a second in-flight attempt into a no-op,
+  // its onScrapeComplete hook starts the batch the moment fixtures land, and the
+  // report call covers the case where the scrape landed but the hook did not.
+  // Nothing here can double-send: sendDailyFixtureReport is delivery-guarded.
+  await acquireDailyJob(onScrapeComplete);
+  await sendDailyFixtureReport();
 }
 
 async function checkHeartbeatFreshness(): Promise<void> {
@@ -927,6 +1057,13 @@ async function checkHeartbeatFreshness(): Promise<void> {
         runGapFill: runStatsGapFill,
         runXg: runLiveXgRefresh,
       });
+      // [2026-11-23 owner: xG retry on a no-network boot] A failed live-xG run must get its one
+      // retry on the next tick, not 6 h later when the card is already out. Only when the
+      // gap-fill is fresh, so the 13-minute gap-fill is never re-spent; LIVE_XG_MAX_ATTEMPTS
+      // closes the day after the retry, so this cannot loop.
+      if (preamblePlan.runXg && !isLiveXgFreshForToday() && isStatsGapFillFreshForToday()) {
+        chainPreambleGate.rearm();
+      }
     }
   }
 
@@ -1532,6 +1669,32 @@ if (!IS_ONE_SHOT) {
   // 7. Heartbeat freshness check — every hour, on the hour (timezone is a
   // no-op for an every-hour cadence, but pinned for consistency).
   cron.schedule("0 * * * *", () => void checkHeartbeatFreshness(), { timezone: WAT_TZ });
+
+  // [2026-11-26 DNS outage] UNREACHABLE-SCRAPE RETRY LANE — the hourly tick
+  // above is the only retry after a scrape that could not reach SportyBet, and
+  // one of those ticks is always spent retrying too early (2 min after the
+  // chain's own failure, on 2026-11-26), which is how a board that was ready at
+  // 07:13Z shipped at 07:49Z instead of ~07:20Z. Every 15 min, and a no-op on
+  // every day that is not an unreachable-source day: the predicate in
+  // ./unreachableRetry.ts requires today's `scrape-unreachable` placeholder,
+  // no delivered board, 15 min of spacing and a 12:00 WAT cutoff.
+  //
+  // Deliberately NOT wrapped in logJob: logJob writes a start/ok pair on every
+  // tick whether or not the lane fires, i.e. 96 no-op lines a day on a healthy
+  // morning. The function logs its own line when it acts, and this catch keeps
+  // a rejection from becoming an unhandled rejection (which would kill the
+  // daemon) without the idle noise.
+  cron.schedule(
+    "*/15 * * * *",
+    () => {
+      retryUnreachableScrape().catch((err: unknown) => {
+        process.stderr.write(
+          `[unreachable-retry] FAILED - ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`
+        );
+      });
+    },
+    { timezone: WAT_TZ }
+  );
 
   // [2026-09-24 incident] DAILY-COVERAGE WATCHDOG — the morning acquisition had
   // exactly two chances to notice it had not run: the acquire cron and the

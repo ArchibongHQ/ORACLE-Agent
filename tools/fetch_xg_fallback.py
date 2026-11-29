@@ -40,6 +40,7 @@ import json
 import re
 import sys
 import urllib.parse
+from datetime import date
 from pathlib import Path
 from typing import Any, Optional
 
@@ -172,6 +173,8 @@ async def fetch_xg_fallback_table(
                     "n": None,
                     "div": "",
                     "src": "google_ai",
+                    # [2026-11-23] staleness stamp (xg_funnel.xg_refresh_need)
+                    "fetched_at": date.today().isoformat(),
                 }
 
         try:

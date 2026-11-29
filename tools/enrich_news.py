@@ -572,17 +572,82 @@ def _fetch_all_rss_feeds(out: Optional[dict] = None) -> dict[str, list[dict]]:
     return out
 
 
+#: [2026-11-23 Issue 10] Generic club-form tokens ignored at either end of a
+#: team name ("Brentford FC" matches a "Brentford" headline). Not an alias map.
+_CLUB_AFFIXES = {"fc", "afc", "cf", "sc", "ac"}
+#: Items dropped because their text still held U+FFFD after decoding (logged).
+RSS_FFFD_DROPPED: set[str] = set()
+
+
+def _fold(text: str) -> str:
+    """Lower-case, strip diacritics, non-alphanumerics -> single spaces, padded."""
+    import unicodedata
+
+    s = unicodedata.normalize("NFKD", text.lower())
+    s = "".join(ch if ch.isalnum() else " " for ch in s if not unicodedata.combining(ch))
+    return f" {' '.join(s.split())} "
+
+
+#: [review P2, 23 Nov] Headlines use short club names SportyBet never does. Key = the folded name
+#: without a generic club token; value = extra forms a headline may use. MIRRORED in
+#: packages/runtime/src/newsRelevance.ts (CLUB_SHORT_NAMES) - change both together.
+_CLUB_SHORT_NAMES = {
+    "wolverhampton wanderers": ["wolves"],
+    "tottenham hotspur": ["tottenham", "spurs"],
+    "manchester united": ["man utd", "man united"],
+    "manchester city": ["man city"],
+    "brighton hove albion": ["brighton"],
+    "newcastle united": ["newcastle"],
+    "west ham united": ["west ham"],
+    "leeds united": ["leeds"],
+    "paris saint germain": ["psg"],
+    "bayern munchen": ["bayern munich", "bayern"],
+    "bayern munich": ["bayern"],
+    "internazionale": ["inter milan"],
+    "inter": ["inter milan"],
+    "atletico madrid": ["atletico"],
+}
+#: A single-word core that names MORE than one club ("AC Milan" -> "milan" would match "Inter Milan
+#: sign striker"): such a core is never used on its own, only the full name is.
+_AMBIGUOUS_CORES = {"milan", "united", "city", "real", "sporting", "athletic", "inter", "rovers", "town"}
+
+
+def team_name_forms(team: str) -> list[str]:
+    """Folded name forms to look for: the full name, the name without a leading/trailing
+    generic club token (unless that leaves one ambiguous word), and known short names."""
+    words = _fold(team).split()
+    forms = {" ".join(words)}
+    core = list(words)
+    while core and core[0] in _CLUB_AFFIXES:
+        core = core[1:]
+    while core and core[-1] in _CLUB_AFFIXES:
+        core = core[:-1]
+    if core and not (len(core) == 1 and core[0] in _AMBIGUOUS_CORES):
+        forms.add(" ".join(core))
+    forms.update(_CLUB_SHORT_NAMES.get(" ".join(core), []))
+    return [f for f in forms if f]
+
+
+def title_names_team(title: str, team: str) -> bool:
+    """[2026-11-23 Issue 10, owner: STRICT title-only] True only when the team's
+    name appears in the headline TITLE as whole words (case- and
+    diacritics-insensitive). The teaser/description is ignored on purpose:
+    precision over recall, news is context only."""
+    hay = _fold(title or "")
+    return any(f" {form} " in hay for form in team_name_forms(team))
+
+
 def _rss_headlines_for_team(team: str, feeds: dict[str, list[dict]]) -> list[dict]:
-    """Headline items across all fetched feeds whose title/description mentions
-    `team` (case-insensitive substring — same matching precision as a human
-    skimming headlines; team-name normalisation is intentionally out of scope
-    here since RSS headlines use full club names, not SportyBet's short forms)."""
-    needle = team.lower()
+    """Headline items across all fetched feeds whose TITLE names `team`
+    (title_names_team). Items whose text still holds U+FFFD are dropped and
+    counted in RSS_FFFD_DROPPED."""
     hits: list[dict] = []
     for source_name, items in feeds.items():
         for it in items:
-            haystack = f"{it['title']} {it['description']}".lower()
-            if needle in haystack:
+            if "�" in f"{it.get('title', '')}{it.get('description', '')}":
+                RSS_FFFD_DROPPED.add(f"{source_name}:{it.get('link') or it.get('title')}")
+                continue
+            if title_names_team(it.get("title", ""), team):
                 hits.append({**it, "source": source_name})
     return hits
 
@@ -688,7 +753,11 @@ def enrich(
                 "scraped_at": scraped_at,
             })
         if not quiet:
-            print(f"[enrich_news] rss feeds:{len(feeds)}/{len(_RSS_FEEDS)} teams_matched:{rss_hits}", flush=True)
+            print(
+                f"[enrich_news] rss feeds:{len(feeds)}/{len(_RSS_FEEDS)} teams_matched:{rss_hits} "
+                f"fffd_dropped:{len(RSS_FFFD_DROPPED)}",
+                flush=True,
+            )
         # FIRST incremental lake write — guarantees the partition exists.
         if rows:
             _write_news(date_str, rows)

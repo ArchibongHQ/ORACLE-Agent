@@ -917,6 +917,13 @@ export interface ForceRedeliverOptions {
   redeliveryReason?: string | null;
 }
 
+/** [2026-11-23 Issue 4] Awaited right before the engine runs (index.ts installs the input-health
+ *  preflight here). Unset = no-op, so tests and one-off callers are unchanged. Fail-open. */
+let preEngineHook: ((date: string) => Promise<unknown>) | null = null;
+export function setPreEngineHook(fn: ((date: string) => Promise<unknown>) | null): void {
+  preEngineHook = fn;
+}
+
 export async function sendDailyFixtureReport(
   opts: ForceRedeliverOptions = {},
   deps: { acquisitionStatus?: () => AcquisitionStatus } = {}
@@ -1022,6 +1029,15 @@ export async function sendDailyFixtureReport(
       path: "top39-pipeline",
     });
     try {
+      if (preEngineHook) {
+        try {
+          await preEngineHook(today);
+        } catch (err) {
+          process.stderr.write(
+            `[fixture-report] pre-engine hook failed (ignored): ${String(err)}\n`
+          );
+        }
+      }
       const pipeline = await runTop39Pipeline({ date: today, root: ROOT, pythonBin: PYTHON_BIN });
       // [2026-09-17 E10 — v3 G-10] The validation harness runs LIVE-mode-blocking
       // only (ORACLE_V3_HARNESS=live; default shadow never fails). A FAIL means

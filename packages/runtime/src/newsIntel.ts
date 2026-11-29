@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import type { FixtureJob } from "@oracle/engine";
 import { fetchNewsEnsemble, isLocalRuntime, type NewsIntelResult } from "@oracle/llm";
 import type { StoragePort } from "@oracle/storage";
+import { filterNewsRowsForTeam, newsRelevanceOn } from "./newsRelevance.js";
 import { resolveAlias } from "./teamNames.js";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
@@ -374,7 +375,10 @@ async function loadLakeNews(today: string, home: string, away: string): Promise<
       loadDailyNews(today, teamSlug(home)),
       loadDailyNews(today, teamSlug(away)),
     ]);
-    return [...(homeRows ?? []), ...(awayRows ?? [])].flatMap(lakeRowToSoftContext);
+    // [2026-11-23 Issue 10] STRICT title-only relevance (./newsRelevance.ts), per side.
+    const keep = (rows: typeof homeRows, team: string) =>
+      newsRelevanceOn() ? filterNewsRowsForTeam(rows ?? [], team).rows : (rows ?? []);
+    return [...keep(homeRows, home), ...keep(awayRows, away)].flatMap(lakeRowToSoftContext);
   } catch {
     return [];
   }
