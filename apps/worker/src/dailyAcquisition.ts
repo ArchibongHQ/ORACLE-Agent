@@ -65,7 +65,6 @@ import {
 } from "./closingOddsSweep.js";
 import { buildFixtureFeeds } from "./fixtureFeed.js";
 import { persistGapManifestFromBoard } from "./gapManifest.js";
-import { deliverStoryBoard } from "./storyBoard.js";
 import {
   type LoopDeps,
   runLearningHealthCheck,
@@ -78,6 +77,7 @@ import {
   refreshClvLedgerIfBoardChanged,
 } from "./oracleBetCandidates.js";
 import { acquireRunLock, releaseRunLock } from "./runLock.js";
+import { deliverStoryBoard } from "./storyBoard.js";
 import {
   config,
   env,
