@@ -18,6 +18,7 @@ Pure apart from the read-only engine import; nothing here reads files or the clo
 """
 import math
 import os
+import re
 from collections import Counter
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -281,6 +282,46 @@ def market_group(sel, fx):
     return tuple(odds), descs.index(ba["selection_desc"]), k
 
 
+_BOUNDS_MIDS = frozenset({"450001", "450002", "450003"})
+_BOUNDS_RX = re.compile(r"(\d+)(?:-(\d+))?(\+)?")
+
+
+def _bounds(desc):
+    """(lo, hi) goals of a Goal Bounds outcome: '0-2' -> (0, 2), '2-3+' / '3+' -> (2|3, None), '1' -> (1, 1)."""
+    m = _BOUNDS_RX.fullmatch(str(desc or "").strip())
+    if not m:
+        return None
+    lo = int(m.group(1))
+    return (lo, None) if m.group(3) else (lo, int(m.group(2)) if m.group(2) else lo)
+
+
+def bounds_pair(sel, fx):
+    """(odds pair, 0, 1) de-vigging a Goal Bounds outcome against its exact complement in the same market
+    ('2-3+' = 2 or more vs '0-1'), or None. Lets a routing class whose representative market SportyBet does not
+    list (e.g. no 'Away O/U 1.5') still be priced from Goal Bounds itself."""
+    mid = str(sel.get("mid"))
+    ba = sel.get("book_as") or {}
+    m = fx["markets"].get((mid, ba.get("specifier") or "")) if mid in _BOUNDS_MIDS else None
+    me = _bounds(ba.get("selection_desc"))
+    if m is None or me is None:
+        return None
+    lo, hi = me
+    if hi is None and lo > 0:
+        want = (0, lo - 1)
+    elif lo == 0 and hi is not None:
+        want = (hi + 1, None)
+    else:
+        return None
+    odds = {_bounds(o.get("desc")): H.fl(o.get("odds")) for o in m.get("outcomes") or []}
+    pair = (odds.get(me), odds.get(want))
+    if any(x is None or x <= 1.0 for x in pair):
+        return None
+    s = sum(1 / x for x in pair)
+    if not (1 < s <= OVERROUND_CAP_BY_MID.get(mid, OVERROUND_CAP)):
+        return None
+    return pair, 0, 1
+
+
 def member_reason(sel, fx):
     """Pool items 1, 2 and 5 only (the test for a routing member). None = ok."""
     if not _bookable(sel):
@@ -487,17 +528,33 @@ def pool_event_v6(e, sels=None, maps=None, now_cut=None, *, costs=None, ctx=None
     fx = fixture_of(e, now_cut, banned, ctx, fd, evidence, desk)
     fx["push"] = push_probs_of(e, sels) if push is None else (None if push is False else push)
     exc = Counter() if excluded is None else excluded
-    legs, members = [], []
+    legs, members, pairs = [], [], []
     for s in sels:
         why = pool_reason(s, fx)
         if why is None:
             legs.append(_leg(s, fx, market_group(s, fx), maps, costs))
             continue
+        if why == "overlap_member" and not s.get("push"):
+            grp = bounds_pair(s, fx)
+            if grp:
+                pairs.append((s, grp))
         exc[why] += 1
         if why in ("overlap_member", "no_partner") and not s.get("push"):
             members.append({"eventId": fx["eventId"], "key": s["key"], "odds": float(s["odds"]),
                             "book_as": dict(s["book_as"]), "mid": str(s["mid"]), "fam": s["fam"],
                             "selection": s.get("label"), "label": s.get("label"), "group": s.get("group")})
+    if pairs:     # a routing class with no priced leg (its O/U line not listed): price it from its Goal Bounds pair
+        from tools.hfpts_routing import CLASS_OF_KEY
+        have = {CLASS_OF_KEY.get(x["key"]) for x in legs}
+        for s, grp in pairs:
+            c = CLASS_OF_KEY.get(s["key"])
+            if c is None or c in have:
+                continue
+            have.add(c)
+            legs.append(_leg(s, fx, grp, maps, costs))
+            members = [m for m in members if m["key"] != s["key"]]
+            exc["overlap_member"] -= 1
+            exc["bounds_pair"] += 1
     return legs, members, exc
 
 

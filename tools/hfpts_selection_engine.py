@@ -1915,6 +1915,7 @@ def clean_inputs(ev):
 _ENTITY_AFFIX = frozenset(('fc', 'fk', 'sk', 'ca', 'jk', 'cd', 'ac', 'sc', 'afc', 'club', 'de', 'the'))
 _LEVEL_WORDS = frozenset(('reserve', 'reserves', 'res', 'r', 'youth', 'women', 'woman', 'ladies'))
 _YOUTH_TOKEN = re.compile(r'^u-?\d{2}$')
+_RESERVE_AGE = re.compile(r'\bu-?2[1-3]\b')    # the ages Sportradar files as a club's 'Reserve' side
 
 
 def _ascii_lower(name):
@@ -1960,6 +1961,10 @@ def id_proven_entity(listed, profile):
     if not isinstance(profile, dict) or not isinstance(profile.get('uid'), int) or not profile.get('name'):
         return False
     full = f"{profile['name']} {profile['suffix']}" if profile.get('suffix') else str(profile['name'])
+    age = _RESERVE_AGE.search(_ascii_lower(listed))
+    if age and entity_level(full) == {'reserve'} and entity_level(listed) == {'youth'}:
+        # Sportradar tags an English U21/U23 academy side 'Reserve' (Leeds uid 217974, 11-24 EFL Trophy): same entity
+        full = f"{profile['name']} {age.group(0)}"
     if profile.get('sex') == 'f' and 'women' not in entity_level(full):
         full += ' Women'
     if not entity_level(full) or entity_level(full) != entity_level(listed):
