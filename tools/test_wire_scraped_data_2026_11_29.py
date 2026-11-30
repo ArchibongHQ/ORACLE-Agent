@@ -190,10 +190,25 @@ def test_form_direction_nudges_win_either_half_and_dnb():
 def test_first_half_share_needs_five_matches_and_is_clamped():
     ctx = _ctx(1.5, 1.2, s1=0.44)
     raw = {"home": {"goals_p1": 5, "goals_p2": 19, "matches": 10}, "away": {"goals_p1": 5, "goals_p2": 9, "matches": 10}}
-    assert M.central(ctx, _ev(seasonHalves=raw))["s1"] == 0.40        # Everton v Liverpool style 0.26 -> clamp 0.40
+    assert M.central(ctx, _ev(seasonHalves=raw))["s1"] == 0.33        # 0.26 from 10 matches: trimmed to the wide band
+    mid = {sd: dict(v, matches=6) for sd, v in raw.items()}
+    assert M.central(ctx, _ev(seasonHalves=mid))["s1"] == 0.40        # 5-7 matches: the E7 clamp
     few = {sd: dict(v, matches=3) for sd, v in raw.items()}
     assert M.central(ctx, _ev(seasonHalves=few))["s1"] == 0.44        # too few matches: the league share
     assert M.central(ctx, _ev())["s1"] == 0.44
+
+
+def test_a_real_high_first_half_share_still_tells_the_early_goals_story():
+    # Heart of Midlothian v Celtic, 2026-11-29: 45 first-half and 31 second-half goals in 10 + 10 matches (0.59)
+    ctx = _ctx(1.6, 1.25, s1=0.45)
+    hot = {"home": {"goals_p1": 22, "goals_p2": 15, "matches": 10}, "away": {"goals_p1": 23, "goals_p2": 16, "matches": 10}}
+    c = M.central(ctx, _ev(seasonHalves=hot))
+    assert abs(c["s1"] - 45 / 76) < 1e-9                              # n >= 8: the real share, unclamped
+    assert _story(M.stories_of(ctx, c), "HALVES_HIGH") is not None    # 2.85 x 0.59 = 1.69 first-half goals
+    few = {sd: dict(v, matches=4) for sd, v in hot.items()}
+    assert M.central(ctx, _ev(seasonHalves=few))["s1"] == 0.45        # < 5 matches a side: the league share
+    low = {"home": {"goals_p1": 2, "goals_p2": 9, "matches": 4}, "away": {"goals_p1": 2, "goals_p2": 4, "matches": 4}}
+    assert M.central(ctx, _ev(seasonHalves=low))["s1"] == 0.45        # 0.24 from 4 matches a side: not used at all
 
 
 def test_everything_missing_matches_the_old_selector_on_a_story_set():

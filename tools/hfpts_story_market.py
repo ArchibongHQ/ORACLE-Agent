@@ -190,8 +190,8 @@ def central(ctx, event=None):
 
     Scraped-data wiring (owner 2026-11-29, each bounded and a no-op when its block is missing): injuries / suspensions
     (hfpts_availability, 0.90-1.10), bad weather (x0.97 per rain / wind flag), head to head (total pulled toward the
-    meetings' average with weight n/(n+20), >= 4 meetings), specialsRecent corners (n >= 6), the E7 first-half share
-    rule, and expected bookings with the referee factor (`cards_mu`). Each applied change is listed in `adjustments`.
+    meetings' average with weight n/(n+20), >= 4 meetings), specialsRecent corners (n >= 6), the first-half share
+    (>= 5 matches a side; E7 clamp 0.40-0.50, widened to 0.33-0.60 from 8 matches), and expected bookings with the referee factor (`cards_mu`). Each applied change is listed in `adjustments`.
     """
     models = ctx.get("models") or []
     wsum = sum(max(float(getattr(m, "w", 1.0)), 1e-9) for m in models) or 0.0
@@ -288,6 +288,10 @@ def central(ctx, event=None):
 #: bounded weights; every helper returns its input unchanged when its block is missing
 SPECIALS_CORNERS_N = 6          # specialsRecent corners for+against replace the 5-game recentCorners average from 6 games
 HALVES_MIN_N, HALVES_CLAMP = 5, (0.40, 0.50)     # E7 first-half share rule (stats_sidecar_features.h1_share_of)
+#: with >= 8 season matches a side (typically 40-80 goals between the pair) the share is real data, not an artefact:
+#: the 2026-11-29 slate's n>=8 pairs run 0.33 (5th pct) to 0.54 (95th), max 0.65; the 9 HALVES_HIGH fixtures of the
+#: old selector sat at 0.54-0.60. The wide band keeps those and trims only the tails (Everton v Liverpool 0.31 -> 0.33).
+HALVES_WIDE_N, HALVES_WIDE = 8, (0.33, 0.60)
 WEATHER_RAIN_MM, WEATHER_WIND_KMH = 2.0, 30.0    # hfpts_model_v7 bad-weather thresholds
 WEATHER_DAMP = 0.97             # each bad-weather flag (rain, wind) takes 3% off both sides' expected goals
 H2H_MIN_N, H2H_PRIOR_N = 4, 20  # the total moves toward the meetings' average with weight n / (n + 20)
@@ -312,16 +316,19 @@ def _side_corners(b):
 
 
 def _season_halves_s1(blk):
-    """First-half share from seasonHalves when both sides have >= HALVES_MIN_N matches, clamped; else None."""
+    """First-half share from seasonHalves: None below HALVES_MIN_N matches a side, the E7 clamp (0.40-0.50) from
+    HALVES_MIN_N, the wide data band (0.33-0.60) from HALVES_WIDE_N matches a side."""
     if not blk:
         return None
-    if min(_f(blk[sd].get("half_matches")) or 0 for sd in ("home", "away")) < HALVES_MIN_N:
+    n = min(_f(blk[sd].get("half_matches")) or 0 for sd in ("home", "away"))
+    if n < HALVES_MIN_N:
         return None
     p1 = sum(_f(blk[sd].get("goals_p1")) or 0.0 for sd in ("home", "away"))
     p2 = sum(_f(blk[sd].get("goals_p2")) or 0.0 for sd in ("home", "away"))
     if p1 + p2 <= 0:
         return None
-    return min(HALVES_CLAMP[1], max(HALVES_CLAMP[0], p1 / (p1 + p2)))
+    lo, hi = HALVES_WIDE if n >= HALVES_WIDE_N else HALVES_CLAMP
+    return min(hi, max(lo, p1 / (p1 + p2)))
 
 
 def _adjust_availability(event, mu_h, mu_a, adj):
