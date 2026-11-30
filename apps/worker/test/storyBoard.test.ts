@@ -4,6 +4,7 @@ import {
   type StoryBoardDeps,
   storyBoardCaption,
   storyBoardPaths,
+  storyBoardPython,
 } from "../src/storyBoard.js";
 
 const OPTS = { date: "2026-11-29", root: "C:/repo", token: "t", chatId: "c" };
@@ -98,5 +99,12 @@ describe("deliverStoryBoard (HTML 2 board)", () => {
     expect(
       storyBoardCaption("2026-11-29", { fixtures: 9999, selected: 9999, top: 40 }).length
     ).toBeLessThan(1024);
+  });
+});
+
+describe("storyBoardPython", () => {
+  it("honours ORACLE_PYTHON, else uses the resolved absolute interpreter (never a bare 'python' on a service)", () => {
+    expect(storyBoardPython({ ORACLE_PYTHON: "C:/py/python.exe" })).toBe("C:/py/python.exe");
+    expect(storyBoardPython({})).toBeTruthy();
   });
 });

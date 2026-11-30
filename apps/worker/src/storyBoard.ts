@@ -9,6 +9,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { sendTelegramDocument } from "@oracle/notify";
+import { resolvePythonBin } from "@oracle/runtime";
 
 export type StoryBoardStatus = "delivered" | "skipped" | "failed";
 export interface StoryBoardResult {
@@ -31,8 +32,14 @@ export function storyBoardPaths(root: string, date: string): { json: string; htm
   };
 }
 
+/** A bare "python" is not on a Windows service's PATH (2026-11-30: board 2 failed "renderer exit 1" under the service
+ *  while the same command worked from a shell), so use the same absolute-path resolver as the rest of the worker. */
+export function storyBoardPython(env: NodeJS.ProcessEnv = process.env): string {
+  return env.ORACLE_PYTHON || resolvePythonBin();
+}
+
 function defaultRender(boardJson: string, outHtml: string, root: string): Promise<number> {
-  const python = process.env.ORACLE_PYTHON || "python";
+  const python = storyBoardPython();
   return new Promise((resolve) => {
     execFile(
       python,
