@@ -1654,5 +1654,61 @@
     "consumer": "report",
     "where": "packages/runtime/scripts/render_top39_html.py::main",
     "reason": "W/D/L record and goal difference shown in the standings box of the report; not a model input (points and GF/GA already drive the Table and Season families)."
+  },
+  {
+    "key": "stats.referees",
+    "source_query": "stats_season_referees/{seasonid} (roster only: no card counts)",
+    "consumer": "context:referee_cards",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "Feeds the CARDS referee factor only with ORACLE_STATS_REFEREES=on (default off); the feed has no card counts today."
+  },
+  {
+    "key": "stats.formtable",
+    "source_query": "stats_formtable/{seasonid}/2 (first-half table)",
+    "consumer": "family:HALVES",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "HALVES fh_table signal only with ORACLE_STATS_FH_TABLE=on (default off)."
+  },
+  {
+    "key": "stats.leagueSummary",
+    "source_query": "stats_season_leaguesummary/{seasonid}",
+    "consumer": "report",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "PR 9: exposed as a stats-v1 row field, logged only until the PR 8 replay acceptance bar passes."
+  },
+  {
+    "key": "stats.topCards",
+    "source_query": "stats_season_topcards/{seasonid} (uid-keyed)",
+    "consumer": "report",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "PR 9: exposed as a stats-v1 row field, logged only until the PR 8 replay acceptance bar passes."
+  },
+  {
+    "key": "stats.seasonMeta",
+    "source_query": "stats_season_meta/{seasonid}",
+    "consumer": "report",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "PR 9: exposed as a stats-v1 row field, logged only until the PR 8 replay acceptance bar passes."
+  },
+  {
+    "key": "stats.matchInsights",
+    "source_query": "match_insights/{matchid}",
+    "consumer": "report",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "PR 9: exposed as a stats-v1 row field, logged only until the PR 8 replay acceptance bar passes."
+  },
+  {
+    "key": "stats.matchGet",
+    "source_query": "stats_match_get/{matchid}",
+    "consumer": "report",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "PR 9: exposed as a stats-v1 row field, logged only until the PR 8 replay acceptance bar passes."
+  },
+  {
+    "key": "stats.teamTransfers",
+    "source_query": "stats_team_transfers/{uid} (uid-keyed; _id returns another team)",
+    "consumer": "report",
+    "where": "tools/stats_sidecar_features.py::gismo_extra_of",
+    "reason": "PR 9: exposed as a stats-v1 row field, logged only until the PR 8 replay acceptance bar passes."
   }
 ]

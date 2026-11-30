@@ -1,0 +1,1507 @@
+{
+  "season": {
+    "_id": "140786",
+    "_doc": "season",
+    "_utid": 7,
+    "_sid": 1,
+    "name": "UEFA Champions League 26/27",
+    "abbr": "UCL 26/27",
+    "start": {
+      "_doc": "time",
+      "time": "00:00",
+      "date": "07/07/26",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1783382400
+    },
+    "end": {
+      "_doc": "time",
+      "time": "23:59",
+      "date": "05/06/27",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1812239999
+    },
+    "neutralground": false,
+    "friendly": false,
+    "currentseasonid": 140786,
+    "year": "26/27",
+    "uniquetournament": {
+      "_doc": "uniquetournament",
+      "_id": 7,
+      "_utid": 7,
+      "_sid": 1,
+      "_rcid": 393,
+      "name": "UEFA Champions League",
+      "currentseason": 140786,
+      "friendly": false
+    },
+    "realcategory": {
+      "_doc": "realcategory",
+      "_id": 393,
+      "_sid": 1,
+      "_rcid": 393,
+      "name": "International Clubs",
+      "cc": null
+    }
+  },
+  "players": [
+    {
+      "_doc": "toplistentry",
+      "_id": 936578,
+      "playerid": 936578,
+      "player": {
+        "_doc": "player",
+        "_id": 936578,
+        "name": "Cuisance, Michael",
+        "fullname": "Cuisance, Michael Bruno Dominique",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "16/08/99",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 934761600
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 73,
+          "a2": "fr",
+          "name": "France",
+          "a3": "FRA",
+          "ioc": "FRA",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 66000000
+        },
+        "position": {
+          "_id": "6",
+          "_type": "M",
+          "name": "Midfielder",
+          "shortname": "MID",
+          "abbr": "M"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 27
+      },
+      "teams": {
+        "1648": {
+          "active": true,
+          "lastevent": "2026-11-04 21:36:35",
+          "started": 3,
+          "yellow_cards": 2,
+          "matches": 3,
+          "minutes_played": 270,
+          "number_of_cards_2nd_half": 2,
+          "shirtnumber": "27"
+        }
+      },
+      "total": {
+        "yellow_cards": 2,
+        "matches": 3,
+        "minutes_played": 270,
+        "number_of_cards_2nd_half": 2
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 934212,
+      "playerid": 934212,
+      "player": {
+        "_doc": "player",
+        "_id": 934212,
+        "name": "Obispo, Armando",
+        "fullname": "Obispo, Armando Maria",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "05/03/99",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 920592000
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 252,
+          "a2": "cw",
+          "name": "Curacao",
+          "a3": "CUW",
+          "ioc": "CW",
+          "continentid": 3,
+          "continent": "South America",
+          "population": 160000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 4
+      },
+      "teams": {
+        "2952": {
+          "active": true,
+          "lastevent": "2026-11-04 18:47:10",
+          "started": 3,
+          "yellow_cards": 2,
+          "matches": 4,
+          "minutes_played": 286,
+          "substituted_in": 1,
+          "number_of_cards_2nd_half": 2,
+          "shirtnumber": "4"
+        }
+      },
+      "total": {
+        "yellow_cards": 2,
+        "matches": 4,
+        "minutes_played": 286,
+        "substituted_in": 1,
+        "number_of_cards_2nd_half": 2
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 1322038,
+      "playerid": 1322038,
+      "player": {
+        "_doc": "player",
+        "_id": 1322038,
+        "name": "Dest, Sergino",
+        "fullname": "Dest, Sergino Gianni",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "03/11/00",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 973209600
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 226,
+          "a2": "us",
+          "name": "USA",
+          "a3": "USA",
+          "ioc": "USA",
+          "continentid": 2,
+          "continent": "North America",
+          "population": 320000000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 8
+      },
+      "teams": {
+        "2952": {
+          "active": true,
+          "lastevent": "2026-11-04 18:47:10",
+          "started": 4,
+          "yellow_cards": 2,
+          "matches": 4,
+          "minutes_played": 360,
+          "number_of_cards_1st_half": 1,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "8"
+        }
+      },
+      "total": {
+        "yellow_cards": 2,
+        "matches": 4,
+        "minutes_played": 360,
+        "number_of_cards_1st_half": 1,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2230174,
+      "playerid": 2230174,
+      "player": {
+        "_doc": "player",
+        "_id": 2230174,
+        "name": "Carreras, Alvaro",
+        "fullname": "Fernandez Carreras, Alvaro",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "23/03/03",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1048377600
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 199,
+          "a2": "es",
+          "name": "Spain",
+          "a3": "ESP",
+          "ioc": "ESP",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 46000000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 18
+      },
+      "teams": {
+        "2829": {
+          "active": true,
+          "lastevent": "2026-11-04 19:25:58",
+          "started": 1,
+          "yellow_cards": 2,
+          "matches": 4,
+          "minutes_played": 92,
+          "substituted_in": 3,
+          "number_of_cards_2nd_half": 2,
+          "shirtnumber": "18"
+        }
+      },
+      "total": {
+        "yellow_cards": 2,
+        "matches": 4,
+        "minutes_played": 92,
+        "substituted_in": 3,
+        "number_of_cards_2nd_half": 2
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2190456,
+      "playerid": 2190456,
+      "player": {
+        "_doc": "player",
+        "_id": 2190456,
+        "name": "El Aynaoui, Neil",
+        "fullname": "El Aynaoui, Neil Yoni",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "02/07/01",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 994032000
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 144,
+          "a2": "ma",
+          "name": "Morocco",
+          "a3": "MAR",
+          "ioc": "MAR",
+          "continentid": 4,
+          "continent": "Africa",
+          "population": 35740000
+        },
+        "secondarynationality": {
+          "_doc": "countrycode",
+          "_id": 73,
+          "a2": "fr",
+          "name": "France",
+          "a3": "FRA",
+          "ioc": "FRA",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 66000000
+        },
+        "position": {
+          "_id": "6",
+          "_type": "M",
+          "name": "Midfielder",
+          "shortname": "MID",
+          "abbr": "M"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 8
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 21:33:10",
+          "started": 4,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 317,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "21"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 317,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2244767,
+      "playerid": 2244767,
+      "player": {
+        "_doc": "player",
+        "_id": 2244767,
+        "name": "Banzuzi, Ezechiel",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "16/02/05",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1108512000
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 50,
+          "a2": "cd",
+          "name": "Congo DR",
+          "a3": "COD",
+          "ioc": "COD",
+          "continentid": 4,
+          "continent": "Africa",
+          "population": 78736000
+        },
+        "position": {
+          "_id": "6",
+          "_type": "M",
+          "name": "Midfielder",
+          "shortname": "MID",
+          "abbr": "M"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 6
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 18:46:17",
+          "started": 2,
+          "yellow_cards": 1,
+          "matches": 3,
+          "minutes_played": 206,
+          "substituted_in": 1,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "6"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 3,
+        "minutes_played": 206,
+        "substituted_in": 1,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2160154,
+      "playerid": 2160154,
+      "player": {
+        "_doc": "player",
+        "_id": 2160154,
+        "name": "Nusa, Antonio",
+        "fullname": "Nusa, Antonio Eromonsele Nordby",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "17/04/05",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1113696000
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 160,
+          "a2": "no",
+          "name": "Norway",
+          "a3": "NOR",
+          "ioc": "NOR",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 5290288
+        },
+        "position": {
+          "_id": "8",
+          "_type": "F",
+          "name": "Forward",
+          "shortname": "FWD",
+          "abbr": "F"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 7
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 21:32:32",
+          "started": 4,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 326,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "7"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 326,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2180224,
+      "playerid": 2180224,
+      "player": {
+        "_doc": "player",
+        "_id": 2180224,
+        "name": "Baidoo, Samson",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "31/03/04",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1080691200
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 14,
+          "a2": "at",
+          "name": "Austria",
+          "a3": "AUT",
+          "ioc": "AUT",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 8772000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 6
+      },
+      "teams": {
+        "1648": {
+          "active": true,
+          "lastevent": "2026-11-04 20:35:46",
+          "started": 3,
+          "yellow_cards": 1,
+          "matches": 3,
+          "minutes_played": 192,
+          "number_of_cards_1st_half": 1,
+          "shirtnumber": "6"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 3,
+        "minutes_played": 192,
+        "number_of_cards_1st_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2057157,
+      "playerid": 2057157,
+      "player": {
+        "_doc": "player",
+        "_id": 2057157,
+        "name": "Reitz, Rocco",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "29/05/02",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1022630400
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 80,
+          "a2": "de",
+          "name": "Germany",
+          "a3": "DEU",
+          "ioc": "GER",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 82500000
+        },
+        "position": {
+          "_id": "6",
+          "_type": "M",
+          "name": "Midfielder",
+          "shortname": "MID",
+          "abbr": "M"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 20
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 21:32:32",
+          "started": 0,
+          "yellow_cards": 1,
+          "minutes_played": 59,
+          "substituted_in": 3,
+          "matches": 3,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "20"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "minutes_played": 59,
+        "substituted_in": 3,
+        "matches": 3,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2447977,
+      "playerid": 2447977,
+      "player": {
+        "_doc": "player",
+        "_id": 2447977,
+        "name": "Ganiou, Ismaelo",
+        "fullname": "Ganiou, Pierre-Ismaelo",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "14/03/05",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1110758400
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 73,
+          "a2": "fr",
+          "name": "France",
+          "a3": "FRA",
+          "ioc": "FRA",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 66000000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 25
+      },
+      "teams": {
+        "1648": {
+          "active": true,
+          "lastevent": "2026-10-13 15:32:06",
+          "started": 2,
+          "yellow_cards": 1,
+          "matches": 2,
+          "minutes_played": 180,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "25"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 2,
+        "minutes_played": 180,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2354391,
+      "playerid": 2354391,
+      "player": {
+        "_doc": "player",
+        "_id": 2354391,
+        "name": "Huijsen, Dean",
+        "fullname": "Huijsen, Dean Donny",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "14/04/05",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1113436800
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 199,
+          "a2": "es",
+          "name": "Spain",
+          "a3": "ESP",
+          "ioc": "ESP",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 46000000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 4
+      },
+      "teams": {
+        "2829": {
+          "active": true,
+          "lastevent": "2026-10-21 17:46:58",
+          "started": 2,
+          "yellow_cards": 1,
+          "matches": 2,
+          "minutes_played": 180,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "4"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 2,
+        "minutes_played": 180,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 2339601,
+      "playerid": 2339601,
+      "player": {
+        "_doc": "player",
+        "_id": 2339601,
+        "name": "van Bommel, Ruben",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "03/08/04",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1091491200
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 150,
+          "a2": "nl",
+          "name": "Netherlands",
+          "a3": "NLD",
+          "ioc": "NED",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 16600000
+        },
+        "position": {
+          "_id": "8",
+          "_type": "F",
+          "name": "Forward",
+          "shortname": "FWD",
+          "abbr": "F"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 7
+      },
+      "teams": {
+        "2952": {
+          "active": true,
+          "lastevent": "2026-11-04 21:28:55",
+          "started": 3,
+          "yellow_cards": 1,
+          "matches": 3,
+          "minutes_played": 243,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "7"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 3,
+        "minutes_played": 243,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 769333,
+      "playerid": 769333,
+      "player": {
+        "_doc": "player",
+        "_id": 769333,
+        "name": "Nkunku, Christopher",
+        "fullname": "Nkunku, Christopher Alan",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "14/11/97",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 879465600
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 73,
+          "a2": "fr",
+          "name": "France",
+          "a3": "FRA",
+          "ioc": "FRA",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 66000000
+        },
+        "position": {
+          "_id": "8",
+          "_type": "F",
+          "name": "Forward",
+          "shortname": "FWD",
+          "abbr": "F"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 28
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 21:16:01",
+          "started": 3,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 261,
+          "substituted_in": 1,
+          "number_of_cards_1st_half": 1,
+          "shirtnumber": "28"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 261,
+        "substituted_in": 1,
+        "number_of_cards_1st_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 769505,
+      "playerid": 769505,
+      "player": {
+        "_doc": "player",
+        "_id": 769505,
+        "name": "Cucurella, Marc",
+        "fullname": "Cucurella Saseta, Marc",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "22/07/98",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 901065600
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 199,
+          "a2": "es",
+          "name": "Spain",
+          "a3": "ESP",
+          "ioc": "ESP",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 46000000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 17
+      },
+      "teams": {
+        "2829": {
+          "active": true,
+          "lastevent": "2026-11-04 19:26:08",
+          "started": 3,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 271,
+          "substituted_in": 1,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "17"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 271,
+        "substituted_in": 1,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 795010,
+      "playerid": 795010,
+      "player": {
+        "_doc": "player",
+        "_id": 795010,
+        "name": "Udol, Matthieu",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "20/03/96",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 827280000
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 73,
+          "a2": "fr",
+          "name": "France",
+          "a3": "FRA",
+          "ioc": "FRA",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 66000000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 14
+      },
+      "teams": {
+        "1648": {
+          "active": true,
+          "lastevent": "2026-11-04 18:57:46",
+          "started": 4,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 360,
+          "number_of_cards_1st_half": 1,
+          "shirtnumber": "14"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 360,
+        "number_of_cards_1st_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 820038,
+      "playerid": 820038,
+      "player": {
+        "_doc": "player",
+        "_id": 820038,
+        "name": "Raum, David",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "22/04/98",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 893203200
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 80,
+          "a2": "de",
+          "name": "Germany",
+          "a3": "DEU",
+          "ioc": "GER",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 82500000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 22
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 21:36:14",
+          "started": 4,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 343,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "22"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 343,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 136924,
+      "playerid": 136924,
+      "player": {
+        "_doc": "player",
+        "_id": 136924,
+        "name": "Orban, Willi",
+        "fullname": "Orban, Vilmos Tamas",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "03/11/92",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 720748800
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 97,
+          "a2": "hu",
+          "name": "Hungary",
+          "a3": "HUN",
+          "ioc": "HUN",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 9797000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 4
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 18:46:17",
+          "started": 4,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 360,
+          "number_of_cards_1st_half": 1,
+          "shirtnumber": "4"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 360,
+        "number_of_cards_1st_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 148824,
+      "playerid": 148824,
+      "player": {
+        "_doc": "player",
+        "_id": 148824,
+        "name": "Thauvin, Florian",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "26/01/93",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 728006400
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 73,
+          "a2": "fr",
+          "name": "France",
+          "a3": "FRA",
+          "ioc": "FRA",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 66000000
+        },
+        "position": {
+          "_id": "8",
+          "_type": "F",
+          "name": "Forward",
+          "shortname": "FWD",
+          "abbr": "F"
+        },
+        "primarypositiontype": null,
+        "haslogo": true,
+        "jerseynumber": 10
+      },
+      "teams": {
+        "1648": {
+          "active": true,
+          "lastevent": "2026-11-04 21:31:39",
+          "started": 3,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 282,
+          "substituted_in": 1,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "10"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 282,
+        "substituted_in": 1,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 1253708,
+      "playerid": 1253708,
+      "player": {
+        "_doc": "player",
+        "_id": 1253708,
+        "name": "Mauro Junior",
+        "fullname": "Ferreira dos Santos, Mauro Jaqueson Junior",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "06/05/99",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 925948800
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 30,
+          "a2": "br",
+          "name": "Brazil",
+          "a3": "BRA",
+          "ioc": "BRA",
+          "continentid": 3,
+          "continent": "South America",
+          "population": 208360000
+        },
+        "position": {
+          "_id": "6",
+          "_type": "M",
+          "name": "Midfielder",
+          "shortname": "MID",
+          "abbr": "M"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 17
+      },
+      "teams": {
+        "2952": {
+          "active": true,
+          "lastevent": "2026-11-04 18:47:10",
+          "started": 3,
+          "yellow_cards": 1,
+          "matches": 3,
+          "minutes_played": 261,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "17"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 3,
+        "minutes_played": 261,
+        "number_of_cards_2nd_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 878344,
+      "playerid": 878344,
+      "player": {
+        "_doc": "player",
+        "_id": 878344,
+        "name": "Baku, Ridle",
+        "fullname": "Baku, Bote Nzuzi",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "08/04/98",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 891993600
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 80,
+          "a2": "de",
+          "name": "Germany",
+          "a3": "DEU",
+          "ioc": "GER",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 82500000
+        },
+        "position": {
+          "_id": "6",
+          "_type": "M",
+          "name": "Midfielder",
+          "shortname": "MID",
+          "abbr": "M"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 17
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 21:33:01",
+          "started": 4,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 338,
+          "number_of_cards_1st_half": 1,
+          "shirtnumber": "17"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 338,
+        "number_of_cards_1st_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 934870,
+      "playerid": 934870,
+      "player": {
+        "_doc": "player",
+        "_id": 934870,
+        "name": "Baumgartner, Christoph",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/99",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 933465600
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 14,
+          "a2": "at",
+          "name": "Austria",
+          "a3": "AUT",
+          "ioc": "AUT",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 8772000
+        },
+        "position": {
+          "_id": "6",
+          "_type": "M",
+          "name": "Midfielder",
+          "shortname": "MID",
+          "abbr": "M"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 14
+      },
+      "teams": {
+        "36360": {
+          "active": true,
+          "lastevent": "2026-11-04 21:16:01",
+          "started": 1,
+          "yellow_cards": 1,
+          "matches": 2,
+          "minutes_played": 69,
+          "substituted_in": 1,
+          "number_of_cards_1st_half": 1,
+          "shirtnumber": "14"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 2,
+        "minutes_played": 69,
+        "substituted_in": 1,
+        "number_of_cards_1st_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 1064544,
+      "playerid": 1064544,
+      "player": {
+        "_doc": "player",
+        "_id": 1064544,
+        "name": "Geertruida, Lutsharel",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "18/07/00",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 963878400
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 150,
+          "a2": "nl",
+          "name": "Netherlands",
+          "a3": "NLD",
+          "ioc": "NED",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 16600000
+        },
+        "position": {
+          "_id": "4",
+          "_type": "D",
+          "name": "Defender",
+          "shortname": "DEF",
+          "abbr": "D"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 41
+      },
+      "teams": {
+        "2952": {
+          "active": true,
+          "lastevent": "2026-11-04 18:47:10",
+          "started": 4,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 347,
+          "number_of_cards_1st_half": 1,
+          "shirtnumber": "2"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 347,
+        "number_of_cards_1st_half": 1
+      }
+    },
+    {
+      "_doc": "toplistentry",
+      "_id": 1091640,
+      "playerid": 1091640,
+      "player": {
+        "_doc": "player",
+        "_id": 1091640,
+        "name": "Skoras, Michal",
+        "fullname": "Skoras, Michal Krzysztof",
+        "birthdate": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "15/02/00",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 950572800
+        },
+        "nationality": {
+          "_doc": "countrycode",
+          "_id": 171,
+          "a2": "pl",
+          "name": "Poland",
+          "a3": "POL",
+          "ioc": "POL",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 38137473
+        },
+        "position": {
+          "_id": "8",
+          "_type": "F",
+          "name": "Forward",
+          "shortname": "FWD",
+          "abbr": "F"
+        },
+        "primarypositiontype": null,
+        "haslogo": false,
+        "jerseynumber": 22
+      },
+      "teams": {
+        "1648": {
+          "active": true,
+          "lastevent": "2026-11-04 21:06:39",
+          "started": 3,
+          "yellow_cards": 1,
+          "matches": 4,
+          "minutes_played": 218,
+          "substituted_in": 1,
+          "number_of_cards_2nd_half": 1,
+          "shirtnumber": "22"
+        }
+      },
+      "total": {
+        "yellow_cards": 1,
+        "matches": 4,
+        "minutes_played": 218,
+        "substituted_in": 1,
+        "number_of_cards_2nd_half": 1
+      }
+    }
+  ],
+  "teams": {
+    "36360": {
+      "_doc": "uniqueteam",
+      "_id": 36360,
+      "_rcid": 30,
+      "_sid": 1,
+      "name": "Leipzig",
+      "mediumname": "RB Leipzig",
+      "suffix": null,
+      "abbr": "RBL",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "2009",
+      "website": null,
+      "homejersey": {
+        "base": "ffffff",
+        "sleeve": "ff0000",
+        "number": "ff0000",
+        "type": "short_sleeves",
+        "sleevelong": "ffffff",
+        "real": true
+      }
+    },
+    "1648": {
+      "_doc": "uniqueteam",
+      "_id": 1648,
+      "_rcid": 7,
+      "_sid": 1,
+      "name": "Lens",
+      "mediumname": "Racing Club De Lens",
+      "suffix": null,
+      "abbr": "RCL",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1906",
+      "website": null,
+      "homejersey": {
+        "base": "ffed29",
+        "sleeve": "e04342",
+        "number": "e9393c",
+        "type": "short_sleeves",
+        "real": true
+      }
+    },
+    "2829": {
+      "_doc": "uniqueteam",
+      "_id": 2829,
+      "_rcid": 32,
+      "_sid": 1,
+      "name": "Real Madrid",
+      "mediumname": "Real Madrid",
+      "suffix": null,
+      "abbr": "RMA",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1902",
+      "website": null,
+      "homejersey": {
+        "base": "ffffff",
+        "sleeve": "18484b",
+        "number": "18484b",
+        "type": "short_sleeves",
+        "real": true
+      }
+    },
+    "2952": {
+      "_doc": "uniqueteam",
+      "_id": 2952,
+      "_rcid": 35,
+      "_sid": 1,
+      "name": "Eindhoven",
+      "mediumname": "PSV Eindhoven",
+      "suffix": null,
+      "abbr": "PSV",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1913",
+      "website": null,
+      "homejersey": {
+        "base": "e51323",
+        "sleeve": "000000",
+        "number": "ffffff",
+        "stripes": "ffffff",
+        "type": "short_sleeves",
+        "sleevelong": "c50d0d",
+        "real": true
+      }
+    }
+  }
+}
