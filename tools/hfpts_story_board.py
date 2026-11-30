@@ -89,14 +89,15 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
             k = ((l.get("sfpt") or {}).get("key")) or l.get("key")
             slips_of[(str(l.get("eventId")), k)].append(kind)
     ev_by = {str(e.get("eventId")): e for e in events}
-    selected, none = [], []
+    selected, none, nonsenior = [], [], []
     index = {}
     for eid, e in ev_by.items():
         an = analyses.get(eid) or {}
         leg = an.get("chosen")
         if leg and leg.get("rationale"):
             ent = _entry(e, leg, an.get("story_legs") or [], slips_of)
-            selected.append(ent)
+            # owner 2026-11-30: women's / youth / reserve picks get their own section, off the senior ranking
+            (nonsenior if an.get("non_senior") else selected).append(ent)
             index[(eid, leg.get("key"))] = ent
             for a in an.get("story_legs") or []:
                 if (eid, a.get("key")) not in index:
@@ -110,6 +111,9 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
     selected.sort(key=_rank_key)
     for i, ent in enumerate(selected, 1):
         ent["rank_overall"] = i
+    nonsenior.sort(key=_rank_key)
+    for i, ent in enumerate(nonsenior, 1):
+        ent["rank_nonsenior"] = i
     fam = defaultdict(list)
     for ent in selected:
         fam[ent["family"]].append(ent)
@@ -140,6 +144,6 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
                       "on the rest of the slate), then data quality (full match rows first), then our model chance."),
         "counts": {"fixtures": len(ev_by), "selected": len(selected), "no_selection": len(none),
                    "top": len(top), "by_family": {f["label"]: f["count"] for f in families},
-                   "no_selection_by_group": dict(groups), "pivot_kept": len(kept)},
-        "top": top, "families": families, "pivot_kept": kept, "no_selection": sorted(none, key=lambda n: (n["group"], str(n["kickoff_utc"]))),
+                   "no_selection_by_group": dict(groups), "pivot_kept": len(kept), "nonsenior": len(nonsenior)},
+        "top": top, "families": families, "nonsenior": nonsenior, "pivot_kept": kept, "no_selection": sorted(none, key=lambda n: (n["group"], str(n["kickoff_utc"]))),
     }

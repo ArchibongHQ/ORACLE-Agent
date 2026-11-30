@@ -113,6 +113,28 @@ def build_story(chosen, story, cfg=None, band=None):
     return out, S6._short(KIND_OF[story], out, mx, f"a chosen {story} leg")
 
 
+#: Owner 2026-11-30: women's, youth and reserve fixtures get their own booked slip (a cap, never a quota).
+NONSENIOR_MAX = 50
+
+
+def nonsenior_max(cfg=None):
+    v = (cfg or {}).get("nonsenior_max")
+    return int(NONSENIOR_MAX if v is None else v)
+
+
+def build_nonsenior(chosen, live, cfg=None, band=None):
+    """NONSENIOR: each women's / youth / reserve fixture's story pick (the engine keeps these out of every senior
+    pool), with the same guards and order as a story slip (usable, min games, live story, rank_key = story
+    conviction), one leg per fixture, up to slips.stats.nonsenior_max (50), never padded."""
+    mx = nonsenior_max(cfg)
+    if not live:
+        return [], "NONSENIOR: no story is live yet; never filled from the price"
+    out = _ranked(chosen, lambda r: r.get("story") in live, band, mx, cfg)
+    if not out:
+        return [], "NONSENIOR: no women's, youth or reserve fixture has a usable story pick today"
+    return out, S6._short("NONSENIOR", out, mx, "a women's, youth or reserve story pick")
+
+
 #: Fix plan issue 13 (owner 2026-11-23): goals-ladder slips, one exact market each, found by market id family
 #: (tools/hfpts_families) + specifier + side, never by name text. kind -> (family, specifier, side prefix, story)
 LADDER_MARKETS = {"LADDER_OVER15": ("totals", "total=1.5", "over", "GOALS"),

@@ -175,7 +175,8 @@ STATS_EXTRA_KINDS = ['STATS_BEST'] + [f'STATS_{s}' for s in ('GOALS', 'BTTS', 'T
                                                               'CORRECT_SCORE', 'CORNERS', 'CARDS', 'SHOTS', 'FOULS',
                                                               'OFFSIDES', 'PLAYER_SHOTS')] + [
     'LADDER_OVER15', 'LADDER_OVER25', 'LADDER_WEH'] + [   # fix plan issue 13: goals-ladder slips
-    'STATS_TOP20', 'STATS_ODDS100', 'STATS_ODDS1000']   # standing slips from the story pool (owner 2026-11-29)
+    'STATS_TOP20', 'STATS_ODDS100', 'STATS_ODDS1000'] + [   # standing slips from the story pool (owner 2026-11-29)
+    'NONSENIOR']                                          # women's, youth & reserve story picks (owner 2026-11-30)
 V6_LAYOUTS = ('ladder-v1', 'evidence-v1', 'stats-v1')
 FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'MORNING_KO', 'EVENING_KO', 'RANDOM_25']

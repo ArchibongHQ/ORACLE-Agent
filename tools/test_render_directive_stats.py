@@ -76,9 +76,9 @@ def test_badges_follow_the_leg_flags_and_garbage_renders_nothing():
 def test_no_bet_fixtures_carry_their_stats_reason(tmp_path):
     m = _run(tmp_path, fd=False)[2]
     _model, _html, text = _render(m)
-    # owner 2026-11-29: the fixtures that lacked stats on this slate are the U20 / U23 ones, now skipped as non-senior
-    # before any pricing, so the reason the board must carry is that one
-    assert "no bet: 4 (non-senior 4)" in text
+    # owner 2026-11-30: the U20 / U23 fixtures are analysed like the rest (sidecar stats pick three of them for the
+    # NONSENIOR slip); the one fixture left without stats carries that reason
+    assert "no bet: 1 (insufficient stats 1)" in text
 
 
 def test_settlement_knows_the_stats_kinds_only_in_a_stats_file(run):
