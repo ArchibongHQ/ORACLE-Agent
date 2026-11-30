@@ -175,6 +175,7 @@ describe("runLearningLoop", () => {
       "tools.hfpts_calibration",
       "tools.v6_shadow",
       "tools.d1_monitor",
+      "tools.d6_monitor",
       "tools.scoreboard",
     ]);
     expect(mods[0]).toEqual([
@@ -206,11 +207,19 @@ describe("runLearningLoop", () => {
       "--store",
       join(d, "oracle-store"),
     ]);
+    expect(mods[4]).toEqual([
+      "tools.d6_monitor",
+      "--results-dir",
+      join(d, "results"),
+      "--store",
+      join(d, "oracle-store"),
+    ]);
     const bad = fakes({ fail: (s) => s === "-m", log: (l) => logs.push(l) });
     expect(await runLearningLoop(["2026-10-09"], bad.deps)).toBe("ok");
     expect(logs.some((l) => l.includes("WARN team map FAILED"))).toBe(true);
     expect(logs.some((l) => l.includes("WARN v6 shadow FAILED"))).toBe(true);
     expect(logs.some((l) => l.includes("WARN d1 monitor FAILED"))).toBe(true);
+    expect(logs.some((l) => l.includes("WARN d6 monitor FAILED"))).toBe(true);
   });
   it("runs the v7 model fit only when ORACLE_V7_MODEL_FIT=on, after the calibration refit, fail-open", async () => {
     expect(v7ModelFitEnabled({})).toBe(false);
@@ -234,6 +243,7 @@ describe("runLearningLoop", () => {
       "tools.hfpts_model_v7",
       "tools.v6_shadow",
       "tools.d1_monitor",
+      "tools.d6_monitor",
       "tools.scoreboard",
     ]);
     expect(mods[2]).toEqual([
@@ -271,6 +281,7 @@ describe("runLearningLoop", () => {
       "-m", // calibration refit
       "-m", // v6 shadow
       "-m", // d1 monitor
+      "-m", // d6 monitor
       "-m", // scoreboard
       "fit_method_state.py",
     ]);

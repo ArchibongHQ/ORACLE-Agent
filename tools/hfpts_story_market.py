@@ -1430,6 +1430,14 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
             blended = _select(event, ctx, central(ctx, event, price_blend=True), legs, live, top_min_odds)[1]
         an["chosen_unblended"], an["chosen_blended"] = unblended, blended
         d1_monitor.log_pick(event, unblended, blended, blend_live=bool(c.get("price_blend")))
+    # D6 shadow (owner 2026-11-30): log the cards / congestion / injuries would-be effect next to the live pick; a
+    # factor changes the pick only when its ORACLE_D6_* switch is on (default off). Fail-open: never blocks the board.
+    try:
+        from tools import d6_monitor
+        d6_monitor.on_fixture(event, an, c, legs)
+    except Exception as err:  # noqa: BLE001
+        import sys
+        print(f"[d6-monitor] warn: {event.get('eventId')}: {type(err).__name__}: {str(err)[:120]}", file=sys.stderr)
     return an
 
 
