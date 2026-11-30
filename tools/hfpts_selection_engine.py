@@ -3222,14 +3222,33 @@ def leg_tier(green, opposing, applicable):
     return 'STRONG'
 
 
+def story_info(r):
+    """The story-market report of a leg the story selector chose (owner 2026-11-30), else None.
+
+    A story leg is selected by the combined team data (tools/hfpts_story_market), not by evidence groups or a value
+    gate, so it is tier STORY: the renderer shows its story, strength band and evidence instead of "PRICE ONLY, no
+    evidence", and no EV / value badge is drawn against it (`ev_gate_applies` False)."""
+    name = r.get('story_name')
+    if not name:
+        return None
+    from tools.hfpts_story_market import strength_band
+    s = r.get('story_strength')
+    s = float(s) if isinstance(s, (int, float)) else None
+    return {'name': name, 'label': r.get('story_label') or name, 'strength': s, 'band': strength_band(s),
+            'lean': bool(r.get('lean')), 'pivot_from': r.get('pivot_from'),
+            'evidence': [str(x) for x in (r.get('evidence_lines') or [])][:8]}
+
+
 def leg_of(r, analyst=None):
     """Slip-entry dict (booking, renderer, settlement, verifier read these keys)."""
     cat, side, tk = market_names(r)
     mi, mt = market_ids(r)
     fam_blocks, green, opp, appl = blocks_of(r)
     ba = dict(r['book_as']) if r.get('book_as') else None
+    st = story_info(r)
     return {'eventId': r['eventId'], 'type_key': tk, 'market_id': mi, 'cap_type': f"{cat}|{(ba or {}).get('specifier') or ''}",
-            'tier': leg_tier(green, opp, appl), 'odds': r['odds'], 'fair': r['p_mkt'] * (1 - r['push']), 'p': r['p_win'], 'p_sel': r['p_comb'],
+            **({'story': st, 'ev_gate_applies': False} if st else {}),
+            'tier': 'STORY' if st else leg_tier(green, opp, appl), 'odds': r['odds'], 'fair': r['p_mkt'] * (1 - r['push']), 'p': r['p_win'], 'p_sel': r['p_comb'],
             'p_vote': r['p_stats'], 'g': r['p_stats'] - r['p_mkt'], 'push': r['push'], 'kickoff_utc': r['ko'],
             # the lowest price at which the engine's own maths still likes the leg (price guard, sharp plan step 2); additive, selection unchanged
             'fair_odds': round((1 - r['push']) / r['p_win'], 4) if r['p_win'] > 0 else None,
@@ -3255,6 +3274,9 @@ def pick_of(r, position=None, slips=None, analyst=None):
          'contract_market_type': mt, 'tier': leg_tier(green, opp, appl), 'p_vote': r['p_stats'], 'p_sel': r['p_comb'],
          'g': r['p_stats'] - r['p_mkt'], 'kickoff_utc': r['ko'], 'key': r['key'], 'family': r['fam'],
          'selection': r['selection'], 'sfpt': sfpt_obj(r)}
+    st = story_info(r)
+    if st:                    # owner 2026-11-30: the story selector picked it; no value gate applies to it
+        d.update(tier='STORY', story=st, ev_gate_applies=False)
     if position is not None:
         d.update(rank={'position': position}, booking={'live_odds': None, 'bound_market': None, 'bound_selection': None, 'dropped_from': []},
                  slips=list(slips or []), track='live', analyst=analyst or {})
