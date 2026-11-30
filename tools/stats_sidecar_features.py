@@ -320,6 +320,47 @@ def extras(event, now=None):
     return {"h2h": h2h_of(e, now), "ppg": ppg_of(e)}
 
 
+def gismo_extra_of(stats):
+    """[fix plan 2026-11-23 PR 9] The extra gismo blocks as flat row fields (only those present, so a sidecar without
+    them gives the old row). Logged only, except two flagged hooks in tools/hfpts_stats_story: `sb_referee`
+    (ORACLE_STATS_REFEREES, CARDS) and `fh_table` (ORACLE_STATS_FH_TABLE, HALVES); both default off until the PR 8
+    replay bar passes."""
+    st = _d(stats)
+    out = {}
+    ref, ls = _d(st.get("referees")), _d(st.get("leagueSummary"))
+    if ref:
+        y, r = _f(ls.get("yellow_pm")), _f(ls.get("red_pm"))
+        out["sb_referee"] = {"referee_id": ref.get("referee_id"), "on_roster": ref.get("on_roster"),
+                             # the feed has no per-referee card counts today (live 2026-11-24): None until a source adds them
+                             "games": _f(ref.get("referee_games")), "cards_avg": _f(ref.get("referee_cards_avg")),
+                             "league_cards_pm": None if y is None else round(y + (r or 0.0), 4)}
+    ft = _d(st.get("formtable"))
+    if ft:
+        out["fh_table"] = {"league_fh_goals_pm": _f(ft.get("league_fh_goals_pm")),
+                           **{s: {k: _f(_d(ft.get(s)).get(k)) for k in ("fh_played", "fh_gf", "fh_ga", "fh_pos")}
+                              for s in ("home", "away") if ft.get(s)}}
+    if ls:
+        out["sb_league_summary"] = {k: _f(ls.get(k)) for k in ("matches", "goals_pm", "over25_rate", "btts_rate",
+                                                               "yellow_pm", "red_pm")}
+    tc = _d(st.get("topCards"))
+    if tc:
+        out["sb_top_cards"] = {s: _f(_d(tc.get(s)).get("yellow_total")) for s in ("home", "away")}
+    meta = _d(st.get("seasonMeta"))
+    if meta:
+        out["sb_season_meta"] = {"cup": meta.get("cup"), "season_name": meta.get("season_name")}
+    ins = st.get("matchInsights")
+    if isinstance(ins, list) and ins:
+        out["sb_insights"] = [x.get("insight") for x in ins if isinstance(x, dict)]
+    mg = _d(st.get("matchGet"))
+    if mg:
+        out["sb_match_get"] = {"neutralground": mg.get("neutralground"), "round": mg.get("round")}
+    tt = _d(st.get("teamTransfers"))
+    if tt:
+        out["sb_transfers_recent"] = {s: (_f(_d(tt.get(s)).get("in_recent")), _f(_d(tt.get(s)).get("out_recent")))
+                                      for s in ("home", "away") if tt.get(s)}
+    return out
+
+
 def entity_mismatch(event):
     """E12 (legacy tools.hfpts_selection_engine.entity_gate): the reason when a side's stats belong to another
     entity, else None."""
@@ -365,7 +406,7 @@ def sidecar_row(event, scraped_at=None, now=None, min_n=5):
     return {"div": f"sb:{e.get('leagueId') or e.get('league') or 'unknown'}", "stats_src": "sidecar",
             "venue_home": h, "venue_away": a, "league_avg": league_avg_of(st), "h1_share": h1_share_of(st),
             "referee": event_referee_factor(e),
-            "data_version": f"sidecar:{scraped_at or 'unknown'}@{latest}"}
+            "data_version": f"sidecar:{scraped_at or 'unknown'}@{latest}", **gismo_extra_of(st)}
 
 
 def _n(row):

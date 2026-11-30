@@ -147,6 +147,19 @@ def fd_data_root():
     return os.environ.get('HFPTS_FD_DATA_ROOT') or str(H.ROOT / '.tmp')
 
 
+def fd_db_staleness(root, max_age_h=48.0, now=None):
+    """'' when the football-data fetch ran within `max_age_h` hours (<data_root>/football_data_uk/last_run.json, written
+    by tools.fetch_football_data_uk on every run), else a plain sentence for the run's warnings (2026-11-29: the 05:30
+    fetch was skipped for days while the box was off and the engine analysed on a week-old copy without saying so)."""
+    try:
+        with open(Path(root) / 'football_data_uk' / 'last_run.json', encoding='utf-8') as f:
+            at = dt.datetime.fromisoformat(str(json.load(f).get('at')))
+    except Exception:
+        return 'no fetch stamp (last_run.json missing or unreadable)'
+    age = ((now or dt.datetime.now(dt.timezone.utc)) - at).total_seconds() / 3600.0
+    return '' if age < max_age_h else f'last fetch {age:.0f} h ago'
+
+
 def fd_features_local(events, date, have, warnings=None, data_root=None):
     """{eventId: features} built in-process from the LOCAL football-data.co.uk DB (<data_root>/football_data_uk/
     matches.jsonl.gz, refreshed daily by the worker's 05:30 WAT fetch; nothing is downloaded here) for the events the
@@ -163,6 +176,9 @@ def fd_features_local(events, date, have, warnings=None, data_root=None):
             if warnings is not None:
                 warnings.append(f'football-data local DB not used ({note or "no matches"}: {root}/football_data_uk)')
             return {}
+        stale = fd_db_staleness(root)
+        if stale and warnings is not None:
+            warnings.append(f'football-data local DB is stale: {stale}')
         table = FDF.build_team_table(matches, date)
         team_map = FDF.load_team_map_file(Path(root) / 'football_data_uk' / 'team_map.json')
         ctx = FDF.build_context(matches, date, root)

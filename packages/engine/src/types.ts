@@ -133,6 +133,8 @@ export interface AllMarketOutcome {
   id: string;
   desc?: string | null;
   odds?: string | null;
+  /** [PR 9] SportyBet's own `probability` for this outcome (0-1); logged only. */
+  p_sb?: number | null;
 }
 
 /** One raw SportyBet market entry (900+ per liquid fixture). Generic capture of

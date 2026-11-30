@@ -1,0 +1,401 @@
+{
+  "match": {
+    "_doc": "match",
+    "_doctype": "soccer",
+    "_id": 74166028,
+    "_sid": 1,
+    "_seasonid": 140786,
+    "_rcid": 393,
+    "_tid": 151665,
+    "_utid": 7,
+    "_dt": {
+      "_doc": "time",
+      "time": "20:00",
+      "date": "24/11/26",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1795550400
+    },
+    "round": 5,
+    "roundname": { "_doc": "tableround", "_id": 5, "name": 5 },
+    "week": 48,
+    "coverage": {
+      "lineup": 0,
+      "formations": 0,
+      "livetable": 108668,
+      "injuries": 0,
+      "ballspotting": false,
+      "cornersonly": false,
+      "multicast": true,
+      "scoutmatch": 1,
+      "scoutcoveragestatus": 0,
+      "scoutconnected": false,
+      "liveodds": true,
+      "deepercoverage": true,
+      "tacticallineup": true,
+      "basiclineup": true,
+      "hasstats": true,
+      "inlivescore": true,
+      "advantage": null,
+      "tiebreak": null,
+      "paperscorecard": null,
+      "insights": true,
+      "penaltyshootout": 2,
+      "scouttest": false,
+      "lmtsupport": 4,
+      "venue": false,
+      "matchdatacomplete": false,
+      "mediacoverage": true,
+      "substitutions": true,
+      "officialstatsavailable": true,
+      "live": { "id": 843, "level": { "name": "Level 1", "value": 1 } },
+      "match_creation": { "id": 841, "level": { "name": "Level 1", "value": 1 } },
+      "player_service": { "id": 855, "level": { "name": "Level 1", "value": 1 } },
+      "resulting": { "id": 853, "level": { "name": "Level 1", "value": 1 } },
+      "stats_creation_cup": { "id": 845, "level": { "name": "Cup 1", "value": 1 } },
+      "stats_creation_table": { "id": 847, "level": { "name": "Level 1", "value": 1 } }
+    },
+    "result": { "home": null, "away": null, "winner": null },
+    "periods": null,
+    "updated_uts": 1795390966,
+    "ended_uts": false,
+    "p": "0",
+    "ptime": false,
+    "timeinfo": {
+      "injurytime": null,
+      "ended": null,
+      "started": null,
+      "played": null,
+      "remaining": null,
+      "running": false
+    },
+    "teams": {
+      "home": {
+        "_doc": "team",
+        "_id": 6494,
+        "_sid": 1,
+        "uid": 2829,
+        "virtual": false,
+        "name": "Real Madrid",
+        "mediumname": "Real Madrid",
+        "abbr": "RMA",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true,
+        "cc": {
+          "_doc": "countrycode",
+          "_id": 199,
+          "a2": "es",
+          "name": "Spain",
+          "a3": "ESP",
+          "ioc": "ESP",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 46000000
+        }
+      },
+      "away": {
+        "_doc": "team",
+        "_id": 6868,
+        "_sid": 1,
+        "uid": 2952,
+        "virtual": false,
+        "name": "Eindhoven",
+        "mediumname": "PSV Eindhoven",
+        "abbr": "PSV",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true,
+        "cc": {
+          "_doc": "countrycode",
+          "_id": 150,
+          "a2": "nl",
+          "name": "Netherlands",
+          "a3": "NLD",
+          "ioc": "NED",
+          "continentid": 1,
+          "continent": "Europe",
+          "population": 16600000
+        }
+      }
+    },
+    "status": { "_doc": "status", "_id": 0, "name": "Not started", "shortName": "NS" },
+    "removed": false,
+    "facts": true,
+    "stadiumid": 754,
+    "localderby": false,
+    "distance": 1413,
+    "weather": null,
+    "pitchcondition": null,
+    "temperature": null,
+    "wind": null,
+    "windadvantage": 0,
+    "matchstatus": false,
+    "postponed": false,
+    "cancelled": false,
+    "walkover": false,
+    "hf": 6.2,
+    "periodlength": 45,
+    "numberofperiods": 2,
+    "overtimelength": 15,
+    "tobeannounced": false,
+    "cards": {
+      "home": { "yellow_count": 0, "red_count": 0 },
+      "away": { "yellow_count": 0, "red_count": 0 }
+    }
+  },
+  "uniquetournament": {
+    "_doc": "uniquetournament",
+    "_id": 7,
+    "_utid": 7,
+    "_sid": 1,
+    "_rcid": 393,
+    "name": "UEFA Champions League",
+    "currentseason": 140786,
+    "friendly": false
+  },
+  "insights": [
+    {
+      "_doc": "match_insight",
+      "_id": "169648cebf01520959536c9b6cf5c7dd6f28051c",
+      "_uuid": "da8d70a6-2870-423b-94c3-9464c777ee27",
+      "uts": 1795500406,
+      "translationId": "t_ins_soc_pm_form_12_a_v2",
+      "insight_type": "prematch",
+      "relevancy": 2.2940822395400184,
+      "message": "[h1]{home_competitor}[/h1] seem to be in a good form. They won [h1]3 out of the last 3 matches[/h1] of the [h1]{tournament}[/h1].",
+      "markets": [
+        { "market": { "id": 1, "name": "1x2" }, "outcome": { "id": 1, "name": "{$competitor1}" } }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "8223f297ff082a5cf50c2d37fd2df81c6f63c5b3",
+      "_uuid": "220511b6-1fac-406b-ab5e-01d611c59792",
+      "uts": 1795500401,
+      "translationId": "t_ins_soc_pm_offense_1_a_v2",
+      "insight_type": "prematch",
+      "relevancy": 1.9829105793210096,
+      "message": "In the last [h1]3[/h1] matches of the [h1]{tournament}[/h1], [h1]{home_competitor}[/h1] scored [h1]11[/h1] goals (average [h1]3.6[/h1]) while [h1]{away_competitor}[/h1] scored [h1]2[/h1] (average [h1]0.6[/h1]).",
+      "markets": [
+        { "market": { "id": 1, "name": "1x2" }, "outcome": { "id": 1, "name": "{$competitor1}" } },
+        {
+          "market": { "id": 18, "name": "Total" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 3.5 }
+        },
+        {
+          "market": { "id": 19, "name": "{$competitor1} total" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 3.5 }
+        },
+        {
+          "market": { "id": 20, "name": "{$competitor2} total" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 0.5 }
+        }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "c9b93ef58d84e20a11a337719d5ef4de1efbb3d3",
+      "_uuid": "8ab05983-ac35-4625-bee5-97e90bc9b99d",
+      "uts": 1795500405,
+      "translationId": "t_ins_soc_pm_corners_16_a_v3",
+      "insight_type": "prematch",
+      "relevancy": 1.6588294038659903,
+      "message": "In their last [h1]4 {tournament}[/h1] matches, [h1]{home_competitor}[/h1] have been awarded an average of [h1]6.7[/h1] corners per match, while [h1]{away_competitor}[/h1] have averaged [h1]6.5[/h1] corners.",
+      "markets": [
+        {
+          "market": { "id": 162, "name": "Corner 1x2" },
+          "outcome": { "id": 1, "name": "{$competitor1}" }
+        },
+        {
+          "market": { "id": 166, "name": "Total corners" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 12.5 }
+        },
+        {
+          "market": { "id": 167, "name": "{$competitor1} total corners" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 6.5 }
+        },
+        {
+          "market": { "id": 168, "name": "{$competitor2} total corners" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 5.5 }
+        }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "7ff3bd325a7d522f75b2ea75616d4028d22a8029",
+      "_uuid": "ef965f3b-08e8-4684-b367-71b69cf715c7",
+      "uts": 1795500403,
+      "translationId": "t_ins_soc_pm_offense_6_a_v2",
+      "insight_type": "prematch",
+      "relevancy": 1.55642158058229,
+      "message": "[h1]{home_competitor}[/h1] scored at least [h1]one goal per match[/h1] in the [h1]{tournament}[/h1] this season.",
+      "markets": [
+        {
+          "market": { "id": 32, "name": "{$competitor2} clean sheet" },
+          "outcome": { "id": 76, "name": "no" }
+        }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "36fcba300cd83213e6b4873dd0254a1f68a469cc",
+      "_uuid": "b025381d-1b6b-4556-bc08-f8d7e9acf9dd",
+      "uts": 1795500407,
+      "translationId": "t_ins_soc_pm_halftime_19_b_v2",
+      "insight_type": "prematch",
+      "relevancy": 1.3891254247287115,
+      "message": "The chances of seeing a goal from [h1]{away_competitor}[/h1] in the first half are slim. They have only averaged [h1]0[/h1] goals before halftime  in the [h1]{tournament}[/h1]  matches this season.",
+      "markets": [
+        {
+          "market": { "id": 60, "name": "1st half - 1x2" },
+          "outcome": { "id": 1, "name": "{$competitor1}" }
+        },
+        {
+          "market": { "id": 70, "name": "1st half - {$competitor2} total" },
+          "outcome": { "id": 13, "name": "under {total}" },
+          "specifiers": { "total": 0.5 }
+        },
+        {
+          "market": { "id": 31, "name": "{$competitor1} clean sheet" },
+          "outcome": { "id": 74, "name": "yes" }
+        }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "110f4cd9c499666463631074e561dbd5aa311fb2",
+      "_uuid": "f139b1f2-0d22-439f-9ab6-21b079eb0fe2",
+      "uts": 1795500407,
+      "translationId": "t_ins_soc_pm_defense_15_a_v2",
+      "insight_type": "prematch",
+      "relevancy": 1.1223084830148378,
+      "message": "In the last [h1]3 matches[/h1] of the {tournament}, [h1]{home_competitor}[/h1] conceded on average [h1]2 goals per match[/h1] while [h1]{away_competitor}[/h1] conceded on average [h1]1 goals per match[/h1].",
+      "markets": [
+        {
+          "market": { "id": 31, "name": "{$competitor1} clean sheet" },
+          "outcome": { "id": 76, "name": "no" }
+        },
+        {
+          "market": { "id": 32, "name": "{$competitor2} clean sheet" },
+          "outcome": { "id": 76, "name": "no" }
+        }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "127cd9c9e44856b7fcb05f2c1f79709d949e255c",
+      "_uuid": "6785424d-8c4d-4144-a3f9-c249726c5a68",
+      "uts": 1795500402,
+      "translationId": "t_ins_soc_pm_defence_2_a_v2",
+      "insight_type": "prematch",
+      "relevancy": 1.0710164994889442,
+      "message": "[h1]{home_competitor}[/h1] shine in defence lately. They conceded [h1]less than one goal per match[/h1] on average in the [h1]last 5 matches[/h1].",
+      "markets": [
+        {
+          "market": { "id": 20, "name": "{$competitor2} total" },
+          "outcome": { "id": 13, "name": "under {total}" },
+          "specifiers": { "total": 1.5 }
+        },
+        {
+          "market": { "id": 31, "name": "{$competitor1} clean sheet" },
+          "outcome": { "id": 74, "name": "yes" }
+        },
+        {
+          "market": { "id": 57, "name": "{$competitor2} to score in both halves" },
+          "outcome": { "id": 76, "name": "no" }
+        },
+        { "market": { "id": 1, "name": "1x2" }, "outcome": { "id": 1, "name": "{$competitor1}" } }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "5f1b0cd06b8c8a15f1a9bfc74b7ddb27301a41b4",
+      "_uuid": "5494e142-e9ce-4313-bcd4-8a3af67bb1f1",
+      "uts": 1795500408,
+      "translationId": "t_ins_soc_pm_cards_23_b_v3",
+      "insight_type": "prematch",
+      "relevancy": 0.9808401043666244,
+      "message": "In their last [h1]5[/h1] matches, [h1]{home_competitor}[/h1] have received an average of [h1]0[/h1] cards in the first half per match, while [h1]{away_competitor}[/h1] have averaged [h1]0.4[/h1] cards.",
+      "markets": [
+        {
+          "market": { "id": 149, "name": "1st half - booking 1x2" },
+          "outcome": { "id": 3, "name": "{$competitor2}" }
+        },
+        {
+          "market": { "id": 152, "name": "1st half - total bookings" },
+          "outcome": { "id": 13, "name": "under {total}" },
+          "specifiers": { "total": 0.5 }
+        },
+        {
+          "market": { "id": 153, "name": "1st half - {$competitor1} total bookings" },
+          "outcome": { "id": 13, "name": "under {total}" },
+          "specifiers": { "total": 0.5 }
+        },
+        {
+          "market": { "id": 154, "name": "1st half - {$competitor2} total bookings" },
+          "outcome": { "id": 13, "name": "under {total}" },
+          "specifiers": { "total": 0.5 }
+        }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "ad766907f1367076bcd8cd8e1c83f83137ce2a12",
+      "_uuid": "597fdb12-6b00-4cc8-a6fb-820274b6b625",
+      "uts": 1795500407,
+      "translationId": "t_ins_soc_pm_halftime_19_a_v2",
+      "insight_type": "prematch",
+      "relevancy": 0.9796989837560385,
+      "message": "Chances are good to see a goal from [h1]{home_competitor}[/h1] within the first half. They have averaged [h1]1.2[/h1] goals before halftime  in the [h1]{tournament}[/h1] this season.",
+      "markets": [
+        {
+          "market": { "id": 69, "name": "1st half - {$competitor1} total" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 0.5 }
+        },
+        {
+          "market": { "id": 32, "name": "{$competitor2} clean sheet" },
+          "outcome": { "id": 76, "name": "no" }
+        }
+      ]
+    },
+    {
+      "_doc": "match_insight",
+      "_id": "7eae6d20144661c47d11d880410fb28fc4b64d81",
+      "_uuid": "df25f564-dba3-4e71-ae6f-f8074fe44f00",
+      "uts": 1795500408,
+      "translationId": "t_ins_soc_pm_cards_23_a_v3",
+      "insight_type": "prematch",
+      "relevancy": 0.38578528271130713,
+      "message": "In their last [h1]5[/h1] matches, [h1]{home_competitor}[/h1] have received an average of [h1]1.6[/h1] cards per match, while [h1]{away_competitor}[/h1] have averaged [h1]1.8[/h1] cards.",
+      "markets": [
+        {
+          "market": { "id": 136, "name": "Booking 1x2" },
+          "outcome": { "id": 3, "name": "{$competitor2}" }
+        },
+        {
+          "market": { "id": 139, "name": "Total bookings" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 2.5 }
+        },
+        {
+          "market": { "id": 140, "name": "{$competitor1} total bookings" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 1.5 }
+        },
+        {
+          "market": { "id": 141, "name": "{$competitor2} total bookings" },
+          "outcome": { "id": 12, "name": "over {total}" },
+          "specifiers": { "total": 1.5 }
+        }
+      ]
+    }
+  ]
+}

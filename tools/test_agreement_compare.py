@@ -51,7 +51,7 @@ def test_run_writes_json_jsonl_no_arm_state_and_appends_once(tmp_path):
     rows = (root / 'learning' / 'agreement_compare.jsonl').read_text(encoding='utf-8').splitlines()
     assert len(rows) == 1 and json.loads(rows[0])['as_of'] == '2026-11-21'
     assert not (root / 'learning' / 'arm_state.json').exists()                 # never writes a switch state
-    assert json.loads((root / 'learning' / 'agreement_compare.json').read_text())['per_day'][0]['overlap'] == 1
+    assert json.loads((root / 'learning' / 'agreement_compare.json').read_text(encoding='utf-8'))['per_day'][0]['overlap'] == 1
 
 
 def test_no_arm_switch_exists():
