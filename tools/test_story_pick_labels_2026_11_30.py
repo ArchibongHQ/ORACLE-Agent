@@ -64,3 +64,11 @@ def test_renderer_price_only_leg_unchanged(monkeypatch):
     assert "PRICE ONLY, no evidence" in rd._tier_chip(p["tier"])
     assert "negative value" in rd._neg_badge(p, 0.0)
     assert rd._flag_text(p) == "not measured"
+
+
+def test_story_slip_descriptions_name_the_story_ranking():
+    from tools import hfpts_engine_v6 as E
+    for k in ("STATS_BEST", "MORNING_KO", "EVENING_KO", "STATS_GOALS", "STATS_BTTS"):
+        d = E.DESC_STORY[k]
+        assert "story conviction" in d and "stats chance" not in d and "edge" not in d
+    assert "1.19" in E.DESC_STORY["STATS_BEST"] and "1.26" not in E.DESC_STORY["STATS_BEST"]
