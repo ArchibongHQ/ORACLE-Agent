@@ -35,6 +35,7 @@ Public:
 
 import math
 import re
+from pathlib import Path
 
 #: goals story thresholds, in expected total goals
 GOALS_HIGH_MU = 2.90          # at or above this the totals story is an Over
@@ -134,7 +135,38 @@ def _referee_block(event):
         return {}
     from tools.football_data_features import event_referee_factor
     rf = event_referee_factor(event)
-    return dict(ref, factor=float(rf.get("factor") or 1.0), ref_src=rf.get("ref_src") or "none")
+    out = dict(ref, factor=float(rf.get("factor") or 1.0), ref_src=rf.get("ref_src") or "none")
+    yel = _aimode_yellow_avg(event, ref.get("name"))
+    if yel is not None:
+        out["avg_yellow"] = yel
+    return out
+
+
+def _fold_name(s):
+    import unicodedata
+    return re.sub(r"[^a-z ]", "", unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()).strip()
+
+
+def _aimode_yellow_avg(event, name, path=None):
+    """The referee's yellow cards per match from the Google AI Mode lookup (referee_assignments.json avgYellowCards).
+
+    The cards table only covers some competitions, so these referees used to read "no card record on file" although
+    a yellow-card average was on file. This is shown on the board only; it does not change the bookings estimate."""
+    import json
+    p = path or (Path(__file__).resolve().parent.parent / ".tmp" / "oracle-store" / "referee_assignments.json")
+    try:
+        data = json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    want = _fold_name(name)
+    if not want:
+        return None
+    for a in data.get("assignments") or []:
+        if _fold_name(a.get("referee")) == want and _fold_name(a.get("home")) == _fold_name(event.get("home")):
+            v = _f(a.get("avgYellowCards"))
+            if v is not None and 0 < v < 12:
+                return v
+    return None
 
 
 def _pois(k, mu):
@@ -309,6 +341,7 @@ def central(ctx, event=None, price_blend=None):
         "row_over25": row_over25, "btts_rows": btts_rows,
         "league_o25": league_o25,
         "h2h_total": _mean(h2h_totals),
+        "h2h_n": len(h2h),
         "h2h_home_w": h2h_home_w, "h2h_away_w": h2h_away_w, "h2h_draw": h2h_draw,
         "h2h_home_cs": h2h_home_cs, "h2h_away_cs": h2h_away_cs,
         "corners_mu": corners_mu, "corners_min": corners_min, "s1": s1,
@@ -646,7 +679,7 @@ def stories_of(ctx, c=None):
     if c["league_o25"] is not None:
         base.append(f"League over 2.5 rate {c['league_o25']:.0%}")
     if c["h2h_total"] is not None:
-        base.append(f"Head to head averages {c['h2h_total']:.2f} goals")
+        base.append(f"Head to head ({c.get('h2h_n') or 0} meeting{'' if c.get('h2h_n') == 1 else 's'}) averages {c['h2h_total']:.2f} goals")
     base += block_lines(c, ctx)
 
     if mu_t is None:
@@ -671,9 +704,9 @@ def stories_of(ctx, c=None):
         weak = mu_a if gd > 0 else mu_h
         ds = _strength(abs(gd), DOMINANT_GD, 0.50)
         ev = list(base) + [f"Expected goal difference {gd:+.2f} in {side}'s favour"]
-        if gd > 0 and c["h2h_home_w"] is not None and c["h2h_home_w"] >= 0.6:
+        if gd > 0 and c["h2h_home_w"] is not None and c["h2h_home_w"] >= 0.6 and (c.get("h2h_n") or 0) >= 3:
             ev.append(f"Head to head: {home} won {c['h2h_home_w']:.0%} of meetings")
-        if gd < 0 and c["h2h_away_w"] is not None and c["h2h_away_w"] >= 0.6:
+        if gd < 0 and c["h2h_away_w"] is not None and c["h2h_away_w"] >= 0.6 and (c.get("h2h_n") or 0) >= 3:
             ev.append(f"Head to head: {away} won {c['h2h_away_w']:.0%} of meetings")
         # congestion (owner 2026-11-29): a favourite likely to rotate tells a weaker dominance / to-nil story
         rot = ((c.get("blk") or {}).get("home" if gd > 0 else "away") or {}).get("rotation_risk") in (True, "high", "High")
@@ -1609,15 +1642,17 @@ def key_data(c, blk):
     if c.get("corners_mu") is not None:
         out["Corners per game"] = f"{_fmt(c['corners_mu'], 1)} (weaker side {_fmt(c.get('corners_min'), 1)})"
     if c.get("h2h_total") is not None:
-        out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game"
+        out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game ({c.get('h2h_n') or 0} meeting{'' if c.get('h2h_n') == 1 else 's'})"
     # wire-scraped-data (owner 2026-11-29): which other scraped blocks were read, in plain English
     if c.get("cards_mu") is not None:
         out["Bookings per game"] = f"{_fmt(c['cards_mu'], 1)} expected" + (
             f" (league {_fmt(c['cards_league'], 1)})" if c.get("cards_league") else "")
     ref = (blk or {}).get("referee") or {}
     if ref.get("name"):
-        out["Referee"] = ref["name"] + (f" (cards x{float(ref['factor']):.2f} v league)"
-                                         if ref.get("ref_src") == "empirical" else " (no card record on file)")
+        out["Referee"] = ref["name"] + (
+            f" (cards x{float(ref['factor']):.2f} v league)" if ref.get("ref_src") == "empirical"
+            else f" (averages {_fmt(ref['avg_yellow'], 1)} yellow cards a match, from a web lookup)" if ref.get("avg_yellow")
+            else " (no card record on file)")
     w = (blk or {}).get("weather") or {}
     if any(w.get(k) is not None for k in ("precip_mm", "wind_kmh", "temp_c")):
         out["Weather"] = ", ".join(t for t in (
@@ -1684,9 +1719,13 @@ def explain(event, ctx, c, story, row, evid):
         if t:
             parts.append(t)
     if c.get("h2h_total") is not None:
-        h = f"Head to head averages {_fmt(c['h2h_total'], 1)} goals"
-        if c.get("h2h_home_w") is not None:
-            h += f", {home} winning {c['h2h_home_w']:.0%} of meetings"
+        n_h = c.get("h2h_n") or 0
+        if n_h >= 3:
+            h = f"Head to head ({n_h} meetings) averages {_fmt(c['h2h_total'], 1)} goals"
+            if c.get("h2h_home_w") is not None:
+                h += f", {home} winning {c['h2h_home_w']:.0%} of them"
+        else:   # 1-2 meetings are an anecdote, not a trend (30 Nov: one 5-6 game read "11 goals, 100% wins")
+            h = f"Only {n_h} earlier meeting{'' if n_h == 1 else 's'} ({_fmt(c['h2h_total'], 1)} goals a game), too few to count as a trend"
         parts.append(h + ".")
     for a in c.get("adjustments") or []:          # injuries, weather, head-to-head pull on the expected goals
         parts.append(a + ".")
