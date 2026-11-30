@@ -190,9 +190,13 @@ except ImportError:  # repo root on sys.path instead of tools/
 # needed to key from a referee's full name (fetch_referee_assignments.py's
 # premierleague.com scrape) into the lake's abbreviated-name cards rates.
 try:
-    from compute_referee_cards import normalise_referee as _normalise_referee
+    from compute_referee_cards import (is_person_name as _is_person_name,
+                                       league_for_tournament as _league_for_tournament,
+                                       normalise_referee as _normalise_referee)
 except ImportError:  # repo root on sys.path instead of tools/
-    from tools.compute_referee_cards import normalise_referee as _normalise_referee
+    from tools.compute_referee_cards import (is_person_name as _is_person_name,
+                                             league_for_tournament as _league_for_tournament,
+                                             normalise_referee as _normalise_referee)
 
 # Women/U-age suffix patterns stripped before dedup
 _WOMEN_RE = re.compile(r"\s+(women|w|ladies)$", re.IGNORECASE)
@@ -1577,8 +1581,17 @@ def _referee_for(
     home: str,
     away: str,
     league: str,
+    league_id: str = "",
 ) -> Optional[dict]:
     """Look up this fixture's assigned referee + shrunk cards rate.
+
+    [board fact-check 2026-11-30] The cards table covers only the competitions
+    tools.compute_referee_cards.league_for_tournament maps from the event's
+    Sportradar `league_id`; the SportyBet `league` label is NOT used to pick a
+    table league, because Israel's, Kenya's, Russia's... top flights are all
+    labelled "Premier League" and were getting the English mean (3.735). Any
+    other competition keeps the name with a null rate. A non-person string
+    ("The Football Kenya Federation") is rejected -> None.
 
     None when no assignment exists for this fixture (the common case for any
     non-EPL league, or any week the appointment scraper wasn't run/found
@@ -1594,8 +1607,11 @@ def _referee_for(
     since the assignment itself is still useful context even without a rate.
     """
     ref = assignments.get((normalise(home), normalise(away)))
-    if not ref:
+    if not ref or not _is_person_name(ref):
         return None
+    league = _league_for_tournament(league_id)
+    if not league:
+        return {"name": ref, "cardsRate": None, "cardsRateSrc": None}
     key = f"{league}|{_normalise_referee(ref)}"
     entry = cards_by_key.get(key)
     if entry and isinstance(entry.get("shrunkRate"), (int, float)):
@@ -6433,7 +6449,7 @@ def enrich_sportybet_events(
     def _referee_block(ev: dict) -> Optional[dict]:
         return _referee_for(
             referee_assignments_table, referee_cards_by_key, referee_league_means,
-            ev.get("home", ""), ev.get("away", ""), ev.get("league", ""),
+            ev.get("home", ""), ev.get("away", ""), ev.get("league", ""), ev.get("leagueId", ""),
         )
 
     def _injuries_block(ev: dict) -> Optional[dict]:

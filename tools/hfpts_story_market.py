@@ -174,9 +174,10 @@ RESERVE_RX = re.compile(r"\b(Castilla|Futuro|Next Gen|Jong|Jeugd|Youth|Women|Wom
 
 
 def is_non_senior(event):
-    """Youth, women's and reserve fixtures: not a senior-level story (owner 2026-11-29)."""
-    lg = str(event.get("league") or "")
-    return bool(any(RESERVE_RX.search(str(event.get(k) or "").strip()) for k in ("home", "away")) or re.search(r"women|femenin|frauen|youth|u-?(15|16|17|18|19|20|21|23)\b|reserve|\sW$", lg, re.I))
+    """Youth, women's and reserve fixtures: not a senior-level story (owner 2026-11-29). The rules live in
+    tools/non_senior_rules (board fact-check 2026-11-30: "Kabati Youth FC" kept, "Foolad Khuzestan B FC" dropped)."""
+    from tools.non_senior_rules import is_non_senior as _rule
+    return _rule(event)
 
 
 def central(ctx, event=None, price_blend=None):
