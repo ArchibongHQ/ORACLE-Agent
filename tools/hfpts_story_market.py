@@ -179,7 +179,7 @@ def is_non_senior(event):
     return bool(any(RESERVE_RX.search(str(event.get(k) or "").strip()) for k in ("home", "away")) or re.search(r"women|femenin|frauen|youth|u-?(15|16|17|18|19|20|21|23)\b|reserve|\sW$", lg, re.I))
 
 
-def central(ctx, event=None):
+def central(ctx, event=None, price_blend=None):
     """The fixture's central estimate from the combined data, and where each number came from.
 
     mu_home / mu_away are the weighted mean of every available goals model (xG, form-goals,
@@ -198,6 +198,11 @@ def central(ctx, event=None):
     becomes (1 - w) x the models' + w x the Elo one (elo_gd), the total is unchanged, and win / draw / loss become
     (1 - w) x the goals model's + w x Elo's. So Elo moves the result stories (dominance, win either half, draw no bet,
     no draw, cover), the team totals and the handicap pivot's side and line.
+
+    D1 (owner 2026-11-30): the event's de-vigged price (`price_of`: 1X2 + the main goals line) then pools the total and
+    the goal difference with weight W_PRICE, last, so every adjustment above still counts. price_blend=None follows
+    the d1_monitor switch (read once per process), False / True force it; no price = no-op. `price` is returned either
+    way (the Over cap reads it when the blend is off).
     """
     models = ctx.get("models") or []
     wsum = sum(max(float(getattr(m, "w", 1.0)), 1e-9) for m in models) or 0.0
@@ -280,6 +285,19 @@ def central(ctx, event=None):
         mu_h, mu_a = (mu_h + mu_a + gd) / 2, (mu_h + mu_a - gd) / 2
         p_home, p_draw, p_away = ((1 - w) * p_home + w * elo["p_home"], (1 - w) * p_draw + w * elo["p_draw"],
                                   (1 - w) * p_away + w * elo["p_away"])
+    price = price_of(event) if event and mu_h is not None and mu_a is not None else None
+    blend = None
+    if price and (blend_on() if price_blend is None else price_blend):
+        # [D1, owner 2026-11-30] the de-vigged price counts as evidence: total and goal difference pooled toward what
+        # the 1X2 and the main goals line imply, after Elo / availability / weather / head to head (see W_PRICE)
+        w, tot0, gd0 = W_PRICE, mu_h + mu_a, mu_h - mu_a
+        tot, gd = (1 - w) * tot0 + w * price["total"], (1 - w) * gd0 + w * price["gd"]
+        mu_h, mu_a = (tot + gd) / 2, (tot - gd) / 2
+        p_home, p_draw, p_away = ((1 - w) * p_home + w * price["p_home"], (1 - w) * p_draw + w * price["p_draw"],
+                                  (1 - w) * p_away + w * price["p_away"])
+        adj.append(f"Price blend: the bookmaker's prices imply {price['total']:.2f} goals and a {price['gd']:+.2f} goal "
+                   f"difference; expected goals {tot0:.2f} ({gd0:+.2f}) -> {tot:.2f} ({gd:+.2f}) at {w:.0%} weight")
+        blend = {"w": w, "total_before": tot0, "gd_before": gd0}
     out = {
         "p_home": p_home, "p_draw": p_draw, "p_away": p_away,
         "mu_home": mu_h, "mu_away": mu_a,
@@ -299,7 +317,55 @@ def central(ctx, event=None):
     }
     if gd_elo is not None:
         out.update(elo=elo, gd_model=gd_model, gd_elo=gd_elo)
+    out.update(price=price, price_blend=blend)
     return out
+
+
+# ------------------------------------------------------------------ D1 price blend (owner 2026-11-30)
+#: weight of the de-vigged price in the expected goals. 2026-11-29 slate, 467 graded fixtures
+#: (docs/evidence/engine_validation_2026-11-29.md, refit in the PR): every metric improves monotonically toward the
+#: price - total-goals error 1.386 -> 1.363 at 0.5 (1.360 at 1.0), Over 2.5 Brier 0.245 -> 0.240 (0.238), 1X2 log loss
+#: 1.029 -> 0.996 (0.981), mean home goal difference +0.13 -> +0.19 (price +0.25, actual +0.29). 0.5 takes 70-90% of
+#: the one-day gain while the team data keeps half the say; one day is too little to hand the price the whole estimate.
+W_PRICE = 0.50
+#: goals-total lines the price total is read from; the one whose fair Over chance is nearest 50% is the main line
+PRICE_TOTAL_KEYS = (("ou15", 1.5), ("ou25", 2.5), ("ou35", 3.5))
+_BLEND_ON = None
+
+
+def blend_on():
+    """The D1 switch, read once per process from tools/d1_monitor's state file (on when the file is missing)."""
+    global _BLEND_ON
+    if _BLEND_ON is None:
+        from tools import d1_monitor
+        _BLEND_ON = d1_monitor.blend_enabled()
+    return _BLEND_ON
+
+
+def price_of(event):
+    """{"total", "gd", "p_home", "p_draw", "p_away", "line"}: what the de-vigged 1X2 (Shin) and the main goals-total
+    line (proportional) imply on the goals scale (Poisson inversion: evidence_engine.implied_total, elo_gd), or None
+    when either price is missing or unusable."""
+    from tools.hfpts_devig import devig
+    from tools.oracle_engine.evidence_engine import implied_total
+    o = (event or {}).get("odds") or {}
+    x = o.get("1x2") or {}
+    odds3 = [_f(x.get(k)) for k in ("home", "draw", "away")]
+    if not all(v and v > 1 for v in odds3):
+        return None
+    p3 = devig(odds3, "shin") or devig(odds3)
+    best = None
+    for key, line in PRICE_TOTAL_KEYS:
+        ou = o.get(key) or {}
+        two = [_f(ou.get("over")), _f(ou.get("under"))]
+        p2 = devig(two) if all(v and v > 1 for v in two) else None
+        if p2 and (best is None or abs(p2[0] - 0.5) < abs(best[1][0] - 0.5)):
+            best = (line, p2)
+    if not p3 or best is None:
+        return None
+    total = implied_total(best[0], best[1][1])
+    return {"total": total, "gd": elo_gd(total, p3[0] - p3[2]), "p_home": p3[0], "p_draw": p3[1], "p_away": p3[2],
+            "line": best[0]}
 
 
 # ------------------------------------------------------------------ scraped-data wiring (owner 2026-11-29)
@@ -1165,6 +1231,22 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
         an["chosen"], an["best_leg"] = None, None
         an["no_bet_reason"] = "insufficient stats: no expected-goals estimate (no goals model or venue split in the combined data)"
         return an
+    an["story_legs"], top, an["best_leg"], why_none = _select(event, ctx, c, legs, live, top_min_odds)
+    an["chosen"] = top
+    if top is None:
+        an["no_bet_reason"] = ("story: the combined data tells no marketable story on this fixture"
+                               + (f" ({'; '.join(why_none[:2])})" if why_none else ""))
+    if c.get("price_blend"):       # D1 monitor: what the selector would have picked without the price blend
+        c0 = central(ctx, event, price_blend=False)
+        an["chosen_unblended"] = _select(event, ctx, c0, legs, live, top_min_odds)[1]
+        from tools import d1_monitor
+        d1_monitor.log_pick(event, top, an["chosen_unblended"])
+    return an
+
+
+def _select(event, ctx, c, legs, live, top_min_odds):
+    """(story_legs, chosen, best_leg, why_none) for one central estimate: every told story matched to its market (the
+    model's lean when none can be priced), then the Under / BTTS-No pivot."""
     seen = {}
     why_none = []
     for story, strength, evid in stories_of(ctx, c):
@@ -1193,17 +1275,13 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
                              key_data=key_data(c, c.get("blk")), caveats=caveats_of(c, c.get("blk"), event))
     if seen and pivot_enabled():                  # owner 2026-11-29: Under / BTTS-No -> handicap of the side the data backs
         apply_pivot(event, seen, c, ctx, legs)
-    an["story_legs"] = sorted(seen.values(), key=lambda r: -r["story_strength"])
-    top = next((r for r in an["story_legs"] if live is None or r["story"] in live), None)
-    an["chosen"] = top
+    story_legs = sorted(seen.values(), key=lambda r: -r["story_strength"])
+    top = next((r for r in story_legs if live is None or r["story"] in live), None)
     # the Top 40 only (owner 2026-11-29): the best story whose price is at least `top_min_odds` (1.19), so a near-certain
     # 1.03 price cannot take a top slot; the other slips keep `chosen`
-    an["best_leg"] = next((r for r in an["story_legs"] if (live is None or r["story"] in live)
-                           and (top_min_odds is None or (_f(r.get("odds")) or 0) >= float(top_min_odds))), None)
-    if top is None:
-        an["no_bet_reason"] = ("story: the combined data tells no marketable story on this fixture"
-                               + (f" ({'; '.join(why_none[:2])})" if why_none else ""))
-    return an
+    best = next((r for r in story_legs if (live is None or r["story"] in live)
+                 and (top_min_odds is None or (_f(r.get("odds")) or 0) >= float(top_min_odds))), None)
+    return story_legs, top, best, why_none
 
 
 def normalise_strengths(legs, min_n=5):

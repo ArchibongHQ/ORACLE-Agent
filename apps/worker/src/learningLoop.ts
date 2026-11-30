@@ -248,6 +248,20 @@ async function runV6ShadowSteps(deps: LoopDeps, log: (line: string) => void): Pr
     deps,
     log
   );
+  // D1 (2026-11-30): grade the price blend's logged picks; switches the blend off on its own when it does worse
+  await runModuleStep(
+    "d1 monitor",
+    [
+      "tools.d1_monitor",
+      "--results-dir",
+      join(data, "results"),
+      "--store",
+      join(data, "oracle-store"),
+    ],
+    5 * 60_000,
+    deps,
+    log
+  );
 }
 
 /** [stats-v1, PR 5] Alert lines in `tools.stats_clv` stdout: `ALERT: <text>`. */
