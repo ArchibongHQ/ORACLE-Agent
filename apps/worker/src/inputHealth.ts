@@ -19,6 +19,8 @@ import { flagEnabled, type PythonResult } from "./learningLoop.js";
 export const INPUT_PREFLIGHT_FLAG = "ORACLE_INPUT_PREFLIGHT";
 /** Calibration maps are rewritten nightly (10:50 WAT); older than this = stale. */
 export const CALIBRATION_MAX_AGE_DAYS = 3;
+/** Referee cards table (tools/compute_referee_cards.py) older than this is rebuilt before the engine. */
+export const REFEREE_CARDS_MAX_AGE_DAYS = 7;
 const TELEGRAM_MAX = 4000;
 
 export type InputStatus = "ok" | "missing" | "stale" | "empty";
@@ -108,6 +110,17 @@ export function checkInputs(
     if (!body || typeof body !== "object" || Object.keys(body).length === 0) predsStatus = "empty";
   }
 
+  // [2026-11-30] Nothing scheduled tools/compute_referee_cards.py; on 30 Nov it was run by hand at
+  // 06:22, after the 05:27 engine. Rebuild when missing or older than a week (football_data_features
+  // reads it, so it sits before fd_features in the list below).
+  const refPath = join(tmp, "oracle-store", "referee_cards.json");
+  const ref = deps.stat(refPath);
+  const refStatus: InputStatus = !ref
+    ? "missing"
+    : (nowMs - ref.mtimeMs) / DAY_MS > REFEREE_CARDS_MAX_AGE_DAYS
+      ? "stale"
+      : fileStatus(ref);
+
   const calPath = join(tmp, "stats_calibration.json");
   const cal = deps.stat(calPath);
   const calStatus: InputStatus = !cal
@@ -117,6 +130,15 @@ export function checkInputs(
       : fileStatus(cal);
 
   return [
+    {
+      name: "referee_cards",
+      path: refPath,
+      status: refStatus,
+      rebuildable: true,
+      rebuildCmd: ["-m", "tools.compute_referee_cards"],
+      timeoutMs: 120_000,
+      routine: true,
+    },
     {
       name: "fd_features",
       path: featuresPath,

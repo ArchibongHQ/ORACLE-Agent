@@ -415,6 +415,11 @@ def compute_slate_coverage(
     venue_both = 0
     venue_one = 0
     teams: set[str] = set()
+    # [2026-11-30] Split "no xG" into its two causes so the log can tell a
+    # league with no xG source apart from a failed enrichment step.
+    with_block = 0
+    join_gap = 0
+    source_gap = 0
 
     for event in events:
         if not isinstance(event, Mapping):
@@ -424,10 +429,21 @@ def compute_slate_coverage(
             if isinstance(name, str) and name.strip():
                 teams.add(name.strip())
         block = _xg_block_of(event)
+        if block:
+            with_block += 1
         home = _side_block(block, "home")
         away = _side_block(block, "away")
         home_ok = _is_number(home.get("xgf"))
         away_ok = _is_number(away.get("xgf"))
+        if not (home_ok and away_ok):
+            names = [event.get(s) for s in ("home", "away")]
+            if all(
+                isinstance(n, str) and n.strip() and find_record(table, n) is not None
+                for n in names
+            ):
+                join_gap += 1
+            else:
+                source_gap += 1
         if home_ok and away_ok:
             covered += 1
             home_src = home.get("src")
@@ -465,6 +481,9 @@ def compute_slate_coverage(
         "teamsInTable": in_table,
         "missingTeams": missing,
         "missingCount": max(0, len(teams) - in_table),
+        "withBlock": with_block,
+        "joinGap": join_gap,
+        "sourceGap": source_gap,
     }
 
 
@@ -490,11 +509,21 @@ def format_coverage_note(coverage: Mapping[str, Any]) -> str:
     ]
     slate = int(coverage.get("slateTeams") or 0)
     in_table = int(coverage.get("teamsInTable") or 0)
-    return (
+    note = (
         f"xG coverage: {covered}/{total} fixtures ({', '.join(parts)}) | "
         f"venue-split {int(coverage.get('venueBoth') or 0)}/{total} | "
         f"slate teams in table {in_table}/{slate}"
     )
+    # [2026-11-30] Name the two causes of an uncovered fixture: no xG source
+    # for a team (source-gap) vs both teams known but nothing injected
+    # (join-gap = enrichment/join failure).
+    if "withBlock" in coverage and covered < total:
+        note += (
+            f" | uncovered: no-xG-source {int(coverage.get('sourceGap') or 0)}, "
+            f"enrichment-gap {int(coverage.get('joinGap') or 0)} | "
+            f"xg blocks {int(coverage.get('withBlock') or 0)}/{total}"
+        )
+    return note
 
 
 #: Below this share of covered fixtures the funnel is not yet a real signal —
@@ -508,6 +537,7 @@ def coverage_warnings(
     table_size: Optional[int] = None,
     low_fraction: float = LOW_COVERAGE_FRACTION,
     uncovered_leagues=None,
+    pre_enrichment: bool = False,
 ) -> list[str]:
     """Human-readable warnings describing WHY coverage is what it is.
 
@@ -527,6 +557,24 @@ def coverage_warnings(
     slate = int(coverage.get("slateTeams") or 0)
     out: list[str] = []
     if total <= 0:
+        return out
+    # [2026-11-30] The 05:06 live-xG refresh measures today's browserless
+    # SportyBet LISTING, whose events never carry xg blocks (the scrape has not
+    # run yet). Reporting that as "0/N — suspect enrichment" was a false alarm:
+    # the shipping sidecar that morning had 115/122. Say what it really is.
+    if pre_enrichment:
+        out.append(
+            f"pre-scrape listing card ({total} fixtures, no xg blocks by design) — "
+            f"table readiness only: {in_table}/{slate} card teams are in the xG "
+            "table; shipping coverage is measured on the scraped sidecar"
+        )
+        return out
+    with_block = coverage.get("withBlock")
+    if covered == 0 and isinstance(with_block, int) and with_block == 0:
+        out.append(
+            f"none of the {total} sidecar events carry an xg block — the "
+            "enrichment step did not write xG (enrichment FAILED or was skipped)"
+        )
         return out
     share = covered / total
     if covered == 0:

@@ -2000,7 +2000,10 @@ def _seven_rule_items(m: dict, add) -> None:
     )
     # the board is the Top best 39 slip: each of its legs is the selection of its match
     picks_by = {r.get("eventId"): r["pick"].get("type_key") for r in m["picks"]}
-    off = [
+    # [2026-11-30 owner] on a story board the picks come from the story selector and TOP39 is only the
+    # price-only benchmark, so comparing them printed "40 failures" for a board that broke no rule
+    story_board = any(r["pick"].get("tier") == "STORY" for r in m["picks"])
+    off = [] if story_board else [
         f"{labels['TOP39']}: {l.get('type_key')}"
         for l in slips.get("TOP39", [])
         if picks_by.get(l.get("eventId")) != l.get("type_key")
@@ -2974,12 +2977,30 @@ def _chip(text, kind="", data=False) -> str:
 # for a leg boarded on price and probability with no evidence source behind it,
 # so it is the one value that needs spelling out: "STRONG" and "SUPPORTED" are
 # names a reader already meets in the method, "PRICE_ONLY" is not.
-_TIER_TEXT = {"PRICE_ONLY": "PRICE ONLY, no evidence"}
+# [2026-11-30 owner] STORY = picked by the story-to-market selector from the combined team data
+# (tools/hfpts_story_market); it carries no evidence groups by design, so it must not read as
+# "PRICE ONLY, no evidence".
+_TIER_TEXT = {"PRICE_ONLY": "PRICE ONLY, no evidence", "STORY": "STORY, team data"}
 
 
 def _tier_chip(tier) -> str:
     text = _TIER_TEXT.get(str(tier or ""), tier)
-    return _chip(text, "good" if tier == "STRONG" else "warn", data=str(tier or "") not in _TIER_TEXT)
+    return _chip(text, "good" if tier in ("STRONG", "STORY") else "warn", data=str(tier or "") not in _TIER_TEXT)
+
+
+def _story(p: dict):
+    """The story report of a STORY-tier pick (hfpts_selection_engine.story_info), else None."""
+    st = p.get("story")
+    return st if p.get("tier") == "STORY" and isinstance(st, dict) else None
+
+
+def _story_text(st: dict) -> str:
+    band = st.get("band") or "Lean"
+    s = f'{st.get("label") or st.get("name")} ({band} story'
+    s += ", the model's lean)" if st.get("lean") else ")"
+    if st.get("pivot_from"):
+        s += f', moved to the handicap from {st["pivot_from"]}'
+    return s
 
 
 def _name(rec: dict) -> str:
@@ -3181,6 +3202,7 @@ def render_header(m: dict) -> str:
     # row made "146 selections in all" sit beside "0 STRONG, 0 SUPPORTED" with
     # no line accounting for the gap.
     n_price = sum(1 for r in picks if r["pick"].get("tier") == "PRICE_ONLY")
+    n_story = sum(1 for r in picks if r["pick"].get("tier") == "STORY")
     # [audit 2026-10-12] A match that kicked off (or had too little data) was never
     # analysed: counting it as a NO BET made 731 "NO BET" tiles on 10-11 against a
     # census NO_BET of 176. The two populations are shown apart.
@@ -3191,7 +3213,9 @@ def render_header(m: dict) -> str:
         _kpi(len(picks), "selections in all"),
         _kpi(n_strong, f"{_badge('STRONG')} selections"),
         _kpi(n_sup, f"{_badge('SUPPORTED')} selections"),
-        _kpi(n_price, f"{_badge('PRICE ONLY')} selections (no evidence source)"),
+        *([_kpi(n_story, f"{_badge('STORY')} selections (picked by the story selector from the team data)")]
+          if n_story else []),
+        *([] if n_story and not n_price else [_kpi(n_price, f"{_badge('PRICE ONLY')} selections (no evidence source)")]),
         _kpi(len(m["nobets"]) - not_analysed, f"matches with {_badge('NO BET')} after analysis"),
         _kpi(not_analysed, "matches not analysed (started, near the start, or not enough data)"),
     ]
@@ -4332,6 +4356,9 @@ def opus_chip(m: dict, event_id, type_key, *rows) -> str:
 
 def _flag_text(p: dict) -> str:
     g, o, a, by_group = flag_counts(p)
+    st = _story(p)
+    if st and not (g or o or a):   # [2026-11-30 owner] a story pick's evidence is its story, not flags
+        return f"story: {st.get('band') or 'Lean'}"
     # [2026-11-26 board audit] "0/0 green" is a ratio nobody measured, printed
     # in a column headed Flags. On the 25 Nov slate that was every row, so the
     # column read as a failed check on 146 cards that had no evidence inputs.
@@ -4350,7 +4377,7 @@ def _flag_kind(p: dict) -> str:
     """
     g, o, a, _by_group = flag_counts(p)
     if not (g or o or a):
-        return "warn"
+        return "good" if _story(p) else "warn"
     return "bad" if o else "good"
 
 
@@ -4366,6 +4393,13 @@ def _plain_reason(p: dict) -> str:
     the market-implied probability, the edge and the tier), so it can never say
     something the table beside it contradicts.
     """
+    st = _story(p)
+    if st:   # [2026-11-30 owner] the story selector is the selector: say what the data told, not the price gate
+        ev = "; ".join(st.get("evidence") or [])
+        return (f"The story selector picked it from the combined team data: {_story_text(st)}."
+                + (f" The data: {ev}." if ev else "")
+                + " Only the data-integrity guards apply (priced above 1.00 and at most 5.00, at least 5 games"
+                  " behind each side's rates, right teams, not kicked off); no value gate is applied to a story pick.")
     ours, fair, edge = p.get("p"), p.get("fair"), p.get("edge")
     if _is_num(ours) and _is_num(fair) and _is_num(edge):
         # pts() is signed on purpose ("+6.0"); here the direction is a word, so
@@ -4475,7 +4509,7 @@ def render_summary(m: dict) -> str:
     controls = (
         '<div class="controls">'
         f'<label>Slip <select id="f-slip"><option value="">All</option>{slip_opts}</select></label>'
-        '<label>Tier <select id="f-tier"><option value="">All</option><option>STRONG</option><option>SUPPORTED</option><option>PRICE_ONLY</option></select></label>'
+        '<label>Tier <select id="f-tier"><option value="">All</option><option>STRONG</option><option>SUPPORTED</option><option>STORY</option><option>PRICE_ONLY</option></select></label>'
         '<input type="search" id="f-q" placeholder="Find a team or a league" aria-label="Find a team or a league">'
         '<button type="button" id="f-reset">Show all</button>'
         '<span class="mut cell">Showing <b id="f-count"></b></span></div>'
@@ -4763,6 +4797,18 @@ def _gate_rows(rec: dict, P: dict, seven: bool = False) -> str:
     # neutral marker states the fact without accusing the leg.
     no_evidence = g == 0 and o == 0 and a == 0
     not_measured = '<span class="na">— not measured</span>'
+    st = _story(p)
+    if st:
+        # [2026-11-30 owner] a story pick passes only the data-integrity guards; the old edge / veto /
+        # probability / flags / EV gates are not its rules, so printing them as "not met" contradicts it
+        odds = p.get("odds")
+        out = [
+            row("Story", "the combined team data tells it", esc(_story_text(st)), True),
+            row("Price", "above 1.00 and at most 5.00", num(odds), _is_num(odds) and 1.0 < odds <= 5.0 + _ZERO_TOL),
+        ]
+        if seven:
+            out.extend(_seven_rule_rows(p, row))
+        return "".join(out)
 
     rows = [
         row("Edge", f"{edge_min * 100:.0f} points or more", f"{pts(e)} pts", _is_num(e) and e >= edge_min - _ZERO_TOL),

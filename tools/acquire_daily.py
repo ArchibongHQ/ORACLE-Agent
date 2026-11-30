@@ -330,7 +330,9 @@ def _fotmob_xg_has_teams(tools_dir: Path) -> bool:
     return isinstance(data, dict) and len(data) > 0
 
 
-def _print_xg_coverage(events: list[dict], quiet: bool = False) -> None:
+def _print_xg_coverage(
+    events: list[dict], quiet: bool = False, pre_enrichment: bool = False
+) -> None:
     """Print the per-card xG coverage line plus its cause warnings.
 
     [2026-09-24, Q4/B5] The PR-24 gate ("do not flip the per-match xG harvest
@@ -370,8 +372,11 @@ def _print_xg_coverage(events: list[dict], quiet: bool = False) -> None:
             table = {}
         table = table if isinstance(table, dict) else {}
         coverage = compute_slate_coverage(events, table)
-        print(f"[xg-coverage] {format_coverage_note(coverage)}", flush=True)
-        for warning in coverage_warnings(coverage, table_size=len(table)):
+        prefix = "pre-scrape listing — " if pre_enrichment else ""
+        print(f"[xg-coverage] {prefix}{format_coverage_note(coverage)}", flush=True)
+        for warning in coverage_warnings(
+            coverage, table_size=len(table), pre_enrichment=pre_enrichment
+        ):
             print(f"[xg-coverage] WARN {warning}", flush=True)
     except Exception as exc:  # noqa: BLE001 — telemetry never breaks acquisition
         print(f"[xg-coverage] WARN telemetry failed: {exc}", flush=True)
@@ -626,6 +631,7 @@ def run_live_xg_refresh(quiet: bool = False) -> bool:
     # day's card, so the xG budget went to yesterday's teams. Take today's (and
     # tomorrow's) team list from the browserless SportyBet listing first; the
     # sidecar is only the fallback and the A->Z "rest" bucket.
+    sidecar_events, sidecar_date = events, card_date
     today = ds.wat_today()
     _NETWORK_FAILURES.clear()
     today_events = _listing_events(today)
@@ -665,7 +671,14 @@ def run_live_xg_refresh(quiet: bool = False) -> bool:
     # disk when its off-peak slot fires), so printing coverage here as well —
     # with coverage_warnings naming which case it is — turns "why is xG null on
     # the card?" into a one-line answer.
-    _print_xg_coverage(events, quiet=quiet)
+    # [2026-11-30] When the team list came from today's browserless listing,
+    # those events carry no xg blocks (the scrape has not run), so measuring
+    # them printed a false "0/122 — suspect enrichment". Measure today's scraped
+    # sidecar if it is already on disk; otherwise label the listing check.
+    if today_events and sidecar_date == today:
+        _print_xg_coverage(sidecar_events, quiet=quiet)
+    else:
+        _print_xg_coverage(events, quiet=quiet, pre_enrichment=bool(today_events))
     # [2026-11-23 owner decision] No-network boot: report NOT done so the worker
     # retries once later that day (apps/worker/src/liveXgRefresh.ts, bounded).
     if _NETWORK_FAILURES:

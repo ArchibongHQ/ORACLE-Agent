@@ -179,7 +179,7 @@ def is_non_senior(event):
     return bool(any(RESERVE_RX.search(str(event.get(k) or "").strip()) for k in ("home", "away")) or re.search(r"women|femenin|frauen|youth|u-?(15|16|17|18|19|20|21|23)\b|reserve|\sW$", lg, re.I))
 
 
-def central(ctx, event=None):
+def central(ctx, event=None, price_blend=None):
     """The fixture's central estimate from the combined data, and where each number came from.
 
     mu_home / mu_away are the weighted mean of every available goals model (xG, form-goals,
@@ -198,6 +198,12 @@ def central(ctx, event=None):
     becomes (1 - w) x the models' + w x the Elo one (elo_gd), the total is unchanged, and win / draw / loss become
     (1 - w) x the goals model's + w x Elo's. So Elo moves the result stories (dominance, win either half, draw no bet,
     no draw, cover), the team totals and the handicap pivot's side and line.
+
+    D1 (owner 2026-11-30): the event's de-vigged price (`price_of`: 1X2 + the main goals line) then pools the total and
+    the goal difference with weight W_PRICE, last, so every adjustment above still counts. D1 is in SHADOW (owner
+    2026-11-30): price_blend=None follows d1_monitor.blend_enabled() (read once per process; OFF unless promoted), so
+    live output carries no 'Price blend' line; apply_to_analysis computes the blended pick with price_blend=True only to
+    log it. False / True force it; no price = no-op. `price` is returned either way (the D5 Over cap reads it).
     """
     models = ctx.get("models") or []
     wsum = sum(max(float(getattr(m, "w", 1.0)), 1e-9) for m in models) or 0.0
@@ -280,6 +286,19 @@ def central(ctx, event=None):
         mu_h, mu_a = (mu_h + mu_a + gd) / 2, (mu_h + mu_a - gd) / 2
         p_home, p_draw, p_away = ((1 - w) * p_home + w * elo["p_home"], (1 - w) * p_draw + w * elo["p_draw"],
                                   (1 - w) * p_away + w * elo["p_away"])
+    price = price_of(event) if event and mu_h is not None and mu_a is not None else None
+    blend = None
+    if price and (blend_on() if price_blend is None else price_blend):
+        # [D1, owner 2026-11-30] the de-vigged price counts as evidence: total and goal difference pooled toward what
+        # the 1X2 and the main goals line imply, after Elo / availability / weather / head to head (see W_PRICE)
+        w, tot0, gd0 = W_PRICE, mu_h + mu_a, mu_h - mu_a
+        tot, gd = (1 - w) * tot0 + w * price["total"], (1 - w) * gd0 + w * price["gd"]
+        mu_h, mu_a = (tot + gd) / 2, (tot - gd) / 2
+        p_home, p_draw, p_away = ((1 - w) * p_home + w * price["p_home"], (1 - w) * p_draw + w * price["p_draw"],
+                                  (1 - w) * p_away + w * price["p_away"])
+        adj.append(f"Price blend: the bookmaker's prices imply {price['total']:.2f} goals and a {price['gd']:+.2f} goal "
+                   f"difference; expected goals {tot0:.2f} ({gd0:+.2f}) -> {tot:.2f} ({gd:+.2f}) at {w:.0%} weight")
+        blend = {"w": w, "total_before": tot0, "gd_before": gd0}
     out = {
         "p_home": p_home, "p_draw": p_draw, "p_away": p_away,
         "mu_home": mu_h, "mu_away": mu_a,
@@ -299,7 +318,56 @@ def central(ctx, event=None):
     }
     if gd_elo is not None:
         out.update(elo=elo, gd_model=gd_model, gd_elo=gd_elo)
+    out.update(price=price, price_blend=blend)
     return out
+
+
+# ------------------------------------------------------------------ D1 price blend (owner 2026-11-30)
+#: weight of the de-vigged price in the expected goals. 2026-11-29 slate, 467 graded fixtures
+#: (docs/evidence/engine_validation_2026-11-29.md, refit in the PR): every metric improves monotonically toward the
+#: price - total-goals error 1.386 -> 1.363 at 0.5 (1.360 at 1.0), Over 2.5 Brier 0.245 -> 0.240 (0.238), 1X2 log loss
+#: 1.029 -> 0.996 (0.981), mean home goal difference +0.13 -> +0.19 (price +0.25, actual +0.29). 0.5 takes 70-90% of
+#: the one-day gain while the team data keeps half the say; one day is too little to hand the price the whole estimate.
+W_PRICE = 0.50
+#: goals-total lines the price total is read from; the one whose fair Over chance is nearest 50% is the main line
+PRICE_TOTAL_KEYS = (("ou15", 1.5), ("ou25", 2.5), ("ou35", 3.5))
+_BLEND_ON = None
+
+
+def blend_on():
+    """The D1 switch, read once per process (tools/d1_monitor.blend_enabled: ORACLE_D1_BLEND, else the state file's
+    "promoted"; OFF by default - shadow mode, owner 2026-11-30)."""
+    global _BLEND_ON
+    if _BLEND_ON is None:
+        from tools import d1_monitor
+        _BLEND_ON = d1_monitor.blend_enabled()
+    return _BLEND_ON
+
+
+def price_of(event):
+    """{"total", "gd", "p_home", "p_draw", "p_away", "line"}: what the de-vigged 1X2 (Shin) and the main goals-total
+    line (proportional) imply on the goals scale (Poisson inversion: evidence_engine.implied_total, elo_gd), or None
+    when either price is missing or unusable."""
+    from tools.hfpts_devig import devig
+    from tools.oracle_engine.evidence_engine import implied_total
+    o = (event or {}).get("odds") or {}
+    x = o.get("1x2") or {}
+    odds3 = [_f(x.get(k)) for k in ("home", "draw", "away")]
+    if not all(v and v > 1 for v in odds3):
+        return None
+    p3 = devig(odds3, "shin") or devig(odds3)
+    best = None
+    for key, line in PRICE_TOTAL_KEYS:
+        ou = o.get(key) or {}
+        two = [_f(ou.get("over")), _f(ou.get("under"))]
+        p2 = devig(two) if all(v and v > 1 for v in two) else None
+        if p2 and (best is None or abs(p2[0] - 0.5) < abs(best[1][0] - 0.5)):
+            best = (line, p2)
+    if not p3 or best is None:
+        return None
+    total = implied_total(best[0], best[1][1])
+    return {"total": total, "gd": elo_gd(total, p3[0] - p3[2]), "p_home": p3[0], "p_draw": p3[1], "p_away": p3[2],
+            "line": best[0]}
 
 
 # ------------------------------------------------------------------ scraped-data wiring (owner 2026-11-29)
@@ -1025,8 +1093,155 @@ def match_lean(story, c, rows, ctx=None):
 
 
 # ------------------------------------------------------------------ Under / BTTS-No -> Asian handicap pivot (owner 2026-11-29)
-AH_CUSHION = 0.35           # the side's expected goal difference plus its handicap must clear zero by this much
+#: the side's expected goal difference plus its handicap must clear zero by this much. Owner 2026-11-30: lowered from
+#: 0.35 to PIVOT_MIN_GD, so the D3 "clear side" threshold and the line test agree - a side backed by 0.25-0.35 goals
+#: now reaches its 0 line (handicap 0 / Draw No Bet) instead of being declined at the line after passing the side test.
+AH_CUSHION = 0.25
 AH_LINES = tuple(x / 2 for x in range(-6, 7))      # -3 ... +3 in half goals, whole lines included (owner 2026-11-29)
+#: D3 (owner 2026-11-30): pivot only when the expected goal difference backs the pivoted side by at least this much;
+#: below it the Under / BTTS-No is kept (29 Nov: |gd| < 0.25 pivots went 10 W / 13 L, a clear side 5 W / 2 L)
+PIVOT_MIN_GD = 0.25
+#: combined side score (owner 2026-11-30): below PIVOT_MIN_GD the side is chosen by the combined data, not the goal
+#: difference alone. Each factor votes HOME or AWAY with a capped weight (missing data = no vote). The net score must
+#: reach SIDE_MARGIN (two full-weight factors net, e.g. better defence + better form, with nothing against them).
+SIDE_MARGIN = 2.0
+#: the score is turned into goals for the line test at SIDE_GD_PER_POINT per net point, capped at SIDE_GD_CAP. Not a
+#: fitted value: it is set so the combined path can reach at most the 0 line (edge < 0.25 + 0.30 < 0.75, the -0.5
+#: line's need), i.e. Draw No Bet / handicap 0 on a strong score and the +0.5 line (win or draw) on a weaker one.
+SIDE_GD_PER_POINT, SIDE_GD_CAP = 0.10, 0.30
+#: per-factor thresholds: a gap smaller than these is no vote
+SIDE_DEF_GAP, SIDE_ATT_GAP, SIDE_CS_GAP, SIDE_PPG_GAP, SIDE_H2H_GAP = 0.30, 0.30, 0.15, 0.50, 0.30
+SIDE_RECENT_N, SIDE_STARTERS_GAP = 4, 2
+
+
+def _per_game(x, n):
+    x, n = _f(x), _f(n)
+    return x / n if x is not None and n else None
+
+
+def _vote(out, name, gap_home, need, weight, text):
+    """Append one factor's vote: gap_home > 0 favours HOME. A gap under `need` (or missing) is no vote."""
+    if gap_home is None or abs(gap_home) < need - 1e-9:
+        return
+    out.append({"factor": name, "side": "HOME" if gap_home > 0 else "AWAY", "w": float(weight), "text": text})
+
+
+def side_score(c, ctx, event=None):
+    """{"net", "side", "factors": [{"factor", "side", "w", "text"}]} - which side the COMBINED data backs.
+
+    net > 0 = HOME. Every factor reads only data that exists (missing = no vote) and votes with a capped weight:
+      defence 1.0      goals conceded per game, venue split (home at home v away away; >= 3 games), else the season
+      attack 0.75      goals scored per game, same source
+      recent def. 0.5  goals conceded in the recent match rows (>= 4 a side)
+      clean sheets 0.5 possessionValue clean sheets per game (>= 5 games)
+      form 1.0         last-5 points (W 3, D 1), gap >= FORM_POINTS_MIN
+      momentum 0.5     table places gained over the last 5 rounds, gap >= FORM_TREND_MIN
+      table 0.75       points per game in the league table (>= 5 games)
+      rotation 0.5     one side at rotation risk (congested schedule), the other not
+      availability .75 usual starters missing (gap >= 2) or the top scorer listed out on one side only
+      Elo 1.0          football-data Elo goal difference (c["gd_elo"]), >= 0.25 goals
+      head to head .5  >= 4 meetings, win-share gap >= 0.30
+      goal models      the models' expected goal difference, weight |gd| / PIVOT_MIN_GD (capped at 1, from 0.05)
+    Referee and weather move the total, not a side, so they do not vote (they stay in the expected goals)."""
+    blk = c.get("blk") or {}
+    e = (ctx or {}).get("e") or {}
+    ev = event or e
+    home, away = ev.get("home", "Home"), ev.get("away", "Away")
+    hb, ab = blk.get("home") or {}, blk.get("away") or {}
+    f = []
+    # defence / attack: venue split when both have >= 3 games there, else the season table
+    hv, av_ = _f(hb.get("venue_played")) or 0, _f(ab.get("venue_played")) or 0
+    if hv >= 3 and av_ >= 3:
+        hga, aga = _per_game(hb.get("venue_ga"), hv), _per_game(ab.get("venue_ga"), av_)
+        hgf, agf = _per_game(hb.get("venue_gf"), hv), _per_game(ab.get("venue_gf"), av_)
+        where = f"{home} at home, {away} away"
+    else:
+        hga, aga = _per_game(hb.get("ga"), hb.get("played")), _per_game(ab.get("ga"), ab.get("played"))
+        hgf, agf = _per_game(hb.get("gf"), hb.get("played")), _per_game(ab.get("gf"), ab.get("played"))
+        where = "season"
+    if hga is not None and aga is not None:
+        better = home if hga < aga else away
+        _vote(f, "defence", aga - hga, SIDE_DEF_GAP, 1.0,
+              f"{better} better defence ({min(hga, aga):.1f} v {max(hga, aga):.1f} conceded per game, {where})")
+    if hgf is not None and agf is not None:
+        better = home if hgf > agf else away
+        _vote(f, "attack", hgf - agf, SIDE_ATT_GAP, 0.75,
+              f"{better} stronger attack ({max(hgf, agf):.1f} v {min(hgf, agf):.1f} scored per game, {where})")
+    rh, ra = (ctx or {}).get("rows_home") or [], (ctx or {}).get("rows_away") or []
+    if len(rh) >= SIDE_RECENT_N and len(ra) >= SIDE_RECENT_N:
+        hc, ac = sum(r[1] for r in rh) / len(rh), sum(r[0] for r in ra) / len(ra)   # rows_away is flipped
+        better = home if hc < ac else away
+        _vote(f, "recent defence", ac - hc, SIDE_DEF_GAP, 0.5,
+              f"{better} conceding less lately ({min(hc, ac):.1f} v {max(hc, ac):.1f} per game in the recent matches)")
+    hcs, acs = None, None
+    if (_f(hb.get("pv_matches")) or 0) >= 5 and (_f(ab.get("pv_matches")) or 0) >= 5:
+        hcs, acs = _per_game(hb.get("clean_sheets"), hb.get("pv_matches")), _per_game(ab.get("clean_sheets"), ab.get("pv_matches"))
+    if hcs is not None and acs is not None:
+        better = home if hcs > acs else away
+        _vote(f, "clean sheets", hcs - acs, SIDE_CS_GAP, 0.5,
+              f"{better} keep more clean sheets ({max(hcs, acs):.0%} v {min(hcs, acs):.0%} of games)")
+    ph, pa = form_points(blk, "home"), form_points(blk, "away")
+    if ph is not None and pa is not None:
+        sd = "home" if ph > pa else "away"
+        wins = str(blk[sd].get("last5") or "").upper().count("W")
+        _vote(f, "form", ph - pa, FORM_POINTS_MIN, 1.0,
+              f"{home if sd == 'home' else away} won {wins} of last 5 ({max(ph, pa)} v {min(ph, pa)} points; "
+              f"{hb.get('last5')} v {ab.get('last5')})")
+    th, ta = _f(hb.get("trend_last5")), _f(ab.get("trend_last5"))
+    if th is not None and ta is not None:
+        better = home if th > ta else away
+        _vote(f, "momentum", th - ta, FORM_TREND_MIN, 0.5,
+              f"{better} rising (table places gained over 5 rounds {max(th, ta):+g} v {min(th, ta):+g})")
+    if (_f(hb.get("played")) or 0) >= 5 and (_f(ab.get("played")) or 0) >= 5:
+        hp, ap = _per_game(hb.get("points"), hb.get("played")), _per_game(ab.get("points"), ab.get("played"))
+        if hp is not None and ap is not None:
+            better = home if hp > ap else away
+            _vote(f, "table", hp - ap, SIDE_PPG_GAP, 0.75,
+                  f"{better} higher in the table ({max(hp, ap):.2f} v {min(hp, ap):.2f} points per game)")
+    rot = {sd: (blk.get(sd) or {}).get("rotation_risk") in (True, "high", "High") for sd in ("home", "away")}
+    have_rot = all((blk.get(sd) or {}).get("rotation_risk") is not None for sd in ("home", "away"))
+    if have_rot and rot["home"] != rot["away"]:
+        rotating = away if rot["away"] else home
+        _vote(f, "rotation", 1 if rot["away"] else -1, 1, 0.5, f"{rotating} may rotate (congested schedule)")
+    if ev.get("stats") is not None or ev.get("availability") is not None:
+        from tools import hfpts_availability as AV
+        si = {sd: AV.side_inputs(ev, sd) for sd in ("home", "away")}
+        if si["home"]["src"] and si["away"]["src"]:
+            mh, ma = si["home"]["missing_usual_starters"], si["away"]["missing_usual_starters"]
+            th_, ta_ = bool(si["home"]["missing_top_scorer"]), bool(si["away"]["missing_top_scorer"])
+            if mh is not None and ma is not None and abs(mh - ma) >= SIDE_STARTERS_GAP:
+                short = away if ma > mh else home
+                _vote(f, "availability", ma - mh, SIDE_STARTERS_GAP, 0.75,
+                      f"{short} missing more usual starters ({max(mh, ma)} v {min(mh, ma)})")
+            elif th_ != ta_:
+                _vote(f, "availability", 1 if ta_ else -1, 1, 0.75, f"{away if ta_ else home} top scorer listed out")
+    if c.get("gd_elo") is not None:
+        g = float(c["gd_elo"])
+        _vote(f, "Elo", g, PIVOT_MIN_GD, 1.0, f"{home if g > 0 else away} rated higher by Elo (goal difference {g:+.2f})")
+    hw, aw, n = c.get("h2h_home_w"), c.get("h2h_away_w"), len((ctx or {}).get("h2h") or [])
+    if hw is not None and aw is not None and n >= H2H_MIN_N:
+        better = home if hw > aw else away
+        _vote(f, "head to head", hw - aw, SIDE_H2H_GAP, 0.5,
+              f"{better} won more meetings ({max(hw, aw):.0%} v {min(hw, aw):.0%} of {n})")
+    g = c.get("gd_model") if c.get("gd_model") is not None else c.get("gd")
+    if g is not None and abs(g) >= 0.05:
+        _vote(f, "goal models", g, 0.05, min(1.0, abs(g) / PIVOT_MIN_GD),
+              f"goal models lean {home if g > 0 else away} (expected goal difference {g:+.2f})")
+    net = sum(x["w"] if x["side"] == "HOME" else -x["w"] for x in f)
+    side = "HOME" if net > 0 else ("AWAY" if net < 0 else None)
+    return {"net": net, "side": side, "factors": f}
+
+
+def side_text(ss, home, away, side=None):
+    """'Home backed: better defence (...), away rotating, ...' - the factors for `side`, then any against it."""
+    side = side or ss.get("side")
+    if not side:
+        return "no side backed by the combined data"
+    team = home if side == "HOME" else away
+    pro = [x["text"] for x in sorted(ss["factors"], key=lambda x: -x["w"]) if x["side"] == side]
+    con = [x["text"] for x in ss["factors"] if x["side"] != side]
+    s = f"{team} backed (combined score {abs(ss['net']):.2f}): " + ("; ".join(pro) if pro else "no factor")
+    return s + (f". Against: {'; '.join(con)}" if con else "")
 
 
 def pivot_enabled():
@@ -1049,7 +1264,10 @@ def is_pivot_selection(story_name, selection):
 
 
 def _ah_rows_of(rows, team):
-    """[(line, row)] of the Asian handicap rows that name `team`, e.g. 'Foo -1.5' / 'Foo +1'."""
+    """[(line, row)] of the Asian handicap rows that name `team`, e.g. 'Foo -1.5' / 'Foo +1', plus the team's Draw No
+    Bet as the 0 line (owner 2026-11-29: DNB is a valid pivot). SportyBet's Asian handicap market seldom prices the
+    0 line and lists the favourite's half line only as the other side's +0.5 (30 Nov: 8 of 16 kept Unders had a
+    priced DNB on the backed side and no AH row it could clear), so without the DNB row the pivot declined wrongly."""
     out = []
     for r in _rows_of(rows, "asian handicap"):
         sel = str(r.get("selection") or "").strip()
@@ -1058,29 +1276,52 @@ def _ah_rows_of(rows, team):
         m = re.search(r"([+-]\d+(?:\.\d+)?)\s*$", sel)
         if m and float(m.group(1)) in AH_LINES:
             out.append((float(m.group(1)), r))
+    if not any(x == 0 for x, _ in out):
+        dnb = _sel_rows(rows, "dnb", lambda s: s.strip().lower() == f"{team} draw no bet".lower())
+        if dnb:
+            out.append((0.0, dnb[0]))
     return out
 
 
-def pivot_ah(c, rows, ctx):
-    """(row, reason, side) - the Asian handicap of the side the combined data backs, or (None, reason, None).
+def pivot_ah(c, rows, ctx, ss=None, event=None):
+    """(row, reason, side) - the Asian handicap of the side the combined data backs, or (None, reason, side).
 
-    The side is the one with the higher expected goal difference (its offence against the other side's defence, from
-    every goals model and the venue splits). The line is the hardest one the side still clears by AH_CUSHION: a
-    clear favourite takes a negative line, a narrow edge takes a positive one, so the line follows the distance from
-    the central estimate exactly like every other market choice here."""
+    Clear side (|gd| >= PIVOT_MIN_GD): the side with the higher expected goal difference, unless the combined side
+    score (side_score, without the goal-model vote) clearly backs the other side (net >= SIDE_MARGIN), which keeps the
+    Under / BTTS-No as a conflict. No clear side (owner 2026-11-30): the combined side score chooses the side when its
+    net reaches SIDE_MARGIN, and the line is tested on the side's goal difference plus SIDE_GD_PER_POINT x net (capped
+    at SIDE_GD_CAP). Either way the line is the hardest one the side still clears by AH_CUSHION: a clear favourite
+    takes a negative line, a narrow edge a positive one. `ss` is side_score(c, ctx, event) (computed when None)."""
     e = (ctx or {}).get("e") or {}
     home, away = e.get("home", "Home"), e.get("away", "Away")
     gd = c.get("gd")
     if gd is None:
         return None, "no expected goal difference", None
-    sd, team, edge = ("HOME", home, gd) if gd >= 0 else ("AWAY", away, -gd)
+    ss = ss if ss is not None else side_score(c, ctx, event)
+    other = sum((x["w"] if x["side"] == "HOME" else -x["w"]) for x in ss["factors"] if x["factor"] != "goal models")
+    if abs(gd) >= PIVOT_MIN_GD:
+        sd, team, edge = ("HOME", home, gd) if gd > 0 else ("AWAY", away, -gd)
+        if (other if sd == "HOME" else -other) <= -SIDE_MARGIN:
+            return None, (f"data conflicts: expected goal difference {gd:+.2f} backs {team} but "
+                          f"{side_text(ss, home, away, 'AWAY' if sd == 'HOME' else 'HOME')}"), sd
+        eff, basis = edge, f"expected goals {c['mu_home']:.2f} v {c['mu_away']:.2f} (difference {edge:+.2f})"
+    else:
+        sd = ss.get("side")
+        if sd is None or abs(ss["net"]) < SIDE_MARGIN - 1e-9:
+            return None, (f"no clear side (expected goal difference {gd:+.2f}, pivot needs {PIVOT_MIN_GD:g}; combined "
+                          f"score {ss['net']:+.2f}, needs {SIDE_MARGIN:g}: {side_text(ss, home, away)})"), sd
+        team = home if sd == "HOME" else away
+        edge = gd if sd == "HOME" else -gd
+        adj = min(SIDE_GD_CAP, SIDE_GD_PER_POINT * abs(ss["net"]))
+        eff, basis = edge + adj, (f"expected goal difference {edge:+.2f} for {team} plus {adj:.2f} from the combined "
+                                  f"score = {edge + adj:+.2f}")
     cands = [(x, r) for x, r in _ah_rows_of(rows, team) if "derived" not in str(r.get("selection") or "").lower()]
-    ok = [(x, r) for x, r in cands if edge + x >= AH_CUSHION - 1e-9]
+    ok = [(x, r) for x, r in cands if eff + x >= AH_CUSHION - 1e-9]
     if not ok:
-        return None, f"no priced handicap line fits {team}'s {edge:+.2f} expected goal difference", sd
+        return None, (f"no priced handicap line fits {team}'s {eff:+.2f} ({basis}); {side_text(ss, home, away, sd)}"), sd
     x, r = min(ok, key=lambda t: t[0])             # the most negative line still cleared with the cushion
-    return r, (f"{team} are the side the data backs: expected goals {c['mu_home']:.2f} v {c['mu_away']:.2f} "
-               f"(difference {edge:+.2f}); handicap {x:+g} still clears by {edge + x:.2f}"), sd
+    return r, (f"{team} are the side the data backs: {basis}; handicap {x:+g} still clears by {eff + x:.2f}. "
+               f"{side_text(ss, home, away, sd)}"), sd
 
 
 def apply_pivot(event, seen, c, ctx, legs):
@@ -1089,22 +1330,29 @@ def apply_pivot(event, seen, c, ctx, legs):
     A leg whose pivot cannot be priced keeps its original market (a fixture is never left empty for an unpriced pivot).
     The pivot inherits the original story's strength, so the conviction ranking is unchanged. Returns the changes."""
     done = []
+    ss = None
+    e = (ctx or {}).get("e") or {}
+    home, away = e.get("home", event.get("home", "Home")), e.get("away", event.get("away", "Away"))
     for fam in list(seen):
         leg = seen[fam]
         if not is_pivot_selection(leg.get("story_name"), leg.get("selection")):
             continue
-        row, why, sd = pivot_ah(c, legs, ctx)
+        ss = ss if ss is not None else side_score(c, ctx, event)
+        row, why, sd = pivot_ah(c, legs, ctx, ss=ss, event=event)
+        side_kd = {"Side backed": side_text(ss, home, away, sd) if sd else side_text(ss, home, away)}
         if row is None:
             leg["pivot_note"] = f"Under / BTTS-No kept: {why}"
+            leg["key_data"] = dict(leg.get("key_data") or {}, **side_kd)
             continue
         story = f"{sd}_AH"
         target = ENGINE_STORY[story]
         new = dict(row, story=target, story_name=story, story_strength=float(leg["story_strength"]),
                    chosen_by=f"story-market: {story} - pivot from {leg.get('selection')} - {why}",
                    evidence_lines=list(leg.get("evidence_lines") or [])[:6] + [why],
-                   story_label=STORY_LABEL.get(story, story), pivot_from=leg.get("selection"),
-                   rationale=explain(event, ctx, c, story, row, list(leg.get("evidence_lines") or []) + [why]),
-                   key_data=leg.get("key_data"), caveats=leg.get("caveats"))
+                   story_label=STORY_LABEL.get(story, story), pivot_from=leg.get("selection"), lean=leg.get("lean"),
+                   rationale=explain(event, ctx, c, story, row, [why] + list(leg.get("evidence_lines") or [])),
+                   key_data=dict(leg.get("key_data") or {}, **side_kd), caveats=leg.get("caveats"),
+                   side_factors=[dict(x) for x in ss["factors"]], side_net=round(ss["net"], 3))
         del seen[fam]
         if target not in seen or float(seen[target]["story_strength"]) < float(new["story_strength"]):
             seen[target] = new          # the fixture's own result/handicap story stays only when it is the stronger one
@@ -1165,6 +1413,28 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
         an["chosen"], an["best_leg"] = None, None
         an["no_bet_reason"] = "insufficient stats: no expected-goals estimate (no goals model or venue split in the combined data)"
         return an
+    an["story_legs"], top, an["best_leg"], why_none = _select(event, ctx, c, legs, live, top_min_odds)
+    an["chosen"] = top
+    if top is None:
+        an["no_bet_reason"] = ("story: the combined data tells no marketable story on this fixture"
+                               + (f" ({'; '.join(why_none[:2])})" if why_none else ""))
+    # D1 shadow (owner 2026-11-30): the price blend is evaluated every run against the live pick, never shown unless
+    # promoted (d1_monitor.blend_enabled). Logged pair: the unblended pick and the blended pick, either one live.
+    if c.get("price"):
+        from tools import d1_monitor
+        if c.get("price_blend"):            # promoted: the blend is live, the unblended pick is the counterfactual
+            blended, unblended = top, _select(event, ctx, central(ctx, event, price_blend=False), legs, live, top_min_odds)[1]
+        else:
+            unblended = top
+            blended = _select(event, ctx, central(ctx, event, price_blend=True), legs, live, top_min_odds)[1]
+        an["chosen_unblended"], an["chosen_blended"] = unblended, blended
+        d1_monitor.log_pick(event, unblended, blended, blend_live=bool(c.get("price_blend")))
+    return an
+
+
+def _select(event, ctx, c, legs, live, top_min_odds):
+    """(story_legs, chosen, best_leg, why_none) for one central estimate: every told story matched to its market (the
+    model's lean when none can be priced), then the Under / BTTS-No pivot."""
     seen = {}
     why_none = []
     for story, strength, evid in stories_of(ctx, c):
@@ -1193,17 +1463,31 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
                              key_data=key_data(c, c.get("blk")), caveats=caveats_of(c, c.get("blk"), event))
     if seen and pivot_enabled():                  # owner 2026-11-29: Under / BTTS-No -> handicap of the side the data backs
         apply_pivot(event, seen, c, ctx, legs)
-    an["story_legs"] = sorted(seen.values(), key=lambda r: -r["story_strength"])
-    top = next((r for r in an["story_legs"] if live is None or r["story"] in live), None)
-    an["chosen"] = top
+    for leg in seen.values():                     # D5: an Over far above the price's total is never Strong
+        if over_capped(c, leg):
+            leg["over_capped"] = True
+    story_legs = sorted(seen.values(), key=lambda r: -r["story_strength"])
+    top = next((r for r in story_legs if live is None or r["story"] in live), None)
     # the Top 40 only (owner 2026-11-29): the best story whose price is at least `top_min_odds` (1.19), so a near-certain
     # 1.03 price cannot take a top slot; the other slips keep `chosen`
-    an["best_leg"] = next((r for r in an["story_legs"] if (live is None or r["story"] in live)
-                           and (top_min_odds is None or (_f(r.get("odds")) or 0) >= float(top_min_odds))), None)
-    if top is None:
-        an["no_bet_reason"] = ("story: the combined data tells no marketable story on this fixture"
-                               + (f" ({'; '.join(why_none[:2])})" if why_none else ""))
-    return an
+    best = next((r for r in story_legs if (live is None or r["story"] in live)
+                 and (top_min_odds is None or (_f(r.get("odds")) or 0) >= float(top_min_odds))), None)
+    return story_legs, top, best, why_none
+
+
+#: D5 (owner 2026-11-30): an Over goals selection whose expected total sits more than OVER_CAP_GAP above the
+#: price-implied total is at most Medium (OVER_CAP_STRENGTH, just under strength_band's Strong cut), in both D1 states.
+#: With the D1 blend on the gap is already halved, so the cap only fires on a raw gap above 1 goal.
+OVER_CAP_GAP = 0.50
+OVER_CAP_STRENGTH = 0.7499
+
+
+def over_capped(c, leg):
+    """True for a goals-family Over selection when c's expected total exceeds the price-implied total by OVER_CAP_GAP."""
+    price, mu_t = c.get("price"), c.get("mu_total")
+    if not price or mu_t is None or ENGINE_STORY.get(leg.get("story_name")) != "GOALS":
+        return False
+    return _side_line(leg.get("selection"))[0] == "over" and mu_t - price["total"] > OVER_CAP_GAP
 
 
 def normalise_strengths(legs, min_n=5):
@@ -1227,6 +1511,8 @@ def normalise_strengths(legs, min_n=5):
                 l["story_strength"] = round(scale * below / len(vals), 4)
             else:
                 l["story_strength"] = round(scale * 0.5, 4)
+            if l.get("over_capped"):                  # D5: at most Medium
+                l["story_strength"] = min(l["story_strength"], OVER_CAP_STRENGTH)
     return legs
 
 

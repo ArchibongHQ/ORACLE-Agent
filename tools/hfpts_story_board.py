@@ -53,6 +53,8 @@ def _entry(event, leg, alts, slips_of):
         "data_tier": int(leg.get("data_tier") or 0), "played_min": leg.get("played_min"),
         "rationale": leg.get("rationale"), "key_data": leg.get("key_data") or {}, "caveats": leg.get("caveats") or [],
         "runner_up": runner, "slips": sorted(slips_of.get((str(event.get("eventId")), leg.get("key")), [])),
+        # owner 2026-11-29/30: an Under / BTTS-No that moved to the handicap says so; one that stayed says why
+        "pivot_from": leg.get("pivot_from"), "pivot_note": leg.get("pivot_note"),
     }
 
 
@@ -122,6 +124,14 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
             top.append(dict(ent, top_rank=len(top) + 1))
     families = [{"family": f, "label": SM.FAMILY_LABEL.get(f, f), "count": len(fam[f]), "fixtures": fam[f]}
                 for f in SM.FAMILY_ORDER if fam.get(f)]
+    # owner 2026-11-30: every Under / BTTS-No the pivot could not move, whether or not it is the fixture's main pick,
+    # listed with the honest reason and the slips it is on (per-story slips also draw from non-chosen story legs)
+    kept = []
+    for (eid, _k), ent in index.items():
+        if ent.get("pivot_note"):
+            kept.append({k: ent.get(k) for k in ("eventId", "home", "away", "league", "kickoff_utc", "market",
+                                                 "selection", "odds", "story_label", "pivot_note", "slips")})
+    kept.sort(key=lambda n: (not n["slips"], str(n["kickoff_utc"]), n["eventId"]))
     groups = Counter(n["group"] for n in none)
     return {
         "schema": "story-board-1", "date": date, "generated_at": now_iso, "method_version": method_version,
@@ -130,6 +140,6 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
                       "on the rest of the slate), then data quality (full match rows first), then our model chance."),
         "counts": {"fixtures": len(ev_by), "selected": len(selected), "no_selection": len(none),
                    "top": len(top), "by_family": {f["label"]: f["count"] for f in families},
-                   "no_selection_by_group": dict(groups)},
-        "top": top, "families": families, "no_selection": sorted(none, key=lambda n: (n["group"], str(n["kickoff_utc"]))),
+                   "no_selection_by_group": dict(groups), "pivot_kept": len(kept)},
+        "top": top, "families": families, "pivot_kept": kept, "no_selection": sorted(none, key=lambda n: (n["group"], str(n["kickoff_utc"]))),
     }

@@ -108,6 +108,18 @@ for _k, _name in (('LADDER_OVER15', 'Over 1.5 goals'), ('LADDER_OVER25', 'Over 2
     DESC_STATS[_k] = (f'{_name} ladder: every analysed fixture priced in the band for this one market, gated and with '
                       'enough games, one leg per fixture, ranked by blended chance; up to {n}, never padded'
                       + ('; Goal Bounds 3-5+ shown beside a leg when it pays more' if _k == 'LADDER_OVER25' else ''))
+#: [owner 2026-11-30] with the story-market selector on, the slips are ranked by story conviction, not by stats chance or
+#: edge, and the Top 40 floor is slips.stats.top_min_odds (1.19); the stats-v1 wording above described the old picker
+DESC_STORY = {
+    'STATS_BEST': ("Top {n}: each fixture's strongest story from the combined team data, matched to the market that "
+                   'tells it (Under / BTTS-No moved to the handicap of the side the data backs where one is priced), '
+                   'priced 1.19-5.00, ranked by story conviction; live stories only; up to {n}, never padded'),
+    'MORNING_KO': 'Morning KO: each fixture\'s story pick kicking off at or before the median kickoff {med}, ranked by story conviction; up to {n}',
+    'EVENING_KO': 'Evening KO: each fixture\'s story pick kicking off after the median kickoff {med}, ranked by story conviction; up to {n}',
+}
+for _s, _k in SS.KIND_OF.items():
+    DESC_STORY[_k] = (f'{_s.replace("_", " ").title()}: every fixture whose combined data tells a {_s.replace("_", " ").lower()} '
+                      'story, the market that tells it, ranked by story conviction; up to {n}, never padded')
 #: standing slips (owner 2026-11-29): the story pool ranked by story conviction, one leg per fixture, no agreement gate
 _STORY = 'story legs of a live story (modelled, priced, in the band, enough games), one leg per fixture'
 DESC_STATS['STATS_TOP20'] = f'Top 20: the {{n}} most convicted {_STORY}; never padded'
@@ -593,7 +605,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                 shipped[k] = (r, top)
         bbd = kind not in full_not_booked
         maths = _maths(kind, full, maps)
-        desc = (DESC_V7.get(kind) if evid else DESC_STATS.get(kind) if stats else None) or DESC[kind]
+        desc = (DESC_V7.get(kind) if evid else ((story_on and DESC_STORY.get(kind)) or DESC_STATS.get(kind)) if stats
+                else None) or DESC[kind]
         desc = desc.format(n=mx, lo=float(tc['leg_odds_min']), hi=float(tc['leg_odds_max']), ag=tc['min_agree'], med=med)
         m_slips[kind] = [leg_v6(r, top, win, maths['selection_k']) for r in full]
         slips_meta[kind] = dict(label=lab, max_legs=mx, legs=len(full), n_legs=len(full), **maths,
