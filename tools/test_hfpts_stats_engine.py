@@ -423,7 +423,10 @@ def test_shadow_story_is_built_but_not_booked(tmp_path):
     _, _, m = _run(tmp_path, live=['GOALS'])
     mix = m['stats']['counts']['story_mix']
     assert all(m['slips_meta'][SS.KIND_OF[s]]['booked'] is (s == 'GOALS') for s in STORIES)
-    assert len(m['slips']['STATS_BEST']) == mix.get('GOALS', 0)
+    # D1 (2026-11-30): with the price blend some fixtures' GOALS pick is a short favourite-or-Over combo below the Top
+    # 40's 1.19 floor (best_leg), so the Top 40 holds at most the GOALS chosen legs, each at 1.19 or more
+    best = m['slips']['STATS_BEST']
+    assert 0 < len(best) <= mix.get('GOALS', 0) and all(float(r['odds']) >= 1.19 for r in best)
     # story-market (owner 2026-11-29): a fixture's top LIVE story is its chosen leg, but every story the data tells still
     # feeds its own slip, so the shadow stories are built (and graded) from the story pool
     shadow = [s for s in STORIES if s != 'GOALS' and m['slips'][SS.KIND_OF[s]]]

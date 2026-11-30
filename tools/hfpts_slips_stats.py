@@ -99,7 +99,8 @@ def build_best(chosen, live, cfg=None, band=None):
     mx = _mx(cfg)
     if not live:
         return [], "Stats Best: no story is live yet (slips.stats.live_stories is empty); never filled from the price"
-    out = _ranked(chosen, lambda r: r.get("story") in live, band, mx, cfg)
+    # D4 (owner 2026-11-30): the model's 'lean' fallback stays on the board but never enters the Top 40
+    out = _ranked(chosen, lambda r: r.get("story") in live and not r.get("lean"), band, mx, cfg)
     return out, S6._short("Stats Best", out, mx, "a chosen in-band leg of a live story")
 
 
@@ -199,8 +200,9 @@ def _standing(cfg):
 
 def standing_pool(legs, cfg=None, band=None, live=None):
     """The standing slips' pool: the most convicted usable leg of each fixture (rank_key), in rank_key order. live =
-    the live stories (None = any story). Raw legs (not views)."""
-    return _one_per_fixture([r for r in legs if usable(r, band) and ranked_ok(r, cfg)
+    the live stories (None = any story). Raw legs (not views). 'lean' fallback legs are left out (D4, owner
+    2026-11-30: 55.4% hit / -10.5% on 29 Nov; they stay on the board, labelled)."""
+    return _one_per_fixture([r for r in legs if usable(r, band) and ranked_ok(r, cfg) and not r.get("lean")
                              and (live is None or r.get("story") in live)])
 
 
