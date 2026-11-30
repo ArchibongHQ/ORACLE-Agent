@@ -1,0 +1,4041 @@
+{
+  "matchtype": [
+    { "_doc": "matchtype", "_id": 1, "settypeid": 2, "column": "All matches" },
+    { "_doc": "matchtype", "_id": 2, "settypeid": 4, "column": "Home matches" },
+    { "_doc": "matchtype", "_id": 3, "settypeid": 6, "column": "Away matches" },
+    { "_doc": "matchtype", "_id": 4, "settypeid": 8, "column": "Long Table" }
+  ],
+  "tabletype": [
+    { "_doc": "tabletype", "_id": 1, "column": "Full Time" },
+    { "_doc": "tabletype", "_id": 2, "column": "1st half" }
+  ],
+  "season": {
+    "_id": "140786",
+    "_doc": "season",
+    "_utid": 7,
+    "_sid": 1,
+    "name": "UEFA Champions League 26/27",
+    "abbr": "UCL 26/27",
+    "start": {
+      "_doc": "time",
+      "time": "00:00",
+      "date": "07/07/26",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1783382400
+    },
+    "end": {
+      "_doc": "time",
+      "time": "23:59",
+      "date": "05/06/27",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1812239999
+    },
+    "neutralground": false,
+    "friendly": false,
+    "currentseasonid": 140786,
+    "year": "26/27"
+  },
+  "winpoints": 3,
+  "losspoints": 0,
+  "currentround": 4,
+  "teams": [
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6866,
+        "_sid": 1,
+        "uid": 1644,
+        "virtual": false,
+        "name": "PSG",
+        "mediumname": "Paris Saint-Germain",
+        "abbr": "PSG",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 1, "home": 2, "away": 1 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "draw": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 11, "totalhome": 4, "totalaway": 7, "home": 4, "away": 7 },
+      "goalsagainst": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goaldifference": { "total": 11, "totalhome": 4, "totalaway": 7, "home": 4, "away": 7 },
+      "points": { "total": 12, "totalhome": 6, "totalaway": 6, "home": 6, "away": 6 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165994
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165952
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165934
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165886
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165952
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165886
+          }
+        ],
+        "away": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165994
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165934
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 32154,
+          "_sid": 1,
+          "uid": 2702,
+          "virtual": false,
+          "name": "Roma",
+          "mediumname": "AS Roma",
+          "abbr": "ROM",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 30754277,
+        "_sid": 1,
+        "uid": 2704,
+        "virtual": false,
+        "name": "Como",
+        "mediumname": "Como 1907",
+        "abbr": "COM",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 2, "home": 4, "away": 4 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "draw": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 7, "totalhome": 3, "totalaway": 4, "home": 3, "away": 4 },
+      "goalsagainst": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goaldifference": { "total": 6, "totalhome": 3, "totalaway": 3, "home": 3, "away": 3 },
+      "points": { "total": 10, "totalhome": 6, "totalaway": 4, "home": 6, "away": 4 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166008
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165958
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165922
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165896
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165958
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165896
+          }
+        ],
+        "away": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166008
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165922
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 122668,
+          "_sid": 1,
+          "uid": 3250,
+          "virtual": false,
+          "name": "AEK Athens",
+          "mediumname": "AEK Athens",
+          "abbr": "AEK",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 32154,
+        "_sid": 1,
+        "uid": 2702,
+        "virtual": false,
+        "name": "Roma",
+        "mediumname": "AS Roma",
+        "abbr": "ROM",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 3, "home": 7, "away": 2 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "draw": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 6, "totalhome": 3, "totalaway": 3, "home": 3, "away": 3 },
+      "goalsagainst": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goaldifference": { "total": 5, "totalhome": 2, "totalaway": 3, "home": 2, "away": 3 },
+      "points": { "total": 10, "totalhome": 4, "totalaway": 6, "home": 4, "away": 6 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165992
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165944
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165926
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165892
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165944
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165926
+          }
+        ],
+        "away": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165992
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165892
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6866,
+          "_sid": 1,
+          "uid": 1644,
+          "virtual": false,
+          "name": "PSG",
+          "mediumname": "Paris Saint-Germain",
+          "abbr": "PSG",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 13440953,
+        "_sid": 1,
+        "uid": 40,
+        "virtual": false,
+        "name": "Aston Villa",
+        "mediumname": "Aston Villa",
+        "abbr": "AVL",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 4, "home": 1, "away": 10 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "draw": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 8, "totalhome": 5, "totalaway": 3, "home": 5, "away": 3 },
+      "goalsagainst": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "goaldifference": { "total": 6, "totalhome": 5, "totalaway": 1, "home": 5, "away": 1 },
+      "points": { "total": 9, "totalhome": 6, "totalaway": 3, "home": 6, "away": 3 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165984
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165962
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165928
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165870
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165962
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165928
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165984
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165870
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6485,
+          "_sid": 1,
+          "uid": 3061,
+          "virtual": false,
+          "name": "Galatasaray",
+          "mediumname": "Galatasaray Istanbul",
+          "abbr": "GAL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795542300
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 224034,
+        "_sid": 1,
+        "uid": 2677,
+        "virtual": false,
+        "name": "Stuttgart",
+        "mediumname": "VfB Stuttgart",
+        "abbr": "VFB",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 5, "home": 3, "away": 12 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "draw": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 5, "totalhome": 4, "totalaway": 1, "home": 4, "away": 1 },
+      "goalsagainst": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "goaldifference": { "total": 2, "totalhome": 3, "totalaway": -1, "home": 3, "away": -1 },
+      "points": { "total": 9, "totalhome": 6, "totalaway": 3, "home": 6, "away": 3 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165978
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165956
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165938
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165882
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165956
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165882
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165978
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165938
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 122671,
+          "_sid": 1,
+          "uid": 2697,
+          "virtual": false,
+          "name": "Inter",
+          "mediumname": "Inter Milano",
+          "abbr": "INT",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6494,
+        "_sid": 1,
+        "uid": 2829,
+        "virtual": false,
+        "name": "Real Madrid",
+        "mediumname": "Real Madrid",
+        "abbr": "RMA",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 6, "home": 4, "away": 14 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 2, "totalhome": 2, "totalaway": 0, "home": 2, "away": 0 },
+      "draw": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 5, "totalhome": 3, "totalaway": 2, "home": 3, "away": 2 },
+      "goalsagainst": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "goaldifference": { "total": 3, "totalhome": 3, "totalaway": 0, "home": 3, "away": 0 },
+      "points": { "total": 8, "totalhome": 6, "totalaway": 2, "home": 6, "away": 2 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165996
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165970
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165926
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165878
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165970
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165878
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165996
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165926
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6868,
+          "_sid": 1,
+          "uid": 2952,
+          "virtual": false,
+          "name": "Eindhoven",
+          "mediumname": "PSV Eindhoven",
+          "abbr": "PSV",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6497,
+        "_sid": 1,
+        "uid": 2817,
+        "virtual": false,
+        "name": "Barcelona",
+        "mediumname": "FC Barcelona",
+        "abbr": "BAR",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 7, "home": 4, "away": 21 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 2, "totalhome": 2, "totalaway": 0, "home": 2, "away": 0 },
+      "draw": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "goalsagainst": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "goaldifference": { "total": 2, "totalhome": 3, "totalaway": -1, "home": 3, "away": -1 },
+      "points": { "total": 7, "totalhome": 6, "totalaway": 1, "home": 6, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165984
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165952
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165914
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165880
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165984
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165880
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165952
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165914
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 32067607,
+          "_sid": 1,
+          "uid": 382568,
+          "virtual": false,
+          "name": "Sabah Masazir",
+          "mediumname": "Sabah Masazir",
+          "abbr": "SBH",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795628700
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 119997,
+        "_sid": 1,
+        "uid": 2888,
+        "virtual": false,
+        "name": "Club Brugge",
+        "mediumname": "Club Brugge",
+        "abbr": "BRU",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 8, "home": 18, "away": 6 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "draw": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "loss": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goalsfor": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "goalsagainst": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "goaldifference": { "total": 0, "totalhome": -1, "totalaway": 1, "home": -1, "away": 1 },
+      "points": { "total": 7, "totalhome": 3, "totalaway": 4, "home": 3, "away": 4 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166004
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165964
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165912
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165870
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165964
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165870
+          }
+        ],
+        "away": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166004
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165912
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 45745,
+          "_sid": 1,
+          "uid": 44,
+          "virtual": false,
+          "name": "Liverpool",
+          "mediumname": "Liverpool FC",
+          "abbr": "LFC",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 5567723,
+        "_sid": 1,
+        "uid": 17,
+        "virtual": false,
+        "name": "Manchester City",
+        "mediumname": "Manchester City",
+        "abbr": "MCI",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 9, "home": 18, "away": 7 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "draw": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "loss": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goalsfor": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "goalsagainst": { "total": 3, "totalhome": 3, "totalaway": 0, "home": 3, "away": 0 },
+      "goaldifference": { "total": 0, "totalhome": -1, "totalaway": 1, "home": -1, "away": 1 },
+      "points": { "total": 7, "totalhome": 3, "totalaway": 4, "home": 3, "away": 4 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166006
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165950
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165934
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165874
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165950
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165934
+          }
+        ],
+        "away": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166006
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165874
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 5756773,
+          "_sid": 1,
+          "uid": 2714,
+          "virtual": false,
+          "name": "Napoli",
+          "mediumname": "SSC Napoli",
+          "abbr": "NAP",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 45745,
+        "_sid": 1,
+        "uid": 44,
+        "virtual": false,
+        "name": "Liverpool",
+        "mediumname": "Liverpool FC",
+        "abbr": "LFC",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 10, "home": 21, "away": 4 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "draw": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 7, "totalhome": 3, "totalaway": 4, "home": 3, "away": 4 },
+      "goalsagainst": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "goaldifference": { "total": 3, "totalhome": 0, "totalaway": 3, "home": 0, "away": 3 },
+      "points": { "total": 6, "totalhome": 2, "totalaway": 4, "home": 2, "away": 4 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165998
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165948
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165924
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165884
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165948
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165884
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165998
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165924
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 119997,
+          "_sid": 1,
+          "uid": 2888,
+          "virtual": false,
+          "name": "Club Brugge",
+          "mediumname": "Club Brugge",
+          "abbr": "BRU",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6485,
+        "_sid": 1,
+        "uid": 3061,
+        "virtual": false,
+        "name": "Galatasaray",
+        "mediumname": "Galatasaray Istanbul",
+        "abbr": "GAL",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 11, "home": 7, "away": 13 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 6, "totalhome": 3, "totalaway": 3, "home": 3, "away": 3 },
+      "goalsagainst": { "total": 4, "totalhome": 1, "totalaway": 3, "home": 1, "away": 3 },
+      "goaldifference": { "total": 2, "totalhome": 2, "totalaway": 0, "home": 2, "away": 0 },
+      "points": { "total": 6, "totalhome": 4, "totalaway": 2, "home": 4, "away": 2 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165978
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165960
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165914
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165888
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165978
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165914
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165960
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165888
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 13440953,
+          "_sid": 1,
+          "uid": 40,
+          "virtual": false,
+          "name": "Aston Villa",
+          "mediumname": "Aston Villa",
+          "abbr": "AVL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795542300
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6482,
+        "_sid": 1,
+        "uid": 42,
+        "virtual": false,
+        "name": "Arsenal",
+        "mediumname": "Arsenal FC",
+        "abbr": "ARS",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 12, "home": 30, "away": 3 },
+      "played": { "total": 4, "totalhome": 1, "totalaway": 3, "home": 1, "away": 3 },
+      "win": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "draw": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 3, "totalhome": 0, "totalaway": 3, "home": 0, "away": 3 },
+      "goalsagainst": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goaldifference": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "points": { "total": 6, "totalhome": 1, "totalaway": 5, "home": 1, "away": 5 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166010
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165966
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165908
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165890
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165908
+          }
+        ],
+        "away": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166010
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165966
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165890
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 32138,
+          "_sid": 1,
+          "uid": 2673,
+          "virtual": false,
+          "name": "Dortmund",
+          "mediumname": "Borussia Dortmund",
+          "abbr": "BVB",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 45752,
+        "_sid": 1,
+        "uid": 1643,
+        "virtual": false,
+        "name": "Lille",
+        "mediumname": "Lille OSC",
+        "abbr": "LIL",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 13, "home": 10, "away": 17 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 4, "totalhome": 4, "totalaway": 0, "home": 4, "away": 0 },
+      "goalsagainst": { "total": 3, "totalhome": 3, "totalaway": 0, "home": 3, "away": 0 },
+      "goaldifference": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "points": { "total": 6, "totalhome": 4, "totalaway": 2, "home": 4, "away": 2 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165988
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165960
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165908
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165876
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165960
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165876
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165988
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165908
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6631,
+          "_sid": 1,
+          "uid": 2672,
+          "virtual": false,
+          "name": "Bayern Munich",
+          "mediumname": "Bayern Munich",
+          "abbr": "BMU",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6598,
+        "_sid": 1,
+        "uid": 3001,
+        "virtual": false,
+        "name": "Sporting CP",
+        "mediumname": "Sporting CP",
+        "abbr": "SPO",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 14, "home": 22, "away": 7 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "draw": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "goalsagainst": { "total": 2, "totalhome": 2, "totalaway": 0, "home": 2, "away": 0 },
+      "goaldifference": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "points": { "total": 6, "totalhome": 2, "totalaway": 4, "home": 2, "away": 4 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165976
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165974
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165904
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165888
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165974
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165888
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165976
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165904
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6632,
+          "_sid": 1,
+          "uid": 35,
+          "virtual": false,
+          "name": "Manchester United",
+          "mediumname": "Manchester United",
+          "abbr": "MUN",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6637,
+        "_sid": 1,
+        "uid": 3313,
+        "virtual": false,
+        "name": "Shakhtar",
+        "mediumname": "FC Shakhtar Donetsk",
+        "abbr": "SHA",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 15, "home": 23, "away": 7 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "draw": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "goalsagainst": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goaldifference": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "points": { "total": 6, "totalhome": 2, "totalaway": 4, "home": 2, "away": 4 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165976
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165968
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": true,
+            "matchid": 74165930
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165894
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165976
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": true,
+            "matchid": 74165930
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165968
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165894
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 32163,
+          "_sid": 1,
+          "uid": 3052,
+          "virtual": false,
+          "name": "Fenerbahce",
+          "mediumname": "Fenerbahce Istanbul",
+          "abbr": "FEN",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 5756773,
+        "_sid": 1,
+        "uid": 2714,
+        "virtual": false,
+        "name": "Napoli",
+        "mediumname": "SSC Napoli",
+        "abbr": "NAP",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 16, "home": 11, "away": 20 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "goalsagainst": { "total": 4, "totalhome": 1, "totalaway": 3, "home": 1, "away": 3 },
+      "goaldifference": { "total": 0, "totalhome": 1, "totalaway": -1, "home": 1, "away": -1 },
+      "points": { "total": 5, "totalhome": 4, "totalaway": 1, "home": 4, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166002
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165954
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165920
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165890
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165954
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165890
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166002
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165920
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 5567723,
+          "_sid": 1,
+          "uid": 17,
+          "virtual": false,
+          "name": "Manchester City",
+          "mediumname": "Manchester City",
+          "abbr": "MCI",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 122671,
+        "_sid": 1,
+        "uid": 2697,
+        "virtual": false,
+        "name": "Inter",
+        "mediumname": "Inter Milano",
+        "abbr": "INT",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 17, "home": 23, "away": 11 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "draw": { "total": 2, "totalhome": 2, "totalaway": 0, "home": 2, "away": 0 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "goalsagainst": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "goaldifference": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "points": { "total": 5, "totalhome": 2, "totalaway": 3, "home": 2, "away": 3 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165986
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165968
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165912
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165878
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165968
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165912
+          }
+        ],
+        "away": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165986
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165878
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 224034,
+          "_sid": 1,
+          "uid": 2677,
+          "virtual": false,
+          "name": "Stuttgart",
+          "mediumname": "VfB Stuttgart",
+          "abbr": "VFB",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 1272672,
+        "_sid": 1,
+        "uid": 2836,
+        "virtual": false,
+        "name": "Atletico",
+        "mediumname": "Atletico Madrid",
+        "abbr": "ATM",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 18, "home": 13, "away": 21 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "goalsagainst": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "goaldifference": { "total": 0, "totalhome": 1, "totalaway": -1, "home": 1, "away": -1 },
+      "points": { "total": 5, "totalhome": 4, "totalaway": 1, "home": 4, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165980
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165956
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165910
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165884
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165980
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165910
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165956
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165884
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 21763269,
+          "_sid": 1,
+          "uid": 1164,
+          "virtual": false,
+          "name": "Viking",
+          "mediumname": "Viking FK",
+          "abbr": "VIK",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 122668,
+        "_sid": 1,
+        "uid": 3250,
+        "virtual": false,
+        "name": "AEK Athens",
+        "mediumname": "AEK Athens",
+        "abbr": "AEK",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 19, "home": 11, "away": 28 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "goalsagainst": { "total": 4, "totalhome": 1, "totalaway": 3, "home": 1, "away": 3 },
+      "goaldifference": { "total": -1, "totalhome": 1, "totalaway": -2, "home": 1, "away": -2 },
+      "points": { "total": 5, "totalhome": 4, "totalaway": 1, "home": 4, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165996
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165950
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": true,
+            "matchid": 74165930
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165868
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165996
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165868
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165950
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": true,
+            "matchid": 74165930
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 30754277,
+          "_sid": 1,
+          "uid": 2704,
+          "virtual": false,
+          "name": "Como",
+          "mediumname": "Como 1907",
+          "abbr": "COM",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 322518,
+        "_sid": 1,
+        "uid": 2819,
+        "virtual": false,
+        "name": "Villarreal",
+        "mediumname": "Villarreal CF",
+        "abbr": "VIL",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 20, "home": 20, "away": 14 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "loss": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goalsfor": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "goalsagainst": { "total": 7, "totalhome": 5, "totalaway": 2, "home": 5, "away": 2 },
+      "goaldifference": { "total": -3, "totalhome": -3, "totalaway": 0, "home": -3, "away": 0 },
+      "points": { "total": 5, "totalhome": 3, "totalaway": 2, "home": 3, "away": 2 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165994
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165948
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165920
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165872
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165994
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165920
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165948
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165872
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 32602,
+          "_sid": 1,
+          "uid": 2216,
+          "virtual": false,
+          "name": "Slavia Prague",
+          "mediumname": "Slavia Prague",
+          "abbr": "SLA",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795628700
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 45749,
+        "_sid": 1,
+        "uid": 3002,
+        "virtual": false,
+        "name": "Porto",
+        "mediumname": "FC Porto",
+        "abbr": "FCP",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 21, "home": 17, "away": 19 },
+      "played": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goalsagainst": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goaldifference": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "points": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166002
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165946
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165936
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165874
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166002
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165946
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165874
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165936
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 47227,
+          "_sid": 1,
+          "uid": 2959,
+          "virtual": false,
+          "name": "Feyenoord",
+          "mediumname": "Feyenoord Rotterdam",
+          "abbr": "FEY",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 32138,
+        "_sid": 1,
+        "uid": 2673,
+        "virtual": false,
+        "name": "Dortmund",
+        "mediumname": "Borussia Dortmund",
+        "abbr": "BVB",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 21, "home": 27, "away": 16 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "loss": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsfor": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsagainst": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goaldifference": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "points": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166000
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165942
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165932
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165872
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166000
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165872
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165942
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165932
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6482,
+          "_sid": 1,
+          "uid": 42,
+          "virtual": false,
+          "name": "Arsenal",
+          "mediumname": "Arsenal FC",
+          "abbr": "ARS",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 12339638,
+        "_sid": 1,
+        "uid": 2058,
+        "virtual": false,
+        "name": "LASK",
+        "mediumname": "LASK Linz",
+        "abbr": "ASK",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 23, "home": 16, "away": 21 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "loss": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "goalsfor": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "goalsagainst": { "total": 5, "totalhome": 3, "totalaway": 2, "home": 3, "away": 2 },
+      "goaldifference": { "total": -1, "totalhome": 0, "totalaway": -1, "home": 0, "away": -1 },
+      "points": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165990
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165974
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165924
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165868
+          }
+        ],
+        "home": [
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165990
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165924
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165974
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165868
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 17863576,
+          "_sid": 1,
+          "uid": 656,
+          "virtual": false,
+          "name": "Bodoe/Glimt",
+          "mediumname": "Bodoe/Glimt",
+          "abbr": "BOG",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795542300
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 21763269,
+        "_sid": 1,
+        "uid": 1164,
+        "virtual": false,
+        "name": "Viking",
+        "mediumname": "Viking FK",
+        "abbr": "VIK",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 24, "home": 7, "away": 35 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "loss": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "goalsfor": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "goalsagainst": { "total": 6, "totalhome": 1, "totalaway": 5, "home": 1, "away": 5 },
+      "goaldifference": { "total": -2, "totalhome": 2, "totalaway": -4, "home": 2, "away": -4 },
+      "points": { "total": 4, "totalhome": 4, "totalaway": 0, "home": 4, "away": 0 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166012
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165962
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165918
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165882
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166012
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165918
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165962
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165882
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 1272672,
+          "_sid": 1,
+          "uid": 2836,
+          "virtual": false,
+          "name": "Atletico",
+          "mediumname": "Atletico Madrid",
+          "abbr": "ATM",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 32163,
+        "_sid": 1,
+        "uid": 3052,
+        "virtual": false,
+        "name": "Fenerbahce",
+        "mediumname": "Fenerbahce Istanbul",
+        "abbr": "FEN",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 25, "home": 14, "away": 33 },
+      "played": { "total": 4, "totalhome": 3, "totalaway": 1, "home": 3, "away": 1 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "loss": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "goalsfor": { "total": 3, "totalhome": 3, "totalaway": 0, "home": 3, "away": 0 },
+      "goalsagainst": { "total": 6, "totalhome": 3, "totalaway": 3, "home": 3, "away": 3 },
+      "goaldifference": { "total": -3, "totalhome": 0, "totalaway": -3, "home": 0, "away": -3 },
+      "points": { "total": 4, "totalhome": 4, "totalaway": 0, "home": 4, "away": 0 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165998
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165940
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165928
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165892
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165998
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165940
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165892
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165928
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6637,
+          "_sid": 1,
+          "uid": 3313,
+          "virtual": false,
+          "name": "Shakhtar",
+          "mediumname": "FC Shakhtar Donetsk",
+          "abbr": "SHA",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6632,
+        "_sid": 1,
+        "uid": 35,
+        "virtual": false,
+        "name": "Manchester United",
+        "mediumname": "Manchester United",
+        "abbr": "MUN",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 26, "home": 15, "away": 32 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "draw": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "loss": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "goalsfor": { "total": 3, "totalhome": 3, "totalaway": 0, "home": 3, "away": 0 },
+      "goalsagainst": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "goaldifference": { "total": -1, "totalhome": 1, "totalaway": -2, "home": 1, "away": -2 },
+      "points": { "total": 3, "totalhome": 3, "totalaway": 0, "home": 3, "away": 0 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165992
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165958
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165910
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165900
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165992
+          },
+          {
+            "typeid": "W",
+            "value": "W",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165900
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165958
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165910
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6598,
+          "_sid": 1,
+          "uid": 3001,
+          "virtual": false,
+          "name": "Sporting CP",
+          "mediumname": "Sporting CP",
+          "abbr": "SPO",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 17863576,
+        "_sid": 1,
+        "uid": 656,
+        "virtual": false,
+        "name": "Bodoe/Glimt",
+        "mediumname": "Bodoe/Glimt",
+        "abbr": "BOG",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 27, "home": 27, "away": 21 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsagainst": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "goaldifference": { "total": -1, "totalhome": 0, "totalaway": -1, "home": 0, "away": -1 },
+      "points": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165988
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165954
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165932
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165898
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165988
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165932
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165954
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165898
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 12339638,
+          "_sid": 1,
+          "uid": 2058,
+          "virtual": false,
+          "name": "LASK",
+          "mediumname": "LASK Linz",
+          "abbr": "ASK",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795542300
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 542809,
+        "_sid": 1,
+        "uid": 2816,
+        "virtual": false,
+        "name": "Real Betis",
+        "mediumname": "Real Betis Seville",
+        "abbr": "RBB",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 27, "home": 27, "away": 21 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsagainst": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "goaldifference": { "total": -1, "totalhome": 0, "totalaway": -1, "home": 0, "away": -1 },
+      "points": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166000
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165972
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165936
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165876
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165972
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165936
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166000
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165876
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 1664178,
+          "_sid": 1,
+          "uid": 2404,
+          "virtual": false,
+          "name": "Slovan Bratislava",
+          "mediumname": "SK Slovan Bratislava",
+          "abbr": "SLO",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6631,
+        "_sid": 1,
+        "uid": 2672,
+        "virtual": false,
+        "name": "Bayern Munich",
+        "mediumname": "Bayern Munich",
+        "abbr": "BMU",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 29, "home": 23, "away": 29 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goalsagainst": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "goaldifference": { "total": -2, "totalhome": 0, "totalaway": -2, "home": 0, "away": -2 },
+      "points": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165980
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165966
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165918
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165898
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165966
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165898
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165980
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165918
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 45752,
+          "_sid": 1,
+          "uid": 1643,
+          "virtual": false,
+          "name": "Lille",
+          "mediumname": "Lille OSC",
+          "abbr": "LIL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795636800
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 32067607,
+        "_sid": 1,
+        "uid": 382568,
+        "virtual": false,
+        "name": "Sabah Masazir",
+        "mediumname": "Sabah Masazir",
+        "abbr": "SBH",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 30, "home": 23, "away": 31 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "loss": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsfor": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "goalsagainst": { "total": 5, "totalhome": 1, "totalaway": 4, "home": 1, "away": 4 },
+      "goaldifference": { "total": -3, "totalhome": 0, "totalaway": -3, "home": 0, "away": -3 },
+      "points": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166012
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165942
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165906
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165900
+          }
+        ],
+        "home": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165942
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165906
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74166012
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165900
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6497,
+          "_sid": 1,
+          "uid": 2817,
+          "virtual": false,
+          "name": "Barcelona",
+          "mediumname": "FC Barcelona",
+          "abbr": "BAR",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795628700
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 6868,
+        "_sid": 1,
+        "uid": 2952,
+        "virtual": false,
+        "name": "Eindhoven",
+        "mediumname": "PSV Eindhoven",
+        "abbr": "PSV",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 31, "home": 35, "away": 17 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "loss": { "total": 2, "totalhome": 2, "totalaway": 0, "home": 2, "away": 0 },
+      "goalsfor": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsagainst": { "total": 2, "totalhome": 2, "totalaway": 0, "home": 2, "away": 0 },
+      "goaldifference": { "total": -2, "totalhome": -2, "totalaway": 0, "home": -2, "away": 0 },
+      "points": { "total": 2, "totalhome": 0, "totalaway": 2, "home": 0, "away": 2 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166004
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165946
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165916
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165894
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166004
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165894
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165946
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165916
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 6494,
+          "_sid": 1,
+          "uid": 2829,
+          "virtual": false,
+          "name": "Real Madrid",
+          "mediumname": "Real Madrid",
+          "abbr": "RMA",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 32602,
+        "_sid": 1,
+        "uid": 2216,
+        "virtual": false,
+        "name": "Slavia Prague",
+        "mediumname": "Slavia Prague",
+        "abbr": "SLA",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 32, "home": 33, "away": 21 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "loss": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "goalsfor": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "goalsagainst": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "goaldifference": { "total": -3, "totalhome": -2, "totalaway": -1, "home": -2, "away": -1 },
+      "points": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166010
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165940
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165906
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165902
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166010
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165902
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165940
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165906
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 322518,
+          "_sid": 1,
+          "uid": 2819,
+          "virtual": false,
+          "name": "Villarreal",
+          "mediumname": "Villarreal CF",
+          "abbr": "VIL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "17:45",
+          "date": "25/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795628700
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 47227,
+        "_sid": 1,
+        "uid": 2959,
+        "virtual": false,
+        "name": "Feyenoord",
+        "mediumname": "Feyenoord Rotterdam",
+        "abbr": "FEY",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 33, "home": 32, "away": 29 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "loss": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "goalsfor": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "goalsagainst": { "total": 5, "totalhome": 3, "totalaway": 2, "home": 3, "away": 2 },
+      "goaldifference": { "total": -4, "totalhome": -2, "totalaway": -2, "home": -2, "away": -2 },
+      "points": { "total": 2, "totalhome": 1, "totalaway": 1, "home": 1, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165986
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165972
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165922
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165880
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165986
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165922
+          }
+        ],
+        "away": [
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165972
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165880
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 45749,
+          "_sid": 1,
+          "uid": 3002,
+          "virtual": false,
+          "name": "Porto",
+          "mediumname": "FC Porto",
+          "abbr": "FCP",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 9796666,
+        "_sid": 1,
+        "uid": 36360,
+        "virtual": false,
+        "name": "Leipzig",
+        "mediumname": "RB Leipzig",
+        "abbr": "RBL",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 34, "home": 31, "away": 33 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "loss": { "total": 3, "totalhome": 1, "totalaway": 2, "home": 1, "away": 2 },
+      "goalsfor": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsagainst": { "total": 4, "totalhome": 1, "totalaway": 3, "home": 1, "away": 3 },
+      "goaldifference": { "total": -4, "totalhome": -1, "totalaway": -3, "home": -1, "away": -3 },
+      "points": { "total": 1, "totalhome": 1, "totalaway": 0, "home": 1, "away": 0 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166006
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165970
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165916
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165896
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166006
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165916
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165970
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165896
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 127322,
+          "_sid": 1,
+          "uid": 1648,
+          "virtual": false,
+          "name": "Lens",
+          "mediumname": "Racing Club De Lens",
+          "abbr": "RCL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 127322,
+        "_sid": 1,
+        "uid": 1648,
+        "virtual": false,
+        "name": "Lens",
+        "mediumname": "Racing Club De Lens",
+        "abbr": "RCL",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 35, "home": 36, "away": 27 },
+      "played": { "total": 4, "totalhome": 2, "totalaway": 2, "home": 2, "away": 2 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "loss": { "total": 3, "totalhome": 2, "totalaway": 1, "home": 2, "away": 1 },
+      "goalsfor": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsagainst": { "total": 5, "totalhome": 4, "totalaway": 1, "home": 4, "away": 1 },
+      "goaldifference": { "total": -5, "totalhome": -4, "totalaway": -1, "home": -4, "away": -1 },
+      "points": { "total": 1, "totalhome": 0, "totalaway": 1, "home": 0, "away": 1 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166008
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165964
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165904
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165902
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74166008
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165904
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165964
+          },
+          {
+            "typeid": "D",
+            "value": "D",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165902
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 9796666,
+          "_sid": 1,
+          "uid": 36360,
+          "virtual": false,
+          "name": "Leipzig",
+          "mediumname": "RB Leipzig",
+          "abbr": "RBL",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    },
+    {
+      "team": {
+        "_doc": "team",
+        "_id": 1664178,
+        "_sid": 1,
+        "uid": 2404,
+        "virtual": false,
+        "name": "Slovan Bratislava",
+        "mediumname": "SK Slovan Bratislava",
+        "abbr": "SLO",
+        "nickname": null,
+        "iscountry": false,
+        "haslogo": true
+      },
+      "position": { "total": 36, "home": 34, "away": 36 },
+      "played": { "total": 4, "totalhome": 1, "totalaway": 3, "home": 1, "away": 3 },
+      "win": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "draw": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "loss": { "total": 4, "totalhome": 1, "totalaway": 3, "home": 1, "away": 3 },
+      "goalsfor": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "goalsagainst": { "total": 9, "totalhome": 1, "totalaway": 8, "home": 1, "away": 8 },
+      "goaldifference": { "total": -9, "totalhome": -1, "totalaway": -8, "home": -1, "away": -8 },
+      "points": { "total": 0, "totalhome": 0, "totalaway": 0, "home": 0, "away": 0 },
+      "form": {
+        "total": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165990
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165944
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165938
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165886
+          }
+        ],
+        "home": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": true,
+            "neutralground": false,
+            "matchid": 74165938
+          }
+        ],
+        "away": [
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165990
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165944
+          },
+          {
+            "typeid": "L",
+            "value": "L",
+            "homematch": false,
+            "neutralground": false,
+            "matchid": 74165886
+          }
+        ]
+      },
+      "nextopponent": {
+        "team": {
+          "_doc": "team",
+          "_id": 542809,
+          "_sid": 1,
+          "uid": 2816,
+          "virtual": false,
+          "name": "Real Betis",
+          "mediumname": "Real Betis Seville",
+          "abbr": "RBB",
+          "nickname": null,
+          "iscountry": false,
+          "haslogo": true
+        },
+        "date": {
+          "_doc": "time",
+          "time": "20:00",
+          "date": "24/11/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1795550400
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,1274 @@
+{
+  "team": {
+    "_doc": "uniqueteam_simple",
+    "_id": 2829,
+    "name": "Real Madrid",
+    "mediumname": "Real Madrid",
+    "nickname": null,
+    "abbr": "RMA"
+  },
+  "transfers": {
+    "in": [
+      {
+        "_doc": "playertransfers",
+        "_playerid": 3044555,
+        "_id": 5402882,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 3044555,
+          "name": "Sergio, Martinez",
+          "fullname": "Martinez Montero, Sergio",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "15/05/07",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1179187200
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/09/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1788220800
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 5069
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2962951,
+        "_id": 5345028,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2962951,
+          "name": "Diomande, Yan",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "14/11/06",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1163462400
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 53,
+            "a2": "ci",
+            "name": "Cote d’Ivoire",
+            "a3": "CIV",
+            "ioc": "CIV",
+            "continentid": 4,
+            "continent": "Africa",
+            "population": 21100000
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785542400
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 36360
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2940649,
+        "_id": 5350750,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2940649,
+          "name": "Rivas, Mario",
+          "fullname": "Rivas Lago, Mario",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "16/03/07",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1174003200
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785542400
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 5069
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 3152328,
+        "_id": 5350754,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 3152328,
+          "name": "Ciria, Alexis",
+          "fullname": "Ciria Flores, Alexis",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "04/01/08",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1199404800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785542400
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 3152766,
+        "_id": 5350756,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 3152766,
+          "name": "Garcia, Aimar",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "03/04/07",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1175558400
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785542400
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "03/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785715200
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 3183394,
+        "_id": 5350758,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 3183394,
+          "name": "Villalba, Diego",
+          "fullname": "Lacosta Villalba, Diego",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "16/02/08",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1203120000
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785542400
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 120854
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2910099,
+        "_id": 5350760,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2910099,
+          "name": "Ortega, Jacobo",
+          "fullname": "Ortega Conde, Jacobo",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "29/05/06",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1148860800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785542400
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "03/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785715200
+        },
+        "active": false,
+        "transferteam": 120854
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2766565,
+        "_id": 5346960,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2766565,
+          "name": "Espi, Carlos",
+          "fullname": "Escrihuela, Carlos Espi",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "24/07/05",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1122163200
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "30/07/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785369600
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 2849
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 759520,
+        "_id": 5311448,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 759520,
+          "name": "Dumfries, Denzel",
+          "fullname": "Dumfries, Denzel Justus Morris",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "18/04/96",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 829785600
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 150,
+            "a2": "nl",
+            "name": "Netherlands",
+            "a3": "NLD",
+            "ioc": "NED",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 16600000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "05/07/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1783209600
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 2697
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 769505,
+        "_id": 5292292,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 769505,
+          "name": "Cucurella, Marc",
+          "fullname": "Cucurella Saseta, Marc",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "22/07/98",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 901065600
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/07/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1782864000
+        },
+        "end": null,
+        "active": true,
+        "transferteam": 38
+      }
+    ],
+    "out": [
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2269305,
+        "_id": 4672683,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2269305,
+          "name": "Jimenez, David",
+          "fullname": "Jimenez Corredor, David",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "14/03/04",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1079222400
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/09/24",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1725148800
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2269311,
+        "_id": 5275340,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2269311,
+          "name": "Serrano Salazar, Manuel",
+          "fullname": "Serrano Salazar, Manuel",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "20/03/04",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1079740800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/05/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1777593600
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2269331,
+        "_id": 4923125,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2269331,
+          "name": "Manuel Angel",
+          "fullname": "Moran Ibanez, Manuel Angel",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "15/03/04",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1079308800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/06/25",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1748736000
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2271467,
+        "_id": 5156648,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2271467,
+          "name": "Leiva Alemany, Alvaro",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "28/12/04",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1104192000
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "17/01/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1768608000
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2355045,
+        "_id": 4807633,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2355045,
+          "name": "Fortuny, Pol",
+          "fullname": "Fortuny Aubareda, Pol",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "11/03/05",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1110499200
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/01/25",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1735689600
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2569069,
+        "_id": 5160588,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2569069,
+          "name": "Meso, Daniel",
+          "fullname": "Miguel, Daniel Mesonero",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "09/03/05",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1110326400
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/01/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1767225600
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2697700,
+        "_id": 4922831,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2697700,
+          "name": "Fortea Tejedo, Jesus",
+          "fullname": "Fortea Tejedo, Jesus",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "26/03/07",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1174867200
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "6",
+            "_type": "M",
+            "name": "Midfielder",
+            "shortname": "MID",
+            "abbr": "M"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/04/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1775001600
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2736411,
+        "_id": 4991767,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2736411,
+          "name": "Aguado, Diego",
+          "fullname": "Aguado Facio, Diego",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "07/02/07",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1170806400
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "4",
+            "_type": "D",
+            "name": "Defender",
+            "shortname": "DEF",
+            "abbr": "D"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/07/25",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1751328000
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "09/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786233600
+        },
+        "active": false,
+        "transferteam": 2829
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2717356,
+        "_id": 4920043,
+        "_type": 8,
+        "player": {
+          "_doc": "player",
+          "_id": 2717356,
+          "name": "Mastantuono, Franco",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "14/08/07",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1187049600
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 10,
+            "a2": "ar",
+            "name": "Argentina",
+            "a3": "ARG",
+            "ioc": "ARG",
+            "continentid": 3,
+            "continent": "South America",
+            "population": 44293000
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "On loan",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "08/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1786147200
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "30/06/27",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1814313600
+        },
+        "active": true,
+        "transferteam": 2693
+      },
+      {
+        "_doc": "playertransfers",
+        "_playerid": 2910099,
+        "_id": 5350760,
+        "_type": 1,
+        "player": {
+          "_doc": "player",
+          "_id": 2910099,
+          "name": "Ortega, Jacobo",
+          "fullname": "Ortega Conde, Jacobo",
+          "birthdate": {
+            "_doc": "time",
+            "time": "00:00",
+            "date": "29/05/06",
+            "tz": "UTC",
+            "tzoffset": 0,
+            "uts": 1148860800
+          },
+          "nationality": {
+            "_doc": "countrycode",
+            "_id": 199,
+            "a2": "es",
+            "name": "Spain",
+            "a3": "ESP",
+            "ioc": "ESP",
+            "continentid": 1,
+            "continent": "Europe",
+            "population": 46000000
+          },
+          "position": {
+            "_id": "8",
+            "_type": "F",
+            "name": "Forward",
+            "shortname": "FWD",
+            "abbr": "F"
+          },
+          "primarypositiontype": null,
+          "haslogo": false
+        },
+        "name": "Player",
+        "start": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "01/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785542400
+        },
+        "end": {
+          "_doc": "time",
+          "time": "00:00",
+          "date": "03/08/26",
+          "tz": "UTC",
+          "tzoffset": 0,
+          "uts": 1785715200
+        },
+        "active": false,
+        "transferteam": 2829
+      }
+    ]
+  },
+  "uniqueteams": {
+    "38": {
+      "_doc": "uniqueteam",
+      "_id": 38,
+      "_rcid": 1,
+      "_sid": 1,
+      "name": "Chelsea",
+      "mediumname": "Chelsea FC",
+      "suffix": null,
+      "abbr": "CFC",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1905",
+      "website": null
+    },
+    "2693": {
+      "_doc": "uniqueteam",
+      "_id": 2693,
+      "_rcid": 31,
+      "_sid": 1,
+      "name": "Fiorentina",
+      "mediumname": "ACF Fiorentina",
+      "suffix": null,
+      "abbr": "FIO",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1926",
+      "website": null
+    },
+    "2697": {
+      "_doc": "uniqueteam",
+      "_id": 2697,
+      "_rcid": 31,
+      "_sid": 1,
+      "name": "Inter",
+      "mediumname": "Inter Milano",
+      "suffix": null,
+      "abbr": "INT",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1908",
+      "website": null
+    },
+    "2829": {
+      "_doc": "uniqueteam",
+      "_id": 2829,
+      "_rcid": 32,
+      "_sid": 1,
+      "name": "Real Madrid",
+      "mediumname": "Real Madrid",
+      "suffix": null,
+      "abbr": "RMA",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1902",
+      "website": null
+    },
+    "2849": {
+      "_doc": "uniqueteam",
+      "_id": 2849,
+      "_rcid": 32,
+      "_sid": 1,
+      "name": "Levante",
+      "mediumname": "Levante UD",
+      "suffix": null,
+      "abbr": "LEV",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "1909",
+      "website": null
+    },
+    "5069": {
+      "_doc": "uniqueteam",
+      "_id": 5069,
+      "_rcid": 32,
+      "_sid": 1,
+      "name": "Real Madrid Castilla",
+      "mediumname": "Real Madrid Castilla",
+      "suffix": null,
+      "abbr": "RMA",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": null,
+      "website": null
+    },
+    "36360": {
+      "_doc": "uniqueteam",
+      "_id": 36360,
+      "_rcid": 30,
+      "_sid": 1,
+      "name": "Leipzig",
+      "mediumname": "RB Leipzig",
+      "suffix": null,
+      "abbr": "RBL",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": "2009",
+      "website": null
+    },
+    "120854": {
+      "_doc": "uniqueteam",
+      "_id": 120854,
+      "_rcid": 32,
+      "_sid": 1,
+      "name": "Real Madrid",
+      "mediumname": "Real Madrid",
+      "suffix": "U19",
+      "abbr": "RMA",
+      "nickname": null,
+      "teamtypeid": 0,
+      "iscountry": false,
+      "sex": "m",
+      "haslogo": true,
+      "founded": null,
+      "website": null
+    }
+  }
+}

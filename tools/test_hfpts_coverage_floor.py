@@ -102,6 +102,19 @@ def test_entity_gate_never_admits_a_real_mismatch():
     assert H.entity_gate(_ent('Everton FC Women', {'name': 'Everton', 'uid': 300, 'sex': 'f'})) is None
 
 
+def test_entity_gate_reserve_suffix_proves_a_u21_listing():
+    """Fleetwood Town v Leeds United U21 (11-24 EFL Trophy): Sportradar's doc is 'Leeds' uid 217974 suffix 'Reserve'."""
+    reserve = {'name': 'Leeds', 'uid': 217974, 'suffix': 'Reserve', 'sex': 'm'}
+    assert H.entity_gate(_ent('Leeds United U21', reserve)) is None
+    assert H.entity_gate(_ent('Leeds United U23', reserve)) is None
+    # no uid = no proof; a U19 listing is not a reserve side; another club's reserves stay flagged
+    assert H.entity_gate(_ent('Leeds United U21', {'name': 'Leeds', 'suffix': 'Reserve'}))
+    assert H.entity_gate(_ent('Leeds United U19', reserve))
+    assert H.entity_gate(_ent('Burnley U21', reserve))
+    # the senior Leeds doc (no suffix) never proves a U21 listing
+    assert H.entity_gate(_ent('Leeds United U21', {'name': 'Leeds', 'uid': 2981, 'sex': 'm'}))
+
+
 def test_scraper_team_profile_carries_uid_suffix_sex():
     import scrape_fixtures as S
     p = S._parse_team_profile({'team': {'_id': 1177127, 'name': 'SSC Napoli', 'suffix': 'U20', 'sex': 'm'}})

@@ -1,0 +1,146 @@
+{
+  "season": {
+    "_id": "140786",
+    "_doc": "season",
+    "_utid": 7,
+    "_sid": 1,
+    "name": "UEFA Champions League 26/27",
+    "abbr": "UCL 26/27",
+    "start": {
+      "_doc": "time",
+      "time": "00:00",
+      "date": "07/07/26",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1783382400
+    },
+    "end": {
+      "_doc": "time",
+      "time": "23:59",
+      "date": "05/06/27",
+      "tz": "UTC",
+      "tzoffset": 0,
+      "uts": 1812239999
+    },
+    "neutralground": false,
+    "friendly": false,
+    "currentseasonid": 140786,
+    "year": "26/27"
+  },
+  "referees": {
+    "75262": {
+      "_doc": "player",
+      "_id": 75262,
+      "name": "Kruzliak, Ivan",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "24/03/84",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 448934400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 193,
+        "a2": "sk",
+        "name": "Slovakia",
+        "a3": "SVK",
+        "ioc": "SVK",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5400000
+      }
+    },
+    "92295": {
+      "_doc": "player",
+      "_id": 92295,
+      "name": "Eskas, Espen",
+      "fullname": "Eskas, Espen Andreas",
+      "birthdate": null,
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 160,
+        "a2": "no",
+        "name": "Norway",
+        "a3": "NOR",
+        "ioc": "NOR",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 5290288
+      }
+    },
+    "157707": {
+      "_doc": "player",
+      "_id": 157707,
+      "name": "Brisard, Jerome",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "24/03/86",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 512006400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 73,
+        "a2": "fr",
+        "name": "France",
+        "a3": "FRA",
+        "ioc": "FRA",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 66000000
+      }
+    },
+    "52185": {
+      "_doc": "player",
+      "_id": 52185,
+      "name": "Dingert, Christian",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "14/07/80",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 332380800
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 80,
+        "a2": "de",
+        "name": "Germany",
+        "a3": "DEU",
+        "ioc": "GER",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 82500000
+      }
+    },
+    "52417": {
+      "_doc": "player",
+      "_id": 52417,
+      "name": "Zwayer, Felix",
+      "birthdate": {
+        "_doc": "time",
+        "time": "00:00",
+        "date": "19/05/81",
+        "tz": "UTC",
+        "tzoffset": 0,
+        "uts": 359078400
+      },
+      "nationality": {
+        "_doc": "countrycode",
+        "_id": 80,
+        "a2": "de",
+        "name": "Germany",
+        "a3": "DEU",
+        "ioc": "GER",
+        "continentid": 1,
+        "continent": "Europe",
+        "population": 82500000
+      }
+    }
+  }
+}
