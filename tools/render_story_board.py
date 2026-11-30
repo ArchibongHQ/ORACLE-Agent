@@ -87,6 +87,8 @@ def _card(f, n, show_family=True):
         f"<span class='chip'>{_e(f.get('story_label'))}</span>{fam}{top} · our chance {_pct(f.get('p_model'))}</span>"
         f"</summary><div class='body'>"
         f"<p>{_e(f.get('rationale'))}</p>"
+        f"{'<p class=tag>Moved to the handicap from ' + _e(f['pivot_from']) + ' (Under / BTTS-No pivot).</p>' if f.get('pivot_from') else ''}"
+        f"{'<p class=cav>' + _e(f['pivot_note']) + '</p>' if f.get('pivot_note') else ''}"
         f"<p class='tag'>Price check: our blended chance {_pct(f.get('p_model'))}, the price implies "
         f"{_pct(f.get('p_price'))}{_e(gap_txt)}. Rank {_e(f.get('rank_overall'))} overall"
         f"{', ' + _e(f.get('rank_family')) + ' in ' + _e(f.get('family_label')) if f.get('rank_family') else ''}. "
@@ -121,7 +123,8 @@ def render(board):
         "<nav>",
     ]
     nav = ["<a href='#top'>Top 40</a>"] + [f"<a href='#f-{_e(f['family'])}'>{_e(f['label'])} ({f['count']})</a>"
-                                          for f in board.get("families") or []] + ["<a href='#none'>No selection</a>"]
+                                          for f in board.get("families") or []] + (
+        ["<a href='#kept'>Under / BTTS-No kept</a>"] if board.get("pivot_kept") else []) + ["<a href='#none'>No selection</a>"]
     parts += nav + ["</nav>"]
     parts.append("<h2 id='top'>Top 40: the data speaks loudest</h2>")
     for i, f in enumerate(board.get("top") or [], 1):
@@ -132,6 +135,19 @@ def render(board):
         parts.append(f"<h2 id='f-{_e(fam['family'])}'>{_e(fam['label'])} ({fam['count']})</h2>")
         for i, f in enumerate(fam["fixtures"], 1):
             parts.append(_card(f, i, show_family=False))
+    kept = board.get("pivot_kept") or []
+    if kept:     # owner 2026-11-30: an Under / BTTS-No reaches a slip only with its reason shown here
+        parts.append(f"<h2 id='kept'>Under / BTTS-No kept: no Asian handicap possible ({len(kept)})</h2>"
+                     "<p class='sub'>The standing rule moves every Under and BTTS-No pick to the Asian handicap (or draw "
+                     "no bet) of the side the data backs. These could not move; the reason is given for each.</p>"
+                     "<table class='nos'>")
+        for n in kept:
+            odds = "" if n.get("odds") is None else f" @ {float(n['odds']):.2f}"
+            parts.append(f"<tr><td>{_e(n.get('home'))} v {_e(n.get('away'))}<br><span class='sub'>{_e(n.get('league'))}"
+                         f"</span></td><td><b>{_e(n.get('selection'))}</b>{_e(odds)}<br><span class='sub'>"
+                         f"{_e(n.get('pivot_note'))}</span></td><td class='sub'>"
+                         f"{_e(', '.join(n.get('slips') or []) or 'on no slip')}</td></tr>")
+        parts.append("</table>")
     parts.append(f"<h2 id='none'>No selection ({c.get('no_selection', 0)})</h2>")
     groups = {}
     for n in board.get("no_selection") or []:

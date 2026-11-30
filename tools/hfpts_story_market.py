@@ -1118,7 +1118,10 @@ def is_pivot_selection(story_name, selection):
 
 
 def _ah_rows_of(rows, team):
-    """[(line, row)] of the Asian handicap rows that name `team`, e.g. 'Foo -1.5' / 'Foo +1'."""
+    """[(line, row)] of the Asian handicap rows that name `team`, e.g. 'Foo -1.5' / 'Foo +1', plus the team's Draw No
+    Bet as the 0 line (owner 2026-11-29: DNB is a valid pivot). SportyBet's Asian handicap market seldom prices the
+    0 line and lists the favourite's half line only as the other side's +0.5 (30 Nov: 8 of 16 kept Unders had a
+    priced DNB on the backed side and no AH row it could clear), so without the DNB row the pivot declined wrongly."""
     out = []
     for r in _rows_of(rows, "asian handicap"):
         sel = str(r.get("selection") or "").strip()
@@ -1127,6 +1130,10 @@ def _ah_rows_of(rows, team):
         m = re.search(r"([+-]\d+(?:\.\d+)?)\s*$", sel)
         if m and float(m.group(1)) in AH_LINES:
             out.append((float(m.group(1)), r))
+    if not any(x == 0 for x, _ in out):
+        dnb = _sel_rows(rows, "dnb", lambda s: s.strip().lower() == f"{team} draw no bet".lower())
+        if dnb:
+            out.append((0.0, dnb[0]))
     return out
 
 
