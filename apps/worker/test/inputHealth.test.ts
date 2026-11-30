@@ -24,6 +24,7 @@ const P = {
   cal: tmp("stats_calibration.json"),
   sidecar: tmp("fixtures", "sportybet_today.json"),
   record: tmp("input_health", `${DATE}.json`),
+  referee: tmp("oracle-store", "referee_cards.json"),
 };
 
 interface FakeFile {
@@ -75,6 +76,7 @@ const ALL_OK: Record<string, FakeFile> = {
   [P.preds]: { size: 500, ageDays: 0, json: { "a|b": [] } },
   [P.gapfill]: { size: 500, ageDays: 0 },
   [P.cal]: { size: 500, ageDays: 1 },
+  [P.referee]: { size: 500, ageDays: 3 },
   [P.sidecar]: {
     size: 9,
     ageDays: 0,
@@ -94,6 +96,7 @@ describe("checkInputs", () => {
     const { deps } = fakes(files);
     const byName = Object.fromEntries(checkInputs(DATE, deps).map((c) => [c.name, c.status]));
     expect(byName).toEqual({
+      referee_cards: "ok",
       fd_features: "ok",
       cs_model: "stale",
       platform_preds: "empty",
@@ -149,6 +152,34 @@ describe("runInputPreflight", () => {
     const r = await runInputPreflight(DATE, deps);
     expect(r?.rebuilt).toEqual(["fd_features"]);
     expect(sent).toEqual([]);
+  });
+
+  it("[2026-11-30] a missing or week-old referee table is rebuilt before the features, silently", async () => {
+    for (const referee of [undefined, { size: 500, ageDays: 8 }]) {
+      const files: Record<string, FakeFile> = { ...ALL_OK };
+      delete files[P.features];
+      if (referee) files[P.referee] = referee;
+      else delete files[P.referee];
+      const { deps, calls, sent } = fakes(files, {
+        creates: {
+          "tools.compute_referee_cards": P.referee,
+          "tools.football_data_features": P.features,
+        },
+      });
+      const r = await runInputPreflight(DATE, deps);
+      expect(calls.map((c) => c[1])).toEqual([
+        "tools.compute_referee_cards",
+        "tools.football_data_features",
+      ]);
+      expect(r?.rebuilt).toEqual(["referee_cards", "fd_features"]);
+      expect(sent).toEqual([]);
+    }
+  });
+
+  it("a referee table under a week old is left alone", async () => {
+    const { deps, calls } = fakes({ ...ALL_OK, [P.referee]: { size: 500, ageDays: 6.9 } });
+    await runInputPreflight(DATE, deps);
+    expect(calls).toEqual([]);
   });
 
   it("a failed rebuild is fail-open and named in the line", async () => {
