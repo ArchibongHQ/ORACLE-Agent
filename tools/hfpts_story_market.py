@@ -605,7 +605,7 @@ def block_lines(c, ctx):
         if b.get("venue_gf") is not None and b.get("venue_ga") is not None and b.get("venue_played"):
             bits.append(f"{sd} split {b['venue_gf']}/{b['venue_ga']} in {b['venue_played']}")
         if b.get("clean_sheets") is not None and b.get("pv_matches"):
-            bits.append(f"{b['clean_sheets']} clean sheets in {b['pv_matches']}")
+            bits.append(f"{b['clean_sheets']} clean sheet{'' if b['clean_sheets'] == 1 else 's'} in the last {b['pv_matches']} tracked games")
         if bits:
             out.append(f"{nm}: " + ", ".join(bits))
     cond = blk.get("conditions") or {}
@@ -1543,7 +1543,7 @@ STORY_LABEL = {
     "NO_DRAW": "Decisive result likely", "HOME_COVER": "Home side stays close", "AWAY_COVER": "Away side stays close",
     "HOME_OR_OVER": "Home side or goals", "AWAY_OR_OVER": "Away side or goals", "BH_UNDER_NO": "A half with 2+ goals",
     "EXCLUDED_1H_1": "First-half goal count not 1", "EXCLUDED_1H_2": "First-half goal count not 2",
-    "HOME_TEAM_OVER": "Home side to score twice", "AWAY_TEAM_OVER": "Away side to score twice",
+    "HOME_TEAM_OVER": "Home side to beat its goal line", "AWAY_TEAM_OVER": "Away side to beat its goal line",
     "HOME_TEAM_UNDER": "Home side held low", "AWAY_TEAM_UNDER": "Away side held low",
     "HOME_AH": "Handicap on the home side the data backs", "AWAY_AH": "Handicap on the away side the data backs",
     "LEAN_GOALS": "Model lean: goals", "LEAN_BTTS": "Model lean: both teams to score", "LEAN_RESULT": "Model lean: result",
@@ -1580,7 +1580,7 @@ def team_line(blk, sd, name):
             bits.append(f"{'at home' if sd == 'home' else 'away'} {_fmt(_f(b['venue_gf']) / vp, 2)} scored and "
                         f"{_fmt(_f(b['venue_ga']) / vp, 2)} conceded per game")
     if b.get("clean_sheets") is not None and b.get("pv_matches"):
-        bits.append(f"{b['clean_sheets']} clean sheets in {b['pv_matches']}")
+        bits.append(f"{b['clean_sheets']} clean sheet{'' if b['clean_sheets'] == 1 else 's'} in the last {b['pv_matches']} tracked games")
     return f"{name}: " + ", ".join(bits) + "." if bits else ""
 
 
