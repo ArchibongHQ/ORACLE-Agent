@@ -1191,7 +1191,7 @@ def side_score(c, ctx, event=None):
     if th is not None and ta is not None:
         better = home if th > ta else away
         _vote(f, "momentum", th - ta, FORM_TREND_MIN, 0.5,
-              f"{better} rising (table places over 5 rounds {th:+g} v {ta:+g})")
+              f"{better} rising (table places gained over 5 rounds {max(th, ta):+g} v {min(th, ta):+g})")
     if (_f(hb.get("played")) or 0) >= 5 and (_f(ab.get("played")) or 0) >= 5:
         hp, ap = _per_game(hb.get("points"), hb.get("played")), _per_game(ab.get("points"), ab.get("played"))
         if hp is not None and ap is not None:
