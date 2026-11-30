@@ -35,6 +35,7 @@ Public:
 
 import math
 import re
+from pathlib import Path
 
 #: goals story thresholds, in expected total goals
 GOALS_HIGH_MU = 2.90          # at or above this the totals story is an Over
@@ -134,7 +135,38 @@ def _referee_block(event):
         return {}
     from tools.football_data_features import event_referee_factor
     rf = event_referee_factor(event)
-    return dict(ref, factor=float(rf.get("factor") or 1.0), ref_src=rf.get("ref_src") or "none")
+    out = dict(ref, factor=float(rf.get("factor") or 1.0), ref_src=rf.get("ref_src") or "none")
+    yel = _aimode_yellow_avg(event, ref.get("name"))
+    if yel is not None:
+        out["avg_yellow"] = yel
+    return out
+
+
+def _fold_name(s):
+    import unicodedata
+    return re.sub(r"[^a-z ]", "", unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()).strip()
+
+
+def _aimode_yellow_avg(event, name, path=None):
+    """The referee's yellow cards per match from the Google AI Mode lookup (referee_assignments.json avgYellowCards).
+
+    The cards table only covers some competitions, so these referees used to read "no card record on file" although
+    a yellow-card average was on file. This is shown on the board only; it does not change the bookings estimate."""
+    import json
+    p = path or (Path(__file__).resolve().parent.parent / ".tmp" / "oracle-store" / "referee_assignments.json")
+    try:
+        data = json.loads(Path(p).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    want = _fold_name(name)
+    if not want:
+        return None
+    for a in data.get("assignments") or []:
+        if _fold_name(a.get("referee")) == want and _fold_name(a.get("home")) == _fold_name(event.get("home")):
+            v = _f(a.get("avgYellowCards"))
+            if v is not None and 0 < v < 12:
+                return v
+    return None
 
 
 def _pois(k, mu):
@@ -1608,8 +1640,10 @@ def key_data(c, blk):
             f" (league {_fmt(c['cards_league'], 1)})" if c.get("cards_league") else "")
     ref = (blk or {}).get("referee") or {}
     if ref.get("name"):
-        out["Referee"] = ref["name"] + (f" (cards x{float(ref['factor']):.2f} v league)"
-                                         if ref.get("ref_src") == "empirical" else " (no card record on file)")
+        out["Referee"] = ref["name"] + (
+            f" (cards x{float(ref['factor']):.2f} v league)" if ref.get("ref_src") == "empirical"
+            else f" (averages {_fmt(ref['avg_yellow'], 1)} yellow cards a match, from a web lookup)" if ref.get("avg_yellow")
+            else " (no card record on file)")
     w = (blk or {}).get("weather") or {}
     if any(w.get(k) is not None for k in ("precip_mm", "wind_kmh", "temp_c")):
         out["Weather"] = ", ".join(t for t in (
