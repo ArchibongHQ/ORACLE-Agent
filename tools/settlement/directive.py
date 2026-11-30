@@ -71,7 +71,8 @@ V7_SLIP_KINDS: tuple[str, ...] = ("EVIDENCE40",)
 STATS_SLIP_KINDS: tuple[str, ...] = ("STATS_BEST",) + tuple(f"STATS_{s}" for s in (
     "GOALS", "BTTS", "TEAM_GOALS", "RESULT_HANDICAP", "HALVES", "CORRECT_SCORE", "CORNERS", "CARDS", "SHOTS", "FOULS",
     "OFFSIDES", "PLAYER_SHOTS")) + (
-    "LADDER_OVER15", "LADDER_OVER25", "LADDER_WEH")   # fix plan issue 13: goals ladders
+    "LADDER_OVER15", "LADDER_OVER25", "LADDER_WEH") + (   # fix plan issue 13: goals ladders
+    "STATS_TOP20", "STATS_ODDS100", "STATS_ODDS1000")   # standing slips (story pool, owner 2026-11-29)
 
 
 def _layout_of(method: Optional[dict]) -> str:
@@ -156,6 +157,9 @@ SLIP_LABELS: dict[str, str] = {
     "LADDER_OVER15": "Ladder: Over 1.5 goals",
     "LADDER_OVER25": "Ladder: Over 2.5 goals",
     "LADDER_WEH": "Ladder: Either team to win a half",
+    "STATS_TOP20": "Top 20",
+    "STATS_ODDS100": "100 odds",
+    "STATS_ODDS1000": "1000 odds",
 }
 
 #: The slip whose members ARE the delivered board (spec §10.5: 39 legs max).

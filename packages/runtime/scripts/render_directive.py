@@ -255,6 +255,9 @@ SLIP_LABELS_V6 = {
     "LADDER_OVER15": "Ladder: Over 1.5 goals",
     "LADDER_OVER25": "Ladder: Over 2.5 goals",
     "LADDER_WEH": "Ladder: Either team to win a half",
+    "STATS_TOP20": "Top 20",
+    "STATS_ODDS100": "100 odds",
+    "STATS_ODDS1000": "1000 odds",
 }
 #: [v7 phase 4] Fallback labels used only in an evidence-v1 file (the method's `slips_meta[k].label` wins).
 SLIP_LABELS_EVIDENCE = {

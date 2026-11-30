@@ -169,6 +169,9 @@ const EMOJI: Record<CaptionSlipKind, string> = {
   LADDER_OVER15: "🪜",
   LADDER_OVER25: "🪜",
   LADDER_WEH: "🪜",
+  STATS_TOP20: "🤝",
+  STATS_ODDS100: "💯",
+  STATS_ODDS1000: "🎯",
 };
 
 const _fmt = (v: number, dp = 2): string => v.toFixed(dp);
@@ -243,6 +246,9 @@ export const CAPTION_SHORT_NAMES: Readonly<Record<CaptionSlipKind, string>> = {
   LADDER_OVER15: "Over 1.5 ladder",
   LADDER_OVER25: "Over 2.5 ladder",
   LADDER_WEH: "Either team to win a half ladder",
+  STATS_TOP20: "Top 20",
+  STATS_ODDS100: "100 odds",
+  STATS_ODDS1000: "1000 odds",
 };
 
 /** [stats-v1] stats-v1 only: TOP39 is the price-only benchmark beside Stats Best. */

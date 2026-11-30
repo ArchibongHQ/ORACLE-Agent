@@ -108,6 +108,12 @@ for _k, _name in (('LADDER_OVER15', 'Over 1.5 goals'), ('LADDER_OVER25', 'Over 2
     DESC_STATS[_k] = (f'{_name} ladder: every analysed fixture priced in the band for this one market, gated and with '
                       'enough games, one leg per fixture, ranked by blended chance; up to {n}, never padded'
                       + ('; Goal Bounds 3-5+ shown beside a leg when it pays more' if _k == 'LADDER_OVER25' else ''))
+#: standing slips (owner 2026-11-29): the story pool ranked by story conviction, one leg per fixture, no agreement gate
+_STORY = 'story legs of a live story (modelled, priced, in the band, enough games), one leg per fixture'
+DESC_STATS['STATS_TOP20'] = f'Top 20: the {{n}} most convicted {_STORY}; never padded'
+for _k, _t in (('STATS_ODDS100', 100), ('STATS_ODDS1000', 1000)):
+    DESC_STATS[_k] = (f'{_t} odds: the most convicted {_STORY}, added until the total odds first reach {_t} (up to '
+                      '{n} legs); never padded (a short pool ships the shorter slip and says how far it got)')
 
 
 # ------------------------------------------------------------------ inputs
@@ -490,20 +496,28 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                     'MULTISCORE': lambda: S7.build_multiscore(legs, cfg7), 'ODDS3': lambda: S7.build_odds3(legs, cfg7),
                     'NONSENIOR': lambda: S7.build_nonsenior(legs, cfg7)}
         builders.update({k: (lambda k=k: S7.build_theme(legs, k, cfg7)) for k in THEME_KINDS})
+    arm = 'engine'                        # owner 2026-11-29: the story selector always drives selection; no arm switch
     if stats:                             # [stats-v1] one leg per fixture from its story; TOP39 = the price-only benchmark
-        builders = {'STATS_BEST': lambda: SS.build_best(best_pool if story_on else chosen, live, cfg_s, band),
-                    'TOP39': lambda: S.build_top_price_only([r for r in legs if not r.get('stats_only')], cfg),
-                    'MORNING_KO': lambda: SS.build_ko(chosen, 'MORNING_KO', med, live, cfg_s, band),
-                    'EVENING_KO': lambda: SS.build_ko(chosen, 'EVENING_KO', med, live, cfg_s, band)}
-        # [story-market] a story slip draws from every fixture whose data tells that story, not only from the
-        # fixtures whose top story it is; the slip declares the family, the data chose the line and side
-        builders.update({k: (lambda s=s: SS.build_story(story_pool if story_on else chosen, s, cfg_s, band))
-                         for s, k in SS.KIND_OF.items()})
         # fix plan issue 13: goals-ladder slips read EVERY analysed leg of each fixture, not only its chosen one
         ladder_pool = [l for an in analyses.values() for l in (an.get('legs') or [])]
         sc_full, band_s = STY._cfg(P)
+        # owner 2026-11-29: the standing slips read the story pool (every story leg, ranked by story conviction, one
+        # per fixture) with no agreement gate; story mode off = each fixture's chosen leg
+        std_pool = SS.standing_pool(story_pool if story_on else chosen, cfg_s, band, live)
+        best_src = best_pool if story_on else chosen
+        ko_src = chosen
+        story_src = story_pool if story_on else chosen
+        builders = {'STATS_BEST': lambda: SS.build_best(best_src, live, cfg_s, band),
+                    'TOP39': lambda: S.build_top_price_only([r for r in legs if not r.get('stats_only')], cfg),
+                    'MORNING_KO': lambda: SS.build_ko(ko_src, 'MORNING_KO', med, live, cfg_s, band),
+                    'EVENING_KO': lambda: SS.build_ko(ko_src, 'EVENING_KO', med, live, cfg_s, band)}
+        # [story-market] a story slip draws from every fixture whose data tells that story, not only from the
+        # fixtures whose top story it is; the slip declares the family, the data chose the line and side
+        builders.update({k: (lambda s=s: SS.build_story(story_src, s, cfg_s, band)) for s, k in SS.KIND_OF.items()})
         builders.update({k: (lambda k=k: SS.build_market_ladder(ladder_pool, k, cfg_s, band_s, sc_full))
                          for k in SS.GOALS_LADDER_KINDS})
+        builders['STATS_TOP20'] = lambda: SS.build_top20(std_pool, cfg_s)
+        builders.update({k: (lambda k=k: SS.build_target_odds(std_pool, k, cfg_s)) for k in SS.STANDING_TARGETS})
     kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(layout) or LADDER_KINDS) if k in builders]
     for kind in kinds:
         try:
@@ -528,7 +542,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         set() if S.LOTTERY_META.get('book_by_default', True) else {'LOTTERY'})
     if stats:                             # a story slip is booked only once its story is live (slips.stats.live_stories)
         full_not_booked |= {k for s, k in SS.KIND_OF.items() if s not in live} | (
-            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO'}) | {
+            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STANDING_KINDS}) | {
             k for k, m in SS.LADDER_MARKETS.items() if m[3] not in live}   # a ladder books while its story is live
     mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
              'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
@@ -544,6 +558,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         mx_of.update({k: mxs for k in ('STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STORY_KINDS)})
         lmx = cfg_s.get('ladder_max')
         mx_of.update({k: int(SS.LADDER_MAX if lmx is None else lmx) for k in SS.GOALS_LADDER_KINDS})
+        std = SS._standing(cfg_s)
+        mx_of.update({'STATS_TOP20': int(std['top_max']),
+                      **{k: int(std['odds_max_legs']) for k in SS.STANDING_TARGETS}})
     m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
     for kind in kinds:
         lab = (cfg7.get('labels') or {}).get(kind) if evid else (cfg_s.get('labels') or {}).get(kind) if stats else None
@@ -572,6 +589,19 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             if sent:
                 slips_meta[kind]['honest_note'] = ' '.join(x for x in (sent[0].upper() + sent[1:] + '.',
                                                                        slips_meta[kind]['honest_note']) if x)
+        if stats and kind in SS.STANDING_KINDS:   # issue 7: the real all-legs chance and the odds reached, in plain words
+            pa = SS.p_all_legs(full)
+            tot = SS.total_odds(full) if full else None
+            tgt = SS.STANDING_TARGETS.get(kind)
+            slips_meta[kind].update(p_all_legs=pa, total_odds=tot, target_odds=tgt,
+                                    target_reached=None if tgt is None else bool(tot is not None and tot >= tgt - 1e-9),
+                                    chance_sentence=None if pa is None else
+                                    f'chance every leg wins: {pa * 100:.2f}% (independent legs assumed)')
+            if pa is not None:
+                head = f'Chance every leg wins: {pa * 100:.2f}% (independent legs assumed).'
+                if tgt is not None and not slips_meta[kind]['target_reached']:
+                    head += f' Reached {tot:.2f} of {tgt:g} odds.'
+                slips_meta[kind]['honest_note'] = ' '.join(x for x in (head, slips_meta[kind]['honest_note']) if x)
         if bbd:
             order.append(kind)
         dropped = []
@@ -778,6 +808,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                             + '; '.join(f'{s} ({r})' for s, r in sorted(suspended.items())))
         if not live:
             warnings.append('stats-v1: slips.stats.live_stories is empty, so no stats slip is booked (shadow only)')
+        method['stats']['selection_arm'] = {'arm': arm, 'source': 'story selector (owner 2026-11-29)'}
     method['verifier'] = verifier
     rows = []
     for r in slips.get('STATS_BEST' if stats else 'TOP39') or []:
@@ -795,7 +826,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                                          else inputs.get('calibrationFactor')),
                    'enrichmentInputs': {'newsByTeam': inputs.get('newsByTeam') or {}, 'lakeBaselines': inputs.get('lakeBaselines'),
                                         'calibrationFactor': inputs.get('calibrationFactor')},
-                   'census': census, 'warnings': warnings, 'method': em_method, 'elapsedSec': round(clock() - t_start, 1)}
+                   'census': census, 'warnings': warnings, 'method': em_method, 'elapsedSec': round(clock() - t_start, 1),
+                   'selectionArm': arm}   # fix plan issue 8: always stamped ('engine' outside stats-v1)
     slate = {'schemaVersion': schema_version, 'engine': 'python', 'date': date, 'nowUtc': now_iso, 'engineMeta': engine_meta,
              'boardCounts': {'ceiling': int(tc['max_legs']), 'selectedRows': len(rows), 'quarantinedRows': 0,
                              'fixtureReports': len(reports)},

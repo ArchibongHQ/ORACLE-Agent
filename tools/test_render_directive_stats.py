@@ -53,7 +53,9 @@ def test_layout_is_ladder_style_with_stats_labels(run):
 
 def test_every_stats_leg_shows_story_badges_numbers_and_one_line_story(run):
     _model, html, text = _render(run)
-    n_legs = sum(len(run["slips"][k]) for k in run["slips"] if k != "TOP39" and not re.search(r"_TOP\d+$", k))
+    # derived rungs (STATS_BEST_TOP5 ...) are not drawn as their own legs; STATS_TOP20 is a base slip (fix plan issue 7)
+    n_legs = sum(len(run["slips"][k]) for k in run["slips"]
+                 if k != "TOP39" and not (run["slips_meta"].get(k) or {}).get("derived_of"))
     assert html.count('data-statsleg="1"') == n_legs
     assert html.count('data-statsline="1"') == n_legs
     assert "+EV" in text and "+VALUE" in text and "Δp +" in text and "vs Book" in text and "Stats estimate" in text

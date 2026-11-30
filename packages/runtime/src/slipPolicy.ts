@@ -481,6 +481,9 @@ export const SLIP_KINDS_STATS = [
   "LADDER_OVER15",
   "LADDER_OVER25",
   "LADDER_WEH",
+  "STATS_TOP20",
+  "STATS_ODDS100",
+  "STATS_ODDS1000",
 ] as const;
 export const STATS_MAX_LEGS = 40;
 export type V6SlipKind =
@@ -656,6 +659,9 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   LADDER_OVER15: "Ladder: Over 1.5 goals",
   LADDER_OVER25: "Ladder: Over 2.5 goals",
   LADDER_WEH: "Ladder: Either team to win a half",
+  STATS_TOP20: "Top 20",
+  STATS_ODDS100: "100 odds",
+  STATS_ODDS1000: "1000 odds",
 };
 
 /** [2026-11-01] The 50-leg ceiling (SportyBet accepts up to 50) — a MAXIMUM, never a quota. */

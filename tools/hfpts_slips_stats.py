@@ -11,6 +11,10 @@ Slips (owner decision 5; never padded, an empty slip carries its reason):
 - MORNING_KO / EVENING_KO: STATS_BEST split at the median kickoff (at or before / after).
 - LADDER_OVER15 / LADDER_OVER25 / LADDER_WEH (fix plan issue 13): build_market_ladder over
   EVERY analysed leg (not only `chosen`), one exact market, one leg per fixture, up to slips.stats.ladder_max (20).
+- STATS_TOP20 / STATS_ODDS100 / STATS_ODDS1000 (owner 2026-11-29): standing slips from the story pool
+  (standing_pool: usable, min games, live story, one leg per fixture, ranked by story conviction - rank_key); no
+  agreement / chance / edge gate. TOP20 = the 20 most convicted fixtures, ODDS = greedy until the product of odds
+  first reaches 100 / 1000 (at most 40 legs), never padded.
 TOP39 stays the v6 price-only list (hfpts_slips_v6.build_top_price_only); the caller builds it.
 """
 from __future__ import annotations
@@ -179,6 +183,60 @@ def build_market_ladder(legs_all, kind, cfg=None, band=None, sc=None):
     if not out:
         return [], f"{kind}: no fixture has a priced, in-band leg of this market that passes the gate today"
     return out, S6._short(kind, out, mx, "a gated in-band leg of this market")
+
+
+#: Standing slips (owner 2026-11-29, supersedes fix plan issues 7-8): built from the story pool and ranked by story
+#: conviction (rank_key). Only the data-integrity guards apply (usable: modelled, priced, in band; ranked_ok: min games
+#: played) plus the live-story filter every booked stats slip uses; no agreement, chance floor or edge cap.
+STANDING_KINDS = ("STATS_TOP20", "STATS_ODDS100", "STATS_ODDS1000")
+STANDING_TARGETS = {"STATS_ODDS100": 100.0, "STATS_ODDS1000": 1000.0}
+STANDING = {"top_max": 20, "odds_max_legs": 40}
+
+
+def _standing(cfg):
+    return dict(STANDING, **((cfg or {}).get("standing") or {}))
+
+
+def standing_pool(legs, cfg=None, band=None, live=None):
+    """The standing slips' pool: the most convicted usable leg of each fixture (rank_key), in rank_key order. live =
+    the live stories (None = any story). Raw legs (not views)."""
+    return _one_per_fixture([r for r in legs if usable(r, band) and ranked_ok(r, cfg)
+                             and (live is None or r.get("story") in live)])
+
+
+def build_top20(pool, cfg=None):
+    """STATS_TOP20: the top_max (20) most convicted fixtures of the standing pool; never padded."""
+    mx = int(_standing(cfg)["top_max"])
+    out = [view(r) for r in pool[:mx]]
+    if not out:
+        return [], "STATS_TOP20: no fixture has a usable story leg today"
+    return out, S6._short("STATS_TOP20", out, mx, "a usable story leg")
+
+
+def build_target_odds(pool, kind, cfg=None):
+    """STATS_ODDS100 / STATS_ODDS1000: standing-pool legs added greedily by story conviction until the product of
+    their odds first reaches the target (at most odds_max_legs); never padded. A pool that runs out (or hits the cap)
+    ships the shorter slip, saying how far it got."""
+    target, mx = STANDING_TARGETS[kind], int(_standing(cfg)["odds_max_legs"])
+    out, tot = [], 1.0
+    for r in pool:
+        if len(out) >= mx or tot >= target:
+            break
+        out.append(view(r))
+        tot *= float(r["odds"])
+    if not out:
+        return [], f"{kind}: no fixture has a usable story leg today; reached 0 of {target:g}"
+    if tot < target - 1e-9:
+        why = "the leg cap was reached" if len(out) >= mx else "the story pool ran out"
+        return out, f"{kind}: reached {tot:.2f} of {target:g} with {len(out)} legs ({why}); never padded"
+    return out, ""
+
+
+def total_odds(legs):
+    p = 1.0
+    for r in legs:
+        p *= float(r["odds"])
+    return p
 
 
 def build_ko(chosen, kind, median, live, cfg=None, band=None):

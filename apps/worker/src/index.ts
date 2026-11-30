@@ -44,6 +44,11 @@ import {
 import { markPrompted, SLIP_LABELS, shouldReprompt } from "@oracle/runtime";
 import cron from "node-cron";
 import { dayProvenEmpty } from "./acquisitionStatus.js";
+import {
+  AGREEMENT_COMPARE_CRON,
+  AGREEMENT_COMPARE_NAME,
+  runAgreementCompare,
+} from "./agreementCompare.js";
 import { checkBuildFreshness, setStaleBuildNote } from "./buildFreshness.js";
 import { loadCatalogOverlay } from "./catalogOverlay.js";
 import { planChainPreamble, runChainPreambleCatchUp } from "./chainPreamble.js";
@@ -1497,6 +1502,22 @@ async function statsStoryGateJob(): Promise<void> {
   process.stdout.write(`[stats-gate] ${status}\n`);
 }
 
+/** [fix plan issue 8] Nightly agreement-vs-engine comparison (./agreementCompare.ts): grades the shadow arm,
+ *  keeps the one-way arm state, one Telegram line a day. Fail-open; never throws. */
+async function agreementCompareJob(): Promise<void> {
+  const { sendTelegramText } = await import("@oracle/notify");
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chat = env.TELEGRAM_CHAT_ID;
+  const status = await runAgreementCompare({
+    root: ROOT,
+    python: PYTHON_BIN,
+    env: { ...env, ...process.env },
+    runPython: (python, script, args, opts) => runPythonScript(python, script, args, opts),
+    send: token && chat ? (text) => sendTelegramText(token, chat, text) : undefined,
+  });
+  process.stdout.write(`[agreement-compare] ${status}\n`);
+}
+
 // Cron daemon — skipped entirely in one-shot CLI mode (see IS_ONE_SHOT above) so a
 // single --run-* invocation exits cleanly instead of being held open by these timers.
 if (!IS_ONE_SHOT) {
@@ -1795,6 +1816,11 @@ if (!IS_ONE_SHOT) {
 
   // 11. [PR 4b] stats-v1 story gate — 10:50 WAT, after the learning loop's results fetch + settle.
   cron.schedule(STATS_GATE_CRON, () => logJob(STATS_GATE_NAME, statsStoryGateJob), {
+    timezone: WAT_TZ,
+  });
+
+  // 12. [fix plan issue 8] agreement shadow vs engine arm — 10:55 WAT, after the stats-story gate.
+  cron.schedule(AGREEMENT_COMPARE_CRON, () => logJob(AGREEMENT_COMPARE_NAME, agreementCompareJob), {
     timezone: WAT_TZ,
   });
 }
