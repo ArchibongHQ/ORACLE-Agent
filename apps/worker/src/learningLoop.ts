@@ -248,7 +248,7 @@ async function runV6ShadowSteps(deps: LoopDeps, log: (line: string) => void): Pr
     deps,
     log
   );
-  // D1 (2026-11-30): grade the price blend's logged picks; switches the blend off on its own when it does worse
+  // D1 (2026-11-30, shadow): grade the price blend's shadow picks against the live ones; never switches it on
   await runModuleStep(
     "d1 monitor",
     [
