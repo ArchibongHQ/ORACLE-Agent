@@ -1288,8 +1288,8 @@ def pivot_ah(c, rows, ctx, ss=None, event=None):
     """(row, reason, side) - the Asian handicap of the side the combined data backs, or (None, reason, side).
 
     Clear side (|gd| >= PIVOT_MIN_GD): the side with the higher expected goal difference, unless the combined side
-    score (side_score, without the goal-model vote) clearly backs the other side (net >= SIDE_MARGIN), which keeps the
-    Under / BTTS-No as a conflict. No clear side (owner 2026-11-30): the combined side score chooses the side when its
+    score (side_score, without the goal-model vote) clearly backs the other side (net >= SIDE_MARGIN): a data
+    conflict, resolved (owner 2026-11-30) in favour of the combined data - the pivot goes to the side the other factors back. No clear side (owner 2026-11-30): the combined side score chooses the side when its
     net reaches SIDE_MARGIN, and the line is tested on the side's goal difference plus SIDE_GD_PER_POINT x net (capped
     at SIDE_GD_CAP). Either way the line is the hardest one the side still clears by AH_CUSHION: a clear favourite
     takes a negative line, a narrow edge a positive one. `ss` is side_score(c, ctx, event) (computed when None)."""
@@ -1303,9 +1303,18 @@ def pivot_ah(c, rows, ctx, ss=None, event=None):
     if abs(gd) >= PIVOT_MIN_GD:
         sd, team, edge = ("HOME", home, gd) if gd > 0 else ("AWAY", away, -gd)
         if (other if sd == "HOME" else -other) <= -SIDE_MARGIN:
-            return None, (f"data conflicts: expected goal difference {gd:+.2f} backs {team} but "
-                          f"{side_text(ss, home, away, 'AWAY' if sd == 'HOME' else 'HOME')}"), sd
-        eff, basis = edge, f"expected goals {c['mu_home']:.2f} v {c['mu_away']:.2f} (difference {edge:+.2f})"
+            # data conflict (owner 2026-11-30, option B): the goal models back one side but every other factor backs the
+            # other. The combined data decides: the pivot goes to the side the other factors back, tested on its goal
+            # difference (negative here) plus SIDE_GD_PER_POINT x the other factors' net, capped. Only a protective
+            # positive line can clear; with none priced the Under / BTTS-No is kept with the reason.
+            sd = "AWAY" if sd == "HOME" else "HOME"
+            team = home if sd == "HOME" else away
+            adj = min(SIDE_GD_CAP, SIDE_GD_PER_POINT * abs(other))
+            eff = -edge + adj
+            basis = (f"the goal models back {away if sd == 'HOME' else home} by {edge:.2f} but the other data backs {team}: "
+                     f"expected goal difference {-edge:+.2f} for {team} plus {adj:.2f} from the other factors = {eff:+.2f}")
+        else:
+            eff, basis = edge, f"expected goals {c['mu_home']:.2f} v {c['mu_away']:.2f} (difference {edge:+.2f})"
     else:
         sd = ss.get("side")
         if sd is None or abs(ss["net"]) < SIDE_MARGIN - 1e-9:
