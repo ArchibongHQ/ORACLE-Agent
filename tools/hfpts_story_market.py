@@ -341,6 +341,7 @@ def central(ctx, event=None, price_blend=None):
         "row_over25": row_over25, "btts_rows": btts_rows,
         "league_o25": league_o25,
         "h2h_total": _mean(h2h_totals),
+        "h2h_n": len(h2h),
         "h2h_home_w": h2h_home_w, "h2h_away_w": h2h_away_w, "h2h_draw": h2h_draw,
         "h2h_home_cs": h2h_home_cs, "h2h_away_cs": h2h_away_cs,
         "corners_mu": corners_mu, "corners_min": corners_min, "s1": s1,
@@ -678,7 +679,7 @@ def stories_of(ctx, c=None):
     if c["league_o25"] is not None:
         base.append(f"League over 2.5 rate {c['league_o25']:.0%}")
     if c["h2h_total"] is not None:
-        base.append(f"Head to head averages {c['h2h_total']:.2f} goals")
+        base.append(f"Head to head ({c.get('h2h_n') or 0} meeting{'' if c.get('h2h_n') == 1 else 's'}) averages {c['h2h_total']:.2f} goals")
     base += block_lines(c, ctx)
 
     if mu_t is None:
@@ -703,9 +704,9 @@ def stories_of(ctx, c=None):
         weak = mu_a if gd > 0 else mu_h
         ds = _strength(abs(gd), DOMINANT_GD, 0.50)
         ev = list(base) + [f"Expected goal difference {gd:+.2f} in {side}'s favour"]
-        if gd > 0 and c["h2h_home_w"] is not None and c["h2h_home_w"] >= 0.6:
+        if gd > 0 and c["h2h_home_w"] is not None and c["h2h_home_w"] >= 0.6 and (c.get("h2h_n") or 0) >= 3:
             ev.append(f"Head to head: {home} won {c['h2h_home_w']:.0%} of meetings")
-        if gd < 0 and c["h2h_away_w"] is not None and c["h2h_away_w"] >= 0.6:
+        if gd < 0 and c["h2h_away_w"] is not None and c["h2h_away_w"] >= 0.6 and (c.get("h2h_n") or 0) >= 3:
             ev.append(f"Head to head: {away} won {c['h2h_away_w']:.0%} of meetings")
         # congestion (owner 2026-11-29): a favourite likely to rotate tells a weaker dominance / to-nil story
         rot = ((c.get("blk") or {}).get("home" if gd > 0 else "away") or {}).get("rotation_risk") in (True, "high", "High")
@@ -1633,7 +1634,7 @@ def key_data(c, blk):
     if c.get("corners_mu") is not None:
         out["Corners per game"] = f"{_fmt(c['corners_mu'], 1)} (weaker side {_fmt(c.get('corners_min'), 1)})"
     if c.get("h2h_total") is not None:
-        out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game"
+        out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game ({c.get('h2h_n') or 0} meeting{'' if c.get('h2h_n') == 1 else 's'})"
     # wire-scraped-data (owner 2026-11-29): which other scraped blocks were read, in plain English
     if c.get("cards_mu") is not None:
         out["Bookings per game"] = f"{_fmt(c['cards_mu'], 1)} expected" + (
@@ -1710,9 +1711,13 @@ def explain(event, ctx, c, story, row, evid):
         if t:
             parts.append(t)
     if c.get("h2h_total") is not None:
-        h = f"Head to head averages {_fmt(c['h2h_total'], 1)} goals"
-        if c.get("h2h_home_w") is not None:
-            h += f", {home} winning {c['h2h_home_w']:.0%} of meetings"
+        n_h = c.get("h2h_n") or 0
+        if n_h >= 3:
+            h = f"Head to head ({n_h} meetings) averages {_fmt(c['h2h_total'], 1)} goals"
+            if c.get("h2h_home_w") is not None:
+                h += f", {home} winning {c['h2h_home_w']:.0%} of them"
+        else:   # 1-2 meetings are an anecdote, not a trend (30 Nov: one 5-6 game read "11 goals, 100% wins")
+            h = f"Only {n_h} earlier meeting{'' if n_h == 1 else 's'} ({_fmt(c['h2h_total'], 1)} goals a game), too few to count as a trend"
         parts.append(h + ".")
     for a in c.get("adjustments") or []:          # injuries, weather, head-to-head pull on the expected goals
         parts.append(a + ".")
