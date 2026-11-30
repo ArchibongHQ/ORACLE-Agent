@@ -97,6 +97,42 @@ def test_class_without_priced_member_is_dropped_and_others_pass_through():
     assert out == [other]
 
 
+_GB_AWAY = M("450003", "Goal Bounds - Away", [("0", 8.35), ("0-1", 3.42), ("0-2", 1.87), ("1-3+", 1.04),
+                                                ("2-3+", 1.27), ("3+", 1.83)])
+
+
+def test_bounds_pair_finds_the_exact_complement():
+    fx = P.fixture_of(event(BASE + [_GB_AWAY]))
+    sel = lambda d: {"mid": "450003", "book_as": {"market_name": "Goal Bounds - Away", "specifier": "", "selection_desc": d}}
+    assert P.bounds_pair(sel("2-3+"), fx) == ((1.27, 3.42), 0, 1)       # >= 2 vs <= 1
+    assert P.bounds_pair(sel("0-2"), fx) == ((1.87, 1.83), 0, 1)        # <= 2 vs 3+
+    assert P.bounds_pair(sel("1-3+"), fx) == ((1.04, 8.35), 0, 1)       # >= 1 vs exactly 0
+    assert P.bounds_pair(sel("3+"), fx) == ((1.83, 1.87), 0, 1)
+    assert P.bounds_pair(dict(sel("1-2")), fx) is None                  # a band has no single complement
+    assert P.bounds_pair({"mid": "18", "book_as": {"market_name": "Over/Under", "specifier": "total=2.5",
+                                                   "selection_desc": "Over 2.5"}}, fx) is None
+
+
+def test_class_without_its_ou_line_is_priced_from_the_goal_bounds_pair():
+    """Harland & Wolff Welders v Linfield (11-24): no 'Away O/U 1.5' listed, so 'Goal Bounds - Away 2-3+' (away >= 2)
+    was a routing member with no priced leg and the whole class vanished. Its own complement ('0-1') prices it."""
+    exc = __import__("collections").Counter()
+    legs = P.price_event_v6(event(BASE + [_GB_AWAY]), now_cut=NOW, push=False, excluded=exc)
+    r = next(l for l in legs if (l["route"] or {}).get("class") == "away_ge2")
+    assert r["key"] == "450003|2-3+" and r["odds"] == 1.27 and r["theme_fam"] == "Team Goals"
+    assert r["p_mkt"] == pytest.approx((1 / 1.27) / (1 / 1.27 + 1 / 3.42))
+    assert r["book_as"]["selection_desc"] == "2-3+" and r["p_comb_check"] == "ok"
+    assert exc["bounds_pair"] >= 1
+
+
+def test_goal_bounds_pair_never_overrides_a_listed_ou_line():
+    mk = [M("20", "Away O/U", [("Over 1.5", 1.25), ("Under 1.5", 3.60)], "total=1.5"), _GB_AWAY]
+    legs = P.price_event_v6(event(BASE + mk), now_cut=NOW, push=False)
+    r = next(l for l in legs if (l["route"] or {}).get("class") == "away_ge2")
+    assert r["key"] == "450003|2-3+"                                    # best price still booked
+    assert r["p_mkt"] == pytest.approx((1 / 1.25) / (1 / 1.25 + 1 / 3.60))   # chance from the O/U line only
+
+
 def test_disabled_class_is_not_routed():
     legs = P.pool_event_v6(_ev(1.40, 1.42, 1.44), None, None, NOW, push=False)
     out = R.route(legs[0], legs[1], enabled=set(R.ENABLED) - {"home_ge1"})
