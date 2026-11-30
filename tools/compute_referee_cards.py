@@ -136,6 +136,36 @@ def normalise_referee(raw: str) -> str:
     return f"{initial}.{surname}"
 
 
+#: words that mark an organisation / placeholder rather than a person (board fact-check 2026-11-30: AI Mode
+#: returned "The Football Kenya Federation" as the referee of Mara Sugar v Kakamega Homeboyz)
+_NON_PERSON_RE = re.compile(
+    r"\b(federation|association|league|committee|board|council|union|ministry|club|fc|fa|"
+    r"tbd|tba|unknown|unconfirmed|not announced|referee|officials?|none|n/a)\b", re.I)
+
+
+def is_person_name(raw) -> bool:
+    """True when `raw` reads like a person's name: 2-6 word tokens with letters, no digits, no organisation or
+    placeholder word. Sportradar's "Surname, First" form passes."""
+    if not isinstance(raw, str):
+        return False
+    s = _WS_RE.sub(" ", raw.replace(",", " ")).strip()
+    if not s or re.search(r"\d", s) or _NON_PERSON_RE.search(s):
+        return False
+    words = [w for w in s.split(" ") if re.search(r"[^\W\d_]", w)]
+    return 2 <= len(words) <= 6 and len(words) == len(s.split(" "))
+
+
+def league_for_tournament(league_id) -> "str | None":
+    """The cards-table league name ("Premier League", ...) for a Sportradar tournament id, or None when the table
+    does not cover that competition. SportyBet labels several countries' top flights "Premier League" (England,
+    Israel, Kenya, Russia, Ukraine, Kuwait...), so the table must be keyed by tournament id, never by that label."""
+    try:
+        from tools.football_data_features import SR_TOURNAMENT_FDCO
+    except ImportError:  # tools/ on sys.path instead of the repo root
+        from football_data_features import SR_TOURNAMENT_FDCO
+    return clb.FDCO_TO_NAME.get(SR_TOURNAMENT_FDCO.get(str(league_id or "")))
+
+
 def _read_season_referee_cards(path: Path) -> dict[str, tuple[float, int]]:
     """Return {raw_referee_name: (total_cards_sum, matches)} for one season
     CSV, skipping rows with a blank referee or non-numeric HY/AY/HR/AR

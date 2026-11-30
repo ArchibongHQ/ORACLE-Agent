@@ -378,17 +378,22 @@ def referee_of(event):
     the premierleague.com merge at top-level `event.referee` (5 of 623). Every reader used to look only at the latter.
     Order: event.referee, stats.conditions.referee, stats.referee. Sportradar writes "Surname, First"; it is turned
     into "First Surname" so tools.compute_referee_cards.normalise_referee keys it like football-data's "M Oliver"."""
+    # [board fact-check 2026-11-30] a non-person name ("The Football Kenya Federation") is skipped, and a scraped
+    # cardsRate is kept only when the cards table covers this tournament id: sidecars written before the fix carry the
+    # English Premier League mean on Israeli/Kenyan "Premier League" fixtures (cardsRateSrc league_mean_fallback)
+    from tools.compute_referee_cards import is_person_name, league_for_tournament
     e = event if isinstance(event, dict) else {}
     st = _d(e.get("stats"))
+    covered = league_for_tournament(e.get("leagueId")) is not None
     for ref in (e.get("referee"), _d(st.get("conditions")).get("referee"), st.get("referee")):
         if isinstance(ref, str):
             ref = {"name": ref}
-        if isinstance(ref, dict) and isinstance(ref.get("name"), str) and ref["name"].strip():
+        if isinstance(ref, dict) and is_person_name(ref.get("name")):
             name = ref["name"].strip()
             if name.count(",") == 1:
                 last, first = (p.strip() for p in name.split(","))
                 name = f"{first} {last}".strip()
-            return {"name": name, "id": ref.get("id"), "cardsRate": _f(ref.get("cardsRate"))}
+            return {"name": name, "id": ref.get("id"), "cardsRate": _f(ref.get("cardsRate")) if covered else None}
     return {}
 
 

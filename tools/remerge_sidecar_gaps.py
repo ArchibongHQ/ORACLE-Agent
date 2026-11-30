@@ -119,7 +119,8 @@ def remerge_events(
         cur_ref = ev.get("referee")
         if not (isinstance(cur_ref, dict) and cur_ref.get("name")):
             new_ref = sf._referee_for(assignments, cards_by_key, league_means,
-                                      home, away, league if isinstance(league, str) else "")
+                                      home, away, league if isinstance(league, str) else "",
+                                      str(ev.get("leagueId") or ""))
             if new_ref is not None and new_ref != cur_ref:
                 ev["referee"] = new_ref
                 ref_n += 1

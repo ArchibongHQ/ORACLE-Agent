@@ -99,7 +99,7 @@ class TestLoadRefereeCardsTable:
 
 class TestRefereeFor:
     def test_returns_none_when_no_assignment(self):
-        assert _referee_for({}, {}, {}, "Brighton", "Man Utd", "Premier League") is None
+        assert _referee_for({}, {}, {}, "Brighton", "Man Utd", "Premier League", "sr:tournament:17") is None
 
     def test_empirical_rate_when_referee_found_in_cards_table(self):
         import scrape_fixtures as sf
@@ -109,22 +109,22 @@ class TestRefereeFor:
             "Premier League|s.barrott": {"shrunkRate": 3.87, "rawRate": 3.9, "n": 40}
         }
         out = _referee_for(assignments, cards_by_key, {"Premier League": 3.73},
-                            "Brighton", "Man Utd", "Premier League")
+                            "Brighton", "Man Utd", "Premier League", "sr:tournament:17")
         assert out == {"name": "Sam Barrott", "cardsRate": 3.87, "cardsRateSrc": "empirical"}
 
     def test_league_mean_fallback_when_referee_not_in_cards_table(self):
         import scrape_fixtures as sf
 
-        assignments = {(sf.normalise("Brighton"), sf.normalise("Man Utd")): "New Official"}
+        assignments = {(sf.normalise("Brighton"), sf.normalise("Man Utd")): "Tom Kirk"}
         out = _referee_for(assignments, {}, {"Premier League": 3.73},
-                            "Brighton", "Man Utd", "Premier League")
-        assert out == {"name": "New Official", "cardsRate": 3.73, "cardsRateSrc": "league_mean_fallback"}
+                            "Brighton", "Man Utd", "Premier League", "sr:tournament:17")
+        assert out == {"name": "Tom Kirk", "cardsRate": 3.73, "cardsRateSrc": "league_mean_fallback"}
 
     def test_null_rate_when_league_wholly_absent_from_lake(self):
         import scrape_fixtures as sf
 
         assignments = {(sf.normalise("Brighton"), sf.normalise("Man Utd")): "Sam Barrott"}
-        out = _referee_for(assignments, {}, {}, "Brighton", "Man Utd", "Premier League")
+        out = _referee_for(assignments, {}, {}, "Brighton", "Man Utd", "Premier League", "sr:tournament:17")
         assert out == {"name": "Sam Barrott", "cardsRate": None, "cardsRateSrc": None}
 
     def test_uses_first_initial_surname_key_to_bridge_name_formats(self):
@@ -135,6 +135,6 @@ class TestRefereeFor:
 
         assignments = {(sf.normalise("Brighton"), sf.normalise("Man Utd")): "Sam Barrott"}
         cards_by_key = {"Premier League|s.barrott": {"shrunkRate": 4.1}}
-        out = _referee_for(assignments, cards_by_key, {}, "Brighton", "Man Utd", "Premier League")
+        out = _referee_for(assignments, cards_by_key, {}, "Brighton", "Man Utd", "Premier League", "sr:tournament:17")
         assert out["cardsRateSrc"] == "empirical"
         assert out["cardsRate"] == 4.1
