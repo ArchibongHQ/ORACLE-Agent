@@ -25,8 +25,8 @@ Signals (name -> source in the snapshot):
   corners_long     each side's per-match corner counts             stats.recentMatchDetails_long
   corners_recent   Poisson from last-5 corner averages             stats.recentCorners / recentCornersAgainst
   corners_specials Poisson from the specials block                 stats.specialsRecent
-  fd_goals / fd_xg / fd_corners / fd_elo   football-data features (argument `fd`), shown but NOT counted
-                   and weight 0 (plan decision 23: logged and scored first).
+  fd_goals / fd_xg / fd_corners / fd_elo   football-data features (argument `fd`): counted, equal weight like
+                   every other signal (owner 2026-11-29, superseding plan decision 23 "logged and scored first").
 
 Measured 2026-11-13 (pattern probe: 23 graded days 2026-10-19..11-10, 4,467 fixtures; numbers in BLEND,
 FLAG_LIFT and RULE_FIT below): no signal, no flag count, no richness band and no blend weight showed a
@@ -76,7 +76,7 @@ BLEND = {
 FLAG_WEIGHTS = {
     "recent5": 1.0, "last6_20": 1.0, "home_away": 1.0, "season": 1.0, "h2h": 1.0, "averages": 1.0, "xg": 1.0,
     "league": 1.0, "corners_long": 1.0, "corners_recent": 1.0, "corners_specials": 1.0,
-    "fd_goals": 0.0, "fd_xg": 0.0, "fd_corners": 0.0, "fd_elo": 0.0,
+    "fd_goals": 1.0, "fd_xg": 1.0, "fd_corners": 1.0, "fd_elo": 1.0,     # owner 2026-11-29: football-data counts
 }
 
 #: Measured lift per signal, band 1.20-3.00, 18 walk-forward days: (won minus q when the signal agrees) minus
@@ -96,9 +96,10 @@ FLAG_LIFT = {
     "corners_specials": {"legs": 15669, "lift_pts": 1.75, "ci95": [-2.35, 5.92]},
     "fd_goals": None, "fd_xg": None, "fd_corners": None, "fd_elo": None,
 }
-#: Signals that take part in the ">= MIN_AGREE agree, none red" rule. football-data rows are display-only.
+#: Signals that take part in the ">= MIN_AGREE agree, none red" rule. football-data rows count too (owner 2026-11-29:
+#: every acquired fixture datum is considered in the analysis).
 COUNTED = frozenset({"recent5", "last6_20", "home_away", "season", "h2h", "averages", "xg", "league",
-                     "corners_long", "corners_recent", "corners_specials"})
+                     "corners_long", "corners_recent", "corners_specials", "fd_goals", "fd_xg", "fd_corners", "fd_elo"})
 MIN_AGREE = 3            # plan section 9 item 5 (owner rule, not a fitted value)
 RED_GAP = 0.15           # red flag: rate at least this far below the break-even chance (owner rule)
 #: What the rule measured on the same 18 walk-forward days (won minus calibrated price chance q, percentage
