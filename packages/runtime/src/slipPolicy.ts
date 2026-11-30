@@ -480,8 +480,7 @@ export const SLIP_KINDS_STATS = [
   // fix plan issue 13: goals-ladder slips (one exact market each, up to slips.stats.ladder_max = 20)
   "LADDER_OVER15",
   "LADDER_OVER25",
-  "LADDER_UNDER25",
-  "LADDER_BTTS_YES",
+  "LADDER_WEH",
 ] as const;
 export const STATS_MAX_LEGS = 40;
 export type V6SlipKind =
@@ -643,7 +642,7 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   // [stats-v1] fallback names; the method's own `slips_meta[kind].label` is shown first
   STATS_BEST: "Stats Best 40",
   STATS_GOALS: "Stats: Goals",
-  STATS_BTTS: "Stats: BTTS",
+  STATS_BTTS: "Both teams to score (BTTS)",
   STATS_TEAM_GOALS: "Stats: Team goals",
   STATS_RESULT_HANDICAP: "Stats: Result & handicap",
   STATS_HALVES: "Stats: Halves",
@@ -656,8 +655,7 @@ export const SLIP_NAMES: Readonly<Record<BookingCodeKind, string>> = {
   STATS_PLAYER_SHOTS: "Stats: Player shots",
   LADDER_OVER15: "Ladder: Over 1.5 goals",
   LADDER_OVER25: "Ladder: Over 2.5 goals",
-  LADDER_UNDER25: "Ladder: Under 2.5 goals",
-  LADDER_BTTS_YES: "Ladder: Both teams to score",
+  LADDER_WEH: "Ladder: Either team to win a half",
 };
 
 /** [2026-11-01] The 50-leg ceiling (SportyBet accepts up to 50) — a MAXIMUM, never a quota. */

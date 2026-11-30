@@ -154,17 +154,34 @@ def test_omitted_when_unpriceable():
     assert P.push_probs({}, [{'key': '18|O|2.5'}], enabled=ALL, fit=_fit()) == {}       # not push-capable
     assert P.push_probs({}, [{'key': '16|home|-1'}], enabled=frozenset(), fit=_fit()) == {}   # family disabled
     bad = MM.FixtureFit(1.5, 1.1, None, 0.45, 0.2, True, 3, None, None)
-    assert P.push_probs({}, [{'key': '16|home|-1'}], enabled=ALL, fit=bad) == {}         # inconsistent fit, no table
+    assert P.push_probs({}, [{'key': '16|home|-1'}], enabled=ALL, fit=bad) == {}         # inconsistent fit, no partner
 
 
-def test_devig_fallback_uses_measured_rate(monkeypatch):
-    monkeypatch.setattr(P, 'PUSH_RATE_TABLE', {'ah_whole': {'16|-1': 0.2, '': 0.15}})
+def test_devig_fallback_uses_the_grids_own_refund_chance():
+    # owner 2026-11-29: no measured push-rate table; the (inconsistent) grid's own refund chance is the rate
+    assert not hasattr(P, 'PUSH_RATE_TABLE')
     bad = MM.FixtureFit(1.5, 1.1, None, 0.45, 0.2, True, 3, None, None)
     sels = [dict(key='16|home|-1', group='g', odds=1.9), dict(key='16|away|1', group='g', odds=1.9)]
     r = P.push_probs({}, sels, enabled=ALL, fit=bad)
+    rate = P.grid_wp(bad, P._parse({'key': '16|home|-1'}))[1]
     s = 2 / 1.9
-    assert r['16|home|-1'] == {'p_win': pytest.approx(0.5 * 0.8), 'p_push': 0.2, 'source': 'devig'}
+    assert 0 < rate < 1
+    assert r['16|home|-1'] == {'p_win': pytest.approx(0.5 * (1 - rate)), 'p_push': pytest.approx(rate), 'source': 'devig'}
     assert 1.9 * r['16|home|-1']['p_win'] + r['16|home|-1']['p_push'] <= s + 1e-12
+
+
+def test_every_refund_family_is_priced_by_default():
+    # owner directive 2026-11-29: the 2026-11-12 validation gates nothing; whole-line AH and DNB price with a refund chance
+    assert P.ENABLED_FAMILIES == P.ALL_FAMILIES
+    assert P.CORNER_PHI == {'total': 1.0, 'team': 1.0}
+    sels = [dict(key=k, group=g, odds=o) for k, g, o in (('16|home|-1', 'ah1', 2.1), ('16|away|1', 'ah1', 1.75),
+                                                          ('16|home|1', 'ah2', 1.3), ('16|away|-1', 'ah2', 3.4),
+                                                          ('11|home', '11', 1.5), ('11|away', '11', 2.6),
+                                                          ('16|home|-0.75', 'ah3', 1.9), ('16|away|0.75', 'ah3', 1.95))]
+    r = P.push_probs({}, sels, fit=_fit())                   # default enabled: no family argument
+    for k in ('16|home|-1', '16|away|1', '16|home|1', '16|away|-1', '11|home', '11|away', '16|home|-0.75'):
+        assert k in r and r[k]['p_push'] > 0 and r[k]['source'] == 'grid', k
+    assert P.family_of({'key': '16|home|-1'}) == 'ah_whole' and P.family_of({'key': '11|home'}) == 'dnb'
 
 
 def test_no_manufactured_value_clamp():

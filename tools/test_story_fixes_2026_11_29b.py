@@ -117,3 +117,81 @@ def test_priced_fixture_with_no_goals_estimate_is_too_little_data_not_no_story()
     M.apply_to_analysis({"home": "Foo", "away": "Bar"}, an, lambda e: ctx, lambda l: True)
     assert an["chosen"] is None and an["no_bet_reason"].startswith("insufficient stats")
     assert SB.reason_group("NO_BET", an["no_bet_reason"]) == "Too little data"
+
+
+# ------------------------------------------------------------------ Under / BTTS-No -> Asian handicap pivot (owner 2026-11-29)
+def _ah_rows(team, lines=(-2.5, -2.0, -1.5, -1.0, -0.5, 0.5, 1.0, 1.5, 2.5)):
+    return [_row("Asian Handicap", f"{team} {x:+g}") for x in lines]
+
+
+def _pivot_rows():
+    rows = _goals_rows() + _ah_rows("Foo") + _ah_rows("Bar")
+    rows += [_row("Goals O/U", "Under 2.5 Goals"), _row("Goals O/U", "Under 3.5 Goals")]
+    return rows
+
+
+def test_pivot_detection_covers_btts_no_and_every_under_but_not_both_halves():
+    assert M.is_pivot_selection("BTTS_NO", "BTTS - No") and M.is_pivot_selection("LEAN_BTTS", "BTTS - No")
+    assert M.is_pivot_selection("GOALS_LOW", "Under 2.5 Goals") and M.is_pivot_selection("HALVES_LOW", "1H Under 1.5")
+    assert M.is_pivot_selection("HOME_TEAM_UNDER", "Foo Under 1.5 Goals")
+    assert not M.is_pivot_selection("BTTS_YES", "BTTS - Yes") and not M.is_pivot_selection("GOALS_HIGH", "Over 2.5 Goals")
+    assert not M.is_pivot_selection("BH_UNDER_NO", "Both Halves Under 1.5 - No")
+
+
+def test_a_low_total_pivots_to_the_handicap_of_the_side_the_data_backs():
+    ctx = _ctx(1.45, 0.45, home="Foo", away="Bar")          # 1.9 goals: GOALS_LOW; Foo clearly stronger
+    an = {"legs": _pivot_rows(), "chosen": None, "no_bet_reason": None}
+    M.apply_to_analysis({"home": "Foo", "away": "Bar"}, an, lambda e: ctx, lambda l: True)
+    ah = [l for l in an["story_legs"] if l["story_name"].endswith("_AH")]
+    assert ah and ah[0]["story_name"] == "HOME_AH" and ah[0]["story"] == "RESULT_HANDICAP"
+    assert ah[0]["selection"] == "Foo -0.5"                  # difference 1.0: -0.5 clears by 0.5, -1.0 would only clear by 0.0
+    assert ah[0]["pivot_from"].startswith("Under") and ah[0]["story_strength"] > 0
+    assert not any("Under" in str(l["selection"]) for l in an["story_legs"])
+
+
+def test_a_clear_favourite_takes_a_harder_line_and_a_narrow_edge_a_positive_one():
+    def pick(lh, la):
+        ctx = _ctx(lh, la, home="Foo", away="Bar")
+        c = M.central(ctx)
+        return M.pivot_ah(c, _ah_rows("Foo") + _ah_rows("Bar"), ctx)[0]["selection"]
+    assert pick(2.3, 0.4) == "Foo -1.5"                      # difference 1.9: -1.5 clears by 0.4
+    assert pick(1.0, 1.1) == "Bar +0.5" or pick(1.0, 1.1).startswith("Bar")   # Bar edges it: the side with the higher goal difference
+    assert pick(0.7, 1.4).startswith("Bar")
+
+
+def test_an_unpriced_pivot_keeps_the_original_selection_and_says_why():
+    ctx = _ctx(1.45, 0.45, home="Foo", away="Bar")
+    an = {"legs": _goals_rows() + [_row("Goals O/U", "Under 2.5 Goals")], "chosen": None, "no_bet_reason": None}
+    M.apply_to_analysis({"home": "Foo", "away": "Bar"}, an, lambda e: ctx, lambda l: True)
+    kept = [l for l in an["story_legs"] if l.get("pivot_note")]
+    assert kept and "Under" in kept[0]["selection"]
+
+
+def test_the_pivot_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("ORACLE_AH_PIVOT", "off")
+    ctx = _ctx(1.45, 0.45, home="Foo", away="Bar")
+    an = {"legs": _pivot_rows(), "chosen": None, "no_bet_reason": None}
+    M.apply_to_analysis({"home": "Foo", "away": "Bar"}, an, lambda e: ctx, lambda l: True)
+    assert not [l for l in an["story_legs"] if l["story_name"].endswith("_AH")]
+
+
+def test_the_pivot_takes_a_whole_line_when_it_is_the_hardest_line_clearing_the_cushion():
+    # owner 2026-11-29: whole-line handicaps are priced now, so the pivot may land on -1.0 / +1.0
+    assert -3.0 in M.AH_LINES and 3.0 in M.AH_LINES and -2.0 in M.AH_LINES and 0.25 not in M.AH_LINES
+
+    def pick(lh, la, lines):
+        ctx = _ctx(lh, la, home="Foo", away="Bar")
+        c = M.central(ctx)
+        return c, M.pivot_ah(c, _ah_rows("Foo", lines) + _ah_rows("Bar", lines), ctx)[0]["selection"]
+    c, sel = pick(1.9, 0.45, (-2.0, -1.5, -1.0, -0.5, 0.5, 1.0))
+    assert c["gd"] - 1.0 >= M.AH_CUSHION and c["gd"] - 1.5 < M.AH_CUSHION, c["gd"]
+    assert sel == "Foo -1"                                    # -1.0 is the hardest line still clearing 0.35
+    c, sel = pick(0.75, 1.0, (-1.5, -1.0, -0.5, 1.0, 1.5))
+    assert -c["gd"] + 1.0 >= M.AH_CUSHION > -c["gd"] - 0.5, c["gd"]
+    assert sel == "Bar +1"                                    # no half line between -0.5 and +1.5: the whole +1 wins
+
+def test_a_team_name_containing_under_is_not_an_under_selection():
+    for sel in ("Sunderland to win", "Sunderland Over 1.5 Goals", "Sunderland -0.5", "Underwood FC +0.5"):
+        assert not M.is_pivot_selection("HOME_DOMINANT", sel)
+    for sel in ("Under 2.5 Goals", "Foo Under 1.5 Goals", "Home Under 0.5"):
+        assert M.is_pivot_selection("GOALS_LOW", sel)

@@ -174,7 +174,7 @@ V7_EXTRA_KINDS = V6_EXTRA_KINDS + ['EVIDENCE40']
 STATS_EXTRA_KINDS = ['STATS_BEST'] + [f'STATS_{s}' for s in ('GOALS', 'BTTS', 'TEAM_GOALS', 'RESULT_HANDICAP', 'HALVES',
                                                               'CORRECT_SCORE', 'CORNERS', 'CARDS', 'SHOTS', 'FOULS',
                                                               'OFFSIDES', 'PLAYER_SHOTS')] + [
-    'LADDER_OVER15', 'LADDER_OVER25', 'LADDER_UNDER25', 'LADDER_BTTS_YES']   # fix plan issue 13: goals-ladder slips
+    'LADDER_OVER15', 'LADDER_OVER25', 'LADDER_WEH']   # fix plan issue 13: goals-ladder slips
 V6_LAYOUTS = ('ladder-v1', 'evidence-v1', 'stats-v1')
 FILL_ORDER = ['TOP39', 'ELITE_BANKERS', 'GOALS_ONLY', 'BTTS_GG', 'CORNERS_OVER', 'HALVES', 'RESULTS',
               'MORNING_KO', 'EVENING_KO', 'RANDOM_25']

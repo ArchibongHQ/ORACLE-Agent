@@ -240,7 +240,7 @@ SLIP_LABELS_V6 = {
     # [stats-v1] Stats Best plus one slip per story
     "STATS_BEST": "Stats Best 40",
     "STATS_GOALS": "Stats: Goals",
-    "STATS_BTTS": "Stats: BTTS",
+    "STATS_BTTS": "Both teams to score (BTTS)",
     "STATS_TEAM_GOALS": "Stats: Team goals",
     "STATS_RESULT_HANDICAP": "Stats: Result & handicap",
     "STATS_HALVES": "Stats: Halves",
@@ -254,8 +254,7 @@ SLIP_LABELS_V6 = {
     # fix plan issue 13: goals-ladder slips
     "LADDER_OVER15": "Ladder: Over 1.5 goals",
     "LADDER_OVER25": "Ladder: Over 2.5 goals",
-    "LADDER_UNDER25": "Ladder: Under 2.5 goals",
-    "LADDER_BTTS_YES": "Ladder: Both teams to score",
+    "LADDER_WEH": "Ladder: Either team to win a half",
 }
 #: [v7 phase 4] Fallback labels used only in an evidence-v1 file (the method's `slips_meta[k].label` wins).
 SLIP_LABELS_EVIDENCE = {

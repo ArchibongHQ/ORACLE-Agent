@@ -104,7 +104,7 @@ for _s, _k in SS.KIND_OF.items():
                       'of that story in the band (Correct Score up to 15.00), ranked by stats chance; up to {n}, never padded')
 #: fix plan issue 13: goals-ladder slips (the best fixtures for one market, not the best bet per fixture)
 for _k, _name in (('LADDER_OVER15', 'Over 1.5 goals'), ('LADDER_OVER25', 'Over 2.5 goals'),
-                  ('LADDER_UNDER25', 'Under 2.5 goals'), ('LADDER_BTTS_YES', 'Both teams to score: Yes')):
+                  ('LADDER_WEH', 'Either team to win a half')):
     DESC_STATS[_k] = (f'{_name} ladder: every analysed fixture priced in the band for this one market, gated and with '
                       'enough games, one leg per fixture, ranked by blended chance; up to {n}, never padded'
                       + ('; Goal Bounds 3-5+ shown beside a leg when it pays more' if _k == 'LADDER_OVER25' else ''))

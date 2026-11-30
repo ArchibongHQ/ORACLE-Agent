@@ -489,10 +489,9 @@ SLIP_STORIES = {
     "STATS_GOALS": ("GOALS_HIGH", "GOALS_LOW", "HOME_OR_OVER", "AWAY_OR_OVER"),
     "LADDER_OVER15": ("GOALS_HIGH",),
     "LADDER_OVER25": ("GOALS_HIGH",),
-    "LADDER_UNDER25": ("GOALS_LOW",),
+    "LADDER_WEH": ("HOME_WEH", "AWAY_WEH"),
     "BTTS_GG": ("BTTS_YES", "BTTS_NO"),
     "STATS_BTTS": ("BTTS_YES", "BTTS_NO"),
-    "LADDER_BTTS_YES": ("BTTS_YES",),
     "CORNERS_OVER": ("CORNERS_HIGH",),
     "STATS_CORNERS": ("CORNERS_HIGH",),
     "RESULTS": ("HOME_TO_NIL", "AWAY_TO_NIL", "HOME_DOMINANT", "AWAY_DOMINANT"),
@@ -756,6 +755,94 @@ def match_lean(story, c, rows, ctx=None):
     return None, f"story {story} has no market mapping"
 
 
+# ------------------------------------------------------------------ Under / BTTS-No -> Asian handicap pivot (owner 2026-11-29)
+AH_CUSHION = 0.35           # the side's expected goal difference plus its handicap must clear zero by this much
+AH_LINES = tuple(x / 2 for x in range(-6, 7))      # -3 ... +3 in half goals, whole lines included (owner 2026-11-29)
+
+
+def pivot_enabled():
+    """ORACLE_AH_PIVOT=on|off (default on, owner 2026-11-29). off = keep the Under / BTTS-No selection as it is."""
+    import os
+    return str(os.environ.get("ORACLE_AH_PIVOT", "on")).strip().lower() not in ("off", "0", "false", "no")
+
+
+def is_pivot_selection(story_name, selection):
+    """True for a 'Both teams to score - No' selection or any Under-family selection (totals, team totals, halves).
+
+    'Both Halves Under 1.5 - No' is the opposite claim (a half with 2+ goals), so it is not pivoted."""
+    if str(story_name or "") == "BH_UNDER_NO":
+        return False
+    low = str(selection or "").lower()
+    if "both halves under" in low:
+        return False
+    return bool(re.search(r"\bunder\b", low)) or str(story_name or "") in ("BTTS_NO", "LEAN_BTTS_NO") or bool(
+        re.search(r"(btts|gg/ng|both teams to score)\W*(-|:)?\s*no\b", low))
+
+
+def _ah_rows_of(rows, team):
+    """[(line, row)] of the Asian handicap rows that name `team`, e.g. 'Foo -1.5' / 'Foo +1'."""
+    out = []
+    for r in _rows_of(rows, "asian handicap"):
+        sel = str(r.get("selection") or "").strip()
+        if not sel.startswith(team + " "):
+            continue
+        m = re.search(r"([+-]\d+(?:\.\d+)?)\s*$", sel)
+        if m and float(m.group(1)) in AH_LINES:
+            out.append((float(m.group(1)), r))
+    return out
+
+
+def pivot_ah(c, rows, ctx):
+    """(row, reason, side) - the Asian handicap of the side the combined data backs, or (None, reason, None).
+
+    The side is the one with the higher expected goal difference (its offence against the other side's defence, from
+    every goals model and the venue splits). The line is the hardest one the side still clears by AH_CUSHION: a
+    clear favourite takes a negative line, a narrow edge takes a positive one, so the line follows the distance from
+    the central estimate exactly like every other market choice here."""
+    e = (ctx or {}).get("e") or {}
+    home, away = e.get("home", "Home"), e.get("away", "Away")
+    gd = c.get("gd")
+    if gd is None:
+        return None, "no expected goal difference", None
+    sd, team, edge = ("HOME", home, gd) if gd >= 0 else ("AWAY", away, -gd)
+    cands = [(x, r) for x, r in _ah_rows_of(rows, team) if "derived" not in str(r.get("selection") or "").lower()]
+    ok = [(x, r) for x, r in cands if edge + x >= AH_CUSHION - 1e-9]
+    if not ok:
+        return None, f"no priced handicap line fits {team}'s {edge:+.2f} expected goal difference", sd
+    x, r = min(ok, key=lambda t: t[0])             # the most negative line still cleared with the cushion
+    return r, (f"{team} are the side the data backs: expected goals {c['mu_home']:.2f} v {c['mu_away']:.2f} "
+               f"(difference {edge:+.2f}); handicap {x:+g} still clears by {edge + x:.2f}"), sd
+
+
+def apply_pivot(event, seen, c, ctx, legs):
+    """Replace every Under / BTTS-No leg in `seen` (one leg per engine family) by the handicap pivot, in place.
+
+    A leg whose pivot cannot be priced keeps its original market (a fixture is never left empty for an unpriced pivot).
+    The pivot inherits the original story's strength, so the conviction ranking is unchanged. Returns the changes."""
+    done = []
+    for fam in list(seen):
+        leg = seen[fam]
+        if not is_pivot_selection(leg.get("story_name"), leg.get("selection")):
+            continue
+        row, why, sd = pivot_ah(c, legs, ctx)
+        if row is None:
+            leg["pivot_note"] = f"Under / BTTS-No kept: {why}"
+            continue
+        story = f"{sd}_AH"
+        target = ENGINE_STORY[story]
+        new = dict(row, story=target, story_name=story, story_strength=float(leg["story_strength"]),
+                   chosen_by=f"story-market: {story} - pivot from {leg.get('selection')} - {why}",
+                   evidence_lines=list(leg.get("evidence_lines") or [])[:6] + [why],
+                   story_label=STORY_LABEL.get(story, story), pivot_from=leg.get("selection"),
+                   rationale=explain(event, ctx, c, story, row, list(leg.get("evidence_lines") or []) + [why]),
+                   key_data=leg.get("key_data"), caveats=leg.get("caveats"))
+        del seen[fam]
+        if target not in seen or float(seen[target]["story_strength"]) < float(new["story_strength"]):
+            seen[target] = new          # the fixture's own result/handicap story stays only when it is the stronger one
+        done.append((fam, leg.get("selection"), row.get("selection")))
+    return done
+
+
 # ------------------------------------------------------------------ engine wiring (owner 2026-11-29)
 #: the engine's own story family of each story the combined data can tell (SLIP builders and the nightly gate use these)
 ENGINE_STORY = {
@@ -772,6 +859,8 @@ ENGINE_STORY = {
     "HOME_TEAM_UNDER": "TEAM_GOALS", "AWAY_TEAM_UNDER": "TEAM_GOALS",
     # owner 2026-11-29: no fixture with a priced pool is left without a selection - the model's own lean
     "LEAN_GOALS": "GOALS", "LEAN_BTTS": "BTTS", "LEAN_RESULT": "RESULT_HANDICAP",
+    # owner 2026-11-29: an Under / BTTS-No selection pivots to the Asian handicap of the side the data backs
+    "HOME_AH": "RESULT_HANDICAP", "AWAY_AH": "RESULT_HANDICAP",
 }
 
 
@@ -831,6 +920,8 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
                              story_label=STORY_LABEL.get(story, story),
                              rationale=explain(event, ctx, c, story, row, evid),
                              key_data=key_data(c, c.get("blk")), caveats=caveats_of(c, c.get("blk"), event))
+    if seen and pivot_enabled():                  # owner 2026-11-29: Under / BTTS-No -> handicap of the side the data backs
+        apply_pivot(event, seen, c, ctx, legs)
     an["story_legs"] = sorted(seen.values(), key=lambda r: -r["story_strength"])
     top = next((r for r in an["story_legs"] if live is None or r["story"] in live), None)
     an["chosen"] = top
@@ -896,6 +987,7 @@ STORY_LABEL = {
     "EXCLUDED_1H_1": "First-half goal count not 1", "EXCLUDED_1H_2": "First-half goal count not 2",
     "HOME_TEAM_OVER": "Home side to score twice", "AWAY_TEAM_OVER": "Away side to score twice",
     "HOME_TEAM_UNDER": "Home side held low", "AWAY_TEAM_UNDER": "Away side held low",
+    "HOME_AH": "Handicap on the home side the data backs", "AWAY_AH": "Handicap on the away side the data backs",
     "LEAN_GOALS": "Model lean: goals", "LEAN_BTTS": "Model lean: both teams to score", "LEAN_RESULT": "Model lean: result",
 }
 FAMILY_LABEL = {"GOALS": "Goals", "BTTS": "Both teams to score", "HALVES": "Halves", "CORNERS": "Corners",

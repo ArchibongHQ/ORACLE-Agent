@@ -9,7 +9,7 @@ Slips (owner decision 5; never padded, an empty slip carries its reason):
 - STATS_<STORY>: the chosen legs of one story, same order; up to max_legs. Built for every story; booked only when
   the story is in slips.stats.live_stories (the caller decides booking).
 - MORNING_KO / EVENING_KO: STATS_BEST split at the median kickoff (at or before / after).
-- LADDER_OVER15 / LADDER_OVER25 / LADDER_UNDER25 / LADDER_BTTS_YES (fix plan issue 13): build_market_ladder over
+- LADDER_OVER15 / LADDER_OVER25 / LADDER_WEH (fix plan issue 13): build_market_ladder over
   EVERY analysed leg (not only `chosen`), one exact market, one leg per fixture, up to slips.stats.ladder_max (20).
 TOP39 stays the v6 price-only list (hfpts_slips_v6.build_top_price_only); the caller builds it.
 """
@@ -112,8 +112,9 @@ def build_story(chosen, story, cfg=None, band=None):
 #: (tools/hfpts_families) + specifier + side, never by name text. kind -> (family, specifier, side prefix, story)
 LADDER_MARKETS = {"LADDER_OVER15": ("totals", "total=1.5", "over", "GOALS"),
                   "LADDER_OVER25": ("totals", "total=2.5", "over", "GOALS"),
-                  "LADDER_UNDER25": ("totals", "total=2.5", "under", "GOALS"),
-                  "LADDER_BTTS_YES": ("btts", "", "yes", "BTTS")}
+                  # owner 2026-11-29: "mid:50,51" = the home / away Win Either Half markets (no family id exists for them);
+                  # one leg per fixture, so each fixture offers whichever side the blended chance prefers
+                  "LADDER_WEH": ("mid:50,51", "", "yes", "HALVES")}
 GOALS_LADDER_KINDS = tuple(LADDER_MARKETS)   # not hfpts_engine_v6.LADDER_KINDS (the ladder-v1 layout)
 LADDER_MAX = 20
 GOAL_BOUNDS_MID, GOAL_BOUNDS_3_PLUS = "450001", "3-5+"   # Goal Bounds 3-5+: the same bet as Over 2.5, its own market
@@ -123,7 +124,8 @@ def is_ladder_market(r, kind):
     """True when leg r is exactly the ladder kind's market (id family + specifier + side)."""
     fam, spec, side, _ = LADDER_MARKETS[kind]
     b = r.get("book_as") or {}
-    return (family_of_mid(r.get("mid")) == fam and str(b.get("specifier") or "") == spec
+    in_family = (str(r.get("mid")) in fam[4:].split(",")) if fam.startswith("mid:") else family_of_mid(r.get("mid")) == fam
+    return (in_family and str(b.get("specifier") or "") == spec
             and str(b.get("selection_desc") or "").strip().lower().startswith(side))
 
 
