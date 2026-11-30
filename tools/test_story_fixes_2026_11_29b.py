@@ -155,7 +155,9 @@ def test_a_clear_favourite_takes_a_harder_line_and_a_narrow_edge_a_positive_one(
         c = M.central(ctx)
         return M.pivot_ah(c, _ah_rows("Foo") + _ah_rows("Bar"), ctx)[0]["selection"]
     assert pick(2.3, 0.4) == "Foo -1.5"                      # difference 1.9: -1.5 clears by 0.4
-    assert pick(1.0, 1.1) == "Bar +0.5" or pick(1.0, 1.1).startswith("Bar")   # Bar edges it: the side with the higher goal difference
+    assert pick(1.0, 1.3).startswith("Bar")                  # Bar backed by 0.30: the side with the higher goal difference
+    ctx = _ctx(1.0, 1.1, home="Foo", away="Bar")             # D3 (2026-11-30): a 0.10 edge is no clear side, no pivot
+    assert M.pivot_ah(M.central(ctx), _ah_rows("Foo") + _ah_rows("Bar"), ctx)[0] is None
     assert pick(0.7, 1.4).startswith("Bar")
 
 

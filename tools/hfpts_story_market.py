@@ -1093,6 +1093,9 @@ def match_lean(story, c, rows, ctx=None):
 # ------------------------------------------------------------------ Under / BTTS-No -> Asian handicap pivot (owner 2026-11-29)
 AH_CUSHION = 0.35           # the side's expected goal difference plus its handicap must clear zero by this much
 AH_LINES = tuple(x / 2 for x in range(-6, 7))      # -3 ... +3 in half goals, whole lines included (owner 2026-11-29)
+#: D3 (owner 2026-11-30): pivot only when the expected goal difference backs the pivoted side by at least this much;
+#: below it the Under / BTTS-No is kept (29 Nov: |gd| < 0.25 pivots went 10 W / 13 L, a clear side 5 W / 2 L)
+PIVOT_MIN_GD = 0.25
 
 
 def pivot_enabled():
@@ -1140,6 +1143,8 @@ def pivot_ah(c, rows, ctx):
     if gd is None:
         return None, "no expected goal difference", None
     sd, team, edge = ("HOME", home, gd) if gd >= 0 else ("AWAY", away, -gd)
+    if edge < PIVOT_MIN_GD:
+        return None, f"no clear side (expected goal difference {gd:+.2f}, pivot needs {PIVOT_MIN_GD:g})", sd
     cands = [(x, r) for x, r in _ah_rows_of(rows, team) if "derived" not in str(r.get("selection") or "").lower()]
     ok = [(x, r) for x, r in cands if edge + x >= AH_CUSHION - 1e-9]
     if not ok:
@@ -1168,7 +1173,7 @@ def apply_pivot(event, seen, c, ctx, legs):
         new = dict(row, story=target, story_name=story, story_strength=float(leg["story_strength"]),
                    chosen_by=f"story-market: {story} - pivot from {leg.get('selection')} - {why}",
                    evidence_lines=list(leg.get("evidence_lines") or [])[:6] + [why],
-                   story_label=STORY_LABEL.get(story, story), pivot_from=leg.get("selection"),
+                   story_label=STORY_LABEL.get(story, story), pivot_from=leg.get("selection"), lean=leg.get("lean"),
                    rationale=explain(event, ctx, c, story, row, list(leg.get("evidence_lines") or []) + [why]),
                    key_data=leg.get("key_data"), caveats=leg.get("caveats"))
         del seen[fam]
@@ -1275,6 +1280,9 @@ def _select(event, ctx, c, legs, live, top_min_odds):
                              key_data=key_data(c, c.get("blk")), caveats=caveats_of(c, c.get("blk"), event))
     if seen and pivot_enabled():                  # owner 2026-11-29: Under / BTTS-No -> handicap of the side the data backs
         apply_pivot(event, seen, c, ctx, legs)
+    for leg in seen.values():                     # D5: an Over far above the price's total is never Strong
+        if over_capped(c, leg):
+            leg["over_capped"] = True
     story_legs = sorted(seen.values(), key=lambda r: -r["story_strength"])
     top = next((r for r in story_legs if live is None or r["story"] in live), None)
     # the Top 40 only (owner 2026-11-29): the best story whose price is at least `top_min_odds` (1.19), so a near-certain
@@ -1282,6 +1290,21 @@ def _select(event, ctx, c, legs, live, top_min_odds):
     best = next((r for r in story_legs if (live is None or r["story"] in live)
                  and (top_min_odds is None or (_f(r.get("odds")) or 0) >= float(top_min_odds))), None)
     return story_legs, top, best, why_none
+
+
+#: D5 (owner 2026-11-30): an Over goals selection whose expected total sits more than OVER_CAP_GAP above the
+#: price-implied total is at most Medium (OVER_CAP_STRENGTH, just under strength_band's Strong cut), in both D1 states.
+#: With the D1 blend on the gap is already halved, so the cap only fires on a raw gap above 1 goal.
+OVER_CAP_GAP = 0.50
+OVER_CAP_STRENGTH = 0.7499
+
+
+def over_capped(c, leg):
+    """True for a goals-family Over selection when c's expected total exceeds the price-implied total by OVER_CAP_GAP."""
+    price, mu_t = c.get("price"), c.get("mu_total")
+    if not price or mu_t is None or ENGINE_STORY.get(leg.get("story_name")) != "GOALS":
+        return False
+    return _side_line(leg.get("selection"))[0] == "over" and mu_t - price["total"] > OVER_CAP_GAP
 
 
 def normalise_strengths(legs, min_n=5):
@@ -1305,6 +1328,8 @@ def normalise_strengths(legs, min_n=5):
                 l["story_strength"] = round(scale * below / len(vals), 4)
             else:
                 l["story_strength"] = round(scale * 0.5, 4)
+            if l.get("over_capped"):                  # D5: at most Medium
+                l["story_strength"] = min(l["story_strength"], OVER_CAP_STRENGTH)
     return legs
 
 
