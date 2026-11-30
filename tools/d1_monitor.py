@@ -96,9 +96,13 @@ def _pick(leg):
 
 
 def log_pick(event, blended, counter, store=None, now=None):
-    """Append one fixture's blended and counterfactual picks; records activated_at on the first call. Never raises."""
+    """Append one fixture's blended and counterfactual picks; records activated_at on the first call. A fixture that
+    has already kicked off is not logged (replays of past slates must not feed the verdict). Never raises."""
     try:
         now = now or _now()
+        ko = event.get("kickoff_utc")
+        if ko and _parse(ko) <= now:     # a replay of a past slate (tools/replay_stats_v1) is not a live pick
+            return
         store = Path(store or store_dir())
         store.mkdir(parents=True, exist_ok=True)
         st = read_state(store)

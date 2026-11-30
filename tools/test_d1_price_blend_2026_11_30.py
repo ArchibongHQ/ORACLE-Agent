@@ -18,7 +18,7 @@ from tools.test_story_market_2026_11_29 import _ctx
 #: price: home clear favourite, about 2.4 goals
 ODDS = {"1x2": {"home": "1.60", "draw": "3.90", "away": "5.80"}, "ou15": {"over": "1.30", "under": "3.40"},
         "ou25": {"over": "2.05", "under": "1.78"}, "ou35": {"over": "3.60", "under": "1.28"}}
-EVENT = {"eventId": "sr:match:1", "home": "Home", "away": "Away", "odds": ODDS, "kickoff_utc": "2026-11-30T15:00:00Z"}
+EVENT = {"eventId": "sr:match:1", "home": "Home", "away": "Away", "odds": ODDS, "kickoff_utc": "2099-11-30T15:00:00Z"}
 T0 = datetime(2026, 11, 30, 8, 0, tzinfo=UTC)
 
 
@@ -94,7 +94,7 @@ def _log(store, n, blended_wins, start=T0):
     `blended_wins` end 2-1 (Over wins), the rest 1-0 (Under wins)."""
     results = []
     for i in range(n):
-        ev = {"eventId": f"e{i}", "home": "H", "away": "A", "kickoff_utc": "2026-11-30T15:00:00Z"}
+        ev = {"eventId": f"e{i}", "home": "H", "away": "A", "kickoff_utc": "2026-12-05T15:00:00Z"}
         D.log_pick(ev, _leg("o", "Over 2.5", 1.9), _leg("u", "Under 2.5", 1.9), store, now=start + timedelta(hours=i % 30))
         hg, ag = (2, 1) if i < blended_wins else (1, 0)
         results.append({"event_id": f"e{i}", "home_goals": hg, "away_goals": ag})
@@ -140,6 +140,13 @@ def test_identical_picks_count_overall_not_as_differing(store, tmp_path):
     rd = _res(tmp_path, [{"event_id": "s1", "home_goals": 3, "away_goals": 0}])
     r = D.evaluate(now=T0 + timedelta(hours=5), store=store, results_dir=rd)
     assert r["compare"]["differ"]["blended"]["n"] == 0 and r["compare"]["overall"]["blended"]["n"] == 1
+
+
+def test_a_kicked_off_fixture_is_not_logged(store):
+    ev = {"eventId": "old", "home": "H", "away": "A", "kickoff_utc": "2026-11-29T15:00:00Z"}
+    D.log_pick(ev, _leg("o", "Over 2.5", 1.9), _leg("u", "Under 2.5", 1.9), store, now=T0)
+    assert not list(store.glob("d1_picks_*.jsonl")) if store.exists() else True
+    assert not D.read_state(store).get("activated_at")
 
 
 def test_missing_or_broken_state_means_on(store):
