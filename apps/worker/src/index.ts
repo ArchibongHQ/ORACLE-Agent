@@ -1194,6 +1194,9 @@ async function checkHeartbeatFreshness(): Promise<void> {
     // actually does anything (a no-op if onScrapeComplete already covered
     // today, e.g. the lake/acquire trigger above just fired it).
     logJob("unified-batch@back-online", async () => {
+      // [2026-11-30] A service restart lands here (not on acquire@back-online), and the
+      // football-data stamp was never written that day: catch up the missed 05:30 fetch.
+      void ensureFootballDataFresh("daily-batch-back-online");
       // [2026-09-12 — auto-send fix] post-batch hook: fire the fixture report
       // once the back-online analysis lands (see runUnifiedBatchOnce).
       await runUnifiedBatchOnce("back-online", () => sendDailyFixtureReport());

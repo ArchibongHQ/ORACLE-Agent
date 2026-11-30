@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { footballDataNeedsFetch } from "../src/footballDataFresh.js";
 
@@ -23,5 +26,20 @@ describe("footballDataNeedsFetch", () => {
   });
   it("treats a stamp dated in the future as untrustworthy", () => {
     expect(footballDataNeedsFetch({ at: ago(-2), complete: true }, NOW)).toBe(true);
+  });
+});
+
+describe("ensureFootballDataFresh call sites (index.ts)", () => {
+  // [2026-11-30] After a service restart only the daily-batch back-online trigger fired, and it never
+  // called the catch-up, so .tmp/football_data_uk/last_run.json was not written that day.
+  it("the daily-batch back-online trigger catches up a missed 05:30 fetch", () => {
+    const src = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), "..", "src", "index.ts"),
+      "utf8"
+    );
+    const start = src.indexOf('logJob("unified-batch@back-online"');
+    expect(start).toBeGreaterThan(-1);
+    const body = src.slice(start, src.indexOf("runUnifiedBatchOnce(", start));
+    expect(body).toContain("ensureFootballDataFresh(");
   });
 });
