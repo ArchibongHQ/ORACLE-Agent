@@ -53,24 +53,54 @@ so nothing to learn from); event ids already resolved in the existing output fil
 without a fetch; ids a run could not attempt (deadline / gismo outage) are listed in
 `header.deferred` and tried first on the next run.
 
+SECOND SOURCE (owner decision D7, 2026-11-30): BetExplorer's day-results page is a second,
+independent FINAL-SCORE source (best effort; its failure never changes the flow above). Matched to
+the board's fixtures by normalised team names + date (never by id). Validated 2026-11-29: gismo
+lacked a score for 67 fixtures, BetExplorer filled them and confirmed 440 others.
+  - gismo has a score, BetExplorer agrees        -> kept, tagged `confirmed_by: "betexplorer"`.
+  - gismo has no score, BetExplorer has one      -> row written with `source: "betexplorer"`
+    (full time + half time only; corners/cards are ABSENT, never zero-filled). A later run retries
+    gismo for these rows so the richer counts can still arrive.
+  - both have a score and they DISAGREE          -> DISPUTED: no result is written (ungraded), the
+    pair of scores is logged and listed in `header.disputed`; a rerun keeps it held while the
+    scores stay as they were and BetExplorer cannot re-check.
+  Only plain 90-minute `d:d` rows count: postponed / cancelled / abandoned / awarded and
+  extra-time / penalty rows are skipped, never read as 0-0. Women's and youth/reserve sides only
+  match their own kind. `ORACLE_RESULTS_SECOND_SOURCE=off` disables it.
+
 MANUAL FALLBACK when gismo is unreachable for days: `tools/scrape_match_results.py` (not called
 automatically).
 """
 from __future__ import annotations
 
 import argparse
+import html as _html
 import json
 import os
+import re
 import sys
 import threading
 import time
+import unicodedata
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
+
+try:
+    from lib.team_names import normalise_team as _normalise_team
+except ImportError:  # repo root on sys.path instead of tools/
+    from tools.lib.team_names import normalise_team as _normalise_team
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "gismo-lastx"
+SECOND_SOURCE = "betexplorer"
+#: Seconds between BetExplorer page requests (politeness: >= 2 s) and per-request timeout.
+BE_PACE_SEC = 2.0
+BE_TIMEOUT_SEC = 20
+BE_URL = "https://www.betexplorer.com/football/results/?year={y}&month={m}&day={d}"
+BE_USER_AGENT = "ORACLE-results-crosscheck/1.0 (personal football research; low-volume, 2+ s between requests)"
 #: Stop spending time once gismo looks down: this many consecutive FETCH FAILURES (network
 #: exceptions, not "no such match"), or this many seconds in total (below the worker's 10 min timeout).
 MAX_CONSECUTIVE_ERRORS = 8
@@ -290,9 +320,222 @@ def results_workers() -> int:
         return 8
 
 
+# ── Second final-score source: BetExplorer day-results page (D7, 2026-11-30) ─────────────────────
+
+_BE_TR = re.compile(r"<tr\b([^>]*)>(.*?)</tr>", re.S)
+_BE_DT = re.compile(r'data-dt="(\d{1,2}),(\d{1,2}),(\d{4})')
+_BE_TT = re.compile(r'class="table-main__tt">.*?<a href="[^"]*">(.*?)</a>', re.S)
+_BE_RES = re.compile(r'class="table-main__result">(.*?)</td>', re.S)
+_BE_PART = re.compile(r'class="table-main__partial"[^>]*>(.*?)</td>', re.S)
+_BE_TOURN = re.compile(r'class="table-main__tournament"[^>]*>(.*?)</a>', re.S)
+_BE_SCORE = re.compile(r"(\d{1,2}):(\d{1,2})")
+#: Words that make a side a DIFFERENT team from the senior men's club of the same name.
+_KIND_MARKERS = frozenset({"w", "women", "ladies", "fem", "u17", "u18", "u19", "u20", "u21", "u23",
+                           "ii", "iii", "b", "res", "reserves", "youth"})
+#: Club-form filler that carries no identity (kept in step with the 2026-11-29 validation helper).
+_NAME_STOP = frozenset({
+    "fc", "cf", "sc", "ac", "cd", "ca", "club", "de", "afc", "fk", "sk", "if", "bk", "the", "rj", "sp", "rs",
+    "mg", "pr", "sv", "vfl", "vfb", "tsg", "fsv", "as", "us", "ss", "ud", "rcd", "real", "atletico", "sporting",
+    "deportivo", "united", "city", "utd", "al", "el", "fbc", "calcio", "ec", "se", "cr", "aa", "ad", "cs", "csd",
+    "rc", "sd", "ue", "nk", "hnk", "jk"})
+
+
+def _strip_tags(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", s)).strip()
+
+
+def parse_betexplorer_day(page: str) -> list[dict]:
+    """Finished plain-score rows of a BetExplorer day-results page.
+
+    One `<tr>` at a time, so a row without a result (not started) can never swallow the next row.
+    A page lists roughly the day before, the day and the day after; each row carries its own
+    `data-dt` date (site time). Only a bare `d:d` result counts: `POSTP.`, `CAN.`, `ABN.`,
+    `AWA.` and `AET` / `AfP` (extra time / penalties: not the 90-minute score) are skipped, so
+    they can never be read as 0-0 or graded.
+    """
+    rows: list[dict] = []
+    league = ""
+    for attrs, body in _BE_TR.findall(page):
+        tm = _BE_TOURN.search(body)
+        if tm:
+            league = _html.unescape(_strip_tags(tm.group(1)))
+            continue
+        dt, tt, res = _BE_DT.search(attrs), _BE_TT.search(body), _BE_RES.search(body)
+        if not (dt and tt and res):
+            continue
+        sm = _BE_SCORE.fullmatch(_strip_tags(res.group(1)))
+        if not sm:
+            continue
+        row = {
+            "teams": _html.unescape(_strip_tags(tt.group(1))), "league": league,
+            "date": f"{dt.group(3)}-{int(dt.group(2)):02d}-{int(dt.group(1)):02d}",
+            "hg": int(sm.group(1)), "ag": int(sm.group(2)), "hg_ht": None, "ag_ht": None,
+        }
+        pm = _BE_PART.search(body)
+        hm = re.match(r"\((\d{1,2}):(\d{1,2})", _strip_tags(pm.group(1))) if pm else None
+        if hm:                          # "(1H score, 2H score)": the first pair is the half-time score
+            row["hg_ht"], row["ag_ht"] = int(hm.group(1)), int(hm.group(2))
+        rows.append(row)
+    return rows
+
+
+def _name_tokens(s: Any) -> list[str]:
+    s = unicodedata.normalize("NFKD", str(s or "")).encode("ascii", "ignore").decode().lower()
+    return re.findall(r"[a-z0-9]+", s)
+
+
+def _same_team(a: Any, b: Any) -> bool:
+    """Same club: equal after the shared alias map, or one name's identity tokens contain the other's.
+
+    Women / youth / reserve markers must agree on both sides ("Ibis" is not "Ibis W")."""
+    ta, tb = _name_tokens(a), _name_tokens(b)
+    if {t for t in ta if t in _KIND_MARKERS} != {t for t in tb if t in _KIND_MARKERS}:
+        return False
+    if _normalise_team(str(a)) == _normalise_team(str(b)):
+        return True
+    ia = {t for t in ta if t not in _NAME_STOP and t not in _KIND_MARKERS and len(t) > 1}
+    ib = {t for t in tb if t not in _NAME_STOP and t not in _KIND_MARKERS and len(t) > 1}
+    return bool(ia and ib and (ia <= ib or ib <= ia))
+
+
+def _day_gap(a: str, b: str) -> Optional[int]:
+    try:
+        return abs((datetime.strptime(a, "%Y-%m-%d") - datetime.strptime(b, "%Y-%m-%d")).days)
+    except (TypeError, ValueError):
+        return None
+
+
+def find_betexplorer_row(rows: list[dict], home: str, away: str, day: str) -> Optional[dict]:
+    """The BetExplorer row for `home` v `away` on `day` (+-1 day: site time vs kickoff UTC), or None.
+
+    The nearest date wins; two different scores for the same pairing on the nearest date is
+    ambiguous and yields None (never guess)."""
+    hits: list[tuple[int, dict]] = []
+    for r in rows:
+        gap = _day_gap(r.get("date", ""), day)
+        if gap is None or gap > 1:
+            continue
+        parts = str(r.get("teams") or "").split(" - ")
+        if any(_same_team(" - ".join(parts[:i]), home) and _same_team(" - ".join(parts[i:]), away)
+               for i in range(1, len(parts))):
+            hits.append((gap, r))
+    if not hits:
+        return None
+    best = min(g for g, _ in hits)
+    near = [r for g, r in hits if g == best]
+    if len({(r["hg"], r["ag"]) for r in near}) > 1:
+        return None
+    return near[0]
+
+
+def _fetch_betexplorer_day(day: str) -> str:
+    y, m, d = day.split("-")
+    req = urllib.request.Request(BE_URL.format(y=int(y), m=int(m), d=int(d)),
+                                 headers={"User-Agent": BE_USER_AGENT})
+    with urllib.request.urlopen(req, timeout=BE_TIMEOUT_SEC) as resp:  # fixed https URL
+        return resp.read().decode("utf-8", "replace")
+
+
+def betexplorer_rows(days: list[str]) -> list[dict]:
+    """Parsed finished rows for each requested day page, best effort: a page that fails is logged
+    and skipped, never raised. Pages are fetched one at a time, `BE_PACE_SEC` apart."""
+    out: list[dict] = []
+    seen: set[tuple] = set()
+    for i, day in enumerate(sorted(set(days))):
+        if i:
+            time.sleep(BE_PACE_SEC)
+        try:
+            page_rows = parse_betexplorer_day(_fetch_betexplorer_day(day))
+        except Exception as e:  # noqa: BLE001 (second source must never break the first)
+            print(f"[fetch_results] betexplorer {day} failed: {e}", file=sys.stderr)
+            continue
+        for r in page_rows:
+            key = (r["date"], r["teams"], r["hg"], r["ag"])
+            if key not in seen:
+                seen.add(key)
+                out.append(r)
+    return out
+
+
+def second_source_enabled() -> bool:
+    return os.environ.get("ORACLE_RESULTS_SECOND_SOURCE", "on").strip().lower() != "off"
+
+
+def _record_day(rec: dict, default: str) -> str:
+    ko = str(rec.get("kickoff_utc") or "")
+    return ko[:10] if re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", ko) else default
+
+
+def apply_second_source(
+    records: list[dict], results: list[dict], be_rows: list[dict], date: str,
+    kinds: dict[str, str], now: datetime, prior_disputed: Optional[dict] = None,
+) -> tuple[list[dict], list[dict], dict]:
+    """Reconcile `results` with BetExplorer rows. Returns `(results, disputed, delta)`.
+
+    `kinds[eid]` is gismo's outcome for the fixture (resolved | unplayed | error | deferred);
+    `delta` holds the count changes (`confirmed`, `filled`, `disputed`). Pure: no network."""
+    by_id = {str(r.get("event_id")): r for r in results}
+    prior_disputed = prior_disputed or {}
+    # `resolved` / `unplayed` / `errors` are the fetch_results counters this adjusts (a fill moves a
+    # fixture out of unplayed|errors into resolved; a dispute takes one out of resolved).
+    delta = {"confirmed": 0, "filled": 0, "disputed": 0, "resolved": 0, "unplayed": 0, "errors": 0}
+    disputed: list[dict] = []
+    held: set[str] = set()
+    checked: set[str] = set()
+    for rec in records:
+        eid = str(rec["eventId"])
+        if _kickoff_in_future(rec.get("kickoff_utc"), now):
+            continue
+        row = by_id.get(eid)
+        hit = find_betexplorer_row(be_rows, str(rec.get("home") or ""), str(rec.get("away") or ""),
+                                   _record_day(rec, date)) if be_rows else None
+        if hit is None:
+            continue
+        checked.add(eid)
+        be = [hit["hg"], hit["ag"]]
+        if row is None:
+            if kinds.get(eid) not in ("unplayed", "error"):
+                continue                 # deferred (not attempted): gismo gets its turn next run
+            new = {"event_id": eid, "home": rec.get("home"), "away": rec.get("away"),
+                   "home_goals": hit["hg"], "away_goals": hit["ag"],
+                   "home_goals_ht": hit["hg_ht"], "away_goals_ht": hit["ag_ht"],
+                   "source": SECOND_SOURCE, "matched_by": "team names + date"}
+            results.append(new)
+            by_id[eid] = new
+            delta["filled"] += 1
+            delta["resolved"] += 1
+            delta["unplayed" if kinds.get(eid) == "unplayed" else "errors"] -= 1
+            kinds[eid] = "filled"
+        elif [row.get("home_goals"), row.get("away_goals")] == be:
+            row["confirmed_by"] = SECOND_SOURCE
+            delta["confirmed"] += 1
+        else:
+            gs = [row.get("home_goals"), row.get("away_goals")]
+            print(f"[fetch_results] DISPUTED {eid} {rec.get('home')} v {rec.get('away')}: "
+                  f"{row.get('source') or SOURCE} {gs[0]}-{gs[1]} vs {SECOND_SOURCE} {be[0]}-{be[1]} "
+                  f"({hit['teams']}) - held ungraded", file=sys.stderr)
+            disputed.append({"event_id": eid, "home": rec.get("home"), "away": rec.get("away"),
+                             "gismo_score": gs, "betexplorer_score": be, "betexplorer_teams": hit["teams"]})
+            held.add(eid)
+            delta["disputed"] += 1
+            delta["resolved"] -= 1
+    # A dispute from an earlier run stays held while BetExplorer cannot re-check it and gismo is unchanged.
+    for eid, d in prior_disputed.items():
+        row = by_id.get(eid)
+        if eid in checked or row is None or eid in held:
+            continue
+        if [row.get("home_goals"), row.get("away_goals")] == d.get("gismo_score"):
+            disputed.append(d)
+            held.add(eid)
+            delta["disputed"] += 1
+            delta["resolved"] -= 1
+    return [r for r in results if str(r.get("event_id")) not in held], disputed, delta
+
+
 def fetch_results(
     method: dict, date: str, now: Optional[datetime] = None, prior: Optional[dict] = None,
     workers: Optional[int] = None,
+    second_source: Optional[Callable[[list[str]], list[dict]]] = None,
 ) -> tuple[dict, dict]:
     """`(recorded_blob, counts)` for every ANALYSED record in `method`.
 
@@ -300,11 +543,18 @@ def fetch_results(
     them too). `prior` is the previously written blob for this date: event ids already resolved
     there are carried over without a fetch, and ids a previous run deferred (deadline / gismo
     outage) are tried first, so a rerun makes progress instead of repeating the same prefix.
+
+    `second_source(days) -> rows` (default None = off) is the BetExplorer final-score cross-check
+    (see the module docstring): it fills missing scores, confirms agreeing ones and holds
+    disagreeing ones out of `results` (listed in `header.disputed`). It is best effort.
     """
     now = now or datetime.now(timezone.utc)
     prior = prior if isinstance(prior, dict) else {}
+    # A row the second source filled is NOT carried: gismo is retried so corners/cards can still arrive.
     have = {str(r["event_id"]): r for r in prior.get("results") or []
-            if isinstance(r, dict) and r.get("event_id")}
+            if isinstance(r, dict) and r.get("event_id") and r.get("source") != SECOND_SOURCE}
+    prior_disputed = {str(d["event_id"]): d for d in (prior.get("header") or {}).get("disputed") or []
+                      if isinstance(d, dict) and d.get("event_id")}
     first = {str(e) for e in ((prior.get("header") or {}).get("deferred") or [])}
     records = [r for r in method.get("records") or []
                if isinstance(r, dict) and r.get("eventId") and r.get("candidates")]
@@ -383,14 +633,18 @@ def fetch_results(
         counts["errors" if kind == "error" else kind] += 1
         return row
 
+    kinds: dict[str, str] = {}         # gismo's outcome per event id (the second source reads it)
+
     def task(rec: dict) -> Optional[dict]:
         with lock:
             if stopped():
                 counts["errors"] += 1
                 deferred.append(str(rec["eventId"]))     # not attempted: first in line next run
+                kinds[str(rec["eventId"])] = "deferred"
                 return None
         out = one(rec)
         with lock:
+            kinds[str(rec["eventId"])] = out[0]
             return apply(out)
 
     got: dict[str, Optional[dict]] = {}
@@ -413,6 +667,26 @@ def fetch_results(
             counts["resolved"] += 1
         elif got.get(eid) is not None:
             results.append(got[eid])
+    disputed: list[dict] = []
+    if second_source is not None:
+        # Best effort by construction: nothing here may lose or change a gismo result on failure.
+        try:
+            days = sorted({_record_day(r, date) for r in records} | {date})
+            try:
+                be_rows = second_source(days) or []
+            except Exception as e:  # noqa: BLE001
+                print(f"[fetch_results] second source failed: {e}", file=sys.stderr)
+                be_rows = []
+            if not be_rows:
+                print("[fetch_results] betexplorer gave no rows; nothing filled or cross-checked",
+                      file=sys.stderr)
+            if be_rows or prior_disputed:      # earlier disputes stay held even while BetExplorer is down
+                results, disputed, delta = apply_second_source(
+                    records, results, be_rows, date, kinds, now, prior_disputed)
+                for k, v in delta.items():
+                    counts[k] = counts.get(k, 0) + v
+        except Exception as e:  # noqa: BLE001
+            print(f"[fetch_results] second source failed: {e}", file=sys.stderr)
     blob = {
         "header": {
             "source": SOURCE, "recorded": True, "synthetic": False, "date": date,
@@ -422,6 +696,8 @@ def fetch_results(
     }
     if deferred:
         blob["header"]["deferred"] = deferred
+    if disputed:
+        blob["header"]["disputed"] = disputed
     return blob, counts
 
 
@@ -477,19 +753,24 @@ def main(argv: Optional[list[str]] = None) -> int:
             prior = json.loads(out.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             prior = None
-    blob, c = fetch_results(method, args.date, prior=prior)
-    # Never lose earlier good results: keep already-resolved fixtures this run did not resolve.
+    blob, c = fetch_results(method, args.date, prior=prior,
+                            second_source=betexplorer_rows if second_source_enabled() else None)
+    # Never lose earlier good results: keep already-resolved fixtures this run did not resolve
+    # (but never one this run held as disputed).
     if isinstance(prior, dict):
         old = prior.get("results") or []
         have = {r.get("event_id") for r in blob["results"]}
-        blob["results"].extend(r for r in old if isinstance(r, dict) and r.get("event_id") not in have)
-    if blob["results"] or not out.exists():
+        held = {d.get("event_id") for d in blob["header"].get("disputed") or []}
+        blob["results"].extend(r for r in old if isinstance(r, dict) and r.get("event_id") not in have
+                               and r.get("event_id") not in held)
+    if blob["results"] or not out.exists() or blob["header"].get("disputed"):
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_suffix(out.suffix + ".tmp")
         tmp.write_text(json.dumps(blob, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, out)
     print(f"[fetch_results] {args.date} fixtures={c['fixtures']} resolved={c['resolved']} "
-          f"unplayed={c['unplayed']} errors={c['errors']} -> {out}")
+          f"unplayed={c['unplayed']} errors={c['errors']} confirmed={c.get('confirmed', 0)} "
+          f"filled={c.get('filled', 0)} disputed={c.get('disputed', 0)} -> {out}")
     return 0
 
 
