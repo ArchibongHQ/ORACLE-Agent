@@ -63,7 +63,9 @@ def test_results_grade_legs_and_top39_benchmark(tmp_path):
     d = days[0]
     assert d['graded'] and d['results_rows'] == 4
     sb = agg['per_slip']['STATS_BEST']
-    assert sb['legs'] == 10 and sb['unsettled'] < 10 and sb['won'] + sb['lost'] + sb['void'] + sb['half'] > 0
+    # 9 (audit 2026-12-01): Both Halves now needs a measured two-goal-half rate (this 5-row snapshot is thin), and one
+    # fixture is left with no story leg priced at the Top floor (1.19), so the Top slip carries 9 of the 10 picks
+    assert sb['legs'] == 9 and sb['unsettled'] < 10 and sb['won'] + sb['lost'] + sb['void'] + sb['half'] > 0
     assert 'TOP39' in agg['per_slip'] and agg['acc']['STATS_BEST']['slips'] == 1
     assert agg['per_story'] and agg['per_badge']
     assert 'Result: **' in rep and 'accumulators won' in rep

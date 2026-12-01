@@ -94,6 +94,13 @@ describe("learningLoop — EP2-12", () => {
     expect(d?.closingOdds).toBeNull();
   });
 
+  it("a shipped row keeps its shadow-gate wouldDropReason (value gate, 2026-12-01)", () => {
+    const reason = "value_gate_shadow: edge +0.6 pts < 2 pts";
+    const [s] = buildLearningRows("2026-12-01", [{ ...shippedRow(), wouldDropReason: reason }], []);
+    expect(s?.rowKind).toBe("shipped");
+    expect(s?.wouldDropReason).toBe(reason);
+  });
+
   it("round-trips through JSON byte-stable (the replay-write contract)", () => {
     const rows = buildLearningRows("2026-09-28", [shippedRow()], []);
     const back = JSON.parse(JSON.stringify(rows));

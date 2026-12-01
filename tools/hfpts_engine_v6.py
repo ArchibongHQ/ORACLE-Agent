@@ -978,7 +978,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     if stats and story_on:                # [HTML 2 board, owner 2026-11-29] the data the second Telegram board renders
         try:
             H._atomic_write(out / f'story_board_{date}.json',
-                            SB.build(date, now_iso, events, analyses, status, m_slips, H.METHOD_VERSION, live))
+                            SM.add_value_gate_count(SB.build(date, now_iso, events, analyses, status, m_slips,
+                                                             H.METHOD_VERSION, live), analyses))
         except Exception as err:         # the board is an extra deliverable: never block the slate on it
             print(f'warning: story board data not written: {type(err).__name__}: {str(err)[:120]}', file=sys.stderr)
     H.write_method(out / f'method_{date}.json', method)

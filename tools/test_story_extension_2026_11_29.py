@@ -72,6 +72,11 @@ def test_favourite_in_a_goal_fixture_is_the_side_or_over_2_5_combo():
 
 def test_goal_rich_fixture_is_both_halves_under_1_5_no():
     ctx, c, st = _stories(2.0, 1.4)
+    assert "BH_UNDER_NO" not in st                 # audit 2026-12-01: no half-time scores, no measured rate, no story
+    ctx["r"] = {"home": [{"venue": "home", "gf": 2, "ga": 1, "htGf": 2, "htGa": 0}] * 8,
+                "away": [{"venue": "away", "gf": 1, "ga": 2, "htGf": 0, "htGa": 0}] * 8}
+    c = M.central(ctx)
+    st = {n: (s, ev) for n, s, ev in M.stories_of(ctx, c)}
     assert "BH_UNDER_NO" in st
     assert _pick("BH_UNDER_NO", ctx, c)[0]["selection"] == "Both Halves Under 1.5 - No"
 
