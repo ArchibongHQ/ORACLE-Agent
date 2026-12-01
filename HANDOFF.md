@@ -1,3 +1,22 @@
+# SESSION - 2026-11-30/12-01: STORY BOARD CLOSE-OUT - THREE PRs STILL IN CI, NOT DEPLOYED
+
+Merged and deployed earlier: #272, #275-#279, #287 (combined #280-#286), #288, #289. Merged since (Python only): #290.
+
+| Item | State |
+|---|---|
+| #291 `bugfix/pivot-conflict-flip` | OPEN, CI queued. Owner option B: when the goal models back one side by >= 0.25 but the other factors net >= 2.0 for the other side, the Under/BTTS-No pivots to the other side's protective handicap (same 0.25 cushion); kept with a reason only if no priced line fits |
+| #292 `feature/d6-shadow-monitor` | OPEN, CI queued. `tools/d6_monitor.py` shadow logger for cards / congestion / injuries, hook at the end of `apply_to_analysis`, `d6 monitor` step in `learningLoop.ts`; switches `ORACLE_D6_CARDS/_CONGESTION/_INJURIES` default OFF |
+| #293 `feature/nonsenior-slip` | OPEN, CI queued. Women's/youth/reserve fixtures run through the same story selector and go to ONE separate booked slip `NONSENIOR` (cap 50). 30 Nov replay: 42 non-senior, 39 picked, senior slips identical. Needs contract/method_params.json + directiveGuard.ts (TS) so worker rebuild + restart is required |
+| Deploy | NOT DONE. After merging: `git switch main && git pull` in the live folder, `pnpm turbo run build --filter=@oracle/worker --filter=@oracle/bot --concurrency=1`, `Restart-Service OracleWorker, OracleBot` from an ELEVATED shell (owner: the D6 backfill for 29/30 Nov is NOT needed) |
+
+Owner decisions: data-conflicts rule -> option B. Women/youth/reserve -> own slip, 50 max, not a quota. D1 stays shadow (promote only with `ORACLE_D1_BLEND=on`). D2: home-margin gap 0.14 live (0.05 with the D1 blend); one day is too little, re-measure after 14 days, no per-league edge yet.
+
+Open: non-senior picks are also logged to the D1 shadow sample (ask owner keep/out); Top 40 on 30 Nov was concentrated (13 DNB + 11 Both Halves Under 1.5 No); D6 verdict after 1 Dec results (needs >= 30 flagged graded fixtures per factor); stale queued CI runs; gstack /review of merged PRs; `_BE_ROW_RE` bug in `tools/scrape_match_results.py`; odd/even + HT/FT pricing. Verify the 06:00 chain on the new build (Board 2 renderer, xG telemetry, referee rebuild, football-data stamp, NONSENIOR slip booked and sent).
+
+Lesson: sub-agents invented an unrequested rule and two wrote into the live checkout (reverted). Briefs must say "if an instruction has a gap, stop and report"; list unasked rules before merging.
+
+---
+
 # SESSION - 2026-11-26: A DNS-DEAD MORNING COST 2h49m — THE ONLY RETRY AFTER AN UNREACHABLE SCRAPE WAS THE HOURLY TICK
 
 Owner question: "has today's board been sent to Telegram — if not, why?" It had not, at 08:22 WAT.
