@@ -58,7 +58,7 @@ def _entry(event, leg, alts, slips_of):
         "family": leg.get("story"), "family_label": SM.FAMILY_LABEL.get(leg.get("story"), leg.get("story")),
         "story": leg.get("story_name"), "story_label": leg.get("story_label"),
         "strength_pct": pct, "strength_raw": _f(leg.get("story_strength_raw")), "band": band,
-        "p_model": pm, "p_price": pf, "p_raw": p_raw, "ev_pct": ev_pct, "gap_pts": None if pm is None or pf is None else round(100 * (pm - pf), 1),
+        "p_win": pw, "p_refund": pp or None, "p_model": pm, "p_price": pf, "p_raw": p_raw, "ev_pct": ev_pct, "gap_pts": None if pm is None or pf is None else round(100 * (pm - pf), 1),
         "data_tier": int(leg.get("data_tier") or 0), "played_min": leg.get("played_min"),
         "rationale": leg.get("rationale"), "key_data": leg.get("key_data") or {}, "caveats": leg.get("caveats") or [],
         "runner_up": runner, "slips": sorted(slips_of.get((str(event.get("eventId")), leg.get("key")), [])),
@@ -131,8 +131,15 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
             ent = dict(_entry(e, leg, an.get("story_legs") or [], slips_of), fixture_class=class_of[eid])
             # owner 2026-11-30: women's / youth / reserve picks get their own section, off the senior ranking
             # (an["non_senior"]: the engine set it from the fixture's class, development or women_senior)
-            (nonsenior if an.get("non_senior") else selected).append(ent)
             index[(eid, leg.get("key"))] = ent
+            if not ent["slips"]:       # owner 2026-12-01: a pick no slip took is a NO BET (the picks page's rule), not a selection
+                code, _bs, detail = (status.get(eid) or ("", None, ""))
+                reason = "a story was found but no slip took it: " + str(detail or code or "no market passed the slip rules")
+                none.append({"eventId": eid, "home": e.get("home"), "away": e.get("away"), "league": e.get("league"),
+                             "kickoff_utc": e.get("kickoff_utc"), "status": code or "NO_BET",
+                             "group": reason_group(code, reason), "reason": reason[:160], "fixture_class": class_of[eid]})
+            else:
+                (nonsenior if an.get("non_senior") else selected).append(ent)
             for a in an.get("story_legs") or []:
                 if (eid, a.get("key")) not in index:
                     index[(eid, a.get("key"))] = dict(_entry(e, a, an.get("story_legs") or [], slips_of),

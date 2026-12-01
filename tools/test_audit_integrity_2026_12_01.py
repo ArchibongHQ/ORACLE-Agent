@@ -90,3 +90,21 @@ def test_i6_head_to_head_under_four_meetings_says_not_used():
     assert M.h2h_count_text(1) == "one meeting only, not used in the estimate"
     assert M.h2h_count_text(3) == "3 meetings only, not used in the estimate"
     assert M.h2h_count_text(4) == "4 meetings" and M.h2h_count_text(8) == "8 meetings"
+
+
+# ---- 2026-12-01: a story no slip took is a NO BET, so the board and the picks page count the same
+def test_a_chosen_leg_that_no_slip_took_counts_as_no_selection_with_a_reason():
+    ev, an, status, slips = _data()
+    slips = {k: [l for l in v if l["eventId"] != "e0"] for k, v in slips.items()}      # e0 loses its only slip
+    status["e0"] = ("NO_BET", None, "priced legs exist but none entered a slip")
+    b = SB.build("2026-11-29", "2026-11-29T11:00:00Z", ev, an, status, slips, "m1")
+    assert b["counts"]["selected"] == 2 and b["counts"]["no_selection"] == 3
+    row = [n for n in b["no_selection"] if n["eventId"] == "e0"][0]
+    assert row["reason"].startswith("a story was found but no slip took it") and "none entered a slip" in row["reason"]
+
+
+def test_refund_market_card_states_win_and_stake_back_separately():
+    f = {"home": "H", "away": "A", "odds": 1.4, "p_model": 0.67, "p_price": 0.68, "p_raw": 0.714, "ev_pct": -6.0,
+         "p_win": 0.47, "p_refund": 0.24, "market": "Draw No Bet", "selection": "H", "rank_overall": 1, "slips": []}
+    page = R._card(f, 1)
+    assert "stake back 24%" in page and "win 47%" in page

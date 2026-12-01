@@ -76,6 +76,9 @@ def _card(f, n, show_family=True):
     odds = "n/a" if f.get("odds") is None else f"{float(f['odds']):.2f}"
     gap = f.get("gap_pts")
     gap_txt = "" if gap is None else f" ({gap:+.1f} pts)"
+    refund_txt = ("" if not f.get("p_refund") or f["p_refund"] < 0.005 else
+                  f" Refund market: win {_pct(f.get('p_win'))}, stake back {_pct(f.get('p_refund'))}; our chance above "
+                  f"is the win share with the refund set aside, and the win / draw / lose row below is the raw goal model before blending.")
     kd = "".join(f"<tr><td>{_e(k)}</td><td>{_e(v)}</td></tr>" for k, v in (f.get("key_data") or {}).items())
     ru = f.get("runner_up")
     cav = f.get("caveats") or []
@@ -101,7 +104,7 @@ def _card(f, n, show_family=True):
         f"{'<p class=cav>' + _e(f['pivot_note']) + '</p>' if f.get('pivot_note') else ''}"
         f"<p class='tag'>Price check: break-even at this price {_pct(f.get('p_raw'))} (100 / odds, margin included); "
         f"market fair chance with the margin removed {_pct(f.get('p_price'))}; our chance {_pct(f.get('p_model'))}. "
-        f"Edge vs the margin-free price{_e(gap_txt)}; expected return per 1 staked {_ev(f.get('ev_pct'))}. {rank_txt}"
+        f"Edge vs the margin-free price{_e(gap_txt)}; expected return per 1 staked {_ev(f.get('ev_pct'))}.{_e(refund_txt)} {rank_txt}"
         f"Data tier {_e(f.get('data_tier'))}.</p>"
         f"{'<table class=kd>' + kd + '</table>' if kd else ''}"
         f"{'<p>Also supported: ' + _e(ru['selection']) + (' @ ' + format(ru['odds'], '.2f') if ru.get('odds') else '') + ' (' + _e(ru.get('story')) + ')</p>' if ru else ''}"
