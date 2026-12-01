@@ -115,10 +115,17 @@ def test_unclear_combined_score_keeps_the_under_with_the_reason_on_board2():
     assert board["counts"]["pivot_kept"] == 1 and "combined score" in R.render(board)
 
 
-def test_clear_gd_but_combined_data_strongly_against_is_kept_as_a_conflict():
+def test_clear_gd_but_combined_data_strongly_against_pivots_to_the_side_the_other_data_backs():
     ctx, ev = _ctx(1.40, 1.00), _event(home_good=False)        # gd +0.40 home, every other factor backs Away
-    leg = _pivot(ctx, ev, DNB + AH)["GOALS"]
-    assert "data conflicts" in leg["pivot_note"] and "Away backed" in leg["pivot_note"]
+    got = _pivot(ctx, ev, DNB + AH)["RESULT_HANDICAP"]
+    assert got["story_name"] == "AWAY_AH" and got["selection"] == "Away +0.5"
+    assert "the other data backs Away" in got["chosen_by"] and "Away backed" in got["key_data"]["Side backed"]
+
+
+def test_conflict_with_no_priced_protective_line_keeps_the_under_with_the_reason():
+    ctx, ev = _ctx(1.40, 1.00), _event(home_good=False)
+    leg = _pivot(ctx, ev, [r for r in DNB + AH if "+0.5" not in r["selection"] and "Draw No Bet" not in r["selection"]])["GOALS"]
+    assert "no priced handicap line fits Away" in leg["pivot_note"]
 
 
 def test_clear_gd_pivot_lists_the_supporting_factors():

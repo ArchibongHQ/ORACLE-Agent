@@ -10,6 +10,8 @@ import pytest
 def _d1_store(tmp_path_factory):
     old = os.environ.get("ORACLE_D1_STORE")
     old_blend = os.environ.pop("ORACLE_D1_BLEND", None)
+    for k in ("ORACLE_D6_CARDS", "ORACLE_D6_CONGESTION", "ORACLE_D6_INJURIES", "ORACLE_D6_STORE"):
+        os.environ.pop(k, None)     # D6 switches default off in tests; the D6 log follows $ORACLE_D1_STORE
     os.environ["ORACLE_D1_STORE"] = str(tmp_path_factory.mktemp("d1store"))
     yield
     if old is None:

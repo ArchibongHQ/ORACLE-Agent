@@ -38,7 +38,10 @@ def _apply(elo):
     an = {"legs": _rows(), "chosen": None, "no_bet_reason": None}
     if elo:
         an["elo"] = elo
-    M.apply_to_analysis(EVENT, an, lambda e: _ctx(1.45, 1.25), lambda l: True)
+    # half-time rows (audit 2026-12-01): Both Halves needs a measured two-goal-half rate to stay the fixture's story
+    halves = {"home": [{"venue": "home", "gf": 2, "ga": 1, "htGf": 2, "htGa": 0}] * 8,
+              "away": [{"venue": "away", "gf": 1, "ga": 2, "htGf": 0, "htGa": 0}] * 8}
+    M.apply_to_analysis(EVENT, an, lambda e: dict(_ctx(1.45, 1.25), r=halves), lambda l: True)
     return an
 
 

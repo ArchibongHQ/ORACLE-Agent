@@ -37,6 +37,7 @@ details.fx>summary::-webkit-details-marker{display:none}
 .body{padding:2px 12px 12px 52px;font-size:14px}.body p{margin:6px 0}
 table.kd{border-collapse:collapse;font-size:13px;margin:6px 0}table.kd td{padding:2px 12px 2px 0;border-bottom:1px solid var(--line)}
 table.kd td:first-child{color:var(--mut)}
+.note.warn{border-left-color:var(--warn);color:var(--warn)}
 .cav{color:var(--warn)}.tag{color:var(--mut);font-size:12px}
 table.nos{border-collapse:collapse;width:100%;font-size:13px}table.nos td{padding:3px 8px 3px 0;border-bottom:1px solid var(--line);vertical-align:top}
 @media (max-width:520px){.body{padding-left:14px}}
@@ -67,16 +68,28 @@ def _pct(x):
     return "n/a" if x is None else f"{100 * float(x):.0f}%"
 
 
+def _ev(x):
+    return "n/a" if x is None else f"{float(x):+.1f}%"
+
+
 def _card(f, n, show_family=True):
     odds = "n/a" if f.get("odds") is None else f"{float(f['odds']):.2f}"
     gap = f.get("gap_pts")
     gap_txt = "" if gap is None else f" ({gap:+.1f} pts)"
+    refund_txt = ("" if not f.get("p_refund") or f["p_refund"] < 0.005 else
+                  f" Refund market: win {_pct(f.get('p_win'))}, stake back {_pct(f.get('p_refund'))}; our chance above "
+                  f"is the win share with the refund set aside, and the win / draw / lose row below is the raw goal model before blending.")
     kd = "".join(f"<tr><td>{_e(k)}</td><td>{_e(v)}</td></tr>" for k, v in (f.get("key_data") or {}).items())
     ru = f.get("runner_up")
     cav = f.get("caveats") or []
     tags = f.get("slips") or []
     fam = f"<span class='chip'>{_e(f.get('family_label'))}</span>" if show_family else ""
     top = f"<span class='chip'>Top 40 #{f['top_rank']}</span>" if f.get("top_rank") else ""
+    if f.get("rank_nonsenior") and not f.get("rank_overall"):   # owner 2026-11-30: ranked on their own
+        rank_txt = f"Rank {_e(f['rank_nonsenior'])} of the women's, youth &amp; reserve picks. "
+    else:
+        rank_txt = (f"Rank {_e(f.get('rank_overall'))} overall"
+                    f"{', ' + _e(f.get('rank_family')) + ' in ' + _e(f.get('family_label')) if f.get('rank_family') else ''}. ")
     return (
         f"<details class='fx'><summary><span class='n'>{n}</span>"
         f"<span class='l1'>{_e(f.get('home'))} v {_e(f.get('away'))}</span>"
@@ -89,9 +102,9 @@ def _card(f, n, show_family=True):
         f"<p>{_e(f.get('rationale'))}</p>"
         f"{'<p class=tag>Moved to the handicap from ' + _e(f['pivot_from']) + ' (Under / BTTS-No pivot).</p>' if f.get('pivot_from') else ''}"
         f"{'<p class=cav>' + _e(f['pivot_note']) + '</p>' if f.get('pivot_note') else ''}"
-        f"<p class='tag'>Price check: our blended chance {_pct(f.get('p_model'))}, the price implies "
-        f"{_pct(f.get('p_price'))}{_e(gap_txt)}. Rank {_e(f.get('rank_overall'))} overall"
-        f"{', ' + _e(f.get('rank_family')) + ' in ' + _e(f.get('family_label')) if f.get('rank_family') else ''}. "
+        f"<p class='tag'>Price check: break-even at this price {_pct(f.get('p_raw'))} (100 / odds, margin included); "
+        f"market fair chance with the margin removed {_pct(f.get('p_price'))}; our chance {_pct(f.get('p_model'))}. "
+        f"Edge vs the margin-free price{_e(gap_txt)}; expected return per 1 staked {_ev(f.get('ev_pct'))}.{_e(refund_txt)} {rank_txt}"
         f"Data tier {_e(f.get('data_tier'))}.</p>"
         f"{'<table class=kd>' + kd + '</table>' if kd else ''}"
         f"{'<p>Also supported: ' + _e(ru['selection']) + (' @ ' + format(ru['odds'], '.2f') if ru.get('odds') else '') + ' (' + _e(ru.get('story')) + ')</p>' if ru else ''}"
@@ -111,6 +124,10 @@ def render(board):
         f"<title>ORACLE story board {_e(board.get('date'))}</title><style>{CSS}</style></head><body><div class='wrap'>",
         f"<h1>ORACLE Board 2: story-to-market selections</h1><div class='sub'>{_e(board.get('date'))} · built {gen_txt} · "
         f"engine {_e(board.get('method_version'))}</div>",
+        *(["<div class='note warn'><b>UNVERIFIED: the second engine did not check this board.</b></div>"]
+          if board.get("unverified") else []),
+        *[f"<div class='note warn'><b>COUNT MISMATCH:</b> {_e(w)}. Do not rely on the totals until this is resolved.</div>"
+          for w in board.get("count_warnings") or []],
         "<div class='kpis'>",
         f"<div class='kpi'><b>{c.get('fixtures', 0)}</b>fixtures analysed</div>",
         f"<div class='kpi'><b>{c.get('selected', 0)}</b>with a selection</div>",
@@ -124,6 +141,8 @@ def render(board):
     ]
     nav = ["<a href='#top'>Top 40</a>"] + [f"<a href='#f-{_e(f['family'])}'>{_e(f['label'])} ({f['count']})</a>"
                                           for f in board.get("families") or []] + (
+        [f"<a href='#nonsenior'>Women's, youth &amp; reserve ({len(board['nonsenior'])})</a>"]
+        if board.get("nonsenior") else []) + (
         ["<a href='#kept'>Under / BTTS-No kept</a>"] if board.get("pivot_kept") else []) + ["<a href='#none'>No selection</a>"]
     parts += nav + ["</nav>"]
     parts.append("<h2 id='top'>Top 40: the data speaks loudest</h2>")
@@ -135,6 +154,13 @@ def render(board):
         parts.append(f"<h2 id='f-{_e(fam['family'])}'>{_e(fam['label'])} ({fam['count']})</h2>")
         for i, f in enumerate(fam["fixtures"], 1):
             parts.append(_card(f, i, show_family=False))
+    ns = board.get("nonsenior") or []
+    if ns:       # owner 2026-11-30: their own section and their own booked slip, never on a senior slip
+        parts.append(f"<h2 id='nonsenior'>Women's, youth &amp; reserve ({len(ns)})</h2>"
+                     "<p class='sub'>Women's, youth and reserve fixtures, analysed and selected exactly like the senior "
+                     "ones and booked on their own slip (Women's, youth &amp; reserve), never on a senior slip.</p>")
+        for i, f in enumerate(ns, 1):
+            parts.append(_card(f, i))
     kept = board.get("pivot_kept") or []
     if kept:     # owner 2026-11-30: an Under / BTTS-No reaches a slip only with its reason shown here
         parts.append(f"<h2 id='kept'>Under / BTTS-No kept: no Asian handicap possible ({len(kept)})</h2>"

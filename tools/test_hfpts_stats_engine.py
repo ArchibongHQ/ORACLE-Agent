@@ -24,7 +24,8 @@ TD = Path(__file__).resolve().parent / 'testdata'
 SNAP = str(TD / 'v6_engine_2026-11-12.json.gz')
 CONTRACT = Path(__file__).resolve().parents[1] / 'contract' / 'method_params.json'
 DATE, NOW = '2026-11-12', '2026-11-12T05:16:28Z'
-KINDS = ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS, 'MORNING_KO', 'EVENING_KO', 'TOP39']
+KINDS = ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS, 'MORNING_KO', 'EVENING_KO', 'NONSENIOR',
+         'TOP39']
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +92,7 @@ def test_stats_layout_is_live_with_every_story_booked():
     assert sl['kinds_by_layout']['stats-v1'] == KINDS
     assert sorted(sl['stats']['live_stories']) == sorted(STORIES)
     assert sl['derived']['stats-v1']['full_not_booked'] == ['TOP39']
-    assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS]
+    assert H.STATS_EXTRA_KINDS == ['STATS_BEST', *SS.STORY_KINDS, *SS.GOALS_LADDER_KINDS, *SS.STANDING_KINDS, 'NONSENIOR']
     P = H.load_slip_params()
     assert H.v6_active(P) and P['stats']['live_stories'] and P['band']['leg_odds_min'] == 1.01   # owner 2026-11-28: the 1.26 floor was a guard on the story pick; only price > 1.00 stays
     # owner 2026-11-28: the per-market floors follow the general floor (1.01)
@@ -238,8 +239,8 @@ def test_target_odds_stops_at_the_target_never_exceeds_the_cap_and_reports_a_sho
     assert len(out) == 12 and SS.total_odds(out) >= 100 > SS.total_odds(out[:-1]) and why == ''  # 1.5^12 = 129.7
     assert [r['eventId'] for r in out] == [str(i) for i in range(12)]          # greedy by story conviction
     assert SS.p_all_legs(out) == pytest.approx(math.prod(0.90 - i / 100 for i in range(12)))
-    out, why = SS.build_target_odds(pool[:5], 'STATS_ODDS1000')
-    assert len(out) == 5 and why.startswith('STATS_ODDS1000: reached 7.59 of 1000 with 5 legs (the story pool ran out)')
+    out, why = SS.build_target_odds(pool[:5], 'STATS_ODDS1000')       # the whole 5-leg pool is also STATS_TOP20's slip
+    assert out == [] and why.startswith('STATS_ODDS1000: the same 5 legs as STATS_TOP20 (total 7.59)')
     assert SS.build_target_odds([], 'STATS_ODDS100') == ([], 'STATS_ODDS100: no fixture has a usable story leg today; '
                                                               'reached 0 of 100')
     assert len({r['eventId'] for r in SS.build_target_odds(pool, 'STATS_ODDS1000')[0]}) == 18   # one per fixture
@@ -279,7 +280,8 @@ def test_standing_slips_read_the_story_pool_in_story_mode_and_the_chosen_legs_wh
     keys = {bk(r) for r in src}
     for k in SS.STANDING_KINDS:
         legs = m['slips'][k]
-        assert legs, k                                                           # non-empty in story mode
+        # non-empty in story mode, unless it would only repeat STATS_TOP20's legs (then it says so and is not issued)
+        assert legs or 'same' in (m['slips_meta'][k].get('reason') or '') and 'STATS_TOP20' in m['slips_meta'][k]['reason'], k
         assert all(bk(r) in keys for r in legs), k
     conv = {bk(r): (int(r.get('data_tier') or 0), -float(r['story_strength'])) for r in src}
     top = [conv[bk(r)] for r in m['slips']['STATS_TOP20']]
@@ -400,9 +402,10 @@ def _params_layout(tmp_path, layout):
 def test_no_stats_anywhere_means_no_bet_with_reason_never_the_price(tmp_path):
     _, slate, m = _run(tmp_path, fd=False, strip_stats=True)
     assert all(not m['slips'][k] for k in KINDS if k != 'TOP39')
-    nb = [r for r in m['records'] if r.get('stats') and not str(r['stats'].get('no_bet_reason') or '').startswith('non-senior')]
+    # owner 2026-11-30: youth / women / reserve fixtures are analysed like the rest, so they too lack stats here
+    nb = [r for r in m['records'] if r.get('stats')]
     assert nb and all(r['status'] == 'NO_BET' and 'insufficient stats' in r['no_bet']['detail'] for r in nb)
-    assert m['stats']['counts']['no_bet_by_reason'] == {'insufficient stats': len(nb), 'non-senior': 4}
+    assert m['stats']['counts']['no_bet_by_reason'] == {'insufficient stats': len(nb)}
     assert slate['noBet'] and 'Stats Best' in slate['noBetCause']
 
 

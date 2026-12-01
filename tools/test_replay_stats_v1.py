@@ -44,10 +44,10 @@ def _replay(tmp_path, results=None, days=None):
 def test_replay_without_results_has_every_section_and_no_grades(tmp_path):
     days, agg, rep = _replay(tmp_path)
     d = days[0]
-    # 10 picks (owner 2026-11-29): four U20 / U23 fixtures take no story; the one fixture whose data cleared no story
-    # bar now carries the model's lean instead of a no-bet
+    # 10 senior picks (owner 2026-11-29): the one fixture whose data cleared no story bar carries the model's lean;
+    # owner 2026-11-30: the four U20 / U23 fixtures are analysed too (3 picks on NONSENIOR, 1 lacks stats)
     assert d['error'] is None and d['analysed'] == 15 and d['picked'] == 10 and d['booked_slips'] >= 3
-    assert d['no_bet_by_reason'] == {'insufficient stats': 1, 'non-senior': 4}
+    assert d['no_bet_by_reason'] == {'insufficient stats': 2}
     assert d['graded'] is False and agg['days_graded'] == 0
     for h in ('## 1. Per-day engine output', '## 2. Graded results', '## 3. Totals', '## 4. Detail day 2026-11-12',
               '## 5. Caveats', 'STATS_BEST_TOP5', 'No results file'):
@@ -63,7 +63,9 @@ def test_results_grade_legs_and_top39_benchmark(tmp_path):
     d = days[0]
     assert d['graded'] and d['results_rows'] == 4
     sb = agg['per_slip']['STATS_BEST']
-    assert sb['legs'] == 10 and sb['unsettled'] < 10 and sb['won'] + sb['lost'] + sb['void'] + sb['half'] > 0
+    # 9 (audit 2026-12-01): Both Halves now needs a measured two-goal-half rate (this 5-row snapshot is thin), and one
+    # fixture is left with no story leg priced at the Top floor (1.19), so the Top slip carries 9 of the 10 picks
+    assert sb['legs'] == 9 and sb['unsettled'] < 10 and sb['won'] + sb['lost'] + sb['void'] + sb['half'] > 0
     assert 'TOP39' in agg['per_slip'] and agg['acc']['STATS_BEST']['slips'] == 1
     assert agg['per_story'] and agg['per_badge']
     assert 'Result: **' in rep and 'accumulators won' in rep

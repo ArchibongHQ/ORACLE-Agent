@@ -3902,6 +3902,7 @@ export async function runTop39Pipeline(
             ? (cr.corroborationReasons as string[])
             : undefined,
           varianceBand: (cr.varianceBand as string | undefined) ?? null,
+          wouldDropReason: typeof cr.wouldDropReason === "string" ? cr.wouldDropReason : null,
         };
       }),
       (slate.boardPolicyCensus?.dropped ?? []).map((d) => ({

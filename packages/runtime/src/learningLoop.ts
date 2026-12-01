@@ -39,6 +39,10 @@ export interface LearningBoardRow {
   corroborationCount?: number | null;
   corroborationReasons?: string[];
   varianceBand?: string | null;
+  /** Shadow-gate reason on a SHIPPED row (e.g. the Python value gate's
+   *  "value_gate_shadow: edge +0.6 pts < 2 pts"): the row ships, the reason
+   *  records which gate would have dropped it. Absent ⇒ null. */
+  wouldDropReason?: string | null;
 }
 
 export interface LearningDroppedRow {
@@ -123,7 +127,7 @@ export function buildLearningRows(
     corroborationCount: finite(r.corroborationCount) ? (r.corroborationCount as number) : null,
     corroborationReasons: r.corroborationReasons ? [...r.corroborationReasons] : [],
     varianceBand: r.varianceBand ?? null,
-    wouldDropReason: null,
+    wouldDropReason: r.wouldDropReason ?? null,
     closingOdds: null,
   }));
   for (const d of dropped) {

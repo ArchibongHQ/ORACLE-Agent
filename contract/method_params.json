@@ -922,6 +922,7 @@
         "STATS_ODDS1000",
         "MORNING_KO",
         "EVENING_KO",
+        "NONSENIOR",
         "TOP39"
       ]
     },
@@ -1109,6 +1110,8 @@
         "odds_max_legs": 40
       },
       "top_min_odds": 1.19,
+      "_doc_nonsenior": "Owner 2026-11-30: women's, youth and reserve fixtures (tools/non_senior_rules.is_non_senior) are analysed and selected by the story-market selector exactly like senior fixtures, but their picks go only to the NONSENIOR slip ('Women's, youth & reserve', tools/hfpts_slips_stats.build_nonsenior): one leg per fixture, same guards as a story slip (modelled, priced, in the band, min_played, live story), ranked by story conviction, up to nonsenior_max legs (a cap, never padded). They never enter a senior slip. Rollback: remove NONSENIOR from kinds_by_layout.stats-v1 (the fixtures are then analysed but booked nowhere).",
+      "nonsenior_max": 50,
       "live_stories": [
         "GOALS",
         "BTTS",
@@ -1145,6 +1148,7 @@
         "STATS_ODDS1000": "1000 odds",
         "MORNING_KO": "Morning kickoffs",
         "EVENING_KO": "Evening kickoffs",
+        "NONSENIOR": "Women's, youth & reserve",
         "TOP39": "Top best 40 (price only)"
       },
       "_doc_line_pick_2026_11_29": "DEPRECATED 2026-11-29 (owner): line_pick is no longer the selection rule. 'chance' picked the shortest line (Over 0.5 on every goals fixture); 'edge' picked the highest EV, which is a price-margin rule, not a data rule, and still favoured short lines because delta_p is an absolute probability gap. Both are retired. The replacement is tools/hfpts_story_market.py: central() reads every acquired block, stories_of() scores the stories the combined data tells, and match_for_slip(slip_kind, ctx, rows) returns the market that matches the story for that slip. line_pick is kept only so an older stats-v1 caller still runs; nothing new should read it."

@@ -25,7 +25,8 @@ def _data():
     }
     an["e1"]["story_legs"] = [an["e1"]["chosen"], _leg("29|Yes", "BTTS_YES", "BTTS", sel="BTTS - Yes")]
     status = {"e3": ("NO_BET", None, ""), "e4": ("NO_BET", None, "")}
-    slips = {"STATS_BEST": [{"eventId": "e1", "sfpt": {"key": "18|O|3"}}, {"eventId": "e2", "sfpt": {"key": "29|Yes"}}]}
+    slips = {"STATS_BEST": [{"eventId": "e1", "sfpt": {"key": "18|O|3"}}, {"eventId": "e2", "sfpt": {"key": "29|Yes"}}],
+             "STATS_GOALS": [{"eventId": "e0", "sfpt": {"key": "18|O|2.5"}}]}    # a pick must sit in a slip to count (2026-12-01)
     return ev, an, status, slips
 
 

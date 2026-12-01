@@ -60,6 +60,7 @@ export const STATS_V1_SLIP_KINDS: readonly string[] = [
   "STATS_ODDS1000",
   "MORNING_KO",
   "EVENING_KO",
+  "NONSENIOR", // owner 2026-11-30: women's, youth & reserve story picks, their own booked slip (up to 50)
   "TOP39",
 ];
 /** [v7 phase 4] The twelve base slips of the evidence-v1 layout, in delivery order (contract
