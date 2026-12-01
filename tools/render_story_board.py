@@ -37,6 +37,7 @@ details.fx>summary::-webkit-details-marker{display:none}
 .body{padding:2px 12px 12px 52px;font-size:14px}.body p{margin:6px 0}
 table.kd{border-collapse:collapse;font-size:13px;margin:6px 0}table.kd td{padding:2px 12px 2px 0;border-bottom:1px solid var(--line)}
 table.kd td:first-child{color:var(--mut)}
+.note.warn{border-left-color:var(--warn);color:var(--warn)}
 .cav{color:var(--warn)}.tag{color:var(--mut);font-size:12px}
 table.nos{border-collapse:collapse;width:100%;font-size:13px}table.nos td{padding:3px 8px 3px 0;border-bottom:1px solid var(--line);vertical-align:top}
 @media (max-width:520px){.body{padding-left:14px}}
@@ -116,6 +117,10 @@ def render(board):
         f"<title>ORACLE story board {_e(board.get('date'))}</title><style>{CSS}</style></head><body><div class='wrap'>",
         f"<h1>ORACLE Board 2: story-to-market selections</h1><div class='sub'>{_e(board.get('date'))} · built {gen_txt} · "
         f"engine {_e(board.get('method_version'))}</div>",
+        *(["<div class='note warn'><b>UNVERIFIED: the second engine did not check this board.</b></div>"]
+          if board.get("unverified") else []),
+        *[f"<div class='note warn'><b>COUNT MISMATCH:</b> {_e(w)}. Do not rely on the totals until this is resolved.</div>"
+          for w in board.get("count_warnings") or []],
         "<div class='kpis'>",
         f"<div class='kpi'><b>{c.get('fixtures', 0)}</b>fixtures analysed</div>",
         f"<div class='kpi'><b>{c.get('selected', 0)}</b>with a selection</div>",
