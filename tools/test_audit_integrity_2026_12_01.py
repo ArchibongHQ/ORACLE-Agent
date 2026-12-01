@@ -28,3 +28,11 @@ def test_i1_card_prints_all_three_numbers_and_the_return():
     assert "break-even at this price 62%" in page
     assert "margin removed 55%" in page and "our chance 60%" in page
     assert "expected return per 1 staked -4.0%" in page and "Edge vs the margin-free price (+5.0 pts)" in page
+
+
+def test_i3_both_halves_glossary_says_one_half_with_two_goals():
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[1] / "packages" / "runtime" / "scripts"
+           / "render_directive.py").read_text(encoding="utf-8")
+    assert "each half has 1 goal" not in src
+    assert src.count("wins when at least 1 half has 2 or more goals") == 2

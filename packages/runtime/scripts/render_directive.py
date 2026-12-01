@@ -416,7 +416,7 @@ def slip_notes_eleven(P: dict) -> dict:
         "DC12": "These are Double Chance Home or Away selections that pass the draw-risk screen. The match with the smallest chance of a draw comes first.",
         "CORNERS": f"These are Over corner markets for the home team, the away team or both teams. Each match has the corner market that has the most green flags. The edge is {gate} points or more.",
         "BHU15_NO": (
-            "These are Both Halves Under 1.5 - No selections. The selection wins when each half has 1 goal or more. "
+            "These are Both Halves Under 1.5 - No selections. The selection wins when at least 1 half has 2 or more goals. "
             f"The edge is {bhu_gate} points or more."
         ),
     }
@@ -744,7 +744,7 @@ def glossary(P: dict, eleven: bool = False, seven: bool = False) -> tuple:
         ),
         (
             "[[Both Halves Under 1.5 No]]",
-            "This market wins when each half has 1 goal or more. It has its own slip.",
+            "This market wins when at least 1 half has 2 or more goals. It has its own slip.",
         ),
     )
     out.extend(extra)
