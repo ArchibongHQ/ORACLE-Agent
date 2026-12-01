@@ -15,6 +15,14 @@ def test_i1_entry_has_raw_break_even_and_expected_return():
     assert e["p_price"] == 0.55 and e["gap_pts"] == 5.0
 
 
+def test_i1_refund_market_return_counts_the_refund():
+    ev, an, status, slips = _data()
+    an["e0"]["chosen"].update(p_stats=0.6, p_stats_win=0.48, p_stats_push=0.2, odds=1.5)
+    b = SB.build("2026-11-29", "2026-11-29T11:00:00Z", ev, an, status, slips, "m1")
+    e = next(x for x in b["families"][0]["fixtures"] if x["eventId"] == "e0")
+    assert e["ev_pct"] == -8.0                      # 1.5 * 0.48 + 0.2 - 1, not 0.6 * 1.5 - 1
+
+
 def test_i1_card_prints_all_three_numbers_and_the_return():
     page = R.render(_board())
     assert "break-even at this price 62%" in page

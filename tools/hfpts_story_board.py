@@ -35,7 +35,11 @@ def _entry(event, leg, alts, slips_of):
     pm, pf = _f(leg.get("p_stats")), _f(leg.get("p_fair"))
     od = _f(leg.get("odds"))
     p_raw = round(1 / od, 4) if od and od > 0 else None     # the bettor's break-even: 1 / odds, margin included
-    ev_pct = None if pm is None or not od else round(100 * (pm * od - 1), 1)   # expected return per 1 staked
+    pw, pp = _f(leg.get("p_stats_win")), _f(leg.get("p_stats_push")) or 0.0
+    # expected return per 1 staked; a refund market (DNB, level handicap) returns the stake on a push, so its win
+    # chance is the unconditional one: odds * P(win) + P(push) - 1 (the same figure the engine stores as `ev`)
+    ev_pct = (None if pm is None or not od else
+              round(100 * (od * pw + pp - 1), 1) if pw is not None else round(100 * (pm * od - 1), 1))
     pct = _f(leg.get("story_strength"))
     band = SM.strength_band(pct)
     s = _selection_text(leg)
