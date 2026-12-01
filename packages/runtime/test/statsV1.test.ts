@@ -121,7 +121,7 @@ function statsMethod(): Json {
     method: { seven: true, slip_layout: "stats-v1" },
     slip_layout: "stats-v1",
     slip_order: order,
-    slip_policy: { extra_kinds: [...SLIP_KINDS_STATS] },
+    slip_policy: { extra_kinds: [...SLIP_KINDS_STATS, "NONSENIOR"] }, // as the engine writes it (STATS_EXTRA_KINDS)
     slips,
     slips_meta: meta,
   };
@@ -203,11 +203,18 @@ describe("[stats-v1] kinds and gates", () => {
 });
 
 describe("[stats-v1] directive guard", () => {
-  it("the live contract is stats-v1 with the twenty-two kinds, TOP39 last", () => {
+  it("the live contract is stats-v1 with the twenty-three kinds, TOP39 last", () => {
     expect(SLIP_LAYOUTS).toContain("stats-v1");
     expect(CONTRACT.slips.layout).toBe("stats-v1");
     expect(CONTRACT.slips.kinds_by_layout["stats-v1"]).toEqual([...STATS_V1_SLIP_KINDS]);
-    expect(STATS_V1_SLIP_KINDS).toHaveLength(22);
+    expect(STATS_V1_SLIP_KINDS).toHaveLength(23);
+    // owner 2026-11-30: women's, youth & reserve picks book on their own slip, up to 50 legs
+    expect(STATS_V1_SLIP_KINDS).toContain("NONSENIOR");
+    expect(CONTRACT.slips.booked.NONSENIOR).toBe(true);
+    expect(CONTRACT.slips.stats.labels.NONSENIOR).toBe(SLIP_NAMES.NONSENIOR);
+    expect(CONTRACT.slips.stats.nonsenior_max).toBe(50);
+    expect(isV6Kind("NONSENIOR")).toBe(true);
+    expect(bookingMaxPicks("NONSENIOR", 39, 50)).toBe(50);
     // fix plan issue 13 + owner 2026-11-29: the goals-ladder and standing kinds are in every kind list (contract,
     // guard, policy, caption) and booked
     for (const k of [

@@ -77,6 +77,11 @@ def _card(f, n, show_family=True):
     tags = f.get("slips") or []
     fam = f"<span class='chip'>{_e(f.get('family_label'))}</span>" if show_family else ""
     top = f"<span class='chip'>Top 40 #{f['top_rank']}</span>" if f.get("top_rank") else ""
+    if f.get("rank_nonsenior") and not f.get("rank_overall"):   # owner 2026-11-30: ranked on their own
+        rank_txt = f"Rank {_e(f['rank_nonsenior'])} of the women's, youth &amp; reserve picks. "
+    else:
+        rank_txt = (f"Rank {_e(f.get('rank_overall'))} overall"
+                    f"{', ' + _e(f.get('rank_family')) + ' in ' + _e(f.get('family_label')) if f.get('rank_family') else ''}. ")
     return (
         f"<details class='fx'><summary><span class='n'>{n}</span>"
         f"<span class='l1'>{_e(f.get('home'))} v {_e(f.get('away'))}</span>"
@@ -90,8 +95,7 @@ def _card(f, n, show_family=True):
         f"{'<p class=tag>Moved to the handicap from ' + _e(f['pivot_from']) + ' (Under / BTTS-No pivot).</p>' if f.get('pivot_from') else ''}"
         f"{'<p class=cav>' + _e(f['pivot_note']) + '</p>' if f.get('pivot_note') else ''}"
         f"<p class='tag'>Price check: our blended chance {_pct(f.get('p_model'))}, the price implies "
-        f"{_pct(f.get('p_price'))}{_e(gap_txt)}. Rank {_e(f.get('rank_overall'))} overall"
-        f"{', ' + _e(f.get('rank_family')) + ' in ' + _e(f.get('family_label')) if f.get('rank_family') else ''}. "
+        f"{_pct(f.get('p_price'))}{_e(gap_txt)}. {rank_txt}"
         f"Data tier {_e(f.get('data_tier'))}.</p>"
         f"{'<table class=kd>' + kd + '</table>' if kd else ''}"
         f"{'<p>Also supported: ' + _e(ru['selection']) + (' @ ' + format(ru['odds'], '.2f') if ru.get('odds') else '') + ' (' + _e(ru.get('story')) + ')</p>' if ru else ''}"
@@ -124,6 +128,8 @@ def render(board):
     ]
     nav = ["<a href='#top'>Top 40</a>"] + [f"<a href='#f-{_e(f['family'])}'>{_e(f['label'])} ({f['count']})</a>"
                                           for f in board.get("families") or []] + (
+        [f"<a href='#nonsenior'>Women's, youth &amp; reserve ({len(board['nonsenior'])})</a>"]
+        if board.get("nonsenior") else []) + (
         ["<a href='#kept'>Under / BTTS-No kept</a>"] if board.get("pivot_kept") else []) + ["<a href='#none'>No selection</a>"]
     parts += nav + ["</nav>"]
     parts.append("<h2 id='top'>Top 40: the data speaks loudest</h2>")
@@ -135,6 +141,13 @@ def render(board):
         parts.append(f"<h2 id='f-{_e(fam['family'])}'>{_e(fam['label'])} ({fam['count']})</h2>")
         for i, f in enumerate(fam["fixtures"], 1):
             parts.append(_card(f, i, show_family=False))
+    ns = board.get("nonsenior") or []
+    if ns:       # owner 2026-11-30: their own section and their own booked slip, never on a senior slip
+        parts.append(f"<h2 id='nonsenior'>Women's, youth &amp; reserve ({len(ns)})</h2>"
+                     "<p class='sub'>Women's, youth and reserve fixtures, analysed and selected exactly like the senior "
+                     "ones and booked on their own slip (Women's, youth &amp; reserve), never on a senior slip.</p>")
+        for i, f in enumerate(ns, 1):
+            parts.append(_card(f, i))
     kept = board.get("pivot_kept") or []
     if kept:     # owner 2026-11-30: an Under / BTTS-No reaches a slip only with its reason shown here
         parts.append(f"<h2 id='kept'>Under / BTTS-No kept: no Asian handicap possible ({len(kept)})</h2>"

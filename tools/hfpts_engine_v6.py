@@ -116,6 +116,9 @@ DESC_STORY = {
                    'priced 1.19-5.00, ranked by story conviction; live stories only; up to {n}, never padded'),
     'MORNING_KO': 'Morning KO: each fixture\'s story pick kicking off at or before the median kickoff {med}, ranked by story conviction; up to {n}',
     'EVENING_KO': 'Evening KO: each fixture\'s story pick kicking off after the median kickoff {med}, ranked by story conviction; up to {n}',
+    'NONSENIOR': ("Women's, youth & reserve: each women's, youth or reserve fixture's story pick, selected exactly like "
+                  'a senior fixture (same data guards, Under / BTTS-No moved to the handicap) but kept off every senior '
+                  'slip; one leg per fixture, ranked by story conviction; up to {n}, never padded'),
 }
 for _s, _k in SS.KIND_OF.items():
     DESC_STORY[_k] = (f'{_s.replace("_", " ").title()}: every fixture whose combined data tells a {_s.replace("_", " ").lower()} '
@@ -425,6 +428,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     analyses, chosen = {}, []             # [stats-v1] eventId -> analyse_fixture result; the chosen leg of each fixture
     story_pool = []                       # [story-market] every fixture's matched leg per story family (the story slips)
     best_pool = []                        # [story-market] each fixture's best story leg priced at the Top 40 floor (top_min_odds)
+    ns_chosen, ns_story = [], []          # [owner 2026-11-30] women's / youth / reserve: the NONSENIOR slip only
     story_on = stats and SM.enabled()
     band_s0 = STY._cfg(P)[1] if stats else {}
     stats_src = collections.Counter()     # [stats-v1] which source fed each fixture's venue blocks
@@ -469,12 +473,10 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             row = dict(row or {}, **SSF.extras(e, ko))
             row['player_rates'] = _player_rates_of(e, date)   # pre-match per-player shots/90 (cache, or live Google AI Mode when ORACLE_PLAYER_RATES=on)
             stats_src[src] += 1
+            # [owner 2026-11-30] youth / women / reserve: analysed and selected exactly like a senior fixture, but its
+            # legs go only to the NONSENIOR slip (ns_*), never to a senior pool
+            ns = story_on and SM.is_non_senior(e)
             try:
-                if story_on and SM.is_non_senior(e):     # [owner 2026-11-29] youth / women / reserve: not a senior-level story
-                    an = {'chosen': None, 'legs': [], 'stats_src': src,
-                          'no_bet_reason': 'non-senior: youth / women / reserve fixture, no story is told'}
-                    analyses[eid] = an
-                    continue
                 an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal, maps)
                 an['stats_src'] = src
                 if story_on and an.get('legs'):    # [owner 2026-11-29] the combined data picks the market, not the line picker
@@ -487,6 +489,15 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                 an = {'chosen': None, 'no_bet_reason': f'stats engine failed: {type(err).__name__}: {str(err)[:80]}'}
                 warnings.append(f'fixture {eid}: {an["no_bet_reason"]}')
             analyses[eid] = an
+            if ns:
+                an['non_senior'] = True
+                for l in an.get('story_legs') or []:
+                    l['nonsenior'] = True
+                if an.get('chosen'):
+                    an['chosen']['nonsenior'] = True
+                    ns_chosen.append(an['chosen'])
+                ns_story.extend(an.get('story_legs') or [])
+                continue
             if an.get('chosen'):
                 chosen.append(an['chosen'])
             story_pool.extend(an.get('story_legs') or [])
@@ -494,6 +505,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                 best_pool.append(an['best_leg'])
     if story_on and story_pool:           # one scale for every story, so the board mixes stories instead of one taking all
         SM.normalise_strengths(story_pool)
+    if ns_story:                          # their own scale, so the senior percentiles stay exactly as they were
+        SM.normalise_strengths(ns_story)
     if fstats['errors']:
         warnings.append(f"flags failed on {fstats['errors']} legs ({fstats.pop('last_error', '')}); those legs have no data chance")
     fstats.pop('last_error', None)
@@ -527,7 +540,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     arm = 'engine'                        # owner 2026-11-29: the story selector always drives selection; no arm switch
     if stats:                             # [stats-v1] one leg per fixture from its story; TOP39 = the price-only benchmark
         # fix plan issue 13: goals-ladder slips read EVERY analysed leg of each fixture, not only its chosen one
-        ladder_pool = [l for an in analyses.values() for l in (an.get('legs') or [])]
+        ladder_pool = [l for an in analyses.values() if not an.get('non_senior') for l in (an.get('legs') or [])]
         sc_full, band_s = STY._cfg(P)
         # owner 2026-11-29: the standing slips read the story pool (every story leg, ranked by story conviction, one
         # per fixture) with no agreement gate; story mode off = each fixture's chosen leg
@@ -545,6 +558,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         builders.update({k: (lambda k=k: SS.build_market_ladder(ladder_pool, k, cfg_s, band_s, sc_full))
                          for k in SS.GOALS_LADDER_KINDS})
         builders['STATS_TOP20'] = lambda: SS.build_top20(std_pool, cfg_s)
+        builders['NONSENIOR'] = lambda: SS.build_nonsenior(ns_chosen, live, cfg_s, band)
         builders.update({k: (lambda k=k: SS.build_target_odds(std_pool, k, cfg_s)) for k in SS.STANDING_TARGETS})
     kinds = [k for k in ((P.get('kinds_by_layout') or {}).get(layout) or LADDER_KINDS) if k in builders]
     for kind in kinds:
@@ -570,7 +584,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         set() if S.LOTTERY_META.get('book_by_default', True) else {'LOTTERY'})
     if stats:                             # a story slip is booked only once its story is live (slips.stats.live_stories)
         full_not_booked |= {k for s, k in SS.KIND_OF.items() if s not in live} | (
-            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STANDING_KINDS}) | {
+            set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO', 'NONSENIOR', *SS.STANDING_KINDS}) | {
             k for k, m in SS.LADDER_MARKETS.items() if m[3] not in live}   # a ladder books while its story is live
     mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
              'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
@@ -588,7 +602,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         mx_of.update({k: int(SS.LADDER_MAX if lmx is None else lmx) for k in SS.GOALS_LADDER_KINDS})
         std = SS._standing(cfg_s)
         mx_of.update({'STATS_TOP20': int(std['top_max']),
-                      **{k: int(std['odds_max_legs']) for k in SS.STANDING_TARGETS}})
+                      **{k: int(std['odds_max_legs']) for k in SS.STANDING_TARGETS},
+                      'NONSENIOR': SS.nonsenior_max(cfg_s)})
     m_slips, slips_meta, order, shipped = {}, {}, [], collections.OrderedDict()
     for kind in kinds:
         lab = (cfg7.get('labels') or {}).get(kind) if evid else (cfg_s.get('labels') or {}).get(kind) if stats else None
@@ -668,7 +683,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     top_eids = [str(r['eventId']) for r in slips.get(lead) or []]
     top_lids = {H.leg_id(r) for r in slips.get(lead) or []}
     pick_rows = {}
-    chosen_ids = {H.leg_id(c) for c in chosen}
+    chosen_ids = {H.leg_id(c) for c in chosen + ns_chosen}
     for eid, rs in ship_by_eid.items():
         t = next(((r, tp) for r, tp in rs if H.leg_id(r) in top_lids), None)      # the Top best leg, else the best shipped
         if stats:                         # stats-v1: the fixture's chosen stats leg is its pick; TOP39 alone is no pick
@@ -818,7 +833,8 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             'story_market': story_on, 'market_coverage': _market_coverage(events, analyses),
             'cs_model': {'path': cs_file, 'loaded': cs_params is not None, 'rung': cfg_s.get('cs_model'),
                          'as_of': (cs_params or {}).get('as_of')},
-            'counts': {'analysed': len(analyses), 'chosen': len(chosen), 'no_bet': sum(nb.values()),
+            'counts': {'analysed': len(analyses), 'chosen': len(chosen), 'nonsenior_chosen': len(ns_chosen),
+                       'no_bet': sum(nb.values()),
                        'no_bet_by_reason': dict(nb), 'story_mix': dict(collections.Counter(r['story'] for r in chosen)),
                        'badge_value': sum(1 for r in chosen if r.get('badge_value')),
                        'badge_ev': sum(1 for r in chosen if r.get('badge_ev'))},
