@@ -129,6 +129,34 @@ def test_verifier_sees_pivot_from_and_p_fair_ev_of_a_pivoted_pick(tmp_path, monk
     assert H.validate_verdict({'verdict': 'REMOVE', 'evidence': ['story'], 'note': 'x'}, pk).get('coerced')
 
 
+def test_story_leg_fav_as_bare_side_string_gets_favourite_alternatives(monkeypatch):
+    """Live 2026-12-01 06:00 crash: story legs carry fav = 'home' / 'away' (hfpts_pool_v6.fav_side), legacy rows carry
+    {'side': .., 'p': ..}. With the underdog guard on (HFPTS_ENRICH on, as live) alternatives_of indexed fav['side']."""
+    monkeypatch.setenv('HFPTS_ENRICH', 'on')
+    assert H.ud_guard_on()
+    base = {'eventId': 'sr:match:1', 'push': 0.0, 'p_win': 0.6, 'p_comb': 0.6, 'p_stats': 0.62, 'p_mkt': 0.58, 'ev': 0.02,
+            'fam': 'x', 'selection': 'x', 'srcs': []}
+    leg = dict(base, key='59|1.5|No', odds=1.6, fav='home')
+    dnb = dict(base, key='11|home', odds=1.5)
+    monkeypatch.setattr(H, 'pattern_modify', lambda r: None)
+    # the DNB fails the relaxed list gate, so only the favourite-side path (which reads fav) can offer it
+    monkeypatch.setattr(H, 'passes', lambda x, lo, hi, relaxed=False: x is dnb and not relaxed)
+    monkeypatch.setattr(H, 'market_names', lambda x: ('c', 's', x['key']))
+    monkeypatch.setattr(H, 'score', lambda x, k: 0.0)
+    for fav in ('home', {'side': 'home', 'p': 0.55}):            # the story shape and the legacy shape
+        alts = H.alternatives_of(dict(leg, fav=fav), [leg, dnb], 1.25, 2.5)
+        assert [a['key'] for a in alts] == ['11|home']
+
+
+def test_story_verifier_on_with_the_underdog_guard_on(tmp_path, monkeypatch):
+    """The same live shape end to end: enrichment on (the underdog guard reads fav) and every story leg is reviewed."""
+    monkeypatch.setenv('HFPTS_ENRICH', 'on')
+    _, slate, m = _run(tmp_path, 'on', lambda p, t: _keep_all(p))
+    a = m['analyst']
+    assert slate['engineMeta']['analystStatus'] == 'on' == a['status'], a.get('reason')
+    assert a['shortlisted'] > 0 and a['reviewed'] == a['shortlisted']
+
+
 def test_legacy_packets_and_prompt_unchanged():
     leg = {'p_comb': 0.6, 'srcs': []}
     assert H.story_packet_block(leg) == {}

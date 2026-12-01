@@ -108,3 +108,18 @@ def test_refund_market_card_states_win_and_stake_back_separately():
          "p_win": 0.47, "p_refund": 0.24, "market": "Draw No Bet", "selection": "H", "rank_overall": 1, "slips": []}
     page = R._card(f, 1)
     assert "stake back 24%" in page and "win 47%" in page
+
+
+def test_reconcile_counts_the_nonsenior_picks_so_a_clean_board_does_not_warn():
+    assert SB.reconcile(191, 90, 57, nonsenior=44) == []
+    assert SB.reconcile(191, 90, 57) == ["analysed 191 is not selected 90 + no bet 57"]
+
+
+def test_football_data_features_imports_when_run_from_the_tools_folder():
+    import pathlib
+    import subprocess
+    import sys
+    tools = pathlib.Path(__file__).resolve().parent
+    r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, '.'); import football_data_features"],
+                       cwd=tools, capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-300:]

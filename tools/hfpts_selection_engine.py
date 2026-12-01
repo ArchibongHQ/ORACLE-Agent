@@ -4128,7 +4128,8 @@ def alternatives_of(r, fixture_rows, min_odds, max_odds, det=None, v5=None):
     if ud_guard_on() and r.get('fav'):
         # owner 2026-11-09: the favourite-side markets (its 1X2 win, its DNB, DC 12, its team Over 1.5) are always offered when
         # priced and gated, so a MODIFY away from an underdog-side leg can land on them (they may exceed the usual list size)
-        fk = fav_side_keys(r['fav']['side'])
+        # legacy rows carry fav = {'side', 'p'}; story-mode legs (hfpts_pool_v6.fav_side) carry the bare side 'home' / 'away'
+        fk = fav_side_keys(r['fav']['side'] if isinstance(r['fav'], dict) else r['fav'])
         out += [x for x in fixture_rows if x['key'] in fk and x['key'] != r['key'] and x not in out and passes(x, min_odds, max_odds)]
     return [{'type_key': market_names(x)[2], 'key': x['key'], 'selection': x['selection'], 'market': x['fam'],
              'odds': x['odds'], 'odds_vs_leg': 'higher' if x['odds'] > r['odds'] else 'lower' if x['odds'] < r['odds'] else 'same',

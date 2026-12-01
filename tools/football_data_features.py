@@ -41,7 +41,10 @@ from collections import deque
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from tools.lib.team_names import normalise_team
+try:                                    # run as a script from tools/ (lib on the path) or imported as tools.x
+    from lib.team_names import normalise_team
+except ImportError:
+    from tools.lib.team_names import normalise_team
 
 START, K, HOME_ADV, DRAW_MARGIN, WINDOW, RECENT_DAYS = 1500.0, 20.0, 60.0, 92.0, 10, 400
 # SportyBet (Sportradar) tournament id -> football-data division. Senior leagues only:

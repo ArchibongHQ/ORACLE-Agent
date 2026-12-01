@@ -92,13 +92,14 @@ def reason_group(status, reason):
 TOP_PLANNED = {"STATS_BEST": 40}     # slip kind -> planned leg count, for the reconciliation check
 
 
-def reconcile(analysed, selected, no_bet, story_mix=None, slip_legs=None, planned=None):
+def reconcile(analysed, selected, no_bet, story_mix=None, slip_legs=None, planned=None, nonsenior=0):
     """Count checks every board and page must pass; returns the list of mismatch sentences (empty = consistent).
-    analysed = selected + no_bet; the story-mix counts add up to selected; no slip has more legs than planned.
+    analysed = selected + nonsenior + no_bet; the story-mix counts add up to selected; no slip has more legs than planned.
     Never raises and never blocks an export (owner decision pending): the caller shows and logs the sentences."""
     bad = []
-    if analysed != selected + no_bet:
-        bad.append(f"analysed {analysed} is not selected {selected} + no bet {no_bet}")
+    if analysed != selected + nonsenior + no_bet:
+        extra = f" + non-senior {nonsenior}" if nonsenior else ""
+        bad.append(f"analysed {analysed} is not selected {selected}{extra} + no bet {no_bet}")
     if story_mix is not None and sum(story_mix.values()) != selected:
         bad.append(f"story mix adds up to {sum(story_mix.values())}, selected is {selected}")
     for kind, n in (slip_legs or {}).items():
@@ -186,7 +187,7 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
     for n in none:
         by_class[n["fixture_class"]][n["group"]] += 1
     warnings = reconcile(len(ev_by), len(selected), len(none), {f["label"]: f["count"] for f in families},
-                         {"STATS_BEST": len(top)}, TOP_PLANNED)
+                         {"STATS_BEST": len(top)}, TOP_PLANNED, nonsenior=len(nonsenior))
     for w in warnings:
         log.warning("story board %s count mismatch: %s", date, w)
     return {
