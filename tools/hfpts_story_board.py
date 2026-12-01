@@ -33,6 +33,9 @@ def _selection_text(leg):
 
 def _entry(event, leg, alts, slips_of):
     pm, pf = _f(leg.get("p_stats")), _f(leg.get("p_fair"))
+    od = _f(leg.get("odds"))
+    p_raw = round(1 / od, 4) if od and od > 0 else None     # the bettor's break-even: 1 / odds, margin included
+    ev_pct = None if pm is None or not od else round(100 * (pm * od - 1), 1)   # expected return per 1 staked
     pct = _f(leg.get("story_strength"))
     band = SM.strength_band(pct)
     s = _selection_text(leg)
@@ -49,7 +52,7 @@ def _entry(event, leg, alts, slips_of):
         "family": leg.get("story"), "family_label": SM.FAMILY_LABEL.get(leg.get("story"), leg.get("story")),
         "story": leg.get("story_name"), "story_label": leg.get("story_label"),
         "strength_pct": pct, "strength_raw": _f(leg.get("story_strength_raw")), "band": band,
-        "p_model": pm, "p_price": pf, "gap_pts": None if pm is None or pf is None else round(100 * (pm - pf), 1),
+        "p_model": pm, "p_price": pf, "p_raw": p_raw, "ev_pct": ev_pct, "gap_pts": None if pm is None or pf is None else round(100 * (pm - pf), 1),
         "data_tier": int(leg.get("data_tier") or 0), "played_min": leg.get("played_min"),
         "rationale": leg.get("rationale"), "key_data": leg.get("key_data") or {}, "caveats": leg.get("caveats") or [],
         "runner_up": runner, "slips": sorted(slips_of.get((str(event.get("eventId")), leg.get("key")), [])),

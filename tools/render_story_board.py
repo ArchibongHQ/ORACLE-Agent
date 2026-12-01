@@ -67,6 +67,10 @@ def _pct(x):
     return "n/a" if x is None else f"{100 * float(x):.0f}%"
 
 
+def _ev(x):
+    return "n/a" if x is None else f"{float(x):+.1f}%"
+
+
 def _card(f, n, show_family=True):
     odds = "n/a" if f.get("odds") is None else f"{float(f['odds']):.2f}"
     gap = f.get("gap_pts")
@@ -89,8 +93,9 @@ def _card(f, n, show_family=True):
         f"<p>{_e(f.get('rationale'))}</p>"
         f"{'<p class=tag>Moved to the handicap from ' + _e(f['pivot_from']) + ' (Under / BTTS-No pivot).</p>' if f.get('pivot_from') else ''}"
         f"{'<p class=cav>' + _e(f['pivot_note']) + '</p>' if f.get('pivot_note') else ''}"
-        f"<p class='tag'>Price check: our blended chance {_pct(f.get('p_model'))}, the price implies "
-        f"{_pct(f.get('p_price'))}{_e(gap_txt)}. Rank {_e(f.get('rank_overall'))} overall"
+        f"<p class='tag'>Price check: break-even at this price {_pct(f.get('p_raw'))} (100 / odds, margin included); "
+        f"market fair chance with the margin removed {_pct(f.get('p_price'))}; our chance {_pct(f.get('p_model'))}. "
+        f"Edge vs the margin-free price{_e(gap_txt)}; expected return per 1 staked {_ev(f.get('ev_pct'))}. Rank {_e(f.get('rank_overall'))} overall"
         f"{', ' + _e(f.get('rank_family')) + ' in ' + _e(f.get('family_label')) if f.get('rank_family') else ''}. "
         f"Data tier {_e(f.get('data_tier'))}.</p>"
         f"{'<table class=kd>' + kd + '</table>' if kd else ''}"
