@@ -415,6 +415,15 @@ HALVES_WIDE_N, HALVES_WIDE = 8, (0.33, 0.60)
 WEATHER_RAIN_MM, WEATHER_WIND_KMH = 2.0, 30.0    # hfpts_model_v7 bad-weather thresholds
 WEATHER_DAMP = 0.97             # each bad-weather flag (rain, wind) takes 3% off both sides' expected goals
 H2H_MIN_N, H2H_PRIOR_N = 4, 20  # the total moves toward the meetings' average with weight n / (n + 20)
+
+
+def h2h_count_text(n):
+    """Display only (the model is untouched): the meeting count, and below H2H_MIN_N the plain statement that the
+    meetings are not used in the estimate."""
+    n = int(n or 0)
+    if n >= H2H_MIN_N:
+        return f"{n} meetings"
+    return "one meeting only, not used in the estimate" if n == 1 else f"{n} meetings only, not used in the estimate"
 ROTATION_SCALE = 0.80           # a favourite at rotation risk: dominant / to-nil stories at 80% strength
 FORM_NUDGE = 0.05               # form direction: +-0.05 on win-either-half / draw-no-bet strength
 FORM_TREND_MIN, FORM_POINTS_MIN = 3, 4           # table places over the last 5 rounds / last-5 points gap that count
@@ -679,7 +688,7 @@ def stories_of(ctx, c=None):
     if c["league_o25"] is not None:
         base.append(f"League over 2.5 rate {c['league_o25']:.0%}")
     if c["h2h_total"] is not None:
-        base.append(f"Head to head ({c.get('h2h_n') or 0} meeting{'' if c.get('h2h_n') == 1 else 's'}) averages {c['h2h_total']:.2f} goals")
+        base.append(f"Head to head ({h2h_count_text(c.get('h2h_n'))}) averages {c['h2h_total']:.2f} goals")
     base += block_lines(c, ctx)
 
     if mu_t is None:
@@ -705,9 +714,9 @@ def stories_of(ctx, c=None):
         ds = _strength(abs(gd), DOMINANT_GD, 0.50)
         ev = list(base) + [f"Expected goal difference {gd:+.2f} in {side}'s favour"]
         if gd > 0 and c["h2h_home_w"] is not None and c["h2h_home_w"] >= 0.6 and (c.get("h2h_n") or 0) >= 3:
-            ev.append(f"Head to head: {home} won {c['h2h_home_w']:.0%} of meetings")
+            ev.append(f"Head to head: {home} won {c['h2h_home_w']:.0%} of {h2h_count_text(c.get('h2h_n'))}")
         if gd < 0 and c["h2h_away_w"] is not None and c["h2h_away_w"] >= 0.6 and (c.get("h2h_n") or 0) >= 3:
-            ev.append(f"Head to head: {away} won {c['h2h_away_w']:.0%} of meetings")
+            ev.append(f"Head to head: {away} won {c['h2h_away_w']:.0%} of {h2h_count_text(c.get('h2h_n'))}")
         # congestion (owner 2026-11-29): a favourite likely to rotate tells a weaker dominance / to-nil story
         rot = ((c.get("blk") or {}).get("home" if gd > 0 else "away") or {}).get("rotation_risk") in (True, "high", "High")
         if rot:                                     # same test as caveats_of
@@ -1634,7 +1643,7 @@ def key_data(c, blk):
     if c.get("corners_mu") is not None:
         out["Corners per game"] = f"{_fmt(c['corners_mu'], 1)} (weaker side {_fmt(c.get('corners_min'), 1)})"
     if c.get("h2h_total") is not None:
-        out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game ({c.get('h2h_n') or 0} meeting{'' if c.get('h2h_n') == 1 else 's'})"
+        out["Head to head goals"] = f"{_fmt(c['h2h_total'], 2)} per game ({h2h_count_text(c.get('h2h_n'))})"
     # wire-scraped-data (owner 2026-11-29): which other scraped blocks were read, in plain English
     if c.get("cards_mu") is not None:
         out["Bookings per game"] = f"{_fmt(c['cards_mu'], 1)} expected" + (
@@ -1712,12 +1721,13 @@ def explain(event, ctx, c, story, row, evid):
             parts.append(t)
     if c.get("h2h_total") is not None:
         n_h = c.get("h2h_n") or 0
-        if n_h >= 3:
+        if n_h >= H2H_MIN_N:
             h = f"Head to head ({n_h} meetings) averages {_fmt(c['h2h_total'], 1)} goals"
             if c.get("h2h_home_w") is not None:
                 h += f", {home} winning {c['h2h_home_w']:.0%} of them"
         else:   # 1-2 meetings are an anecdote, not a trend (30 Nov: one 5-6 game read "11 goals, 100% wins")
-            h = f"Only {n_h} earlier meeting{'' if n_h == 1 else 's'} ({_fmt(c['h2h_total'], 1)} goals a game), too few to count as a trend"
+            h = (f"Head to head: {h2h_count_text(n_h)} ({_fmt(c['h2h_total'], 1)} goals a game), "
+                 "too few to count as a trend")
         parts.append(h + ".")
     for a in c.get("adjustments") or []:          # injuries, weather, head-to-head pull on the expected goals
         parts.append(a + ".")

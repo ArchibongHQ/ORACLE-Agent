@@ -36,3 +36,57 @@ def test_i3_both_halves_glossary_says_one_half_with_two_goals():
            / "render_directive.py").read_text(encoding="utf-8")
     assert "each half has 1 goal" not in src
     assert src.count("wins when at least 1 half has 2 or more goals") == 2
+
+
+# ---- I4 counts reconciliation
+def test_i4_reconcile_passes_a_consistent_board_and_names_each_mismatch():
+    assert SB.reconcile(10, 6, 4, {"Goals": 4, "Halves": 2}, {"STATS_BEST": 5}, {"STATS_BEST": 5}) == []
+    bad = SB.reconcile(10, 6, 3, {"Goals": 4, "Halves": 1}, {"STATS_BEST": 41}, {"STATS_BEST": 40})
+    assert len(bad) == 3 and "analysed 10" in bad[0] and "story mix" in bad[1] and "STATS_BEST has 41" in bad[2]
+
+
+def test_i4_a_clean_board_has_no_warnings_and_a_broken_one_warns_loudly_without_raising():
+    assert _board()["count_warnings"] == []
+    b = _board()
+    b["count_warnings"] = SB.reconcile(5, 3, 3)
+    page = R.render(b)
+    assert "COUNT MISMATCH" in page and "analysed 5 is not selected 3 + no bet 3" in page
+
+
+# ---- I7 unverified flag
+def test_i7_board_is_unverified_unless_the_analyst_ran():
+    assert _board()["unverified"] is True and _board(analyst_status="on")["unverified"] is False
+    assert "UNVERIFIED: the second engine did not check this board" in R.render(_board())
+    assert "UNVERIFIED" not in R.render(_board(analyst_status="on"))
+
+
+# ---- I5 duplicate slips and odds-target labels
+def _pool(n, odds):
+    return [{"eventId": f"e{i}", "key": f"k{i}", "odds": odds, "p_stats": 0.5, "p_stats_win": 0.5} for i in range(n)]
+
+
+def test_i5_target_slip_with_the_same_legs_as_top20_is_not_issued_twice():
+    from tools import hfpts_slips_stats as SS
+    out, why = SS.build_target_odds(_pool(19, 1.4), "STATS_ODDS1000")   # 1.4 ** 19 is about 595: pool ran out
+    assert out == [] and "same 19 legs as STATS_TOP20" in why
+    assert len(SS.build_target_odds(_pool(40, 1.4), "STATS_ODDS1000")[0]) > 20
+
+
+def test_i5_odds_target_label_names_the_reached_total_outside_the_band():
+    import pathlib
+    import sys
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "packages" / "runtime" / "scripts"))
+    import render_directive as rd
+    lab, note = rd.odds_target_label("STATS_ODDS1000", [{"odds": 835.0}])
+    assert lab == "835 odds" and "Planned total 1,000" in note
+    lab, note = rd.odds_target_label("STATS_ODDS1000", [{"odds": 1050.0}])
+    assert lab == "1,000 odds (total 1,050)" and note == ""
+    assert rd.odds_target_label("STATS_ODDS100", [{"odds": 95.0}])[0] == "100 odds (total 95)"
+
+
+# ---- I6 head-to-head display
+def test_i6_head_to_head_under_four_meetings_says_not_used():
+    from tools import hfpts_story_market as M
+    assert M.h2h_count_text(1) == "one meeting only, not used in the estimate"
+    assert M.h2h_count_text(3) == "3 meetings only, not used in the estimate"
+    assert M.h2h_count_text(4) == "4 meetings" and M.h2h_count_text(8) == "8 meetings"
