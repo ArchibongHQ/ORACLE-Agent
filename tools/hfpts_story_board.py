@@ -6,10 +6,12 @@ model chance), the Top 40 first, then one section per story family, then the fix
 """
 from __future__ import annotations
 
+import logging
 from collections import Counter, defaultdict
 
 from tools import hfpts_story_market as SM
 
+log = logging.getLogger(__name__)
 RANK_RULE = "data conviction"
 BAND_ORDER = {"Strong": 0, "Medium": 1, "Lean": 2}
 
@@ -33,6 +35,13 @@ def _selection_text(leg):
 
 def _entry(event, leg, alts, slips_of):
     pm, pf = _f(leg.get("p_stats")), _f(leg.get("p_fair"))
+    od = _f(leg.get("odds"))
+    p_raw = round(1 / od, 4) if od and od > 0 else None     # the bettor's break-even: 1 / odds, margin included
+    pw, pp = _f(leg.get("p_stats_win")), _f(leg.get("p_stats_push")) or 0.0
+    # expected return per 1 staked; a refund market (DNB, level handicap) returns the stake on a push, so its win
+    # chance is the unconditional one: odds * P(win) + P(push) - 1 (the same figure the engine stores as `ev`)
+    ev_pct = (None if pm is None or not od else
+              round(100 * (od * pw + pp - 1), 1) if pw is not None else round(100 * (pm * od - 1), 1))
     pct = _f(leg.get("story_strength"))
     band = SM.strength_band(pct)
     s = _selection_text(leg)
@@ -49,7 +58,7 @@ def _entry(event, leg, alts, slips_of):
         "family": leg.get("story"), "family_label": SM.FAMILY_LABEL.get(leg.get("story"), leg.get("story")),
         "story": leg.get("story_name"), "story_label": leg.get("story_label"),
         "strength_pct": pct, "strength_raw": _f(leg.get("story_strength_raw")), "band": band,
-        "p_model": pm, "p_price": pf, "gap_pts": None if pm is None or pf is None else round(100 * (pm - pf), 1),
+        "p_model": pm, "p_price": pf, "p_raw": p_raw, "ev_pct": ev_pct, "gap_pts": None if pm is None or pf is None else round(100 * (pm - pf), 1),
         "data_tier": int(leg.get("data_tier") or 0), "played_min": leg.get("played_min"),
         "rationale": leg.get("rationale"), "key_data": leg.get("key_data") or {}, "caveats": leg.get("caveats") or [],
         "runner_up": runner, "slips": sorted(slips_of.get((str(event.get("eventId")), leg.get("key")), [])),
@@ -78,7 +87,26 @@ def reason_group(status, reason):
     return "Other"
 
 
-def build(date, now_iso, events, analyses, status, slips, method_version, live=None):
+TOP_PLANNED = {"STATS_BEST": 40}     # slip kind -> planned leg count, for the reconciliation check
+
+
+def reconcile(analysed, selected, no_bet, story_mix=None, slip_legs=None, planned=None):
+    """Count checks every board and page must pass; returns the list of mismatch sentences (empty = consistent).
+    analysed = selected + no_bet; the story-mix counts add up to selected; no slip has more legs than planned.
+    Never raises and never blocks an export (owner decision pending): the caller shows and logs the sentences."""
+    bad = []
+    if analysed != selected + no_bet:
+        bad.append(f"analysed {analysed} is not selected {selected} + no bet {no_bet}")
+    if story_mix is not None and sum(story_mix.values()) != selected:
+        bad.append(f"story mix adds up to {sum(story_mix.values())}, selected is {selected}")
+    for kind, n in (slip_legs or {}).items():
+        cap = (planned or {}).get(kind)
+        if cap is not None and n > cap:
+            bad.append(f"slip {kind} has {n} legs, planned {cap}")
+    return bad
+
+
+def build(date, now_iso, events, analyses, status, slips, method_version, live=None, analyst_status="off"):
     """events: engine events; analyses: eventId -> analyse result (with story_legs / chosen / best_leg);
     status: eventId -> (code, bet_status, detail); slips: kind -> [slip legs]."""
     slips_of = defaultdict(list)
@@ -148,7 +176,14 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
     by_class = defaultdict(Counter)
     for n in none:
         by_class[n["fixture_class"]][n["group"]] += 1
+    warnings = reconcile(len(ev_by), len(selected), len(none), {f["label"]: f["count"] for f in families},
+                         {"STATS_BEST": len(top)}, TOP_PLANNED)
+    for w in warnings:
+        log.warning("story board %s count mismatch: %s", date, w)
     return {
+        "count_warnings": warnings,
+        # the second engine (the analyst) did not check this board unless engineMeta.analystStatus is 'on'
+        "unverified": analyst_status != "on", "analyst_status": analyst_status,
         "schema": "story-board-1", "date": date, "generated_at": now_iso, "method_version": method_version,
         "rank_rule": RANK_RULE,
         "rank_text": ("Ranked by data conviction: how strongly the combined data tells the story (against the same story "

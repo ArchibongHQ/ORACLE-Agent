@@ -979,7 +979,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         try:
             H._atomic_write(out / f'story_board_{date}.json',
                             SM.add_value_gate_count(SB.build(date, now_iso, events, analyses, status, m_slips,
-                                                             H.METHOD_VERSION, live), analyses))
+                                                             H.METHOD_VERSION, live, analyst_status=analyst.get('status') or 'off'), analyses))
         except Exception as err:         # the board is an extra deliverable: never block the slate on it
             print(f'warning: story board data not written: {type(err).__name__}: {str(err)[:120]}', file=sys.stderr)
     H.write_method(out / f'method_{date}.json', method)

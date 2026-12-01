@@ -34,7 +34,8 @@ def test_board_line_uses_the_average(tmp_path):
 
 def test_h2h_sample_size_is_shown_and_one_meeting_is_not_a_trend():
     c = {"h2h_total": 11.0, "h2h_n": 1}
-    assert key_h2h(c) == "11 per game (1 meeting)"
+    assert key_h2h(c) == "11 per game (one meeting only, not used in the estimate)"
+    assert key_h2h({"h2h_total": 3.0, "h2h_n": 3}) == "3 per game (3 meetings only, not used in the estimate)"
     c2 = {"h2h_total": 2.88, "h2h_n": 8}
     assert key_h2h(c2) == "2.88 per game (8 meetings)"
 
