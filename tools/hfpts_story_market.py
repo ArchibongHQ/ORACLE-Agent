@@ -353,6 +353,7 @@ def central(ctx, event=None, price_blend=None):
     if gd_elo is not None:
         out.update(elo=elo, gd_model=gd_model, gd_elo=gd_elo)
     out.update(price=price, price_blend=blend)
+    out["bh"] = halves_estimate(ctx, s1, out["mu_total"])
     return out
 
 
@@ -449,6 +450,121 @@ def _season_halves_s1(blk):
         return None
     lo, hi = HALVES_WIDE if n >= HALVES_WIDE_N else HALVES_CLAMP
     return min(hi, max(lo, p1 / (p1 + p2)))
+
+
+# ------------------------------------------------------------------ Both Halves Under 1.5 - No, measured (audit 2026-12-01)
+#: The story used to assert "some half reaches 2 goals" from the expected total alone. It now rests on the measured
+#: share of each side's recent games in which a half had 2+ goals (goals for + against in that half), from the
+#: half-time scores in the sidecar rows (recentMatchDetails + recentMatchDetails_goals_long: gf, ga, htGf, htGa).
+#: Half model (stated): the two halves' goal counts are independent Poisson with means s1 x mu and (1 - s1) x mu, so
+#: P(some half has 2+) = 1 - P(N1 <= 1) x P(N2 <= 1). Each side's rate is shrunk toward the league's rate under that
+#: model: (hits + K x league) / (n + K) - empirical-Bayes "regression to the mean" with a prior worth K games.
+BH_RATE_K = 10            # prior weight in games: a side with n < 10 games keeps under half its own data's say
+BH_RATE_MIN_N = 3         # fewer games with half-time scores on either side = the rate is not computable
+BH_RATE_W = 0.50          # weight of the measured rate in the story chance; 1 - w on the total-based Poisson estimate
+#: story threshold and span on the blended chance: the Poisson equivalents (s1 = 0.45) of the old 2.50-goal trigger
+#: (P = 0.586) and its 0.6-goal span (2.50 -> 3.10 goals moves P by 0.122)
+BH_NO_P, BH_NO_P_SPAN = 0.59, 0.12
+BH_LEAGUE_DEFAULT = (1.20, 1.50)     # first / second-half goals per match when the league block has neither
+BH_MISSING = "Both Halves: half-time scores not available"
+
+
+def two_goal_half_p(mu1, mu2):
+    """P(at least one half has 2+ goals) for independent Poisson half counts with means mu1, mu2."""
+    return 1.0 - math.exp(-mu1) * (1.0 + mu1) * math.exp(-mu2) * (1.0 + mu2)
+
+
+def _half_hits(rows):
+    """(games with a 2+-goal half, games with usable half-time scores) of rows (gf, ga, htGf, htGa) in any order of
+    for / against (the per-half totals are the same either way). A row missing a half-time score is skipped."""
+    k = n = 0
+    for row in rows:
+        v = [_f(x) for x in tuple(row)[:4]]
+        if len(v) < 4 or None in v or min(v) < 0 or v[2] > v[0] or v[3] > v[1]:
+            continue
+        n += 1
+        k += 1 if (v[2] + v[3] >= 2 or (v[0] - v[2]) + (v[1] - v[3]) >= 2) else 0
+    return k, n
+
+
+def _half_rows(ctx, sd):
+    """(rows, where): the side's games at the fixture venue from build_ctx's per-side match dicts (ctx['r']: the home
+    side's home games, the away side's away games); without them the reference rows_home / rows_away at all venues."""
+    r = (ctx or {}).get("r")
+    if isinstance(r, dict):
+        rows = [(m.get("gf"), m.get("ga"), m.get("htGf"), m.get("htGa")) for m in (r.get(sd) or [])
+                if isinstance(m, dict) and m.get("venue") == sd]
+        return rows, ("home games" if sd == "home" else "away games")
+    return [tuple(x) for x in ((ctx or {}).get("rows_home" if sd == "home" else "rows_away") or [])], "games"
+
+
+def _mu_of_rate(p, s1):
+    """The match total whose two-goal-half chance under the half model is p (bisection; the chance rises with mu)."""
+    lo, hi = 0.0, 15.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if two_goal_half_p(s1 * mid, (1 - s1) * mid) < p:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+def halves_rate(ctx, s1):
+    """The measured two-goal-half rate of the fixture: {"rate", "league", "home", "away", "missing"}.
+
+    Per side: hits / n over its games with half-time scores, shrunk to (hits + K x league) / (n + K). The two shrunk
+    rates are combined on the goals scale: each is turned into the match total that gives it under the half model,
+    the two totals are averaged (as the goal models average a side's games), and the average is turned back into a
+    chance. `rate` is None and `missing` names the gap when either side has fewer than BH_RATE_MIN_N games."""
+    s1 = _f(s1) or 0.45
+    lg = (ctx or {}).get("lg") or {}
+    p1, p2 = _f(lg.get("goals_p1_avg")), _f(lg.get("goals_p2_avg"))
+    if not (p1 and p2):
+        ft = _f(lg.get("goals_ft_avg"))
+        p1, p2 = (ft * 0.45, ft * 0.55) if ft else BH_LEAGUE_DEFAULT
+    league = two_goal_half_p(p1, p2)
+    out = {"rate": None, "league": league, "k": BH_RATE_K}
+    for sd in ("home", "away"):
+        rows, where = _half_rows(ctx, sd)
+        k, n = _half_hits(rows)
+        out[sd] = {"hits": k, "n": n, "where": where, "raw": (k / n) if n else None,
+                   "rate": (k + BH_RATE_K * league) / (n + BH_RATE_K)}
+    short = [sd for sd in ("home", "away") if out[sd]["n"] < BH_RATE_MIN_N]
+    if short:
+        out["missing"] = (f"{BH_MISSING} (" + ", ".join(f"{sd} side {out[sd]['n']} {out[sd]['where']}" for sd in short)
+                          + f" with half-time scores, need {BH_RATE_MIN_N})")
+        return out
+    mu = (_mu_of_rate(out["home"]["rate"], s1) + _mu_of_rate(out["away"]["rate"], s1)) / 2
+    out["rate"] = two_goal_half_p(s1 * mu, (1 - s1) * mu)
+    return out
+
+
+def halves_estimate(ctx, s1, mu_total):
+    """halves_rate plus the total-based estimate and the blend the story uses: p = W x rate + (1 - W) x p_total, where
+    p_total is the half model on the central expected total. p is None when the rate is not computable."""
+    out = halves_rate(ctx, s1)
+    s1 = _f(s1) or 0.45
+    out["p_total"] = two_goal_half_p(s1 * mu_total, (1 - s1) * mu_total) if mu_total is not None else None
+    out["w"] = BH_RATE_W
+    out["p"] = (BH_RATE_W * out["rate"] + (1 - BH_RATE_W) * out["p_total"]
+                if out["rate"] is not None and out["p_total"] is not None else None)
+    return out
+
+
+def halves_line(bh):
+    """'71% measured (home side 6 of 8 home games, away side 4 of 6 away games; league 61%, shrunk over 10 games);
+    total-based 64%; blended 68% (50% measured)' - or the missing-data reason."""
+    if not bh:
+        return None
+    if bh.get("rate") is None:
+        return bh.get("missing") or BH_MISSING
+    h, a = bh["home"], bh["away"]
+    s = (f"{bh['rate']:.0%} measured (home side {h['hits']} of {h['n']} {h['where']}, away side {a['hits']} of "
+         f"{a['n']} {a['where']} had a half with 2+ goals; league {bh['league']:.0%}, shrunk over {bh['k']} games)")
+    if bh.get("p") is not None:
+        s += f"; total-based {bh['p_total']:.0%}; blended {bh['p']:.0%} ({bh['w']:.0%} measured)"
+    return s
 
 
 def _adjust_availability(event, mu_h, mu_a, adj):
@@ -794,9 +910,12 @@ def stories_of(ctx, c=None):
             if mu <= TEAM_UNDER_MU:
                 out.append((f"{sd}_TEAM_UNDER", round(max(0.05, _strength(0.80, mu, 0.3)), 4),
                             [f"{nm} expected only {mu:.2f} goals from the combined data"]))
-    if mu_t is not None and mu_t >= BH_NO_MU:
-        out.append(("BH_UNDER_NO", round(_strength(mu_t, BH_NO_MU, 0.6) * 0.6, 4),
-                    [f"{mu_t:.2f} goals expected: at least one half should reach 2 goals"]))
+    # audit 2026-12-01: the measured two-goal-half rate is the primary evidence (halves_estimate); no rate, no story
+    bh = c.get("bh") or {}
+    if mu_t is not None and bh.get("p") is not None and bh["p"] >= BH_NO_P:
+        out.append(("BH_UNDER_NO", round(_strength(bh["p"], BH_NO_P, BH_NO_P_SPAN) * 0.6, 4),
+                    [f"Two-goal halves: {halves_line(bh)}",
+                     f"{mu_t:.2f} goals expected (the total-based part of the estimate)"]))
     if mu_t is not None:
         mu1 = mu_t * (c["s1"] or 0.45)
         best = (1, _pois(1, mu1))
@@ -1020,7 +1139,10 @@ def _match_extra(story, c, rows, home, away):
         return (got[0], f"{team_of(sd)} or Over 2.5") if got else (None, "no side-or-over-2.5 price")
     if story == "BH_UNDER_NO":
         got = _sel_rows(rows, "halves specials", lambda s: s.lower() == "both halves under 1.5 - no")
-        return (got[0], f"{c['mu_total']:.2f} goals: one half gets 2+") if got else (None, "no both-halves-under price")
+        p = (c.get("bh") or {}).get("p")
+        why = f"a half with 2+ goals {p:.0%} likely (measured rate blended with the total)" if p is not None \
+            else f"{c['mu_total']:.2f} goals: one half gets 2+"
+        return (got[0], why) if got else (None, "no both-halves-under price")
     if story.startswith("EXCLUDED_1H_"):
         n = story.rsplit("_", 1)[1]
         got = _sel_rows(rows, "excluded goals", lambda s: s == f"1H Total goals NOT {n}")
@@ -1449,6 +1571,8 @@ def apply_to_analysis(event, an, build_ctx, usable, live=None, top_min_odds=None
         return an
     an["story_legs"], top, an["best_leg"], why_none = _select(event, ctx, c, legs, live, top_min_odds)
     an["chosen"] = top
+    if (c.get("bh") or {}).get("missing"):       # audit 2026-12-01: why Both Halves was not selectable here
+        an["halves_note"] = c["bh"]["missing"]
     if top is None:
         an["no_bet_reason"] = ("story: the combined data tells no marketable story on this fixture"
                                + (f" ({'; '.join(why_none[:2])})" if why_none else ""))
@@ -1484,6 +1608,10 @@ def _select(event, ctx, c, legs, live, top_min_odds):
                          story_label=STORY_LABEL.get(story, story),
                          rationale=explain(event, ctx, c, story, row, evid),
                          key_data=key_data(c, c.get("blk")), caveats=caveats_of(c, c.get("blk"), event))
+        if story == "BH_UNDER_NO":                # audit 2026-12-01: the card shows the measured rate and its n
+            seen[fam]["key_data"]["Two-goal halves rate"] = halves_line(c.get("bh"))
+    if (c.get("bh") or {}).get("missing"):        # the fixture's reason names the missing half-time data
+        why_none.append(c["bh"]["missing"])
     if not seen:                                  # no told story could be priced: fall back to the model's own lean
         for story, strength, evid in lean_stories(c, ctx):
             row, why = match_lean(story, c, legs, ctx)
@@ -1500,6 +1628,11 @@ def _select(event, ctx, c, legs, live, top_min_odds):
     for leg in seen.values():                     # D5: an Over far above the price's total is never Strong
         if over_capped(c, leg):
             leg["over_capped"] = True
+    if value_gate_shadow_on():                    # SHADOW: annotates only; no pick, rank, slip or label reads it
+        for leg in seen.values():
+            vg = value_gate(leg)
+            leg["value_gate"] = vg
+            leg["wouldDropReason"] = vg["reason"] if vg["would_block"] else None
     story_legs = sorted(seen.values(), key=lambda r: -r["story_strength"])
     top = next((r for r in story_legs if live is None or r["story"] in live), None)
     # the Top 40 only (owner 2026-11-29): the best story whose price is at least `top_min_odds` (1.19), so a near-certain
@@ -1522,6 +1655,47 @@ def over_capped(c, leg):
     if not price or mu_t is None or ENGINE_STORY.get(leg.get("story_name")) != "GOALS":
         return False
     return _side_line(leg.get("selection"))[0] == "over" and mu_t - price["total"] > OVER_CAP_GAP
+
+
+# ------------------------------------------------------------------ shadow value gate (audit 2026-12-01)
+#: A leg "would be blocked" when the model's chance beats the de-vigged price by less than this many percentage points:
+#: edge_pp = (p_model - p_fair) x 100, p_model = the leg's p_stats, p_fair = its single existing de-vig (hfpts_stats_story
+#: p_fair_of). 2 points is the audit's own "edge >= 2 points" bar (7 of 40 shipped 30 Nov top picks cleared it).
+#: SHADOW ONLY: the result is written to leg["value_gate"] / leg["wouldDropReason"] (the learning ledger's field) and
+#: counted on the board; nothing selects, ranks, books or labels on it.
+VALUE_GATE_MIN_EDGE_PP = 2.0
+
+
+def value_gate_shadow_on():
+    """ORACLE_VALUE_GATE_SHADOW=on|off (default on). off = no annotation at all (the identical-output test's switch)."""
+    import os
+    return str(os.environ.get("ORACLE_VALUE_GATE_SHADOW", "on")).strip().lower() not in ("off", "0", "false", "no")
+
+
+def value_gate(leg):
+    """{"edge_pp", "ev", "would_block", "reason"} for one selected leg; ev = p_model x odds - 1. A leg without a model
+    chance, a fair price or usable odds has no measured edge, so a value gate could not pass it: would_block True."""
+    pm, pf, odds = _f(leg.get("p_stats")), _f(leg.get("p_fair")), _f(leg.get("odds"))
+    ev = round(pm * odds - 1, 4) if pm is not None and odds is not None and odds > 1 else None
+    if pm is None or pf is None or ev is None:
+        miss = ", ".join(n for n, v in (("model chance", pm), ("fair price", pf), ("odds", ev)) if v is None)
+        return {"edge_pp": None, "ev": ev, "would_block": True,
+                "reason": f"value_gate_shadow: no measured edge (missing {miss})"}
+    edge = round((pm - pf) * 100, 2)
+    block = edge < VALUE_GATE_MIN_EDGE_PP
+    return {"edge_pp": edge, "ev": ev, "would_block": block,
+            "reason": (f"value_gate_shadow: edge {edge:+.1f} pts < {VALUE_GATE_MIN_EDGE_PP:g} pts "
+                       f"(model {pm:.1%} v fair {pf:.1%}, EV {ev:+.1%})") if block else None}
+
+
+def add_value_gate_count(board, analyses):
+    """Board counts gain 'would_block_under_value_gate': 'N of M' over the board's selected legs (each fixture's
+    chosen leg with a rationale, the same set hfpts_story_board counts as selected). Returns the board."""
+    legs = [a["chosen"] for a in (analyses or {}).values()
+            if (a or {}).get("chosen") and a["chosen"].get("rationale") and a["chosen"].get("value_gate")]
+    n = sum(1 for l in legs if l["value_gate"].get("would_block"))
+    board.setdefault("counts", {})["would_block_under_value_gate"] = f"{n} of {len(legs)}"
+    return board
 
 
 def normalise_strengths(legs, min_n=5):

@@ -5659,6 +5659,8 @@ def slate_row(r, verdict=None):
            'tally': {'claim': None, 'c': len(green), 'x': len(opp), 'blocks': blocks},
            'pickId': f"{r['eventId']}|{leg['type_key']}", 'marginSource': 'de-vig', 'pVote': r['p_stats'],
            'dataTier': r['tier'], 'gated': True, 'family': r['fam'], 'sfpt': leg['sfpt']}
+    if r.get('wouldDropReason'):          # shadow value gate (hfpts_story_market.value_gate): rides to the learning ledger
+        row['wouldDropReason'] = r['wouldDropReason']
     if verdict:
         av = {'action': LEGACY_ACTION[verdict['verdict']], 'verdict': verdict['verdict'], 'source': verdict['source'],
               'note': (verdict.get('note') or '')[:NOTE_MAX]}
