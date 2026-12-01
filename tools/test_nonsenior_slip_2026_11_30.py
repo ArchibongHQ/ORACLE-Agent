@@ -10,6 +10,7 @@ import json
 from tools import hfpts_slips_stats as SS
 from tools import hfpts_story_board as SB
 from tools import hfpts_story_market as SM
+from tools import non_senior_rules as NSR
 from tools import render_story_board as R
 from tools.test_hfpts_stats_engine import CONTRACT, _env, _run  # noqa: F401  (_env: the autouse env fixture)
 
@@ -17,8 +18,8 @@ SENIOR_KINDS = ('STATS_BEST', 'STATS_BEST_TOP5', 'STATS_BEST_TOP10', *SS.STORY_K
                 *SS.STANDING_KINDS, 'MORNING_KO', 'EVENING_KO')
 
 
-def _ns_eids(m):
-    return {r['eventId'] for r in m['records'] if SM.is_non_senior(r)}
+def _ns_eids(m):     # owner 2026-12-01: the NONSENIOR slip is the development + women_senior classes
+    return {r['eventId'] for r in m['records'] if SM.classify_fixture(r)[0] in NSR.NONSENIOR_CLASSES}
 
 
 def test_contract_books_nonsenior_with_a_50_leg_cap():

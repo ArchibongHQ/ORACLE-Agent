@@ -75,8 +75,6 @@ def reason_group(status, reason):
         return "Too little data"
     if "entity mismatch" in r or "e12" in r:
         return "Wrong-team data (entity mismatch)"
-    if r.startswith("non-senior"):
-        return "Youth, women's or reserve fixture"
     return "Other"
 
 
@@ -91,23 +89,33 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
     ev_by = {str(e.get("eventId")): e for e in events}
     selected, none, nonsenior = [], [], []
     index = {}
+    class_of, review = {}, []          # owner 2026-12-01: every fixture's class; the unplaceable ones listed for review
+    for eid, e in ev_by.items():
+        fc, why = SM.classify_fixture(e)
+        class_of[eid] = fc
+        if why:
+            review.append({"eventId": eid, "home": e.get("home"), "away": e.get("away"), "league": e.get("league"),
+                           "kickoff_utc": e.get("kickoff_utc"), "provisional_class": fc, "reason": why})
     for eid, e in ev_by.items():
         an = analyses.get(eid) or {}
         leg = an.get("chosen")
         if leg and leg.get("rationale"):
-            ent = _entry(e, leg, an.get("story_legs") or [], slips_of)
+            ent = dict(_entry(e, leg, an.get("story_legs") or [], slips_of), fixture_class=class_of[eid])
             # owner 2026-11-30: women's / youth / reserve picks get their own section, off the senior ranking
+            # (an["non_senior"]: the engine set it from the fixture's class, development or women_senior)
             (nonsenior if an.get("non_senior") else selected).append(ent)
             index[(eid, leg.get("key"))] = ent
             for a in an.get("story_legs") or []:
                 if (eid, a.get("key")) not in index:
-                    index[(eid, a.get("key"))] = _entry(e, a, an.get("story_legs") or [], slips_of)
+                    index[(eid, a.get("key"))] = dict(_entry(e, a, an.get("story_legs") or [], slips_of),
+                                                      fixture_class=class_of[eid])
         else:
             code, _bs, detail = (status.get(eid) or ("", None, ""))
             reason = (an.get("no_bet_reason") or detail or code or "")
             none.append({"eventId": eid, "home": e.get("home"), "away": e.get("away"), "league": e.get("league"),
                          "kickoff_utc": e.get("kickoff_utc"), "status": code or "NO_BET",
-                         "group": reason_group(code, reason), "reason": str(reason)[:160]})
+                         "group": reason_group(code, reason), "reason": str(reason)[:160],
+                         "fixture_class": class_of[eid]})
     selected.sort(key=_rank_key)
     for i, ent in enumerate(selected, 1):
         ent["rank_overall"] = i
@@ -137,6 +145,9 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
                                                  "selection", "odds", "story_label", "pivot_note", "slips")})
     kept.sort(key=lambda n: (not n["slips"], str(n["kickoff_utc"]), n["eventId"]))
     groups = Counter(n["group"] for n in none)
+    by_class = defaultdict(Counter)
+    for n in none:
+        by_class[n["fixture_class"]][n["group"]] += 1
     return {
         "schema": "story-board-1", "date": date, "generated_at": now_iso, "method_version": method_version,
         "rank_rule": RANK_RULE,
@@ -144,6 +155,10 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
                       "on the rest of the slate), then data quality (full match rows first), then our model chance."),
         "counts": {"fixtures": len(ev_by), "selected": len(selected), "no_selection": len(none),
                    "top": len(top), "by_family": {f["label"]: f["count"] for f in families},
-                   "no_selection_by_group": dict(groups), "pivot_kept": len(kept), "nonsenior": len(nonsenior)},
+                   "no_selection_by_group": dict(groups), "pivot_kept": len(kept), "nonsenior": len(nonsenior),
+                   "counts_by_class": dict(Counter(class_of.values())),
+                   "no_selection_by_class": {k: dict(v) for k, v in by_class.items()},
+                   "review_queue": len(review)},
         "top": top, "families": families, "nonsenior": nonsenior, "pivot_kept": kept, "no_selection": sorted(none, key=lambda n: (n["group"], str(n["kickoff_utc"]))),
+        "review_queue": review,
     }

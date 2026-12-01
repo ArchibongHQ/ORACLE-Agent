@@ -28,6 +28,7 @@ from tools import hfpts_slips_v7 as S7
 from tools import hfpts_stats_story as STY
 from tools import hfpts_story_market as SM
 from tools import hfpts_market_coverage as MC
+from tools import non_senior_rules as NSR
 from tools import hfpts_story_board as SB
 from tools import stats_sidecar_features as SSF
 from tools import stats_story_gate as SG
@@ -455,6 +456,9 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                                      evidence=cfg.get('evidence'), excluded=exc)
         except Exception as err:      # one malformed fixture prices to nothing; it never aborts the run
             warnings.append(f'fixture {eid} not priced: {type(err).__name__}: {str(err)[:80]}')
+            if stats:                     # [owner 2026-12-01] every fixture gets a specific reason on the board
+                analyses[eid] = {'chosen': None, 'no_bet_reason': f'no priced markets: its odds could not be priced '
+                                                                  f'({type(err).__name__}: {str(err)[:80]})'}
             continue
         if evid and M is not None:     # mutates in place, never raises; unmodelled legs carry model_skip_reason
             M.annotate_legs(e, ev, model)
@@ -474,8 +478,10 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             row['player_rates'] = _player_rates_of(e, date)   # pre-match per-player shots/90 (cache, or live Google AI Mode when ORACLE_PLAYER_RATES=on)
             stats_src[src] += 1
             # [owner 2026-11-30] youth / women / reserve: analysed and selected exactly like a senior fixture, but its
-            # legs go only to the NONSENIOR slip (ns_*), never to a senior pool
-            ns = story_on and SM.is_non_senior(e)
+            # legs go only to the NONSENIOR slip (ns_*), never to a senior pool. [owner 2026-12-01] the class comes
+            # from the competition (senior / development / women_senior); no class is excluded
+            fclass, class_review = SM.classify_fixture(e)
+            ns = story_on and fclass in NSR.NONSENIOR_CLASSES
             try:
                 an = STY.analyse_fixture(e, ev, row, P, cs_params, story_cal, maps)
                 an['stats_src'] = src
@@ -488,6 +494,14 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             except Exception as err:
                 an = {'chosen': None, 'no_bet_reason': f'stats engine failed: {type(err).__name__}: {str(err)[:80]}'}
                 warnings.append(f'fixture {eid}: {an["no_bet_reason"]}')
+            an['fixture_class'], an['class_review'] = fclass, class_review
+            cav = NSR.CLASS_CAVEAT.get(fclass)
+            if cav:                       # a data-quality caveat on every story leg of a development / women's fixture
+                for l in [*(an.get('story_legs') or []), an.get('chosen') or {}]:
+                    if isinstance(l.get('caveats'), list) and cav not in l['caveats']:
+                        l['caveats'].append(cav)
+                    elif l and l.get('caveats') is None:
+                        l['caveats'] = [cav]
             analyses[eid] = an
             if ns:
                 an['non_senior'] = True

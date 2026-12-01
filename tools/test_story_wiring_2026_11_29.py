@@ -100,17 +100,17 @@ def test_normalised_strengths_put_different_stories_on_one_scale():
     assert legs[-1]["story_strength"] == 0.5 and legs[0]["story_strength_raw"] == 0.1
 
 
-def test_women_and_reserve_fixtures_are_non_senior():
-    for ev in ({"home": "Peru", "away": "Dominican Republic", "league": "Int. Friendly Games W"},
-               {"home": "Real Madrid Castilla", "away": "Foo", "league": "Primera RFEF"},
-               {"home": "Milan Futuro", "away": "Foo", "league": "Serie C"},
-               {"home": "Hamburger SV II", "away": "Foo", "league": "Regionalliga"},
-               {"home": "Peterborough United Lfc", "away": "Rugby Borough Women", "league": "FA Cup"},
-               {"home": "Foo", "away": "Bar", "league": "U21 Elite League"}):
-        assert M.is_non_senior(ev), ev
-    for ev in ({"home": "Bayern Munich", "away": "Dortmund", "league": "Bundesliga"},
-               {"home": "Arsenal", "away": "Chelsea", "league": "Premier League"}):
-        assert not M.is_non_senior(ev), ev
+def test_fixture_class_comes_from_the_competition():
+    # owner 2026-12-01: the competition decides; a reserve side in a senior league is a senior fixture
+    for ev, cls in (({"home": "Peru", "away": "Dominican Republic", "league": "Int. Friendly Games W"}, "women_senior"),
+                    ({"home": "Peterborough United Lfc", "away": "Rugby Borough Women", "league": "FA Cup"}, "women_senior"),
+                    ({"home": "Foo", "away": "Bar", "league": "U21 Elite League"}, "development"),
+                    ({"home": "Real Madrid Castilla", "away": "Foo", "league": "Primera RFEF"}, "senior"),
+                    ({"home": "Milan Futuro", "away": "Foo", "league": "Serie C"}, "senior"),
+                    ({"home": "Hamburger SV II", "away": "Foo", "league": "Regionalliga"}, "senior"),
+                    ({"home": "Bayern Munich", "away": "Dortmund", "league": "Bundesliga"}, "senior"),
+                    ({"home": "Arsenal", "away": "Chelsea", "league": "Premier League"}, "senior")):
+        assert M.classify_fixture(ev)[0] == cls, ev
 
 
 def test_the_top_40_leg_must_clear_the_odds_floor_but_other_slips_keep_the_chosen_leg():
