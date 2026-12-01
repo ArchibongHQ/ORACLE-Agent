@@ -262,6 +262,20 @@ async function runV6ShadowSteps(deps: LoopDeps, log: (line: string) => void): Pr
     deps,
     log
   );
+  // D6 (2026-11-30, shadow): grade the cards / congestion / injuries would-be picks; never switches a factor on
+  await runModuleStep(
+    "d6 monitor",
+    [
+      "tools.d6_monitor",
+      "--results-dir",
+      join(data, "results"),
+      "--store",
+      join(data, "oracle-store"),
+    ],
+    5 * 60_000,
+    deps,
+    log
+  );
 }
 
 /** [stats-v1, PR 5] Alert lines in `tools.stats_clv` stdout: `ALERT: <text>`. */
