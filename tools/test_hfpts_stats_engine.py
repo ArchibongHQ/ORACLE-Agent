@@ -238,8 +238,8 @@ def test_target_odds_stops_at_the_target_never_exceeds_the_cap_and_reports_a_sho
     assert len(out) == 12 and SS.total_odds(out) >= 100 > SS.total_odds(out[:-1]) and why == ''  # 1.5^12 = 129.7
     assert [r['eventId'] for r in out] == [str(i) for i in range(12)]          # greedy by story conviction
     assert SS.p_all_legs(out) == pytest.approx(math.prod(0.90 - i / 100 for i in range(12)))
-    out, why = SS.build_target_odds(pool[:5], 'STATS_ODDS1000')
-    assert len(out) == 5 and why.startswith('STATS_ODDS1000: reached 7.59 of 1000 with 5 legs (the story pool ran out)')
+    out, why = SS.build_target_odds(pool[:5], 'STATS_ODDS1000')       # the whole 5-leg pool is also STATS_TOP20's slip
+    assert out == [] and why.startswith('STATS_ODDS1000: the same 5 legs as STATS_TOP20 (total 7.59)')
     assert SS.build_target_odds([], 'STATS_ODDS100') == ([], 'STATS_ODDS100: no fixture has a usable story leg today; '
                                                               'reached 0 of 100')
     assert len({r['eventId'] for r in SS.build_target_odds(pool, 'STATS_ODDS1000')[0]}) == 18   # one per fixture
@@ -279,7 +279,8 @@ def test_standing_slips_read_the_story_pool_in_story_mode_and_the_chosen_legs_wh
     keys = {bk(r) for r in src}
     for k in SS.STANDING_KINDS:
         legs = m['slips'][k]
-        assert legs, k                                                           # non-empty in story mode
+        # non-empty in story mode, unless it would only repeat STATS_TOP20's legs (then it says so and is not issued)
+        assert legs or 'same' in (m['slips_meta'][k].get('reason') or '') and 'STATS_TOP20' in m['slips_meta'][k]['reason'], k
         assert all(bk(r) in keys for r in legs), k
     conv = {bk(r): (int(r.get('data_tier') or 0), -float(r['story_strength'])) for r in src}
     top = [conv[bk(r)] for r in m['slips']['STATS_TOP20']]

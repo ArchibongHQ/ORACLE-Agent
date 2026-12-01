@@ -259,6 +259,23 @@ SLIP_LABELS_V6 = {
     "STATS_ODDS100": "100 odds",
     "STATS_ODDS1000": "1000 odds",
 }
+#: [audit 2026-12-01] The planned total of each odds-target slip, and how far the reached total may sit from it.
+ODDS_TARGETS = {"STATS_ODDS100": 100.0, "STATS_ODDS1000": 1000.0}
+ODDS_TARGET_BAND = 0.10
+
+
+def odds_target_label(kind: str, legs: list) -> tuple:
+    """(label, extra note) of an odds-target slip from the total its legs really reach. Within 10% of the plan the
+    name keeps the plan and adds the reached total; further off, the name IS the reached total (835 odds) and the plan
+    appears only as a secondary note."""
+    planned, total = ODDS_TARGETS[kind], 1.0
+    for l in legs:
+        total *= float(l.get("odds") or 1.0)
+    if abs(total / planned - 1) > ODDS_TARGET_BAND:
+        return f"{total:,.0f} odds", f"Planned total {planned:,.0f}; this slip reached {total:,.2f}."
+    return f"{planned:,.0f} odds (total {total:,.0f})", ""
+
+
 #: [v7 phase 4] Fallback labels used only in an evidence-v1 file (the method's `slips_meta[k].label` wins).
 SLIP_LABELS_EVIDENCE = {
     "TOP39": "Top best 40 (price only)",
@@ -1552,7 +1569,12 @@ def build_model(slate: dict, method: dict, verify, booking, P: dict, date: str) 
             labels[k] = lab if isinstance(lab, str) and lab else fb.get(k, labels.get(k, k))
             note = " ".join(x for x in (mk.get("description"), mk.get("honest_note")) if isinstance(x, str) and x)
             notes[k] = note or notes.get(k, "")
-    top_meta = (method.get("slips_meta") or {}).get("TOP39")
+    for k in ODDS_TARGETS:      # [audit 2026-12-01] an odds-target slip is named by the total it really reached
+        if k in labels and slips.get(k):
+            labels[k], extra = odds_target_label(k, slips[k])
+            if extra:
+                notes[k] = " ".join(x for x in (notes.get(k, ""), extra) if x)
+    top_meta =(method.get("slips_meta") or {}).get("TOP39")
     top40 = seven and "TOP39" in labels and (
         hfpts or len(slips.get("TOP39") or []) > 39
         or (isinstance(top_meta, dict) and top_meta.get("max_legs") == 40)

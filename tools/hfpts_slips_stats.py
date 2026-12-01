@@ -228,6 +228,10 @@ def build_target_odds(pool, kind, cfg=None):
         tot *= float(r["odds"])
     if not out:
         return [], f"{kind}: no fixture has a usable story leg today; reached 0 of {target:g}"
+    ident = lambda rows: {(r["eventId"], r.get("key")) for r in rows}      # noqa: E731
+    if ident(pool[:len(out)]) == ident(pool[:int(_standing(cfg)["top_max"])]):
+        # the same legs as STATS_TOP20 (the pool ran out inside its 20): one product, not two under two names
+        return [], f"{kind}: the same {len(out)} legs as STATS_TOP20 (total {tot:.2f}), so not issued as a second slip"
     if tot < target - 1e-9:
         why = "the leg cap was reached" if len(out) >= mx else "the story pool ran out"
         return out, f"{kind}: reached {tot:.2f} of {target:g} with {len(out)} legs ({why}); never padded"
