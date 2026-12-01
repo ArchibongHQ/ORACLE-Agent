@@ -4,7 +4,8 @@ Reached only through hfpts_selection_engine.run_pipeline when HFPTS_RANK=v6 AND 
 Prices every fixture with the v6 pool (tools/hfpts_pool_v6), scores the Top best legs with the flags module
 (tools/hfpts_flags, optional), builds every ladder-v1 slip (tools/hfpts_slips_v6) and writes the same three
 outputs as the legacy body (method_<date>.json, slate_<date>.json) through the engine's own helpers.
-No LLM touches the board (analyst off in Phase 2). Stale or missing calibration maps never skip a slip:
+No LLM changes the board; in story mode (stats-v1 + story selector) the Sonnet verifier reviews every booked leg and
+its verdicts are recorded, advisory (owner 2026-12-01; ORACLE_ANALYST=off stops it). Stale or missing calibration maps never skip a slip:
 the plain de-vigged price is used and method.v6.calibration.fresh is false.
 """
 import collections
@@ -284,8 +285,8 @@ def _v6_fields(r, top=False, win=False, k=1.0):
     return out
 
 
-def leg_v6(r, top=False, win=False, k=1.0):
-    d = H.leg_of(r)
+def leg_v6(r, top=False, win=False, k=1.0, analyst=None):
+    d = H.leg_of(r, analyst)
     d['v6'] = _v6_fields(r, top, win, k)
     if r.get('v7'):                       # [v7 phase 4] the renderer reads the per-leg report at slip-leg level
         d['v7'] = r['v7']
@@ -294,8 +295,8 @@ def leg_v6(r, top=False, win=False, k=1.0):
     return d
 
 
-def pick_v6(r, position=None, kinds=None, top=False, win=False, k=1.0):
-    d = H.pick_of(r, position, kinds, {}) if position is not None else H.pick_of(r)
+def pick_v6(r, position=None, kinds=None, top=False, win=False, k=1.0, analyst=None):
+    d = H.pick_of(r, position, kinds, analyst or {}) if position is not None else H.pick_of(r)
     d['v6'] = _v6_fields(r, top, win, k)
     return d
 
@@ -341,7 +342,66 @@ def _player_rates_of(e, date):
         return {'players': [], 'reason': f'player rates failed: {type(err).__name__}: {str(err)[:80]}'}
 
 
-def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='off', workers=1, call_fn=None,
+def analyst_mode_of(analyst_mode):
+    """The verifier mode for this run. ORACLE_ANALYST=off always wins (the switch the TS seam maps to --analyst off);
+    else the caller's mode (on / off / replay), anything unknown = off."""
+    if str(os.environ.get('ORACLE_ANALYST') or '').strip().lower() == 'off':
+        return 'off'
+    return analyst_mode if analyst_mode in ('on', 'off', 'replay') else 'off'
+
+
+def story_analyst(slips, kinds, events, mode, out, date, call_fn=None, snapshot_age_h=None):
+    """[owner 2026-12-01] The second-engine verifier (hfpts_selection_engine.run_verifier, the Sonnet review) over every
+    unique leg of the booked story-mode slips. Returns (analyst block, {leg_id: verdict}, warnings). Never raises:
+    any failure is status 'unavailable' with the reason, and the board ships unchanged. Verdicts are recorded on the
+    legs, not applied (advisory until the owner decides whether a REMOVE / MODIFY changes the story board)."""
+    legs = collections.OrderedDict((H.leg_id(r), r) for k in kinds for r in slips.get(k) or [])
+    try:
+        by_eid = {str(e.get('eventId')): e for e in events}
+        ctx, skipped = {}, []
+        for lid, r in list(legs.items()):
+            eid = r['eventId']
+            if eid in ctx:
+                continue
+            try:
+                ctx[eid] = H.build_ctx(by_eid[str(eid)])
+            except Exception as err:      # one unreadable fixture is not reviewed; the others still are
+                skipped.append(f'{eid}: {type(err).__name__}')
+        todo = [r for r in legs.values() if r['eventId'] in ctx]
+        rows = collections.defaultdict(list)
+        for r in todo:
+            rows[r['eventId']].append(r)
+        final, block, warns, _det = H.run_verifier(todo, ctx, rows, mode, out, call_fn=call_fn,
+                                                   min_odds=H.CFG['min_odds'], max_odds=H.CFG['max_odds'],
+                                                   snapshot_age_h=snapshot_age_h)
+        if skipped:
+            lost = [lid for lid, r in legs.items() if r['eventId'] not in ctx]
+            block['unreviewed'] = list(block.get('unreviewed') or []) + lost
+            block['shortlisted'] = (block.get('shortlisted') or 0) + len(lost)
+            if block.get('status') == 'on':
+                block['status'] = 'partial'
+            why = f"no fixture context for {len(skipped)} fixture(s) ({'; '.join(skipped[:3])})"
+            block['reason'] = '; '.join(x for x in (block.get('reason'), why) if x)[:300]
+            warns.append(f'analyst partial: {len(lost)} story leg(s) not reviewed: {why}')
+        block['scope'] = 'story-mode booked slips (advisory: verdicts recorded, the board is unchanged)'
+        flagged = sum(1 for v in final.values() if v.get('verdict') != 'KEEP')
+        if flagged:
+            warns.append(f'analyst note: {flagged} story leg(s) marked REMOVE / MODIFY by the verifier (advisory: '
+                         'the board is unchanged)')
+        if mode == 'on' and final:
+            try:
+                H.write_verdict_log(Path(out) / f'verifier_verdict_log_{date}.jsonl', date, final, legs)
+            except Exception as err:          # the log is an extra; a failure never costs the board
+                warns.append(f'verdict log not written ({type(err).__name__})')
+        block['verdicts'] = {lid: H.public_verdict(v) for lid, v in final.items()}
+        return block, final, warns
+    except Exception as err:                  # the verifier is an extra: it never crashes the run or drops the board
+        why = f'verifier failed: {type(err).__name__}: {str(err)[:120]}'
+        return ({'status': 'unavailable', 'verdicts': {}, 'unreviewed': list(legs), 'reason': why, 'resumed': False,
+                 'reviewer': H.VERIFIER_NAME, 'shortlisted': len(legs), 'reviewed': 0}, {}, [f'analyst unavailable: {why}'])
+
+
+def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode='on', workers=1, call_fn=None,
                     slip_params_path=None, clock=None, maps_path=None, fd_path=None, model_path=None, cs_path=None):
     """Same arguments and return value as hfpts_selection_engine.run_pipeline: (slate path, slate, method)."""
     clock = clock or time.monotonic
@@ -350,8 +410,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     cutoff = now + dt.timedelta(minutes=H.CFG['buffer_min'])
     out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
     warnings = []
-    if analyst_mode == 'on':
-        warnings.append('analyst off: no LLM touches the v6 board in Phase 2')
+    amode = analyst_mode_of(analyst_mode)  # [owner 2026-12-01] story mode runs the verifier; ORACLE_ANALYST=off stops it
     # ---- inputs (lenient, as the legacy body)
     inputs, inputs_bytes = {}, b''
     if inputs_path:
@@ -572,7 +631,22 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         full_not_booked |= {k for s, k in SS.KIND_OF.items() if s not in live} | (
             set() if live else {'STATS_BEST', 'MORNING_KO', 'EVENING_KO', *SS.STANDING_KINDS}) | {
             k for k, m in SS.LADDER_MARKETS.items() if m[3] not in live}   # a ladder books while its story is live
-    mx_of = {'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
+    analyst = {'status': 'off', 'verdicts': {}, 'unreviewed': [], 'reason': 'no LLM touches the v6 board outside story mode'}
+    a_final = {}
+    if stats and story_on and amode in ('on', 'replay'):    # [owner 2026-12-01] the verifier reads every booked story leg
+        analyst, a_final, a_warn = story_analyst(slips, [k for k in kinds if k not in full_not_booked], events, amode, out,
+                                                 date, call_fn=call_fn, snapshot_age_h=age_h)
+        warnings.extend(a_warn)
+    elif stats and story_on:
+        analyst['reason'] = 'ORACLE_ANALYST=off' if amode == 'off' and analyst_mode != 'off' else 'analyst mode off'
+    elif amode == 'on':
+        warnings.append('analyst off: no LLM touches the v6 board outside story mode')
+
+    def a_of(r):
+        """The public verdict of a reviewed leg (recorded on the leg; advisory), else None."""
+        v = a_final.get(H.leg_id(r))
+        return H.public_verdict(v) if v else None
+    mx_of ={'TOP39': int(tc['max_legs']), 'PATTERN40': int(tc['max_legs']), 'MORNING_KO': S._num(cfg, 'top_best'), 'EVENING_KO': S._num(cfg, 'top_best'),
              'MULTISCORE': int(S._sub(cfg, 'multiscore')['max_legs']), 'LOTTERY': int(tc['max_legs']),
              'ODDS3': int(S._sub(cfg, 'odds3')['max_legs']), 'NONSENIOR': S._num(cfg, 'nonsenior_max'),
              **{k: S._num(cfg, 'theme_max') for k in THEME_KINDS}}
@@ -608,7 +682,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
         desc = (DESC_V7.get(kind) if evid else ((story_on and DESC_STORY.get(kind)) or DESC_STATS.get(kind)) if stats
                 else None) or DESC[kind]
         desc = desc.format(n=mx, lo=float(tc['leg_odds_min']), hi=float(tc['leg_odds_max']), ag=tc['min_agree'], med=med)
-        m_slips[kind] = [leg_v6(r, top, win, maths['selection_k']) for r in full]
+        m_slips[kind] = [leg_v6(r, top, win, maths['selection_k'], a_of(r)) for r in full]
         slips_meta[kind] = dict(label=lab, max_legs=mx, legs=len(full), n_legs=len(full), **maths,
                                 honest_note=S.honest_note(maths), description=desc, reason=reasons.get(kind) or None,
                                 book_by_default=bbd, booked=bbd)
@@ -645,7 +719,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
                 continue
             key, dl = f'{kind}_{sfx}', full[:n]
             dm = _maths(key, dl, maps)
-            m_slips[key] = [leg_v6(r, top, win, dm['selection_k']) for r in dl]
+            m_slips[key] = [leg_v6(r, top, win, dm['selection_k'], a_of(r)) for r in dl]
             slips_meta[key] = dict(label=f'{lab} (Top {n})', max_legs=n, legs=len(dl), n_legs=len(dl), **dm,
                                    honest_note=S.honest_note(dm),
                                    description=f'Top {n} of {lab}: the first {n} legs of the full slip, in its rank order',
@@ -730,7 +804,7 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
             r, top = pick_rows[eid]
             rec['status'] = 'PICK'
             rec['pick'] = pick_v6(r, position[eid], kinds_of[H.leg_id(r)], top,
-                                  any(k in WIN_KINDS for k in kinds_of[H.leg_id(r)]), k_of(r, top))
+                                  any(k in WIN_KINDS for k in kinds_of[H.leg_id(r)]), k_of(r, top), a_of(r))
         else:
             if rec_status is None:
                 rec_status = 'NO_BET'
@@ -772,7 +846,6 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
           'flags': fstats, 'evidence_rule': (cfg.get('evidence') or {}).get('rule') or pool.EVIDENCE_DEFAULT['rule'],
           'median_ko': med, 'top': dict({k: tc[k] for k in ('leg_odds_min', 'leg_odds_max', 'max_legs', 'N', 'n', 'min_agree', 'max_red')},
                       value_check=bool(tc.get('value_check', True)), blend_from_flags=bool(getattr(_F, 'BLEND', None)))}
-    analyst = {'status': 'off', 'verdicts': {}, 'unreviewed': [], 'reason': 'no LLM touches the v6 board in Phase 2'}
     now_iso = H.iso_z(now)
     method = {
         'METHOD_VERSION': H.METHOD_VERSION, 'NOW': now_iso, 'engine': H.ENGINE_ID, 'engineId': H.ENGINE_ID,
@@ -841,13 +914,14 @@ def run_pipeline_v6(date, inputs_path, sidecars, now_str, out_dir, analyst_mode=
     method['verifier'] = verifier
     rows = []
     for r in slips.get('STATS_BEST' if stats else 'TOP39') or []:
-        row = H.slate_row(r)
+        row = H.slate_row(r, a_final.get(H.leg_id(r)))
         row['stakePct'] = 0.0              # decision 15: no stake on the v6 board
         rows.append(row)
     em_method = {k: v for k, v in method.items() if k != 'records'}
     sidecar_sha = inputs.get('sidecarSha256') or (H._sha256_file(sidecars[0]) if sidecars else None)
     engine_meta = {'engine': 'python', 'engineId': H.ENGINE_ID, 'engineVersion': ENGINE_VERSION, 'schemaVersion': schema_version,
-                   'analystStatus': 'off', 'analystResumed': False, 'analystUnreviewed': 0, 'inputsHash': inputs_hash,
+                   'analystStatus': analyst.get('status') or 'off', 'analystResumed': bool(analyst.get('resumed')),
+                   'analystUnreviewed': len(analyst.get('unreviewed') or []), 'inputsHash': inputs_hash,
                    'sidecar': os.path.basename(str(sidecars[0])) if sidecars else None, 'sidecarSha256': sidecar_sha,
                    'webGateBlocked': bool(inputs.get('webGateBlocked')), 'ledgerN': inputs.get('ledgerN', 0),
                    # stats-v1: what the blend/map step did (fix plan PR 3); other layouts: the TS input as before
