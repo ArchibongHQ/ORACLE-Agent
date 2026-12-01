@@ -76,6 +76,8 @@ def reason_group(status, reason):
     r = str(reason or "").lower()
     if status == "BETTING_CLOSED":
         return "Already kicked off"
+    if r.startswith("a story was found but no slip took it"):
+        return "A story was found, no slip took it"
     if r.startswith("no priced markets"):
         return "Markets not scraped (no odds reached the engine)"
     if r.startswith("story") or "no marketable story" in r or r.startswith("no in-band") or "no priced line" in r:
@@ -134,7 +136,7 @@ def build(date, now_iso, events, analyses, status, slips, method_version, live=N
             index[(eid, leg.get("key"))] = ent
             if not ent["slips"]:       # owner 2026-12-01: a pick no slip took is a NO BET (the picks page's rule), not a selection
                 code, _bs, detail = (status.get(eid) or ("", None, ""))
-                reason = "a story was found but no slip took it: " + str(detail or code or "no market passed the slip rules")
+                reason = "a story was found but no slip took it (priced markets existed, none passed the slip rules)"
                 none.append({"eventId": eid, "home": e.get("home"), "away": e.get("away"), "league": e.get("league"),
                              "kickoff_utc": e.get("kickoff_utc"), "status": code or "NO_BET",
                              "group": reason_group(code, reason), "reason": reason[:160], "fixture_class": class_of[eid]})

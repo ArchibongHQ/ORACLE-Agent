@@ -100,7 +100,7 @@ def test_a_chosen_leg_that_no_slip_took_counts_as_no_selection_with_a_reason():
     b = SB.build("2026-11-29", "2026-11-29T11:00:00Z", ev, an, status, slips, "m1")
     assert b["counts"]["selected"] == 2 and b["counts"]["no_selection"] == 3
     row = [n for n in b["no_selection"] if n["eventId"] == "e0"][0]
-    assert row["reason"].startswith("a story was found but no slip took it") and "none entered a slip" in row["reason"]
+    assert row["reason"].startswith("a story was found but no slip took it") and row["group"] == "A story was found, no slip took it"
 
 
 def test_refund_market_card_states_win_and_stake_back_separately():
