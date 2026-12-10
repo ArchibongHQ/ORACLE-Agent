@@ -77,6 +77,7 @@ import { isLiveXgFreshForToday, isLiveXgOkForToday, runLiveXgRefresh } from "./l
 // the artifacts on disk (never re-runs the engine, never mints a second code).
 import { recodesDateArg, runRecodesCli, runResendCli } from "./recodes.js";
 import { resolveYesterdayFixtures } from "./resolveYesterday.js";
+import { deliverResultsBoard } from "./resultsBoard.js";
 import {
   isStatsGapFillFreshForToday,
   runSidecarGapFillPass,
@@ -102,6 +103,7 @@ import {
   WAT_TZ,
   watDateString,
   watMinutesSinceMidnight,
+  watYesterdayString,
   writeHeartbeat,
 } from "./workerUtils.js";
 
@@ -141,6 +143,10 @@ const ONE_SHOT_FLAGS = [
   // [2026-11-11] Re-send a delivered day's card with the current caption logic —
   // no booking, no engine. Same one-shot rule (a second document needs a reason).
   "--resend",
+  // [owner 2026-12-05] Grade and deliver the results & settlement board on demand
+  // (`--results-board --date=YYYY-MM-DD [--no-fetch]`). One-shot: the ledger keeps
+  // it write-once per date, so a manual run cannot double-post.
+  "--results-board",
   "--date",
 ] as const;
 const IS_ONE_SHOT = process.argv.some((a) => ONE_SHOT_FLAGS.includes(a as never));
@@ -1558,6 +1564,32 @@ async function agreementCompareJob(): Promise<void> {
   process.stdout.write(`[agreement-compare] ${status}\n`);
 }
 
+/** [owner 2026-12-05] Evening results & settlement board — the third daily document, 23:59 WAT.
+ *
+ *  It grades the day (`tools/results_board.py`: booked slips × the shared `book_as_grade` grader × a fresh
+ *  results fetch), renders one HTML page and sends it in its own ledger slot (`board3`). The ledger makes the send
+ *  write-once per date, so the 00:09 retry below re-grades and re-renders but can never double-post the board.
+ *  Never throws: the status line goes to the log either way, and the morning boards are untouched.
+ */
+async function resultsBoardJob(date: string, opts: { noFetch?: boolean } = {}): Promise<void> {
+  const token = env.TELEGRAM_BOT_TOKEN;
+  const chat = env.TELEGRAM_CHAT_ID;
+  if (!token || !chat) {
+    process.stderr.write(
+      "[results-board] WARN Telegram creds missing — graded board stays on disk\n"
+    );
+    return;
+  }
+  const res = await deliverResultsBoard({
+    date,
+    root: ROOT,
+    token,
+    chatId: chat,
+    ...(opts.noFetch === true ? { noFetch: true } : {}),
+  });
+  process.stdout.write(`[results-board] ${date} ${res.status}: ${res.detail}\n`);
+}
+
 // Cron daemon — skipped entirely in one-shot CLI mode (see IS_ONE_SHOT above) so a
 // single --run-* invocation exits cleanly instead of being held open by these timers.
 if (!IS_ONE_SHOT) {
@@ -1863,6 +1895,26 @@ if (!IS_ONE_SHOT) {
   cron.schedule(AGREEMENT_COMPARE_CRON, () => logJob(AGREEMENT_COMPARE_NAME, agreementCompareJob), {
     timezone: WAT_TZ,
   });
+
+  // 13. [owner 2026-12-05] Results & settlement board — 23:59 WAT, the day's own date.
+  //     Two reasons for this exact slot: (a) the owner reads the day's outcome before bed; (b) almost every
+  //     kick-off on the board has finished by then, so the board is about results, not predictions. Fixtures that
+  //     end after the cut-off are rendered as PENDING with the reason — never guessed, never counted as losses.
+  //     Write-once in the ledger (`board3`), so nothing else in the chain can duplicate it.
+  cron.schedule(
+    "59 23 * * *",
+    () => logJob("results-board@23:59-WAT", () => resultsBoardJob(watDateString())),
+    { timezone: WAT_TZ }
+  );
+
+  // 13b. One retry, ten minutes into the new day, for the date that just ended. A Telegram blip or a gismo timeout
+  //      at 23:59 would otherwise mean the day is never settled in the chat. The ledger refuses the second send if
+  //      the first one landed, so this is a retry, not a second board.
+  cron.schedule(
+    "9 0 * * *",
+    () => logJob("results-board-retry@00:09-WAT", () => resultsBoardJob(watYesterdayString())),
+    { timezone: WAT_TZ }
+  );
 }
 
 // Graceful shutdown — stop cron schedules so the daemon exits cleanly under SIGINT/SIGTERM.
@@ -1969,6 +2021,18 @@ if (process.argv.includes("--resend")) {
       dryRun: process.argv.includes("--dry-run"),
     });
   });
+}
+
+// [owner 2026-12-05] `--results-board [--date=YYYY-MM-DD] [--no-fetch]`: grade and
+// deliver the evening results & settlement board on demand. Default date = today
+// (WAT). `--no-fetch` grades whatever results are already on disk, which is what
+// you want when re-rendering after a late score arrives.
+if (process.argv.includes("--results-board")) {
+  void runOnce("--results-board", () =>
+    resultsBoardJob(recodesDateArg(process.argv) ?? watDateString(), {
+      noFetch: process.argv.includes("--no-fetch"),
+    })
+  );
 }
 
 // [2026-10-21 nightly-chain smoke test; slot moved 2026-10-22] Runs exactly

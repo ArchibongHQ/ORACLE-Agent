@@ -4,6 +4,12 @@
 
 export type { AnalyzeOptions, AnalyzeResult, ResolveDayResult } from "./analyze.js";
 export { CLV_ELIGIBLE_LEAGUES, resolveDay, runAnalysis } from "./analyze.js";
+// [2026-12-05] Daily-artifact retention: boards/reports/oracle_engine stay bounded.
+export type { ArtifactRetentionResult } from "./artifactRetention.js";
+export {
+  ARTIFACT_KEEP_DAYS,
+  pruneDailyArtifacts,
+} from "./artifactRetention.js";
 export type { SettlementFamilyBreakdown, SideBiasAudit, SideBiasRow } from "./calibrationFeed.js";
 export {
   appendResolvedToLedger,

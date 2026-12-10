@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { CONTRACT_VERSION } from "@oracle/engine";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -73,7 +73,7 @@ describe("engine inputs helpers", () => {
     expect(sidecarSha256(join(root, "missing.json"), root)).toBeUndefined();
   });
 
-  it("archiveSidecar keeps a gzipped copy + sha of the bytes the engine reads, prunes old ones", () => {
+  it("archiveSidecar keeps ONE gzipped capture per date and overwrites the rest", () => {
     const p = join(root, "s.json");
     writeFileSync(p, '{"events":[1,2,3]}');
     const dir = join(root, ".tmp", "fixtures", "archive");
@@ -81,7 +81,9 @@ describe("engine inputs helpers", () => {
     writeFileSync(join(dir, "sportybet_2026-08-01.json.gz"), "old");
     writeFileSync(join(dir, "sportybet_2026-08-01.sha256"), "old");
     writeFileSync(join(dir, "sportybet_2026-10-10.json.gz"), "recent");
-    const r = archiveSidecar(p, root, "2026-10-17", 45, new Date("2026-10-17T10:00:00Z"));
+    // legacy per-run snapshot from the 2026-10-21..12-04 behaviour
+    writeFileSync(join(dir, "sportybet_2026-10-17_20261017T100000Z_abcdef123456.json.gz"), "run");
+    const r = archiveSidecar(p, root, "2026-10-17", 0);
     expect(r.ok).toBe(true);
     const sha = createHash("sha256").update('{"events":[1,2,3]}').digest("hex");
     expect(r.ok && r.sha256).toBe(sha);
@@ -89,43 +91,41 @@ describe("engine inputs helpers", () => {
       '{"events":[1,2,3]}'
     );
     expect(readFileSync(join(dir, "sportybet_2026-10-17.sha256"), "utf8").trim()).toBe(sha);
-    expect(existsSync(join(dir, "sportybet_2026-08-01.json.gz"))).toBe(false); // > 45 days
+    // [2026-12-05 owner ruling] overwrite-only: nothing but this date survives.
+    expect(existsSync(join(dir, "sportybet_2026-08-01.json.gz"))).toBe(false);
     expect(existsSync(join(dir, "sportybet_2026-08-01.sha256"))).toBe(false);
-    expect(existsSync(join(dir, "sportybet_2026-10-10.json.gz"))).toBe(true);
+    expect(existsSync(join(dir, "sportybet_2026-10-10.json.gz"))).toBe(false);
+    expect(
+      existsSync(join(dir, "sportybet_2026-10-17_20261017T100000Z_abcdef123456.json.gz"))
+    ).toBe(false);
+    expect(existsSync(join(dir, "sportybet_2026-10-17.json.gz"))).toBe(true);
     const bad = archiveSidecar(join(root, "missing.json"), root, "2026-10-17");
     expect(bad.ok).toBe(false);
   });
 
-  it("archiveSidecar: a second run of the same day cannot destroy the first capture", () => {
-    // 2026-10-21: three board revisions, one delivery, and the 12:24 re-run overwrote the
-    // bytes the 10:00 verify pinned — the delivered card stopped being reproducible.
-    const dir = join(root, ".tmp", "fixtures", "archive");
+  it("archiveSidecar with a keep window keeps recent dates and still never duplicates a date", () => {
     const p = join(root, "s.json");
+    const dir = join(root, ".tmp", "fixtures", "archive");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "sportybet_2026-08-01.json.gz"), "ancient");
+    writeFileSync(join(dir, "sportybet_2026-10-15.json.gz"), "recent");
     writeFileSync(p, '{"events":["first"]}');
-    const first = archiveSidecar(p, root, "2026-10-21", 45, new Date("2026-10-21T10:34:00Z"));
+    const first = archiveSidecar(p, root, "2026-10-21", 7);
     writeFileSync(p, '{"events":["second"]}');
-    const second = archiveSidecar(p, root, "2026-10-21", 45, new Date("2026-10-21T11:24:38Z"));
+    const second = archiveSidecar(p, root, "2026-10-21", 7);
     expect(first.ok && second.ok).toBe(true);
     if (!first.ok || !second.ok) return;
-    // distinct, immutable snapshots…
-    expect(first.runGz).not.toBe(second.runGz);
-    expect(gunzipSync(readFileSync(first.runGz)).toString()).toBe('{"events":["first"]}');
-    expect(gunzipSync(readFileSync(second.runGz)).toString()).toBe('{"events":["second"]}');
-    // …each named with its UTC stamp and its own content prefix, so a sha recorded in
-    // `inputs_<date>.json` can be resolved back to bytes by glob.
-    expect(basename(first.runGz)).toBe(
-      `sportybet_2026-10-21_20261021T103400Z_${first.sha256.slice(0, 12)}.json.gz`
-    );
-    expect(readFileSync(first.runGz.replace(/\.json\.gz$/, ".sha256"), "utf8").trim()).toBe(
-      first.sha256
-    );
-    // …while the dated file stays the "newest capture of the day" pointer.
+    // the dated file is the ONE capture: a same-day re-run replaces it.
+    expect(first.gz).toBe(second.gz);
     expect(gunzipSync(readFileSync(join(dir, "sportybet_2026-10-21.json.gz"))).toString()).toBe(
       '{"events":["second"]}'
     );
     expect(readFileSync(join(dir, "sportybet_2026-10-21.sha256"), "utf8").trim()).toBe(
       second.sha256
     );
+    // 7 days of history survives; anything older is pruned.
+    expect(existsSync(join(dir, "sportybet_2026-10-15.json.gz"))).toBe(true);
+    expect(existsSync(join(dir, "sportybet_2026-08-01.json.gz"))).toBe(false);
   });
 
   it("engineBannedEventIds mirrors the TS adapter: own flag OR the daily list", () => {

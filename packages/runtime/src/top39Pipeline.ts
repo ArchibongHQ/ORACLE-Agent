@@ -41,6 +41,7 @@ import {
   valueEvFloorFor,
   varianceBandFor,
 } from "@oracle/engine";
+import { pruneDailyArtifacts } from "./artifactRetention.js";
 import { bindStakeGrade, gradeRow, strengthIndex, tallyScoreToCount } from "./confidenceGrade.js";
 import { type CaptionSlip, formatDeliveryCaption, formatNoBetCaption } from "./deliveryCaption.js";
 import { applyDualKey, type DualKeyBoardRow, dualKeyLogLine } from "./dualKey.js";
@@ -2335,11 +2336,10 @@ export async function runTop39Pipeline(
     if (!arch.ok)
       process.stderr.write(`[pipeline] sidecar archive FAILED — ${arch.reason}
 `);
-    // [2026-10-21 P3] The per-run snapshot is the reproducible record; the dated file is
-    // only "newest capture of the day". Naming the snapshot in the log is what lets an
-    // audit go from `inputs_<date>.json.sidecarSha256` back to exact bytes.
-    else
-      process.stdout.write(`[pipeline] sidecar snapshot ${arch.runGz} (sha256 ${arch.sha256})\n`);
+    // [2026-12-05 owner ruling] Overwrite-only: this is the ONE capture kept for the
+    // date (earlier captures are replaced), so the log names it and its sha — the
+    // audit trail from `inputs_<date>.json.sidecarSha256` to bytes is the sha itself.
+    else process.stdout.write(`[pipeline] sidecar capture ${arch.gz} (sha256 ${arch.sha256})\n`);
   }
   process.stdout.write(
     `[pipeline] engine-mode: ${engineMode.mode} (${engineMode.source})` +
@@ -3424,6 +3424,18 @@ export async function runTop39Pipeline(
   const archivePath = join(archiveDir, `top39_final_${date}_${stamp}.json`);
   writeFileSync(archivePath, readFileSync(jsonPath));
   pruneBoardArchives(archiveDir);
+
+  // [2026-12-05 owner ruling] The board JSON at the `.tmp` root, `reports/` and
+  // `oracle_engine/` used to grow forever (5.5 + 2.3 + 3.9 GB by 2026-12-05). Same
+  // fail-open housekeeping as the archive rule above: only files older than the
+  // keep window (default 3 days) are removed, so today's card stays re-sendable.
+  const pruned = pruneDailyArtifacts(root);
+  if (pruned.boards + pruned.reports + pruned.engine > 0) {
+    process.stdout.write(
+      `[pipeline] retention: dropped ${pruned.boards} old board JSON(s), ${pruned.reports} report file(s), ` +
+        `${pruned.engine} engine file(s) (${Math.round(pruned.bytes / (1024 * 1024))} MB)\n`
+    );
+  }
 
   // Render the HTML report (Python renderer) unless skipped.
   let htmlPath: string | null = null;

@@ -29,6 +29,8 @@ export {
   sendTelegramText,
   telegramProxyUrl,
 } from "./telegramDocument.js";
+export type { TelegramTokenHealth } from "./telegramHealth.js";
+export { checkTelegramToken } from "./telegramHealth.js";
 export type { SendOutcome, TelegramSendFailure } from "./telegramRetryPolicy.js";
 export {
   isRetriableStatus,

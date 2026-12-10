@@ -78,6 +78,7 @@ import {
 } from "./oracleBetCandidates.js";
 import { acquireRunLock, releaseRunLock } from "./runLock.js";
 import { deliverStoryBoard } from "./storyBoard.js";
+import { alertTelegramCredentialFailure } from "./telegramCredentialAlert.js";
 import {
   config,
   env,
@@ -1316,6 +1317,14 @@ export async function sendDailyFixtureReport(
         process.stdout.write(
           `[fixture-report] engine-report send failed (${succeeded}/${total}) — falling back to workbook flow\n`
         );
+        // [2026-12-03..05] A revoked token failed EVERY board send for three days
+        // and only wrote stderr lines. Ask getMe whether the credential is the
+        // reason; if it is, page the owner once for this date.
+        await alertTelegramCredentialFailure({
+          date: today,
+          botToken: env.TELEGRAM_BOT_TOKEN,
+          env: { ...env, ...process.env } as Record<string, string | undefined>,
+        });
         writeHeartbeat("fixtureReportAttempt", {
           at: new Date().toISOString(),
           date: today,
@@ -1501,6 +1510,14 @@ export async function sendDailyFixtureReport(
           process.stderr.write(
             `[fixture-report] WARN HTML delivery failed for ${today} (${partsSent}/${result.htmlPartPaths.length})\n`
           );
+          // [2026-12-03..05] Same credential alarm on the workbook fallback: this
+          // branch is the only path a day takes when no engine pipeline ran, so a
+          // revoked token would otherwise stay silent here too (deduped per date).
+          await alertTelegramCredentialFailure({
+            date: today,
+            botToken: env.TELEGRAM_BOT_TOKEN,
+            env: { ...env, ...process.env } as Record<string, string | undefined>,
+          });
         }
       } else {
         process.stderr.write(
