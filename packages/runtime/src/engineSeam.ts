@@ -252,27 +252,23 @@ export function countReportedFixtures(
 
 /** [2026-10-17 L1a] Keep a gzipped copy of the exact sidecar bytes the engine reads, plus its
  *  sha256, as `.tmp/fixtures/archive/sportybet_<date>.json.gz` / `.sha256`. The daily scrape
- *  overwrites `sportybet_today.json`, which made 10-13..10-15 unreplayable. Copies older than
- *  `keepDays` are pruned. Never throws: a failed archive is returned as `{ ok: false }` so the
- *  caller can log it, and never blocks the run.
+ *  overwrites `sportybet_today.json`, which made 10-13..10-15 unreplayable.
  *
- *  [2026-10-21 P3] One slot per DATE inherited the very bug it was built to stop: the 10:00
- *  capture of a day was destroyed by any later run of the same day. On 2026-10-21 the 12:24
- *  re-run replaced the bytes `verify_2026-10-21.json` pinned (`28f9a2bb…`) with `3e9542ac…`,
- *  so three board revisions of one day left exactly one reproducible capture — none of the
- *  delivered ones. Two files are written now:
- *    - `sportybet_<date>.json.gz` / `.sha256` — newest capture of the date (unchanged name, so
- *      every existing replay/reader keeps working);
- *    - `sportybet_<date>_<UTCstamp>_<sha12>.json.gz` / `.sha256` — immutable per-run snapshot.
- *      The name carries the timestamp and a content prefix, so the exact bytes a run recorded
- *      in `inputs_<date>.json` (`sidecarSha256`) can always be found again by globbing. */
+ *  [2026-12-05 owner ruling — OVERWRITE-ONLY] One capture per date, and by default
+ *  NOTHING else in the folder: each scrape replaces the previous capture instead of
+ *  growing a history. `keepDays` is the escape hatch (0 = overwrite only, the
+ *  production default); a positive value keeps that many days of date-stamped
+ *  captures. The per-run immutable snapshots added on 2026-10-21 are gone — on
+ *  2026-12-05 `.tmp` had grown to 19 GB, most of it this folder's history plus the
+ *  board JSON that pins it (`pruneDailyArtifacts` now bounds both).
+ *  Never throws: a failed archive is returned as `{ ok: false }` so the caller can
+ *  log it, and never blocks the run. */
 export function archiveSidecar(
   path: string,
   root: string,
   date: string,
-  keepDays = 45,
-  now: Date = new Date()
-): { ok: true; gz: string; sha256: string; runGz: string } | { ok: false; reason: string } {
+  keepDays = 0
+): { ok: true; gz: string; sha256: string } | { ok: false; reason: string } {
   try {
     const bytes = readFileSync(isAbsolute(path) ? path : join(root, path));
     const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -285,22 +281,17 @@ export function archiveSidecar(
       `${sha256}
 `
     );
-    const stamp = now
-      .toISOString()
-      .replace(/\.\d+Z$/, "Z")
-      .replace(/[-:]/g, "");
-    const runGz = join(dir, `sportybet_${date}_${stamp}_${sha256.slice(0, 12)}.json.gz`);
-    writeFileSync(runGz, gzipSync(bytes));
-    writeFileSync(
-      join(dir, `sportybet_${date}_${stamp}_${sha256.slice(0, 12)}.sha256`),
-      `${sha256}\n`
-    );
-    const cutoff = Date.parse(`${date}T00:00:00Z`) - keepDays * 86_400_000;
+    const keepPast = Math.max(0, Math.trunc(keepDays));
+    const cutoff = Date.parse(`${date}T00:00:00Z`) - keepPast * 86_400_000;
+    const keep = new Set([`sportybet_${date}.json.gz`, `sportybet_${date}.sha256`]);
     for (const f of readdirSync(dir)) {
+      if (keep.has(f)) continue;
       const m = /^sportybet_(\d{4}-\d{2}-\d{2})(?:_.*)?\.(json\.gz|sha256)$/.exec(f);
-      if (m && Date.parse(`${m[1]}T00:00:00Z`) < cutoff) unlinkSync(join(dir, f));
+      if (!m) continue; // never touch anything that is not ours
+      if (keepPast > 0 && Date.parse(`${m[1]}T00:00:00Z`) >= cutoff) continue;
+      unlinkSync(join(dir, f));
     }
-    return { ok: true, gz, sha256, runGz };
+    return { ok: true, gz, sha256 };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
