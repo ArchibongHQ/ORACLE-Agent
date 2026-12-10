@@ -249,6 +249,8 @@ not belong in this table.]
 | 10:05 | calibration recompute (`"5 10 * * *"`, index.ts:1311) |
 | 10:20 | learning loop (`LEARNING_LOOP_CRON`, learningLoop.ts:35; scheduled at index.ts:1414) |
 | 11:00 | **final-word heartbeat** (`runDailyHeartbeat`) — the last automatic chance to notice a missing board and produce one (`"0 11 * * *"`, index.ts:1298) |
+| 23:59 | **results & settlement board** (`resultsBoardJob(watDateString())`): grades the day's booked slips against a fresh results fetch, renders one HTML page, sends it in its own write-once ledger slot `board3` (`"59 23 * * *"`) |
+| 00:09 | **results board retry** for the date that just ended (`resultsBoardJob(watYesterdayString())`) — the ledger refuses the send if the 23:59 board already landed, so this is a retry, never a second board (`"9 0 * * *"`) |
 | hourly | heartbeat freshness (`"0 * * * *"`, index.ts:1351) |
 | every 10 min | bot heartbeat (`*/10 * * * *"`, index.ts:1400) |
 | every 5 min | closing-odds sweep (`*/5 * * * *`, index.ts:1406) |
