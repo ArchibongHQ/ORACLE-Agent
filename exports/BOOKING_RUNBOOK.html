@@ -1,0 +1,244 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Booking SportyBet Share Codes — Agent Runbook</title>
+<style>
+@page { size: A4; margin: 18mm 16mm 20mm; }
+* { box-sizing: border-box; }
+body { font: 10.5pt/1.55 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+       color: #16181d; max-width: 100%; margin: 0; }
+h1 { font-size: 21pt; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.4px; }
+h1 + p { color: #52585f; font-size: 10pt; }
+h2 { font-size: 14pt; margin: 26px 0 8px; padding-bottom: 5px; border-bottom: 1.5px solid #e3e6ea;
+     break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 18px 0 6px; break-after: avoid; }
+p { margin: 7px 0; }
+ul, ol { margin: 7px 0 7px 18px; padding: 0; }
+li { margin: 3px 0; }
+code { font-family: "Cascadia Mono", Consolas, "SF Mono", monospace; font-size: 8.8pt;
+       background: #f2f4f7; padding: 1px 4px; border-radius: 3px; color: #b02a37; }
+pre.code { background: #f7f8fa; border: 1px solid #e3e6ea; border-left: 3px solid #2f6feb;
+           border-radius: 4px; padding: 9px 11px; margin: 9px 0; overflow-x: auto;
+           break-inside: avoid; }
+pre.code code { background: none; padding: 0; color: #1f2430; font-size: 8.6pt; line-height: 1.45;
+                white-space: pre-wrap; word-break: break-word; }
+table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 9.2pt;
+        break-inside: avoid; }
+th { background: #eef2f8; text-align: left; font-weight: 600; }
+th, td { border: 1px solid #dfe3e9; padding: 5px 8px; vertical-align: top; }
+tbody tr:nth-child(even) { background: #fafbfc; }
+hr { border: 0; border-top: 1px solid #e3e6ea; margin: 22px 0; }
+strong { font-weight: 650; }
+h2, h3 { color: #10131a; }
+</style></head><body>
+<h1>Booking SportyBet Share Codes — Agent Runbook</h1>
+<p><strong>Scope:</strong> how to reproduce ORACLE's anonymous SportyBet accumulator booking (no login, no stake, no money — a share code only). <strong>Last verified:</strong> 6 Dec 2026, 9 slips, 57 leg rows, 52 booked, 100% reload-verified. <strong>Owner:</strong> ORACLE Agent repo (<code>apps/booking</code>).</p>
+<hr/>
+<h2>0. TL;DR — the four files to copy</h2>
+<table><thead><tr><th>File</th><th>Job</th></tr></thead><tbody>
+<tr><td><code>.tmp/book_2026-12-06/slips.json</code></td><td>Slip definition: <code>Home|Away|TYPE</code> per leg, plus the market type table</td></tr>
+<tr><td><code>.tmp/book_2026-12-06/resolve.mjs</code></td><td>Fixture → <code>eventId</code> → exact <code>bookAs</code> built from <strong>live</strong> markets</td></tr>
+<tr><td><code>.tmp/book_2026-12-06/book.mjs</code></td><td>One <code>bookAccumulator</code> call per slip, results written to JSON</td></tr>
+<tr><td><code>.tmp/book_2026-12-06/verify.mjs</code></td><td><code>loadBookingCode</code> reload of every code before reporting</td></tr>
+</tbody></table>
+<p>Run in order:</p>
+<pre class="code lang-bash"><code>node .tmp/book_2026-12-06/resolve.mjs
+node .tmp/book_2026-12-06/book.mjs
+node .tmp/book_2026-12-06/verify.mjs</code></pre>
+<hr/>
+<h2>1. What "booking" actually is</h2>
+<p>SportyBet lets anyone build an accumulator and generate a <strong>share code</strong> — a short string such as <code>PLA3ZT</code> that reloads the same selections for someone else, with no login and no stake. That is the entire deliverable.</p>
+<p>Under the hood it is three undocumented internal API calls. No UI clicking is required for booking; a browser is only used afterwards, to reload-verify.</p>
+<table><thead><tr><th>#</th><th>Call</th><th>Purpose</th></tr></thead><tbody>
+<tr><td>1</td><td><code>GET /api/ng/factsCenter/pcUpcomingEvents?...</code></td><td>Fixture listing — find the match, get its <code>eventId</code></td></tr>
+<tr><td>2</td><td><code>GET /api/ng/factsCenter/event?eventId=…&amp;productId=3</code></td><td>That fixture's live markets: <code>marketId</code>, <code>specifier</code>, <code>outcomeId</code>, <code>odds</code></td></tr>
+<tr><td>3</td><td><code>POST /api/ng/orders/share</code> with <code>{ selections: [...] }</code></td><td>Returns <code>shareCode</code> + <code>shareURL</code></td></tr>
+</tbody></table>
+<p>In plain English: step 1 finds the match, step 2 finds the exact bet button and its current price, step 3 asks SportyBet to mint a reusable code pointing at those buttons.</p>
+<hr/>
+<h2>2. Non-negotiable headers</h2>
+<pre class="code lang-js"><code>const HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
+  "Accept": "application/json",
+  "Content-Type": "application/json",
+  "Origin": "https://www.sportybet.com",
+  "Referer": "https://www.sportybet.com/ng/",
+};</code></pre>
+<p>Without the full Chrome user-agent <strong>and</strong> Origin/Referer, SportyBet answers <strong>403</strong>. These are not optional courtesy headers.</p>
+<hr/>
+<h2>3. Step 1 — write the slip definition before resolving anything</h2>
+<p>Never resolve while transcribing. Two passes: first write every leg as <code>Home|Away|TYPE</code>, then resolve.</p>
+<pre class="code lang-json"><code>{
+  "types": {
+    "O15":  ["Over/Under", "total=1.5", "Over 1.5"],
+    "A05":  ["Away O/U",   "total=0.5", "Over 0.5"],
+    "GB13": ["Multigoals", "",         "1-3"]
+  },
+  "slips": {
+    "S1_3o": ["Wolfsberger AC|Austria Lustenau|O15", "Newcastle|Sunderland AFC|O15"]
+  }
+}</code></pre>
+<p>The three-element array is the <strong>bookAs triple</strong>: SportyBet's own market name, its specifier, and the exact outcome text.</p>
+<h3>Market name table (confirmed live)</h3>
+<table><thead><tr><th>Bet</th><th><code>market_name</code></th><th><code>specifier</code></th><th><code>selection_desc</code></th></tr></thead><tbody>
+<tr><td>Over 1.5 / 2.5</td><td><code>Over/Under</code></td><td><code>total=1.5</code></td><td><code>Over 1.5</code></td></tr>
+<tr><td>Team Over 0.5</td><td><code>Home O/U</code> / <code>Away O/U</code></td><td><code>total=0.5</code></td><td><code>Over 0.5</code></td></tr>
+<tr><td>Both teams to score</td><td><code>GG/NG</code></td><td><code>""</code></td><td><code>Yes</code></td></tr>
+<tr><td>Draw no bet</td><td><code>Draw No Bet</code></td><td><code>""</code></td><td><code>Home</code> / <code>Away</code></td></tr>
+<tr><td>Double chance</td><td><code>Double Chance</code></td><td><code>""</code></td><td><code>Home or Draw</code></td></tr>
+<tr><td>Goal band 1–3</td><td><code>Multigoals</code></td><td><code>""</code></td><td><code>1-3</code></td></tr>
+<tr><td>2nd-half total</td><td><code>2nd Half - Total</code></td><td><code>total=1.5</code></td><td><code>Over 1.5</code></td></tr>
+<tr><td>2nd-half BTTS</td><td><code>2nd Half - GG/NG</code></td><td><code>""</code></td><td><code>Yes</code></td></tr>
+<tr><td>Team corners</td><td><code>Away Team Total Corners</code></td><td><code>total=3.5</code></td><td><code>Over 3.5</code></td></tr>
+<tr><td>Handicap</td><td><code>Handicap</code></td><td><code>hcp=-0.5</code></td><td><code>Away (+0.5)</code></td></tr>
+<tr><td>1UP market</td><td><code>1X2 - 1UP</code></td><td><code>""</code></td><td><code>Home</code></td></tr>
+</tbody></table>
+<hr/>
+<h2>4. Step 2 — fixture → <code>eventId</code></h2>
+<p>Seed candidates from the local sidecar <code>.tmp/fixtures/sportybet_today.json</code> (today's scraped book, roughly 600 events, each with kickoff and full markets), then fall back to the live listing sweep.</p>
+<p>Match by <strong>token Dice</strong> on both team names, with a seniority bonus:</p>
+<pre class="code lang-js"><code>const norm = (s) =&gt; String(s || "").toLowerCase().normalize("NFD")
+  .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+const STOP = new Set(["fc","sc","sk","ac","cd","cf","club","de","do","the","if",
+                      "fk","pfk","city","united","sportive","sporting","sports","cs"]);
+const toks = (s) =&gt; norm(s).split(" ").filter((t) =&gt; t &amp;&amp; !STOP.has(t));
+
+function dice(a, b) {
+  const A = toks(a), B = toks(b);
+  if (!A.length || !B.length) return 0;
+  const Bs = new Set(B);
+  let i = 0;
+  for (const t of A) if (Bs.has(t)) i++;
+  return (2 * i) / (A.length + B.length);
+}
+
+const senior = (lg) =&gt; !/youth|u1[5-9]|u2[0-3]|reserve|women|wom\.|paf/i.test(lg || "");
+
+// score = dice(home) + dice(away) + (senior ? 0.08 : 0); accept &gt;= 1.2</code></pre>
+<p><strong>Why stopwords matter:</strong> <code>FC</code>, <code>SC</code>, <code>CD</code>, <code>de</code>, <code>do</code>, <code>club</code> appear on both sides of real and bogus matches, inflating the score toward false matches.</p>
+<p><strong>Why seniority matters:</strong> a reserve or women's fixture with the same club names will otherwise win on tokens and you will book the wrong listing.</p>
+<h3>Live listing, when the sidecar is stale</h3>
+<pre class="code"><code>https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents
+  ?sportId=sr%3Asport%3A1
+  &amp;marketId=1%2C18%2C10%2C29%2C11%2C26%2C36%2C14%2C60100
+  &amp;pageSize=100&amp;pageNum=N&amp;todayGames=false&amp;timeline=24</code></pre>
+<p><code>timeline</code> is <strong>hours from now</strong>, not days. Paginate to <code>totalNum</code> (~1,100–1,600 events).</p>
+<p><strong>Do not use the <code>search</code> endpoint</strong> — it returns 422 and burns time.</p>
+<hr/>
+<h2>5. Step 3 — build <code>bookAs</code> from the <em>live</em> markets, not the sidecar</h2>
+<p>This step decides whether the code is right or wrong.</p>
+<p>The sidecar goes stale within hours: markets get renamed, lines move, whole families disappear. Use sidecar odds only as a hint, then re-read the event:</p>
+<pre class="code lang-js"><code>const u = `https://www.sportybet.com/api/ng/factsCenter/event`
+        + `?eventId=${id}&amp;productId=3&amp;_t=${Date.now()}`;
+const markets = (await (await fetch(u, { headers: HEADERS })).json()).data.markets;
+
+const mkt = markets.find((m) =&gt;
+  norm(m.name) === norm(wantName) &amp;&amp; (m.specifier || "") === wantSpec);
+const out = (mkt?.outcomes || []).find((o) =&gt; norm(o.desc) === norm(wantDesc));</code></pre>
+<p>Then hand <code>bookAccumulator</code> the <strong>exact strings the live book used</strong>, plus the live odds.</p>
+<h3>Exact-bind semantics (<code>apps/booking/src/resolveSelection.ts</code>)</h3>
+<ul>
+<li>Matched by equality on market name/desc <strong>+</strong> specifier <strong>+</strong> outcome desc. No fuzzy fallback, no "nearest line" guessing.</li>
+<li>Price is <strong>whatever is live</strong>. On this path there is no odds band, no EV gate, no tolerance.</li>
+<li>Outcome with <code>odds &lt;= 1</code> → reason <code>suspended</code> (SportyBet's temporarily-closed state).</li>
+<li>Zero matches → <code>BOOK_AS_NOT_OFFERED</code>. More than one → <code>ambiguous</code>. Both are reported, never guessed.</li>
+</ul>
+<p>In plain English: you are telling the booker "bind the button literally labelled <em>Multigoals → 1-3</em>", so the code cannot land on a different bet that merely looks similar.</p>
+<hr/>
+<h2>6. Step 4 — book, one call per slip</h2>
+<pre class="code lang-js"><code>import { pathToFileURL } from "node:url";
+const { bookAccumulator } =
+  await import(pathToFileURL(`${root}/apps/booking/dist/index.js`).href);
+
+const picks = legs.filter((r) =&gt; r.eventId &amp;&amp; r.odds &amp;&amp; !r.problem).map((r) =&gt; ({
+  eventId: r.eventId,
+  home: r.sidecarHome,
+  away: r.sidecarAway,
+  market: r.type,
+  side: r.selection_desc,
+  odds: r.odds,
+  bookAs: {
+    market_name: r.market_name,
+    specifier: r.specifier,
+    selection_desc: r.selection_desc,
+    odds: r.odds,
+  },
+}));
+
+const res = await bookAccumulator(picks);
+// res.code, res.loadUrl, res.totalOdds, res.bookedLegs[], res.unmatched[{unmatchedReason}]</code></pre>
+<h3>Gates <code>bookAccumulator</code> applies for you</h3>
+<ol>
+<li>Missing <code>eventId</code> → <code>no_event_id</code>.</li>
+<li>Event fetch fails → <code>fetch_failed:&lt;reason&gt;</code>; retried 4× with backoff on transport faults, 408/425/429 and 5xx only.</li>
+<li><code>estimateStartTime</code> inside the <strong>10-minute buffer</strong>, or already passed → <code>kickoff_too_close</code>, leg dropped.</li>
+<li>Zero bookable legs → returns <code>error</code>, no code, no share POST.</li>
+<li>Share POST body: <code>{ selections: [{eventId, gameId, marketId, specifier, outcomeId, odds}] }</code>; success requires <code>bizCode === 10000</code> and <code>data.shareCode</code>.</li>
+</ol>
+<p>Do not re-implement the kickoff gate and do not disable it — it is the late-leg protection.</p>
+<p><strong>Run slips sequentially.</strong> Parallel POSTs to <code>/orders/share</code> invite rate limiting and destroy per-slip attribution of failures.</p>
+<hr/>
+<h2>7. Step 5 — always reload-verify before reporting</h2>
+<p>A returned code is a string, not proof.</p>
+<pre class="code lang-js"><code>const { loadBookingCode } =
+  await import(pathToFileURL(`${root}/apps/booking/dist/index.js`).href);
+
+const v = await loadBookingCode(code); // Playwright
+// { code, legs: RawLeg[], totalOdds, loadedAt, error? }</code></pre>
+<p>Check that <code>v.legs.length</code> matches what you booked and that <code>v.totalOdds</code> is in the same neighbourhood.</p>
+<p>Reload odds usually come out <strong>slightly higher</strong> than bind-time, because the POST prices at one instant and the reload re-prices. A reload showing <strong>fewer legs than you booked</strong> means the slip was silently trimmed — report it, do not paper over it.</p>
+<hr/>
+<h2>8. Failure → cause table</h2>
+<table><thead><tr><th>Symptom</th><th>Real cause</th><th>Fix</th></tr></thead><tbody>
+<tr><td>HTTP 403 on every call</td><td>Missing UA / Origin / Referer</td><td>Send all three</td></tr>
+<tr><td>HTTP 422</td><td>Using <code>/search</code></td><td>Use <code>pcUpcomingEvents</code> + local matching</td></tr>
+<tr><td><code>markets: []</code></td><td>Bet Radar-fed fixture, no odds published</td><td>Unbookable — skip and say so</td></tr>
+<tr><td><code>BOOK_AS_NOT_OFFERED</code></td><td>Market not on live book (e.g. Multigoals; Over 1.5 where the ladder starts at 2.0)</td><td>Skip and list it</td></tr>
+<tr><td><code>suspended</code></td><td>In-play or pre-suspension (<code>matchStatus: "H1"</code>)</td><td>Skip</td></tr>
+<tr><td><code>kickoff_too_close</code></td><td>Leg inside the 10-min buffer</td><td>Expected — report as dropped</td></tr>
+<tr><td>Code returned but fewer legs on reload</td><td>Market suspended between bind and reload</td><td>Re-book that slip</td></tr>
+<tr><td>Fixture never appears in sweeps</td><td>Not on the book at all (some NCAA, reserve, late Americas cards)</td><td>Report as "not listed"</td></tr>
+</tbody></table>
+<hr/>
+<h2>9. Hard rules</h2>
+<ol>
+<li>Book at the <strong>live price</strong>. No band filter, no EV gate, no engine veto — adding one silently changes the product.</li>
+<li>Book <strong>only fixtures still to kick off</strong>; let the 10-minute buffer drop the rest rather than pre-filtering with your own clock arithmetic.</li>
+<li>If only a junior / women's / reserve listing exists, book that listing and say so.</li>
+<li>Honour <code>REJECT</code> markings in any adjudicated workbook — those legs are excluded by decision, not by tooling.</li>
+<li>Never report a code you have not reloaded.</li>
+<li>Report planned vs booked vs dropped per slip, with the reason string verbatim.</li>
+<li>Dedupe legs at resolution time (key <code>home|away|type</code>) so shared legs cost one fetch — but <strong>book each slip separately</strong>, because a share code is one accumulator.</li>
+</ol>
+<hr/>
+<h2>10. Time budget</h2>
+<table><thead><tr><th>Phase</th><th>Cost</th></tr></thead><tbody>
+<tr><td>Resolution</td><td>30–90 s for ~60 legs against a warm sidecar (one live fetch per leg)</td></tr>
+<tr><td>Booking</td><td>10–25 s per slip</td></tr>
+<tr><td>Reload verification</td><td>5–10 s per code (Playwright)</td></tr>
+<tr><td><strong>Full 9-slip job</strong></td><td><strong>~4–6 minutes end to end</strong></td></tr>
+</tbody></table>
+<p>Start early: every minute of delay costs legs to the kickoff buffer.</p>
+<hr/>
+<h2>11. Worked example — 6 Dec 2026</h2>
+<p>Nine slips, 57 unique leg rows, 52 bookable, 5 lost to missing markets.</p>
+<table><thead><tr><th>Slip</th><th>Code</th><th>Booked</th><th>Reload odds</th></tr></thead><tbody>
+<tr><td>3 odds (5 legs)</td><td><code>PLA3ZT</code></td><td>5 / 5</td><td>2.44</td></tr>
+<tr><td>100 odds (12)</td><td><code>S5T6PS</code></td><td>11 / 12</td><td>55.55</td></tr>
+<tr><td>1000 odds (19)</td><td><code>M38AHV</code></td><td>13 / 14 captured</td><td>281.10</td></tr>
+<tr><td>Lottery ticket (26)</td><td><code>NVTY2N</code></td><td>21 / 26</td><td>6,941.35</td></tr>
+<tr><td>20,000 odds (11)</td><td><code>ZM4FXZ</code></td><td>11 / 11</td><td>498.96</td></tr>
+<tr><td>Defensible 10</td><td><code>KDQRL7</code></td><td>10 / 10</td><td>249.48</td></tr>
+<tr><td>Match result 10 (3)</td><td><code>Z0XWKG</code></td><td>3 / 3</td><td>1.76</td></tr>
+<tr><td>Halves 10 (9)</td><td><code>J9SY7W</code></td><td>9 / 9</td><td>270.47</td></tr>
+<tr><td>Corners 10 (10)</td><td><code>M38AJ4</code></td><td>10 / 10</td><td>112.04</td></tr>
+</tbody></table>
+<p>Load any code at <code>https://www.sportybet.com/ng/?shareCode=&lt;CODE&gt;</code>.</p>
+<p>Dropped, with verbatim reasons:</p>
+<ul>
+<li><code>SD Huesca v Real Murcia CF</code> — <code>MARKET_MISSING_LIVE</code> (Multigoals absent) — affected 100, 1000, Lottery.</li>
+<li><code>Leca FC v Vitoria Guimaraes B</code>, <code>Marsaxlokk v Valletta</code>, <code>CS Sporting Liesti v Dunarea Calarasi</code> — <code>MARKET_MISSING_LIVE</code> (Multigoals) — Lottery only.</li>
+<li><code>Musanze v Mukura</code> — <code>MARKET_MISSING_LIVE</code> (Over 1.5 absent; goal ladder starts higher) — Lottery only.</li>
+</ul>
+<p>Note the odds do not match the slip names: the 20,000-odds slip booked at 499, the 1000-odds slip at 281. That is the no-gate rule working as specified — legs book at whatever live price SportyBet shows.</p>
+</body></html>
