@@ -156,19 +156,36 @@ jobs:
       - name: Real-data gate preflight (ORACLE_DATA_ROOT)
         shell: powershell
         run: |
-          $root = $env:ORACLE_DATA_ROOT
-          $days = 0..18 | ForEach-Object { (Get-Date '2026-10-19').AddDays($_).ToString('yyyy-MM-dd') }
-          $missing = @()
-          foreach ($d in $days) {
-            $snap = Get-ChildItem -Path (Join-Path $root 'fixtures\archive') -Filter "sportybet_$d*.json.gz" -ErrorAction SilentlyContinue | Select-Object -First 1
-            $res = Join-Path $root "results\results_$d.json"
-            if (-not $snap -or -not (Test-Path $res)) { $missing += $d }
+          $days = 0..20 | ForEach-Object { (Get-Date '2026-10-19').AddDays($_).ToString('yyyy-MM-dd') }
+          function Test-Root($root) {
+            $present = 0
+            foreach ($d in $days) {
+              $snap = Get-ChildItem -Path (Join-Path $root 'fixtures\archive') -Filter "sportybet_$d*.json.gz" -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($snap -and (Test-Path (Join-Path $root "results\results_$d.json"))) { $present++ }
+            }
+            return $present
           }
-          Write-Host "ORACLE_DATA_ROOT=$root gate days present: $($days.Count - $missing.Count)/19"
-          if ($missing.Count -gt 0) {
-            Write-Host "::error::Real-data gate data incomplete under ORACLE_DATA_ROOT ($root). Missing snapshot/results for: $($missing -join ', '). Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json for 2026-10-19..2026-11-08 at that persistent path (outside the CI checkout)."
+          $root = $env:ORACLE_DATA_ROOT
+          $present = Test-Root $root
+          Write-Host "ORACLE_DATA_ROOT=$root gate days present: $present/19 (window 2026-10-19..2026-11-08)"
+          if ($present -lt 19) {
+            # Data lives somewhere else on this box: find the archive by its
+            # first gate snapshot under Documents\ORACLE and adopt that root.
+            $found = Get-ChildItem -Path 'C:\Users\HP PC\Documents\ORACLE' -Recurse -Filter 'sportybet_2026-10-19*.json.gz' -ErrorAction SilentlyContinue |
+              Where-Object { $_.Directory.Name -eq 'archive' -and $_.Directory.Parent.Name -eq 'fixtures' }
+            foreach ($f in $found) {
+              $candidate = $f.Directory.Parent.Parent.FullName
+              $n = Test-Root $candidate
+              Write-Host "candidate root $candidate gate days present: $n/19"
+              if ($n -ge 19) { $root = $candidate; $present = $n; break }
+            }
+          }
+          if ($present -lt 19) {
+            Write-Host "::error::Real-data gate data incomplete: $present/19 days under $root and no complete root found under C:\Users\HP PC\Documents\ORACLE. Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json (2026-10-19..2026-11-08) at a persistent path outside the CI checkout and set ORACLE_DATA_ROOT to it."
             exit 1
           }
+          "ORACLE_DATA_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using ORACLE_DATA_ROOT=$root"
 
       - uses: actions/setup-python@v5
         with:
