@@ -137,12 +137,38 @@ jobs:
     # below. The 180 s per-test watchdog is unchanged and remains the bound on
     # a single hung item — this number only bounds the whole suite.
     timeout-minutes: 150
+    env:
+      # Real-data gate (tools/test_backtest_v6.py::test_real_gate_numbers) reads
+      # fixtures/archive + results under ORACLE_DATA_ROOT. Point it at the
+      # persistent data root on this runner, OUTSIDE the CI checkout
+      # (C:\actions-runner-oracle\_work\...), because actions/checkout runs
+      # `git clean -ffdx` and would wipe untracked .tmp data in the workspace.
+      # The preflight step below fails loudly with counts if the 19 gate days
+      # (2026-10-19..2026-11-08) are not present there — never a silent skip.
+      ORACLE_DATA_ROOT: 'C:\Users\HP PC\Documents\ORACLE\ORACLE Agent\.tmp'
     steps:
       - uses: actions/checkout@v4
 
       - name: Put Git Bash on PATH
         shell: powershell
         run: echo "C:\Program Files\Git\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Real-data gate preflight (ORACLE_DATA_ROOT)
+        shell: powershell
+        run: |
+          $root = $env:ORACLE_DATA_ROOT
+          $days = 0..18 | ForEach-Object { (Get-Date '2026-10-19').AddDays($_).ToString('yyyy-MM-dd') }
+          $missing = @()
+          foreach ($d in $days) {
+            $snap = Get-ChildItem -Path (Join-Path $root 'fixtures\archive') -Filter "sportybet_$d*.json.gz" -ErrorAction SilentlyContinue | Select-Object -First 1
+            $res = Join-Path $root "results\results_$d.json"
+            if (-not $snap -or -not (Test-Path $res)) { $missing += $d }
+          }
+          Write-Host "ORACLE_DATA_ROOT=$root gate days present: $($days.Count - $missing.Count)/19"
+          if ($missing.Count -gt 0) {
+            Write-Host "::error::Real-data gate data incomplete under ORACLE_DATA_ROOT ($root). Missing snapshot/results for: $($missing -join ', '). Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json for 2026-10-19..2026-11-08 at that persistent path (outside the CI checkout)."
+            exit 1
+          }
 
       - uses: actions/setup-python@v5
         with:
