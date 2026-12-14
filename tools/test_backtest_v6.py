@@ -282,9 +282,34 @@ def test_cli_compare_devig_writes_json(tmp_path):
     assert rep["overall"]["n_fixtures"] == 60 and "selected" in rep["1x2"]
 
 
+def _gate_days_present(root):
+    """Gate-window days with both snapshot and results under root (2026-10-19
+    has results only, so 20 is the max; the gate needs >=19)."""
+    import datetime
+    import glob
+    present = 0
+    for k in range(21):
+        d = (datetime.date(2026, 10, 19) + datetime.timedelta(days=k)).isoformat()
+        snap = glob.glob(os.path.join(root, "fixtures", "archive", f"sportybet_{d}*.json.gz"))
+        if snap and os.path.isfile(os.path.join(root, "results", f"results_{d}.json")):
+            present += 1
+    return present
+
+
+def test_gate_days_present_counts_pairs(tmp_path):
+    _write(str(tmp_path), "2026-10-20", [_event("e1")], [_res("e1")])
+    os.makedirs(tmp_path / "results", exist_ok=True)
+    (tmp_path / "results" / "results_2026-10-19.json").write_text("[]", encoding="utf-8")
+    assert _gate_days_present(str(tmp_path)) == 1  # results-only day does not count
+
+
 def test_real_gate_numbers():
-    if not os.path.isdir(os.path.join(REAL_ROOT, "fixtures", "archive")):
-        pytest.skip("real data folder not present")
+    present = _gate_days_present(REAL_ROOT)
+    if present < 19:
+        pytest.skip(
+            f"real gate data absent: {present}/21 snapshot+results days under "
+            f"{REAL_ROOT} (need >=19, window 2026-10-19..2026-11-08); "
+            "restore fixtures/archive + results there to re-enable this gate")
     r = bt.run(REAL_ROOT, "2026-10-19", "2026-11-08", floors=(1.0,), sizes=(10,))
     assert r["meta"]["days"] == 19
     # 163514 before load_days skipped fixtures already counted on an earlier date

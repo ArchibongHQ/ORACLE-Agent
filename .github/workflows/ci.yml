@@ -143,8 +143,11 @@ jobs:
       # persistent data root on this runner, OUTSIDE the CI checkout
       # (C:\actions-runner-oracle\_work\...), because actions/checkout runs
       # `git clean -ffdx` and would wipe untracked .tmp data in the workspace.
-      # The preflight step below fails loudly with counts if the 19 gate days
-      # (2026-10-19..2026-11-08) are not present there — never a silent skip.
+      # The preflight step below reports counts if the 19 gate days
+      # (2026-10-19..2026-11-08) are not present there; absent data skips
+      # test_real_gate_numbers with a clear reason (owner decision
+      # 2026-12-14, like sibling real-data tests) instead of failing CI.
+      # When >=19 days are present the exact assertions run unchanged.
       ORACLE_DATA_ROOT: 'C:\Users\HP PC\Documents\ORACLE\ORACLE Agent\.tmp'
     steps:
       - uses: actions/checkout@v4
@@ -236,8 +239,8 @@ jobs:
             }
           }
           if ($present -lt 19) {
-            Write-Host "::error::Real-data gate data incomplete: $present days under $root and no root with >=19 gate days found on this box (see search errors above). Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json (2026-10-20..2026-11-08 snapshots; 2026-10-19 results only) at a persistent path outside the CI checkout, readable by the runner account, and set ORACLE_DATA_ROOT to it."
-            exit 1
+            Write-Host "::warning::Real-data gate data incomplete: $present days under $root and no root with >=19 gate days found on this box (see search errors above). test_real_gate_numbers will SKIP with this reason; CI does not fail on absent data alone. Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json (2026-10-20..2026-11-08 snapshots; 2026-10-19 results only) at a persistent path outside the CI checkout, readable by the runner account, and set ORACLE_DATA_ROOT to it, to re-enable the exact gate."
+            # No exit: absent gate data is a skip, not a CI failure.
           }
           "ORACLE_DATA_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Using ORACLE_DATA_ROOT=$root"
