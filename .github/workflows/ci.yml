@@ -222,6 +222,18 @@ jobs:
               $n = Test-Root $candidate
               if ($n -ge 19) { $root = $candidate; $present = $n; break }
             }
+            if ($present -lt 19) {
+              # Diagnostics for restore: where did the gate data go? List the
+              # default root's shape and any gate-window results files or
+              # backup archives left on the box.
+              Write-Host "default root subdirs: $((Get-ChildItem $root -Directory -ErrorAction Continue 2>$null).Name -join ', ')"
+              Write-Host "default archive files: $((Get-ChildItem (Join-Path $root 'fixtures\archive') -ErrorAction Continue 2>$null).Name -join ', ')"
+              foreach ($pattern in @('results_2026-10-*.json', 'results_2026-11-0*.json', '*oracle*.zip', '*tmp*.zip', '*archive*.zip', '*backup*.zip', '*.7z')) {
+                $hits = @(Get-ChildItem -Path 'C:\Users' -Recurse -Filter $pattern -ErrorAction Continue 2>$null)
+                Write-Host "  $pattern : $($hits.Count) under C:\Users"
+                $hits | Select-Object -First 30 | ForEach-Object { Write-Host "    $($_.FullName) ($($_.Length) bytes, $($_.LastWriteTime))" }
+              }
+            }
           }
           if ($present -lt 19) {
             Write-Host "::error::Real-data gate data incomplete: $present days under $root and no root with >=19 gate days found on this box (see search errors above). Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json (2026-10-20..2026-11-08 snapshots; 2026-10-19 results only) at a persistent path outside the CI checkout, readable by the runner account, and set ORACLE_DATA_ROOT to it."
