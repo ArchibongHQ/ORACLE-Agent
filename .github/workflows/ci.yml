@@ -193,8 +193,13 @@ jobs:
             $candidates = @{}
             foreach ($sr in $searchRoots) {
               $searchErrors = @()
-              $found = Get-ChildItem -Path $sr -Recurse -Include $anchors -ErrorAction Continue -ErrorVariable +searchErrors |
-                Where-Object { $_.Directory.Name -eq 'archive' -and $_.Directory.Parent.Name -eq 'fixtures' }
+              # -Filter (filesystem-level) not -Include: -Include enumerates
+              # every file in the profile and takes many minutes. Errors are
+              # captured into $searchErrors and reported below (count + first
+              # message); 2>$null only stops thousands of access-denied lines
+              # flooding the log, it does not hide that they happened.
+              $found = Get-ChildItem -Path $sr -Recurse -Filter 'sportybet_2026-*.json.gz' -ErrorAction Continue -ErrorVariable +searchErrors 2>$null |
+                Where-Object { $anchors -contains $_.Name -and $_.Directory.Name -eq 'archive' -and $_.Directory.Parent.Name -eq 'fixtures' }
               if ($searchErrors.Count) {
                 Write-Host "::warning::search under $sr hit $($searchErrors.Count) errors; first: $($searchErrors[0].Exception.Message)"
               }
