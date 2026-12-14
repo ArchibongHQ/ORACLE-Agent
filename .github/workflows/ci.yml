@@ -183,13 +183,18 @@ jobs:
           $present = Test-Root $root
           Write-Host "ORACLE_DATA_ROOT=$root gate days present: $present (window 2026-10-19..2026-11-08)"
           if ($present -lt 19) {
-            # Data lives somewhere else on this box: find the archive by anchor
-            # snapshots that actually exist and adopt that root. 2026-10-19 has
-            # a results file but NO snapshot, so it must never be an anchor
-            # (anchoring on it is why the previous search found nothing).
-            $anchors = @('sportybet_2026-10-20.json.gz', 'sportybet_2026-10-26.json.gz', 'sportybet_2026-11-08.json.gz')
-            $searchRoots = @('C:\Users\HP PC', 'C:\Users\Public', 'C:\ORACLE', 'D:\ORACLE') |
-              Where-Object { Test-Path $_ }
+            # Data lives somewhere else on this box: find any gate-window
+            # snapshot under a fixtures\archive folder and adopt that root.
+            # 2026-10-19 has a results file but NO snapshot, so it must never
+            # be the search anchor (anchoring on it found nothing). The
+            # 2026-12-14 search of C:\Users\HP PC (2 access errors only) found
+            # no anchor at all, so search every user profile, the runner tree
+            # and any other fixed drive, and list what was actually found.
+            $drives = Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Root }
+            Write-Host "fixed drives: $($drives -join ', ')"
+            $searchRoots = @('C:\Users', 'C:\actions-runner-oracle') +
+              @($drives | Where-Object { $_ -ne 'C:\' }) |
+              Where-Object { Test-Path $_ } | Select-Object -Unique
             $candidates = @{}
             foreach ($sr in $searchRoots) {
               $searchErrors = @()
@@ -198,12 +203,19 @@ jobs:
               # captured into $searchErrors and reported below (count + first
               # message); 2>$null only stops thousands of access-denied lines
               # flooding the log, it does not hide that they happened.
-              $found = Get-ChildItem -Path $sr -Recurse -Filter 'sportybet_2026-*.json.gz' -ErrorAction Continue -ErrorVariable +searchErrors 2>$null |
-                Where-Object { $anchors -contains $_.Name -and $_.Directory.Name -eq 'archive' -and $_.Directory.Parent.Name -eq 'fixtures' }
+              Write-Host "searching $sr ..."
+              $found = @(Get-ChildItem -Path $sr -Recurse -Filter 'sportybet_2026-*.json.gz' -ErrorAction Continue -ErrorVariable +searchErrors 2>$null)
               if ($searchErrors.Count) {
                 Write-Host "::warning::search under $sr hit $($searchErrors.Count) errors; first: $($searchErrors[0].Exception.Message)"
               }
-              foreach ($f in $found) { $candidates[$f.Directory.Parent.Parent.FullName] = $true }
+              Write-Host "  $($found.Count) sportybet snapshots under $sr"
+              $found | Select-Object -First 60 | ForEach-Object { Write-Host "    $($_.FullName)" }
+              foreach ($f in $found) {
+                if ($f.Directory.Name -eq 'archive' -and $f.Directory.Parent.Name -eq 'fixtures' -and
+                    $days -contains $f.Name.Substring(10, 10)) {
+                  $candidates[$f.Directory.Parent.Parent.FullName] = $true
+                }
+              }
             }
             Write-Host "candidate roots found: $($candidates.Keys -join '; ')"
             foreach ($candidate in ($candidates.Keys | Sort-Object)) {
