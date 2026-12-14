@@ -1,6 +1,6 @@
 # ORACLE Agent
 
-A self-improving football-prediction and betting-analysis engine for a single power user.
+**ORACLE Agent is a football prediction engine to help a single power user test betting selections against a deterministic model with hard code-level gates that a language model cannot override.**
 A deterministic quant core (Poisson/Dixon-Coles scorelines, Elo/pi ratings, GBM residual model,
 hierarchical calibration) produces eligible bets; a multi-tier LLM cascade (Claude → Gemini →
 OpenRouter, with a deterministic last resort) selects among them; hard code-level gates the LLM
