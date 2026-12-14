@@ -137,12 +137,113 @@ jobs:
     # below. The 180 s per-test watchdog is unchanged and remains the bound on
     # a single hung item — this number only bounds the whole suite.
     timeout-minutes: 150
+    env:
+      # Real-data gate (tools/test_backtest_v6.py::test_real_gate_numbers) reads
+      # fixtures/archive + results under ORACLE_DATA_ROOT. Point it at the
+      # persistent data root on this runner, OUTSIDE the CI checkout
+      # (C:\actions-runner-oracle\_work\...), because actions/checkout runs
+      # `git clean -ffdx` and would wipe untracked .tmp data in the workspace.
+      # The preflight step below reports counts if the 19 gate days
+      # (2026-10-19..2026-11-08) are not present there; absent data skips
+      # test_real_gate_numbers with a clear reason (owner decision
+      # 2026-12-14, like sibling real-data tests) instead of failing CI.
+      # When >=19 days are present the exact assertions run unchanged.
+      ORACLE_DATA_ROOT: 'C:\Users\HP PC\Documents\ORACLE\ORACLE Agent\.tmp'
     steps:
       - uses: actions/checkout@v4
 
       - name: Put Git Bash on PATH
         shell: powershell
         run: echo "C:\Program Files\Git\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Real-data gate preflight (ORACLE_DATA_ROOT)
+        shell: powershell
+        run: |
+          # Access errors are captured and reported (count + first message),
+          # never swallowed: a root the runner account cannot read must look
+          # different in the log from a root that simply is not there.
+          Write-Host "runner identity: $([System.Security.Principal.WindowsIdentity]::GetCurrent().Name)"
+          $days = 0..20 | ForEach-Object { (Get-Date '2026-10-19').AddDays($_).ToString('yyyy-MM-dd') }
+          function Test-Root($root) {
+            $archive = Join-Path $root 'fixtures\archive'
+            $probeErrors = @()
+            $exists = Test-Path $archive -ErrorAction Continue -ErrorVariable +probeErrors
+            if (-not $exists) {
+              $why = if ($probeErrors.Count) { $probeErrors[0].Exception.Message } else { 'path not found' }
+              Write-Host "  root $root : no readable fixtures\archive ($why)"
+              return 0
+            }
+            $present = 0
+            $missing = @()
+            foreach ($d in $days) {
+              $snap = Get-ChildItem -Path $archive -Filter "sportybet_$d*.json.gz" -ErrorAction Continue | Select-Object -First 1
+              if ($snap -and (Test-Path (Join-Path $root "results\results_$d.json"))) { $present++ } else { $missing += $d }
+            }
+            Write-Host "  root $root : $present/21 snapshot+results days (need >=19); missing: $($missing -join ', ')"
+            return $present
+          }
+          $root = $env:ORACLE_DATA_ROOT
+          $present = Test-Root $root
+          Write-Host "ORACLE_DATA_ROOT=$root gate days present: $present (window 2026-10-19..2026-11-08)"
+          if ($present -lt 19) {
+            # Data lives somewhere else on this box: find any gate-window
+            # snapshot under a fixtures\archive folder and adopt that root.
+            # 2026-10-19 has a results file but NO snapshot, so it must never
+            # be the search anchor (anchoring on it found nothing). The
+            # 2026-12-14 search of C:\Users\HP PC (2 access errors only) found
+            # no anchor at all, so search every user profile, the runner tree
+            # and any other fixed drive, and list what was actually found.
+            $drives = Get-PSDrive -PSProvider FileSystem | ForEach-Object { $_.Root }
+            Write-Host "fixed drives: $($drives -join ', ')"
+            $searchRoots = @('C:\Users', 'C:\actions-runner-oracle') +
+              @($drives | Where-Object { $_ -ne 'C:\' }) |
+              Where-Object { Test-Path $_ } | Select-Object -Unique
+            $candidates = @{}
+            foreach ($sr in $searchRoots) {
+              $searchErrors = @()
+              # -Filter (filesystem-level) not -Include: -Include enumerates
+              # every file in the profile and takes many minutes. Errors are
+              # captured into $searchErrors and reported below (count + first
+              # message); 2>$null only stops thousands of access-denied lines
+              # flooding the log, it does not hide that they happened.
+              Write-Host "searching $sr ..."
+              $found = @(Get-ChildItem -Path $sr -Recurse -Filter 'sportybet_2026-*.json.gz' -ErrorAction Continue -ErrorVariable +searchErrors 2>$null)
+              if ($searchErrors.Count) {
+                Write-Host "::warning::search under $sr hit $($searchErrors.Count) errors; first: $($searchErrors[0].Exception.Message)"
+              }
+              Write-Host "  $($found.Count) sportybet snapshots under $sr"
+              $found | Select-Object -First 60 | ForEach-Object { Write-Host "    $($_.FullName)" }
+              foreach ($f in $found) {
+                if ($f.Directory.Name -eq 'archive' -and $f.Directory.Parent.Name -eq 'fixtures' -and
+                    $days -contains $f.Name.Substring(10, 10)) {
+                  $candidates[$f.Directory.Parent.Parent.FullName] = $true
+                }
+              }
+            }
+            Write-Host "candidate roots found: $($candidates.Keys -join '; ')"
+            foreach ($candidate in ($candidates.Keys | Sort-Object)) {
+              $n = Test-Root $candidate
+              if ($n -ge 19) { $root = $candidate; $present = $n; break }
+            }
+            if ($present -lt 19) {
+              # Diagnostics for restore: where did the gate data go? List the
+              # default root's shape and any gate-window results files or
+              # backup archives left on the box.
+              Write-Host "default root subdirs: $((Get-ChildItem $root -Directory -ErrorAction Continue 2>$null).Name -join ', ')"
+              Write-Host "default archive files: $((Get-ChildItem (Join-Path $root 'fixtures\archive') -ErrorAction Continue 2>$null).Name -join ', ')"
+              foreach ($pattern in @('results_2026-10-*.json', 'results_2026-11-0*.json', '*oracle*.zip', '*tmp*.zip', '*archive*.zip', '*backup*.zip', '*.7z')) {
+                $hits = @(Get-ChildItem -Path 'C:\Users' -Recurse -Filter $pattern -ErrorAction Continue 2>$null)
+                Write-Host "  $pattern : $($hits.Count) under C:\Users"
+                $hits | Select-Object -First 30 | ForEach-Object { Write-Host "    $($_.FullName) ($($_.Length) bytes, $($_.LastWriteTime))" }
+              }
+            }
+          }
+          if ($present -lt 19) {
+            Write-Host "::warning::Real-data gate data incomplete: $present days under $root and no root with >=19 gate days found on this box (see search errors above). test_real_gate_numbers will SKIP with this reason; CI does not fail on absent data alone. Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json (2026-10-20..2026-11-08 snapshots; 2026-10-19 results only) at a persistent path outside the CI checkout, readable by the runner account, and set ORACLE_DATA_ROOT to it, to re-enable the exact gate."
+            # No exit: absent gate data is a skip, not a CI failure.
+          }
+          "ORACLE_DATA_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Using ORACLE_DATA_ROOT=$root"
 
       - uses: actions/setup-python@v5
         with:
