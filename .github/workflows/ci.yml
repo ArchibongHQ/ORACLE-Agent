@@ -156,32 +156,58 @@ jobs:
       - name: Real-data gate preflight (ORACLE_DATA_ROOT)
         shell: powershell
         run: |
+          # Access errors are captured and reported (count + first message),
+          # never swallowed: a root the runner account cannot read must look
+          # different in the log from a root that simply is not there.
+          Write-Host "runner identity: $([System.Security.Principal.WindowsIdentity]::GetCurrent().Name)"
           $days = 0..20 | ForEach-Object { (Get-Date '2026-10-19').AddDays($_).ToString('yyyy-MM-dd') }
           function Test-Root($root) {
-            $present = 0
-            foreach ($d in $days) {
-              $snap = Get-ChildItem -Path (Join-Path $root 'fixtures\archive') -Filter "sportybet_$d*.json.gz" -ErrorAction SilentlyContinue | Select-Object -First 1
-              if ($snap -and (Test-Path (Join-Path $root "results\results_$d.json"))) { $present++ }
+            $archive = Join-Path $root 'fixtures\archive'
+            $probeErrors = @()
+            $exists = Test-Path $archive -ErrorAction Continue -ErrorVariable +probeErrors
+            if (-not $exists) {
+              $why = if ($probeErrors.Count) { $probeErrors[0].Exception.Message } else { 'path not found' }
+              Write-Host "  root $root : no readable fixtures\archive ($why)"
+              return 0
             }
+            $present = 0
+            $missing = @()
+            foreach ($d in $days) {
+              $snap = Get-ChildItem -Path $archive -Filter "sportybet_$d*.json.gz" -ErrorAction Continue | Select-Object -First 1
+              if ($snap -and (Test-Path (Join-Path $root "results\results_$d.json"))) { $present++ } else { $missing += $d }
+            }
+            Write-Host "  root $root : $present/21 snapshot+results days (need >=19); missing: $($missing -join ', ')"
             return $present
           }
           $root = $env:ORACLE_DATA_ROOT
           $present = Test-Root $root
-          Write-Host "ORACLE_DATA_ROOT=$root gate days present: $present/19 (window 2026-10-19..2026-11-08)"
+          Write-Host "ORACLE_DATA_ROOT=$root gate days present: $present (window 2026-10-19..2026-11-08)"
           if ($present -lt 19) {
-            # Data lives somewhere else on this box: find the archive by its
-            # first gate snapshot under Documents\ORACLE and adopt that root.
-            $found = Get-ChildItem -Path 'C:\Users\HP PC' -Recurse -Filter 'sportybet_2026-10-19*.json.gz' -ErrorAction SilentlyContinue |
-              Where-Object { $_.Directory.Name -eq 'archive' -and $_.Directory.Parent.Name -eq 'fixtures' }
-            foreach ($f in $found) {
-              $candidate = $f.Directory.Parent.Parent.FullName
+            # Data lives somewhere else on this box: find the archive by anchor
+            # snapshots that actually exist and adopt that root. 2026-10-19 has
+            # a results file but NO snapshot, so it must never be an anchor
+            # (anchoring on it is why the previous search found nothing).
+            $anchors = @('sportybet_2026-10-20.json.gz', 'sportybet_2026-10-26.json.gz', 'sportybet_2026-11-08.json.gz')
+            $searchRoots = @('C:\Users\HP PC', 'C:\Users\Public', 'C:\ORACLE', 'D:\ORACLE') |
+              Where-Object { Test-Path $_ }
+            $candidates = @{}
+            foreach ($sr in $searchRoots) {
+              $searchErrors = @()
+              $found = Get-ChildItem -Path $sr -Recurse -Include $anchors -ErrorAction Continue -ErrorVariable +searchErrors |
+                Where-Object { $_.Directory.Name -eq 'archive' -and $_.Directory.Parent.Name -eq 'fixtures' }
+              if ($searchErrors.Count) {
+                Write-Host "::warning::search under $sr hit $($searchErrors.Count) errors; first: $($searchErrors[0].Exception.Message)"
+              }
+              foreach ($f in $found) { $candidates[$f.Directory.Parent.Parent.FullName] = $true }
+            }
+            Write-Host "candidate roots found: $($candidates.Keys -join '; ')"
+            foreach ($candidate in ($candidates.Keys | Sort-Object)) {
               $n = Test-Root $candidate
-              Write-Host "candidate root $candidate gate days present: $n/19"
               if ($n -ge 19) { $root = $candidate; $present = $n; break }
             }
           }
           if ($present -lt 19) {
-            Write-Host "::error::Real-data gate data incomplete: $present/19 days under $root and no complete root found under C:\Users\HP PC. Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json (2026-10-19..2026-11-08) at a persistent path outside the CI checkout and set ORACLE_DATA_ROOT to it."
+            Write-Host "::error::Real-data gate data incomplete: $present days under $root and no root with >=19 gate days found on this box (see search errors above). Restore fixtures\archive\sportybet_<date>.json.gz + results\results_<date>.json (2026-10-20..2026-11-08 snapshots; 2026-10-19 results only) at a persistent path outside the CI checkout, readable by the runner account, and set ORACLE_DATA_ROOT to it."
             exit 1
           }
           "ORACLE_DATA_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
