@@ -1,4 +1,4 @@
-# ORACLE independent Top-39 — 2026-09-27
+# ORACLE independent Top-39, 2026-09-27
 
 - Generated: 2026-09-27T10:54:26.977036Z (sidecar scraped 2026-09-27T10:43:23Z)
 - Sidecar events: 400 · analyzed pre-kickoff fixtures: 384
@@ -50,7 +50,7 @@
 
 ## Evidence detail
 
-### 1. Gefle IF v Vasalunds IF — Over 1.5 (Over/Under total=1.5 @ 1.21)
+### 1. Gefle IF v Vasalunds IF, Over 1.5 (Over/Under total=1.5 @ 1.21)
 - League Ettan · kick-off 2026-09-27T14:00:00Z · eventId sr:match:68311150 · market depth 166 · data fields 18
 - Ensemble lambda: home 2.026 / away 1.434 (total 3.46, 1H share 0.427) · stability 0.0462 · de-vig overround 1.0703
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -68,7 +68,7 @@
     - rest days since last match: 6.44
     - season goals block avg total: 3.11
 
-### 2. Gefle IF v Vasalunds IF — Over 0.5 (Home O/U total=0.5 @ 1.21)
+### 2. Gefle IF v Vasalunds IF, Over 0.5 (Home O/U total=0.5 @ 1.21)
 - League Ettan · kick-off 2026-09-27T14:00:00Z · eventId sr:match:68311150 · market depth 166 · data fields 18
 - Ensemble lambda: home 2.026 / away 1.434 (total 3.46, 1H share 0.427) · stability 0.0462 · de-vig overround 1.0764
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -87,7 +87,7 @@
     - H2H home goals avg (n=10): 1.8
     - home rest days: 7.0
 
-### 3. Perugia Calcio Spa v Reggiana 1919 — Over 0.5 (Away O/U total=0.5 @ 1.26)
+### 3. Perugia Calcio Spa v Reggiana 1919, Over 0.5 (Away O/U total=0.5 @ 1.26)
 - League Serie C, Group B · kick-off 2026-09-27T15:30:00Z · eventId sr:match:73293940 · market depth 182 · data fields 20
 - Ensemble lambda: home 1.129 / away 1.865 (total 2.994, 1H share 0.495) · stability 0.0494 · de-vig overround 1.0794
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -105,7 +105,7 @@
     - H2H away goals avg (n=5): 1.6
     - away rest days: 7.12
 
-### 4. Perugia Calcio Spa v Reggiana 1919 — Over 1.5 (Over/Under total=1.5 @ 1.36)
+### 4. Perugia Calcio Spa v Reggiana 1919, Over 1.5 (Over/Under total=1.5 @ 1.36)
 - League Serie C, Group B · kick-off 2026-09-27T15:30:00Z · eventId sr:match:73293940 · market depth 182 · data fields 20
 - Ensemble lambda: home 1.129 / away 1.865 (total 2.994, 1H share 0.495) · stability 0.0494 · de-vig overround 1.0686
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -123,7 +123,7 @@
     - rest days since last match: 7.0
     - season goals block avg total: 2.75
 
-### 5. KKS 1925 Kalisz v Zks Kluczevia Stargard — Over 1.5 (Over/Under total=1.5 @ 1.18)
+### 5. KKS 1925 Kalisz v Zks Kluczevia Stargard, Over 1.5 (Over/Under total=1.5 @ 1.18)
 - League III Liga, Group 2 · kick-off 2026-09-27T12:00:00Z · eventId sr:match:72515978 · market depth 63 · data fields 16
 - Ensemble lambda: home 2.165 / away 1.305 (total 3.47, 1H share 0.427) · stability 0.0467 · de-vig overround 1.0914
 - Sources: O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -139,7 +139,7 @@
     - season clean-sheet rate: 12%
     - rest days since last match: 8.08
 
-### 6. Assyriska FF v Piteaa IF — Over 1.5 (Over/Under total=1.5 @ 1.15)
+### 6. Assyriska FF v Piteaa IF, Over 1.5 (Over/Under total=1.5 @ 1.15)
 - League Ettan · kick-off 2026-09-27T14:00:00Z · eventId sr:match:68311160 · market depth 155 · data fields 18
 - Ensemble lambda: home 2.126 / away 1.525 (total 3.651, 1H share 0.492) · stability 0.0435 · de-vig overround 1.0696
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -157,7 +157,7 @@
     - rest days since last match: 6.47
     - season goals block avg total: 3.22
 
-### 7. Assyriska FF v Piteaa IF — Over 0.5 (1st Half - Over/Under total=0.5 @ 1.24)
+### 7. Assyriska FF v Piteaa IF, Over 0.5 (1st Half - Over/Under total=0.5 @ 1.24)
 - League Ettan · kick-off 2026-09-27T14:00:00Z · eventId sr:match:68311160 · market depth 155 · data fields 18
 - Ensemble lambda: home 2.126 / away 1.525 (total 3.651, 1H share 0.492) · stability 0.0435 · de-vig overround 1.0922
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -177,7 +177,7 @@
     - rest days since last match: 6.47
     - season goals block avg total: 3.22
 
-### 8. Lucksta IF v Taftea IK — Over 2.5 (Over/Under total=2.5 @ 1.34)
+### 8. Lucksta IF v Taftea IK, Over 2.5 (Over/Under total=2.5 @ 1.34)
 - League Division 2 · kick-off 2026-09-27T11:00:00Z · eventId sr:match:72404436 · market depth 71 · data fields 13
 - Ensemble lambda: home 2.681 / away 1.428 (total 4.109, 1H share 0.521) · stability 0.0386 · de-vig overround 1.0911
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -193,7 +193,7 @@
     - season clean-sheet rate: 12%
     - rest days since last match: 7.44
 
-### 9. KKS 1925 Kalisz v Zks Kluczevia Stargard — Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.6)
+### 9. KKS 1925 Kalisz v Zks Kluczevia Stargard, Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.6)
 - League III Liga, Group 2 · kick-off 2026-09-27T12:00:00Z · eventId sr:match:72515978 · market depth 63 · data fields 16
 - Ensemble lambda: home 2.165 / away 1.305 (total 3.47, 1H share 0.427) · stability 0.0467 · de-vig overround 1.1128
 - Sources: O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -211,7 +211,7 @@
     - home season O1.5 hit-rate: 67%
     - home rest days: 8.08
 
-### 10. Bremer SV 1906 v SC Weiche Flensburg 08 — Over 2.5 (Over/Under total=2.5 @ 1.39)
+### 10. Bremer SV 1906 v SC Weiche Flensburg 08, Over 2.5 (Over/Under total=2.5 @ 1.39)
 - League Regionalliga North · kick-off 2026-09-27T13:00:00Z · eventId sr:match:72674308 · market depth 74 · data fields 17
 - Ensemble lambda: home 1.264 / away 2.708 (total 3.973, 1H share 0.393) · stability 0.0359 · de-vig overround 1.0898
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -229,7 +229,7 @@
     - rest days since last match: 8.04
     - season goals block avg total: 3.3
 
-### 11. Lucksta IF v Taftea IK — Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.49)
+### 11. Lucksta IF v Taftea IK, Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.49)
 - League Division 2 · kick-off 2026-09-27T11:00:00Z · eventId sr:match:72404436 · market depth 71 · data fields 13
 - Ensemble lambda: home 2.681 / away 1.428 (total 4.109, 1H share 0.521) · stability 0.0386 · de-vig overround 1.1059
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -247,7 +247,7 @@
     - H2H home goals avg (n=7): 2.86
     - home rest days: 8.0
 
-### 12. FK Bospor Bohumin v FC Vratimov — Over 2.5 (Over/Under total=2.5 @ 1.33)
+### 12. FK Bospor Bohumin v FC Vratimov, Over 2.5 (Over/Under total=2.5 @ 1.33)
 - League Divize F · kick-off 2026-09-27T13:00:00Z · eventId sr:match:72656488 · market depth 63 · data fields 17
 - Ensemble lambda: home 2.943 / away 1.406 (total 4.35, 1H share 0.546) · stability 0.036 · de-vig overround 1.0909
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -265,7 +265,7 @@
     - rest days since last match: 7.59
     - season shot volume (SoT+off+blocked): 17.24
 
-### 13. Shaanxi Union FC v Dalian Kun City — Yes (Home Team Or Under X.5 total=2.5 @ 1.25)
+### 13. Shaanxi Union FC v Dalian Kun City, Yes (Home Team Or Under X.5 total=2.5 @ 1.25)
 - League China League 1 · kick-off 2026-09-27T11:00:00Z · eventId sr:match:70006944 · market depth 199 · data fields 17
 - Ensemble lambda: home 1.822 / away 0.973 (total 2.795, 1H share 0.486) · stability 0.0572 · de-vig overround 1.0857
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -281,7 +281,7 @@
     - shot volume (SoT+off+blocked): H 9.52 / A 8.26
     - possession share %: H 62.5 / A 54.0
 
-### 14. FC Arlanda v Enkopings SK — Over 1.5 (Over/Under total=1.5 @ 1.15)
+### 14. FC Arlanda v Enkopings SK, Over 1.5 (Over/Under total=1.5 @ 1.15)
 - League Ettan · kick-off 2026-09-27T11:00:00Z · eventId sr:match:68311158 · market depth 155 · data fields 18
 - Ensemble lambda: home 2.068 / away 1.616 (total 3.684, 1H share 0.503) · stability 0.0427 · de-vig overround 1.0736
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -299,7 +299,7 @@
     - rest days since last match: 6.81
     - season goals block avg total: 3.02
 
-### 15. Ravenna FC 1913 v AS Gubbio — Over 1.5 (Over/Under total=1.5 @ 1.26)
+### 15. Ravenna FC 1913 v AS Gubbio, Over 1.5 (Over/Under total=1.5 @ 1.26)
 - League Serie C, Group B · kick-off 2026-09-27T12:30:00Z · eventId sr:match:73293946 · market depth 181 · data fields 20
 - Ensemble lambda: home 1.971 / away 1.088 (total 3.059, 1H share 0.452) · stability 0.0531 · de-vig overround 1.0714
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -317,7 +317,7 @@
     - rest days since last match: 6.92
     - season goals block avg total: 2.67
 
-### 16. FC Arlanda v Enkopings SK — Over 0.5 (1st Half - Over/Under total=0.5 @ 1.25)
+### 16. FC Arlanda v Enkopings SK, Over 0.5 (1st Half - Over/Under total=0.5 @ 1.25)
 - League Ettan · kick-off 2026-09-27T11:00:00Z · eventId sr:match:68311158 · market depth 155 · data fields 18
 - Ensemble lambda: home 2.068 / away 1.616 (total 3.684, 1H share 0.503) · stability 0.0427 · de-vig overround 1.0857
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -337,7 +337,7 @@
     - rest days since last match: 6.81
     - season goals block avg total: 3.02
 
-### 17. Shaanxi Union FC v Dalian Kun City — Home (1:0) (Handicap hcp=1:0 @ 1.26)
+### 17. Shaanxi Union FC v Dalian Kun City, Home (1:0) (Handicap hcp=1:0 @ 1.26)
 - League China League 1 · kick-off 2026-09-27T11:00:00Z · eventId sr:match:70006944 · market depth 199 · data fields 17
 - Ensemble lambda: home 1.822 / away 0.973 (total 2.795, 1H share 0.486) · stability 0.0572 · de-vig overround 1.0972
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -353,7 +353,7 @@
     - shot volume (SoT+off+blocked): H 9.52 / A 8.26
     - possession share %: H 62.5 / A 54.0
 
-### 18. SV Eberau v SK Pama — Over 1.5 (Over/Under total=1.5 @ 1.22)
+### 18. SV Eberau v SK Pama, Over 1.5 (Over/Under total=1.5 @ 1.22)
 - League Burgenlandliga · kick-off 2026-09-27T14:00:00Z · eventId sr:match:72560288 · market depth 63 · data fields 15
 - Ensemble lambda: home 1.941 / away 1.607 (total 3.548, 1H share 0.36) · stability 0.0443 · de-vig overround 1.0863
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -370,7 +370,7 @@
     - season clean-sheet rate: 29%
     - rest days since last match: 7.58
 
-### 19. Bremer SV 1906 v SC Weiche Flensburg 08 — Over 1.5 (2nd Half - Total total=1.5 @ 1.6)
+### 19. Bremer SV 1906 v SC Weiche Flensburg 08, Over 1.5 (2nd Half - Total total=1.5 @ 1.6)
 - League Regionalliga North · kick-off 2026-09-27T13:00:00Z · eventId sr:match:72674308 · market depth 74 · data fields 17
 - Ensemble lambda: home 1.264 / away 2.708 (total 3.973, 1H share 0.393) · stability 0.0359 · de-vig overround 1.1012
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -389,7 +389,7 @@
     - rest days since last match: 8.04
     - season goals block avg total: 3.3
 
-### 20. Eskilsminne IF v Ariana FC — Over 0.5 (Home O/U total=0.5 @ 1.24)
+### 20. Eskilsminne IF v Ariana FC, Over 0.5 (Home O/U total=0.5 @ 1.24)
 - League Ettan · kick-off 2026-09-27T11:00:00Z · eventId sr:match:68311868 · market depth 155 · data fields 17
 - Ensemble lambda: home 1.742 / away 1.298 (total 3.041, 1H share 0.483) · stability 0.052 · de-vig overround 1.0767
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, venue-split recent goals
@@ -406,7 +406,7 @@
     - H2H home goals avg (n=7): 1.71
     - home rest days: 5.75
 
-### 21. Bollstanas SK v Enskede IK — Over 0.5 (2nd Half - Away Team Total total=0.5 @ 1.39)
+### 21. Bollstanas SK v Enskede IK, Over 0.5 (2nd Half - Away Team Total total=0.5 @ 1.39)
 - League Division 2 · kick-off 2026-09-27T12:00:00Z · eventId sr:match:68321002 · market depth 71 · data fields 16
 - Ensemble lambda: home 0.87 / away 2.515 (total 3.385, 1H share 0.466) · stability 0.0437 · de-vig overround 1.1116
 - Sources: O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -422,7 +422,7 @@
     - away season O1.5 hit-rate: 82%
     - away rest days: 8.06
 
-### 22. FK Bospor Bohumin v FC Vratimov — Home (Draw No Bet  @ 1.33)
+### 22. FK Bospor Bohumin v FC Vratimov, Home (Draw No Bet  @ 1.33)
 - League Divize F · kick-off 2026-09-27T13:00:00Z · eventId sr:match:72656488 · market depth 63 · data fields 17
 - Ensemble lambda: home 2.943 / away 1.406 (total 4.35, 1H share 0.546) · stability 0.036 · de-vig overround 1.0967
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -437,7 +437,7 @@
     - season goals scored avg: H 4.33 / A 2.0
     - shot volume (SoT+off+blocked): H 20.83 / A 13.66
 
-### 23. EC Noroeste SP v Sao Jose EC SP — Over 0.5 (2nd Half - Total total=0.5 @ 1.27)
+### 23. EC Noroeste SP v Sao Jose EC SP, Over 0.5 (2nd Half - Total total=0.5 @ 1.27)
 - League Copa Paulista · kick-off 2026-09-27T13:00:00Z · eventId sr:match:74993838 · market depth 163 · data fields 16
 - Ensemble lambda: home 1.603 / away 1.46 (total 3.062, 1H share 0.394) · stability 0.0507 · de-vig overround 1.0904
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -455,7 +455,7 @@
     - season clean-sheet rate: 12%
     - rest days since last match: 7.64
 
-### 24. FK Bilovec v MFK Kravare — Over 0.5 (1st Half - Away O/U total=0.5 @ 1.6)
+### 24. FK Bilovec v MFK Kravare, Over 0.5 (1st Half - Away O/U total=0.5 @ 1.6)
 - League Divize F · kick-off 2026-09-27T13:00:00Z · eventId sr:match:72656484 · market depth 63 · data fields 15
 - Ensemble lambda: home 1.319 / away 2.124 (total 3.443, 1H share 0.534) · stability 0.0432 · de-vig overround 1.1128
 - Sources: O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -472,7 +472,7 @@
     - away season O1.5 hit-rate: 86%
     - away rest days: 6.98
 
-### 25. RW Oberhausen v SV Rodinghausen — Over 0.5 (Away O/U total=0.5 @ 1.42)
+### 25. RW Oberhausen v SV Rodinghausen, Over 0.5 (Away O/U total=0.5 @ 1.42)
 - League Regionalliga West · kick-off 2026-09-27T12:00:00Z · eventId sr:match:72808020 · market depth 74 · data fields 19
 - Ensemble lambda: home 2.555 / away 1.441 (total 3.996, 1H share 0.517) · stability 0.0398 · de-vig overround 1.1124
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -491,7 +491,7 @@
     - H2H away goals avg (n=10): 1.6
     - away rest days: 8.77
 
-### 26. RW Oberhausen v SV Rodinghausen — Over 2.5 (Over/Under total=2.5 @ 1.49)
+### 26. RW Oberhausen v SV Rodinghausen, Over 2.5 (Over/Under total=2.5 @ 1.49)
 - League Regionalliga West · kick-off 2026-09-27T12:00:00Z · eventId sr:match:72808020 · market depth 74 · data fields 19
 - Ensemble lambda: home 2.555 / away 1.441 (total 3.996, 1H share 0.517) · stability 0.0398 · de-vig overround 1.0878
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -509,7 +509,7 @@
     - rest days since last match: 8.38
     - season goals block avg total: 3.11
 
-### 27. FC Dynamo Bryansk v Dynamo Vladivostok — No (Home To Score In Both Halves  @ 1.22)
+### 27. FC Dynamo Bryansk v Dynamo Vladivostok, No (Home To Score In Both Halves  @ 1.22)
 - League 2. Liga, Division A · kick-off 2026-09-27T13:00:00Z · eventId sr:match:72679176 · market depth 63 · data fields 17
 - Ensemble lambda: home 0.93 / away 0.917 (total 1.847, 1H share 0.374) · stability 0.0652 · de-vig overround 1.0899
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -524,7 +524,7 @@
     - season clean-sheet rate: H 0.25 / A 0.4
     - rest days: H 7.04 / A 7.38
 
-### 28. PFC Chernomorets Burgas v PFC Montana 1921 — Home (Draw No Bet  @ 1.23)
+### 28. PFC Chernomorets Burgas v PFC Montana 1921, Home (Draw No Bet  @ 1.23)
 - League Vtora Liga · kick-off 2026-09-27T14:00:00Z · eventId sr:match:72466546 · market depth 93 · data fields 17
 - Ensemble lambda: home 1.913 / away 0.756 (total 2.669, 1H share 0.554) · stability 0.0605 · de-vig overround 1.0987
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -540,7 +540,7 @@
     - season clean-sheet rate: H 0.75 / A 0.2
     - rest days: H 6.85 / A 5.9
 
-### 29. FC Shinnik Yaroslavl v FC Ska-Khabarovsk — Over 0.5 (1st Half - Over/Under total=0.5 @ 1.43)
+### 29. FC Shinnik Yaroslavl v FC Ska-Khabarovsk, Over 0.5 (1st Half - Over/Under total=0.5 @ 1.43)
 - League 1. Liga · kick-off 2026-09-27T14:00:00Z · eventId sr:match:72578228 · market depth 168 · data fields 20
 - Ensemble lambda: home 1.676 / away 1.18 (total 2.857, 1H share 0.516) · stability 0.0549 · de-vig overround 1.0767
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -558,7 +558,7 @@
     - season clean-sheet rate: 10%
     - rest days since last match: 8.97
 
-### 30. Onsala BK v Qviding FIF — Over 0.5 (1st Half - Home O/U total=0.5 @ 1.58)
+### 30. Onsala BK v Qviding FIF, Over 0.5 (1st Half - Home O/U total=0.5 @ 1.58)
 - League Division 2 · kick-off 2026-09-27T11:00:00Z · eventId sr:match:68378072 · market depth 71 · data fields 16
 - Ensemble lambda: home 2.106 / away 1.437 (total 3.542, 1H share 0.514) · stability 0.0452 · de-vig overround 1.1091
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -576,7 +576,7 @@
     - H2H home goals avg (n=8): 2.12
     - home rest days: 8.0
 
-### 31. RC Deportivo De La Coruna v RCD Espanyol Barcelona — No (Home To Score In Both Halves  @ 1.23)
+### 31. RC Deportivo De La Coruna v RCD Espanyol Barcelona, No (Home To Score In Both Halves  @ 1.23)
 - League Primera Division Women · kick-off 2026-09-27T16:00:00Z · eventId sr:match:72491346 · market depth 93 · data fields 18
 - Ensemble lambda: home 1.045 / away 1.204 (total 2.249, 1H share 0.56) · stability 0.0606 · de-vig overround 1.0908
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -591,7 +591,7 @@
     - shot volume (SoT+off+blocked): H 12.0 / A 9.75
     - rest days: H 7.25 / A 8.08
 
-### 32. IFK Skovde FK v IF Karlstad Fotbollutveckling — Over 0.5 (Away O/U total=0.5 @ 1.47)
+### 32. IFK Skovde FK v IF Karlstad Fotbollutveckling, Over 0.5 (Away O/U total=0.5 @ 1.47)
 - League Division 2 · kick-off 2026-09-27T14:00:00Z · eventId sr:match:68320390 · market depth 71 · data fields 17
 - Ensemble lambda: home 1.835 / away 1.286 (total 3.121, 1H share 0.496) · stability 0.0511 · de-vig overround 1.1058
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -609,7 +609,7 @@
     - H2H away goals avg (n=3): 2.0
     - away rest days: 7.0
 
-### 33. Bollstanas SK v Enskede IK — Over 0.5 (1st Half - Away O/U total=0.5 @ 1.54)
+### 33. Bollstanas SK v Enskede IK, Over 0.5 (1st Half - Away O/U total=0.5 @ 1.54)
 - League Division 2 · kick-off 2026-09-27T12:00:00Z · eventId sr:match:68321002 · market depth 71 · data fields 16
 - Ensemble lambda: home 0.87 / away 2.515 (total 3.385, 1H share 0.466) · stability 0.0437 · de-vig overround 1.1039
 - Sources: O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -625,7 +625,7 @@
     - away season O1.5 hit-rate: 82%
     - away rest days: 8.06
 
-### 34. EC Noroeste SP v Sao Jose EC SP — Over 0.5 (Home O/U total=0.5 @ 1.29)
+### 34. EC Noroeste SP v Sao Jose EC SP, Over 0.5 (Home O/U total=0.5 @ 1.29)
 - League Copa Paulista · kick-off 2026-09-27T13:00:00Z · eventId sr:match:74993838 · market depth 163 · data fields 16
 - Ensemble lambda: home 1.603 / away 1.46 (total 3.062, 1H share 0.394) · stability 0.0507 · de-vig overround 1.0829
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -643,7 +643,7 @@
     - H2H home goals avg (n=5): 0.8
     - home rest days: 7.67
 
-### 35. FC Shinnik Yaroslavl v FC Ska-Khabarovsk — Over 1.5 (Over/Under total=1.5 @ 1.35)
+### 35. FC Shinnik Yaroslavl v FC Ska-Khabarovsk, Over 1.5 (Over/Under total=1.5 @ 1.35)
 - League 1. Liga · kick-off 2026-09-27T14:00:00Z · eventId sr:match:72578228 · market depth 168 · data fields 20
 - Ensemble lambda: home 1.676 / away 1.18 (total 2.857, 1H share 0.516) · stability 0.0549 · de-vig overround 1.0633
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -659,7 +659,7 @@
     - season clean-sheet rate: 10%
     - rest days since last match: 8.97
 
-### 36. Hellas Syrou v Pas Pyrgos — Home (Draw No Bet  @ 1.25)
+### 36. Hellas Syrou v Pas Pyrgos, Home (Draw No Bet  @ 1.25)
 - League Super League 2 · kick-off 2026-09-27T14:00:00Z · eventId sr:match:74172426 · market depth 74 · data fields 18
 - Ensemble lambda: home 2.127 / away 0.93 (total 3.057, 1H share 0.36) · stability 0.0542 · de-vig overround 1.1003
 - Sources: O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals
@@ -676,7 +676,7 @@
     - season goals conceded avg: H 1.0 / A 0.5
     - rest days: H 8.04 / A 6.04
 
-### 37. Karlslunds IF HFK v BK Forward — Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.7)
+### 37. Karlslunds IF HFK v BK Forward, Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.7)
 - League Division 2 · kick-off 2026-09-27T11:00:00Z · eventId sr:match:68377992 · market depth 71 · data fields 16
 - Ensemble lambda: home 1.739 / away 1.381 (total 3.119, 1H share 0.465) · stability 0.0505 · de-vig overround 1.1118
 - Sources: H2H goal rates, O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -694,7 +694,7 @@
     - H2H home goals avg (n=10): 2.0
     - home rest days: 7.96
 
-### 38. VV Una v Dongen — Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.4)
+### 38. VV Una v Dongen, Over 0.5 (2nd Half - Home Team Total total=0.5 @ 1.4)
 - League Derde Divisie · kick-off 2026-09-27T12:30:00Z · eventId sr:match:72596126 · market depth 63 · data fields 14
 - Ensemble lambda: home 2.806 / away 1.735 (total 4.542, 1H share 0.534) · stability 0.0332 · de-vig overround 1.1143
 - Sources: O/U hit-rates, season scoring/conceding, venue-split recent goals
@@ -711,7 +711,7 @@
     - home season O1.5 hit-rate: 100%
     - home rest days: 7.0
 
-### 39. Levanger FK v Grorud IL — Home (1:0) (Handicap hcp=1:0 @ 1.31)
+### 39. Levanger FK v Grorud IL, Home (1:0) (Handicap hcp=1:0 @ 1.31)
 - League 2nd Division Group 2 · kick-off 2026-09-27T14:00:00Z · eventId sr:match:67915914 · market depth 165 · data fields 18
 - Ensemble lambda: home 2.234 / away 1.138 (total 3.373, 1H share 0.503) · stability 0.0488 · de-vig overround 1.1194
 - Sources: H2H goal rates, O/U hit-rates, season goals block, season scoring/conceding, standings goals/game, venue-split recent goals

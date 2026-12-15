@@ -24,7 +24,7 @@ cd apps/cli && npm link    # exposes `oracle` on PATH
 
 ## Notes
 - `--no-llm` zeroes the Claude/Gemini keys for that run → forces deterministic decisions.
-- All commands delegate to `@oracle/runtime` (`runAnalysis` / `resolveDay`) — identical engine path to the worker.
+- All commands delegate to `@oracle/runtime` (`runAnalysis` / `resolveDay`), identical engine path to the worker.
 - Storage = `.tmp/gbrain`; reports written to `.tmp/reports/oracle-<date>.html`.
 - `--json` emits the RunManifest (or resolve summary) for scripting.
 

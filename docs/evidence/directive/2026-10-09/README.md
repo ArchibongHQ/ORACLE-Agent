@@ -15,4 +15,4 @@ the verification engine must both reproduce `session_outputs/myindep.json`.
 | `ORACLE_DAILY_SLATE_PROMPT.md` | v5 directive (input to the plan) |
 | `oracle-agent-slate-2026-10-09.html` | Another agent's slate from the same day (comparison only) |
 
-**Clock.** The reference run's "now" was about 14:21Z, and fixtures kicking off within 25 minutes of "now" were excluded. A reproduction should therefore pin the **analysed fixture set** (`out[].eid` in `myindep.json`) rather than rely on the clock alone. For borderline kickoffs (14:45–14:50Z), the eid set is authoritative.
+**Clock.** The reference run's "now" was about 14:21Z, and fixtures kicking off within 25 minutes of "now" were excluded. A reproduction should therefore pin the **analysed fixture set** (`out[].eid` in `myindep.json`) rather than rely on the clock alone. For borderline kickoffs (14:45 to 14:50Z), the eid set is authoritative.

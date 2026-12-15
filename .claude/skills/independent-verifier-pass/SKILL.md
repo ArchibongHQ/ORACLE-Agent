@@ -1,6 +1,6 @@
 ---
 name: independent-verifier-pass
-description: Separate verification pass with no implementer context — trusts only command output
+description: Separate verification pass with no implementer context, trusts only command output
 triggers: /independent-verifier, /verify-pass
 ---
 

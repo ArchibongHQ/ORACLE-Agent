@@ -1,4 +1,4 @@
-# Pre-Agent ORACLE workspace (2026-09) — provenance only, never edit
+# Pre-Agent ORACLE workspace (2026-09), provenance only, never edit
 
 Copied (not moved) on 2026-10-03 from the parent folder `Documents/ORACLE/`, a local-only git
 repo that held the old Python monolith (oracle_goals_* scripts, v3/v4 prompts, Sept reports).

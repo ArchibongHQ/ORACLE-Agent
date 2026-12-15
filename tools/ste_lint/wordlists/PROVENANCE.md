@@ -72,4 +72,4 @@ This is a strong, openly licensed approximation that catches real problems. It i
 not certification. The owner requesting the free Issue 9 PDF from
 <https://www.asd-ste100.org/STE_downloads.html> and pointing
 `ORACLE_STE_WORDLIST` at the extracted words is what turns W1 from "good signal"
-into "the actual standard" — no code change needed, the loader already reads it.
+into "the actual standard", no code change needed, the loader already reads it.

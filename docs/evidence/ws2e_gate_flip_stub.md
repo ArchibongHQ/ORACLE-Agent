@@ -1,4 +1,4 @@
-# WS2e gate-flip replay table — STUB (fill after the first archived sidecars exist)
+# WS2e gate-flip replay table, STUB (fill after the first archived sidecars exist)
 
 **Status 2026-10-17: not produced.** The sidecars for 10-13, 10-14 and 10-15 were overwritten by later
 scrapes (the hash in each `inputs_<date>.json` matches no surviving file), so an exact A/B replay of those

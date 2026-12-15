@@ -1,4 +1,4 @@
-# Promotion proof — `ORACLE_CROWN_OBJECTIVE=ev`
+# Promotion proof, `ORACLE_CROWN_OBJECTIVE=ev`
 
 Live since `16a8fc3` (2026-10-01, owner override). Previously `support`.
 
@@ -6,7 +6,7 @@ Live since `16a8fc3` (2026-10-01, owner override). Previously `support`.
 Ranking each fixture's family championship by EV (with support only as
 tiebreak, a hard +EV floor, a separate Asian-handicap title, band-discounted
 and information-gain-scaled support) selects a strictly more profitable board
-than ranking by weighted signal count — falsified if the two modes pick the
+than ranking by weighted signal count, falsified if the two modes pick the
 same families and the ev mode does not beat it on CLV.
 
 ## Primary metric
@@ -28,7 +28,7 @@ RPS comparison, with CLV as the confirming metric. Nothing here is promoted on
 - `tools/replay_crown.py` agreement rate: not yet measurable.
 
 ## Verdict
-**PENDING — insufficient data.** Not a FAIL; the change is live and reversible.
+**PENDING, insufficient data.** Not a FAIL; the change is live and reversible.
 
 ## Rollback
 `ORACLE_CROWN_OBJECTIVE=support` restores the byte-identical legacy branch.

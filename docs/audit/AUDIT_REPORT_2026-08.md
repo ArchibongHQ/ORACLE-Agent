@@ -1,13 +1,13 @@
-# ORACLE Full-System Audit Report — August 2026
+# ORACLE Full-System Audit Report, August 2026
 
-**Scope:** Entire repository (`ORACLE Agent/`) — product requirements, architecture, domain model,
+**Scope:** Entire repository (`ORACLE Agent/`), product requirements, architecture, domain model,
 contracts, algorithms, code quality, dependencies, security, agent-operations, and alignment with
 the **Beat The Bookies (BTB) core objective** (`Beat The Bookies Search Analysis`, 34 sections).
 **Method:** Documentation review (CLAUDE.md, README.md, VISION.md, ORACLE_PRD.md v1.2.1,
 workflows/, docs/), parallel subagent audits of `apps/` and infrastructure, direct deep-reads of
 `packages/engine` (math, calibration, decision, safety, marketsV3), `packages/storage`,
 `packages/llm`, `packages/runtime`, live online verification of current stack versions
-(endoflife.date, npm registry — checked 2026-08-22).
+(endoflife.date, npm registry, checked 2026-08-22).
 
 ---
 
@@ -25,14 +25,14 @@ The genuine weaknesses are concentrated in five areas:
 
 | # | Weakness | Severity |
 |---|----------|----------|
-| W1 | **No opening-odds capture / line-movement ledger** (BTB §15/§21) — movement signals come from a proxy (`lstmMarketDecoderProxy`), CLV quality is capped because opening prices are never persisted | High |
-| W2 | **String-typed errors instead of the PRD §11A.2 `AgentErrorCode` taxonomy** (~64 throw sites emit prose like `"Odds API: quota exhausted"`) — operators cannot branch programmatically | High |
-| W3 | **Stack modernization debt** — TypeScript floor ^5.5 (latest 7.0.2), Vitest ^2.0 (latest 4.1.11), `@anthropic-ai/sdk` ^0.52 (latest 0.120.0), Node CI on 22 (Node 24 is active LTS), pnpm-lock 6 weeks stale | Medium-High |
-| W4 | **Mega-modules** — `execution/index.ts` (2,195 ln), `math/index.ts` (1,831), `batch/index.ts` (1,684), `safety/index.ts` (1,435), `tools/scrape_fixtures.py` (2,672), `gbm_residual.py` (1,461) concentrate too much surface per file | Medium |
-| W5 | **Doc rot & repo hygiene** — README schedules contradict worker code (09:00/14:00 documented vs 09:30/09:35/10:00 actual); `math/index.ts` header still claims "buildMatrix onward remain stubs"; stray `_tmp_*` files, `query`, `pinnacle_clv.html` at root; Python deps unpinned | Medium |
+| W1 | **No opening-odds capture / line-movement ledger** (BTB §15/§21), movement signals come from a proxy (`lstmMarketDecoderProxy`), CLV quality is capped because opening prices are never persisted | High |
+| W2 | **String-typed errors instead of the PRD §11A.2 `AgentErrorCode` taxonomy** (~64 throw sites emit prose like `"Odds API: quota exhausted"`), operators cannot branch programmatically | High |
+| W3 | **Stack modernization debt**, TypeScript floor ^5.5 (latest 7.0.2), Vitest ^2.0 (latest 4.1.11), `@anthropic-ai/sdk` ^0.52 (latest 0.120.0), Node CI on 22 (Node 24 is active LTS), pnpm-lock 6 weeks stale | Medium-High |
+| W4 | **Mega-modules**, `execution/index.ts` (2,195 ln), `math/index.ts` (1,831), `batch/index.ts` (1,684), `safety/index.ts` (1,435), `tools/scrape_fixtures.py` (2,672), `gbm_residual.py` (1,461) concentrate too much surface per file | Medium |
+| W5 | **Doc rot & repo hygiene**, README schedules contradict worker code (09:00/14:00 documented vs 09:30/09:35/10:00 actual); `math/index.ts` header still claims "buildMatrix onward remain stubs"; stray `_tmp_*` files, `query`, `pinnacle_clv.html` at root; Python deps unpinned | Medium |
 
-Everything else — including most of the BTB checklist — is implemented and tested. Section 5 gives
-the complete BTB §1–34 coverage matrix with file references.
+Everything else, including most of the BTB checklist, is implemented and tested. Section 5 gives
+the complete BTB §1 to 34 coverage matrix with file references.
 
 ---
 
@@ -46,7 +46,7 @@ the complete BTB §1–34 coverage matrix with file references.
 - VISION.md KPIs (GBM ≥52%, <5 min runtime, zero worker FAILURES/30d, all tests green) are
   measurable from existing artifacts (heartbeat, RunManifest, CI).
 - **Operational blocker:** roadmap "Now" item is topping up Anthropic/Gemini credits before the
-  next live batch — nothing in the audit changes that dependency.
+  next live batch, nothing in the audit changes that dependency.
 
 ## 3. System architecture
 
@@ -83,18 +83,18 @@ Architecture-level gaps:
 ## 4. Algorithms & math audit (`packages/engine/src/math/index.ts` et al.)
 
 Implemented and unit-tested (file refs):
-- **Independent Poisson + Dixon–Coles τ** (`dixonColesTau`, log-space PMF, MAX_GOALS=14) — the
+- **Independent Poisson + Dixon-Coles τ** (`dixonColesTau`, log-space PMF, MAX_GOALS=14), the
   locked goalsV3 decision keeps DC for exact tails.
 - **Sarmanov τ extension** (`sarmanovTau`, order>0 with ω=ρ) for high-λ/overdispersed leagues
   (Michels et al. 2023, BLOCK B8).
 - **Bivariate Poisson** (`bivariatePoisson`, `buildBivariateMatrix`, DEFAULT_BIVARIATE_LAMBDA3 ≈
-  Karlis–Ntzoufras 0.10–0.20) behind `useBivariatePoisson`.
-- **Negative-binomial marginals** (`useNegBinom`, dispersion default 10) — mutually exclusive with
+  Karlis-Ntzoufras 0.10 to 0.20) behind `useBivariatePoisson`.
+- **Negative-binomial marginals** (`useNegBinom`, dispersion default 10), mutually exclusive with
   bivariate path.
 - **Skellam cross-check** (`skellamPMF/skellamProbs/skellamAHCover`) behind `useSkellam`, with a
-  documented activation criterion (walk-forward significance gate) — correctly dormant.
+  documented activation criterion (walk-forward significance gate), correctly dormant.
 - **Kelly staking** (`optimizedKelly`: f* = edge/(odds−1), cap 0.15, multiplied by clamped DQS
-  0.4–1.0, council penalty, variance multiplier, drawdown penalty, calibFactor) plus
+  0.4 to 1.0, council penalty, variance multiplier, drawdown penalty, calibFactor) plus
   `simulateRuin` and Lee recovery constraint (flagged house default, honestly annotated).
 - **Calibration:** Platt scaling, isotonic FP calibration, hierarchical calibFactor shrinkage,
   segment (league×family) two-level pooling, drift alerting (`calibration/index.ts`).
@@ -109,10 +109,10 @@ Implemented and unit-tested (file refs):
 
 Assessment: numerically disciplined (log-space PMFs, clamps everywhere, floored λ), honestly
 annotated (house defaults flagged vs literature-backed), and gated behind config flags pending
-walk-forward evidence — exactly what PRD §8.4 demands. No correctness defects found in sampled
+walk-forward evidence, exactly what PRD §8.4 demands. No correctness defects found in sampled
 code paths.
 
-## 5. BTB core-objective coverage matrix (§1–34)
+## 5. BTB core-objective coverage matrix (§1 to 34)
 
 Legend: ✅ implemented · 🟡 partial · ❌ gap. Primary evidence file(s) listed.
 
@@ -122,7 +122,7 @@ Legend: ✅ implemented · 🟡 partial · ❌ gap. Primary evidence file(s) lis
 | 2 | Source hierarchy, multi-source | 🟡 | `runtime/oddsProviders.ts` tier chain; hierarchy implicit in ordering, not a declared config |
 | 3 | No fabrication / honesty labels | ✅ | F4 circularity gate (`lambdaFallback.ts` CIRCULAR_LAMBDA_BASES), `unpriced.ts` decline-with-reason, v6.2 §3.1c honesty rule, `odds_quality: "degraded"` tags |
 | 4 | Recency framework (live/form/season/historical labels) | 🟡 | `form.last5`, season aggregates, H2H fields exist; no uniform dataset-label enum carried through records |
-| 5 | Data Quality Score | ✅ | Two DQS implementations: `runtime/betCandidates.ts::computeDqs` (additive 0–100) and `marketsV3/oracleBetMarketEngine.ts::computeDqs` (55-field spec); feeds Kelly clamp, 1X2 DQS≥70 gate, banker conviction |
+| 5 | Data Quality Score | ✅ | Two DQS implementations: `runtime/betCandidates.ts::computeDqs` (additive 0 to 100) and `marketsV3/oracleBetMarketEngine.ts::computeDqs` (55-field spec); feeds Kelly clamp, 1X2 DQS≥70 gate, banker conviction |
 | 6 | Match regime detector | ✅ | `math::detectLowScoringRegime`, v3 `MatchRegime`, advisory `callRegimeHint` |
 | 7 | Low-scoring engine + auto-priority unders | ✅ | regime gating, under-priority routing, low-scoring AH substitutes (`betCandidates.ts`), Under ban guard (`safety/underBan.ts`) |
 | 8 | High-scoring detection | 🟡 | priced via same matrix/OU machinery; no symmetric named "high-scoring trigger" block |
@@ -142,19 +142,19 @@ Legend: ✅ implemented · 🟡 partial · ❌ gap. Primary evidence file(s) lis
 | 22 | CLV honesty | ✅ | `clvProjection` (pre-close projection clearly separated), realised CLV with `clvSourceQuality` tags (`resolveFixtures.ts`, `resolveClv.test.ts`) |
 | 23 | Required market search breadth | ✅ | `markets/catalog.generated.ts` (9,766-line catalogue) + `feedDictionary.ts` |
 | 24 | Don't force every market | ✅ | `unpriced.ts` explicit decline reasons; Tier② watchlist with `shortfall` |
-| 25 | Tiered final ranking | ✅ | Classification→tier A–E mapping (`oracleBetMarketEngine.ts`), ConvergenceScorer APEX/PRIME/VIABLE/MARGINAL/NOISE with kellyMultiplier |
+| 25 | Tiered final ranking | ✅ | Classification→tier A-E mapping (`oracleBetMarketEngine.ts`), ConvergenceScorer APEX/PRIME/VIABLE/MARGINAL/NOISE with kellyMultiplier |
 | 26 | Absolute selection rule (BEST BET/ALT/AH/TOTAL/GEM/AVOID/NO BET) | 🟡 | per-fixture §4.3 reduction + slate TOP-5 bankers exist; **no consolidated absolute-selection block** → closed this pass (see §7) |
 | 27 | Probability ≠ value | ✅ | explicit doctrine comment + adjustedEdge ranking |
 | 28 | Low-scoring pivot away from 1X2 | ✅ | regime-gated routing; 1X2 deprioritized last-resort (G2 + DQS≥70) |
 | 29 | AH pivot on close matches | ✅ | `asianHandicapPivot` + draw-risk ML block |
 | 30 | GEM validation requirements | ✅ | multi-condition gem predicate (above) |
 | 31 | NO-BET protection | ✅ | NO_BET first-class; deterministic fallback honest grading; ev floors; NOISE veto |
-| 32 | Decision-oriented output structure | 🟡 | rich panels/slates exist; not literally BTB §32 A–J sections |
+| 32 | Decision-oriented output structure | 🟡 | rich panels/slates exist; not literally BTB §32 A-J sections |
 | 33 | Source transparency | ✅ | `basisLabel`, `odds_source`, `dataQualityNote`, `dormantModules`, rationale strings |
 | 34 | Final QC checklist | 🟡 | enforced implicitly via gates/tests; no machine-readable QC assertion emitted with analyses |
 
 **Net assessment:** 24 ✅ / 8 🟡 / 2 ❌. The two hard gaps (§15 opening-odds ledger, and the
-consolidated §26 block — now implemented) plus the four partials define the objective-alignment
+consolidated §26 block, now implemented) plus the four partials define the objective-alignment
 backlog.
 
 ## 6. Code quality, dependencies, security
@@ -165,7 +165,7 @@ backlog.
   criteria).
 - Test culture: large dedicated suites (`decision.test.ts` 1,250 ln, `marketsV3.test.ts` 1,378 ln,
   `marketsV3BatchIntegration.test.ts` 1,528 ln, parity harness `analysis/pricerParity.ts`).
-- Error handling: ~64 `throw new Error` sites — mostly test mocks and provider boundaries. Live
+- Error handling: ~64 `throw new Error` sites, mostly test mocks and provider boundaries. Live
   provider errors are prose-typed ("sharpapi-io: quota exhausted"), defeating PRD §11A.2's typed
   `AgentErrorCode` contract. Expected conditions elsewhere correctly return null/typed outcomes.
 - Mega-modules listed in W4; `catalog.generated.ts` (9,766 ln) is generated and acceptable but
@@ -181,15 +181,15 @@ backlog.
 | @biomejs/biome | 2.4.16 | 2.5.10 | Minor bump |
 | @anthropic-ai/sdk | ^0.52.0 | **0.120.0** | Very far behind; verify breaking changes before bump |
 | @types/node | ^24.0.0 | aligned | Keep; move CI runtime Node 22→24 (active LTS, EOL 2028-04; Node 26 support until 2027-10) |
-| pnpm-lock.yaml | — | last touched 2026-07-07 | Refresh (`pnpm install` + `pnpm up --latest` scoped) |
-| Python requirements.txt | >= loose pins | — | Pin exact versions + hashes; add `pip-audit`; numpy/pandas/xgboost commented-out = unreproducible GBM env |
+| pnpm-lock.yaml |, | last touched 2026-07-07 | Refresh (`pnpm install` + `pnpm up --latest` scoped) |
+| Python requirements.txt | >= loose pins |, | Pin exact versions + hashes; add `pip-audit`; numpy/pandas/xgboost commented-out = unreproducible GBM env |
 
 ### Security
 - Good: localhost-only web binding, chat-ID-gated bot, prompt-injection sanitization in the
   decision prompt (`_sanitizePromptData`), keys env-only, `.env.example` template discipline,
   defusedxml in Python.
 - Gaps: no secrets scanning in CI (gitleaks/trufflehog), no `pnpm audit`/`pip-audit` step, HTML
-  report renderer builds markup by string concatenation (escape discipline exists — `escHtml` —
+  report renderer builds markup by string concatenation (escape discipline exists, `escHtml` , 
   but a CSP meta tag on self-contained reports would harden further).
 
 ### Agent-operations contract (PRD §11A)
@@ -199,7 +199,7 @@ backlog.
 
 ## 7. Changes made in this pass
 
-1. **New: `packages/engine/src/marketsV3/absoluteSelection.ts`** — implements BTB §26 as a pure,
+1. **New: `packages/engine/src/marketsV3/absoluteSelection.ts`**, implements BTB §26 as a pure,
    deterministic `buildAbsoluteSelection()` producing BEST_BET / BEST_ALTERNATIVE (different
    family) / BEST_ASIAN_HANDICAP / BEST_ASIAN_TOTAL / BEST_GEM / AVOID (highest-probability
    negative-EV trap) / NO_BET verdict, with per-slot BTB-style rationale strings. Exported from
@@ -217,7 +217,7 @@ the package's public export surface only.
 2. **Conformal prediction** layer on top of Platt/isotonic for distribution-free calibration
    intervals (2025/26 standard practice; complements the bootstrap-CI significance gate).
 3. **Feature-drift monitors** (PSI/KS) on the GBM 110-feature matrix between retrains.
-4. **Experiment tracking** (MLflow-lite or DVC) for GBM retrains — currently model JSONs land in
+4. **Experiment tracking** (MLflow-lite or DVC) for GBM retrains, currently model JSONs land in
    `.tmp/models/` with prose provenance.
 5. **Property-based testing** (fast-check) for math invariants (matrix normalization, Kelly caps,
    devig sums-to-1, Skellam marginals).
@@ -231,7 +231,7 @@ the package's public export surface only.
 10. **Legal/disclaimer artifact** (PRD §12 open item): jurisdiction note + "not financial advice"
     rendered into every report footer before any sharing beyond the owner.
 11. **MCP server wrapper** exposing ORACLE queries (today's slate, pick explanations, ledger
-    stats) to agent clients — natural fit given the repo's agentic operating model.
+    stats) to agent clients, natural fit given the repo's agentic operating model.
 12. **Telegram UX:** inline keyboards for pick confirmation + webhook mode (vs polling) to cut
     latency and enable richer punt interactions.
 

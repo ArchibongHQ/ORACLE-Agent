@@ -1,4 +1,4 @@
-# WS7 data-effect table (availability only) — 2026-10-17
+# WS7 data-effect table (availability only), 2026-10-17
 
 Command: `py -3 -X utf8 tools/data_effect_table.py --sidecar <live 2026-10-16 sidecar, read-only> --out-dir <scratch> --n 60`
 (then `--reuse-after` to re-run the engine comparison without re-fetching).
@@ -12,8 +12,8 @@ Command: `py -3 -X utf8 tools/data_effect_table.py --sidecar <live 2026-10-16 si
 |---|---|---|
 | Families applicable per fixture (mean) | 3.00 | 5.02 |
 | Season / Recent5 / H2H / Table applicable | 45 / 52 / 29 / 45 | 49 / 54 / 39 / 49 |
-| **SeasonVenue** applicable (new) | – | 46 |
-| **ShotsProxy** applicable (new) | – | 34 |
+| **SeasonVenue** applicable (new) | - | 46 |
+| **ShotsProxy** applicable (new) | - | 34 |
 | Context applicable (fixtures) | 8 | 28 |
 | Context signals agreeing (1 / 2 / 3) | 8 / 0 / 0 | 20 / 7 / 1 |
 | xG(real) applicable | 1 | 2 |
@@ -24,7 +24,7 @@ Command: `py -3 -X utf8 tools/data_effect_table.py --sidecar <live 2026-10-16 si
 makes the votes-only Context family applicable on 28/60 instead of 8/60. INSUFFICIENT_DATA is 0 in both arms inside this
 sample, so the sample says nothing about that rejection class (it was 2 of 277 on the whole slate).
 
-**Honest limit — do not read the pick change as evidence.** This sidecar was scraped 2026-10-16 12:05 UTC and every one of its
+**Honest limit, do not read the pick change as evidence.** This sidecar was scraped 2026-10-16 12:05 UTC and every one of its
 games had finished when this ran (2026-10-17 00:30 UTC). Gismo's "last matches" documents therefore already contain each
 fixture's own result, so Recent form and H2H in the AFTER arm see the future. Availability counts (what data exists) are valid;
 pick counts (19 → 26) are contaminated and prove nothing about selection quality. A clean read needs a sidecar whose fixtures

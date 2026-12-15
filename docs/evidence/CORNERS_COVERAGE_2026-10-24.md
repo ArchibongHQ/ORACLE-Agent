@@ -1,12 +1,12 @@
-# Corners / team-total coverage recovery — 2026-10-24
+# Corners / team-total coverage recovery, 2026-10-24
 
 > **Superseded count, same day.** This page measures the **237**-type contract.
 > Later on 2026-10-24 the vocabulary moved to **221** (review D3 retired the 20
-> pre-split `shots_*` 4.5–13.5 names; task_0010 added
+> pre-split `shots_*` 4.5 to 13.5 names; task_0010 added
 > `shots_{over,under}_{31_5,32_5}`), and the gate artefact now reads
 > **21 named / 18 modelled / 21 gradeable / 18 shippable / 200 dead of 221**. The
-> corners/team-total findings below are unaffected — none of them involve the
-> shots families — but every "of 237" denominator here should be read as "of the
+> corners/team-total findings below are unaffected, none of them involve the
+> shots families, but every "of 237" denominator here should be read as "of the
 > contract as it stood when this was measured". Current numbers:
 > `docs/PIPELINE_MAP.md` §3.
 
@@ -27,14 +27,14 @@ python tools/build_market_census.py --date 2026-10-23 `
 
 The pinned sidecar (`.tmp/fixtures/sportybet_2026-10-23.json`, 347 fixtures) was
 walked twice: once on the pre-change map (`_before`) and once on this change
-(`_after`). The "before" columns below are that first walk, not a memory of it —
+(`_after`). The "before" columns below are that first walk, not a memory of it , 
 `test_corners_coverage.py` re-derives them from the rule and pins both walks.
 
 ---
 
-## 1. Audit — what the feed quotes, and whether the contract has a word for it
+## 1. Audit, what the feed quotes, and whether the contract has a word for it
 
-### a) ids 900300 / 900301 — Home / Away Team Total Corners (no branch at all)
+### a) ids 900300 / 900301, Home / Away Team Total Corners (no branch at all)
 
 Measured shapes: both books are plain `Over N.5` / `Under N.5` two-way books with
 the line in `total=`, and **the team is in the market id, never in the desc**.
@@ -52,14 +52,14 @@ corners_away_over_1_5 … corners_away_over_6_5   (6 types, side=away, bucket=ph
 ```
 
 **No** `corners_{home,away}_under_*` word exists at any line. So the contract can
-carry the Over side of both books at 1.5-6.5 — 298 of the 670 outcomes — and the
+carry the Over side of both books at 1.5-6.5, 298 of the 670 outcomes, and the
 Under side is a vocabulary gap, not a mapping gap.
 
 Settlement already grades these words
 (`tools/settlement/test_seven_slips.py::test_team_corner_lines_grade_on_that_teams_count`),
 which is why mapping them cannot create an ungradeable leg.
 
-### b) `_TEAM_LINES = (0.5, 1.5)` — team total goals, ids 19 / 20
+### b) `_TEAM_LINES = (0.5, 1.5)`, team total goals, ids 19 / 20
 
 | id | market name | lines quoted | outcomes | refused by the line set |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ So 2.5 / 3.5 can be named on the **Over** side (494 outcomes); Under 2.5 / 3.5
 (494 outcomes) and both sides at 4.5 / 5.5 (60 outcomes) have no word and stay
 refused.
 
-### c) corners (id 166) — `_CORNER_LINES = 7.5-11.5`
+### c) corners (id 166), `_CORNER_LINES = 7.5-11.5`
 
 | specifier | outcomes | contract word? |
 |---|---|---|
@@ -96,21 +96,21 @@ ends. 11 Over outcomes were refused while a word for them existed.
 |---|---|
 | `tools/oracle_engine/market_map.py` | new `_team_corners()` branch + `_TEAM_CORNER_IDS` / `_TEAM_CORNER_LINES` for 900300 / 900301; `_TEAM_LINES` 0.5-1.5 → 0.5-3.5; `_CORNER_LINES` 7.5-11.5 → 5.5-12.5 |
 | `tools/oracle_engine/test_market_map.py` | one pin moved from a now-mapped shape to the still-refused Under of the same line; 8 hand-picked mapped shapes added |
-| `tools/oracle_engine/test_corners_coverage.py` | **new** — pins for all three holes, the residual refusal list, the claims invariant, both named-count deltas |
+| `tools/oracle_engine/test_corners_coverage.py` | **new**, pins for all three holes, the residual refusal list, the claims invariant, both named-count deltas |
 | `docs/evidence/CORNERS_COVERAGE_2026-10-24.md` | this document |
 
 Three design points worth the reader's attention:
 
 * **One corner line tuple, not two.** `_totals` already refuses a line whose
   *type* is missing with the same `total=<line>` string, so a single tuple
-  spanning the union (5.5-12.5) cannot make an unworded Under available — and a
+  spanning the union (5.5-12.5) cannot make an unworded Under available, and a
   second tuple could disagree with the first.
 * **`corners_over_5_5` is admitted although this slate does not quote it**
   (measured: zero outcomes here and on both golden sidecars). The alternative is
   a refusal whose reason says "no contract type" about a type that exists, which
   is exactly the defect class this module exists to prevent.
 * **Team-corner Under is refused by name.** `corners_*_under_*` does not exist at
-  any line, so the reason is `no_contract_type:<id>:under_team_corners` — the
+  any line, so the reason is `no_contract_type:<id>:under_team_corners`, the
   missing word is the *side*, and it must not look like a missing *line*.
 
 ---
@@ -144,7 +144,7 @@ id's behaviour moved:
 | 166 | 272 | 250 | 261 | **+11** | `_CORNER_LINES` +6.5 / +12.5 (Over) |
 | **total** | 3,798 | 2,058 | 2,861 | **+803** | |
 
-By hole: **a) 298** (139 + 159), **b) 494** (263 + 231), **c) 11** — 803.
+By hole: **a) 298** (139 + 159), **b) 494** (263 + 231), **c) 11**, 803.
 
 Golden sidecars (both, identical): 1,822 watched outcomes, 1,062 named → 1,417
 named = **+355**, same five rows.
@@ -159,7 +159,7 @@ in its table.
 
 ---
 
-## 4. What remains blocked by the contract — exact list
+## 4. What remains blocked by the contract, exact list
 
 937 outcomes across these five ids stay refused, each with a named reason. Every
 row below is a **contract** gap: the word does not exist in
@@ -201,7 +201,7 @@ the line set, not the vocabulary, was doing the refusing).
 
 ---
 
-## 5. Blast radius — no shipped leg and no existing mapping moved
+## 5. Blast radius, no shipped leg and no existing mapping moved
 
 * **Existing types keep their prices.** `candidates.catalogue_for` (the only place
   the map's output becomes a price the shipped pipeline can see) was recomputed on
@@ -219,11 +219,11 @@ the line set, not the vocabulary, was doing the refusing).
   catalogue's own price for every existing type are unchanged. The candidate pool
   itself is built from the analysis layer's entries (`candidates.py:678`), which
   never discovers markets through `market_map`, so the selectable set is
-  untouched — only the traceability catalogue grows.
+  untouched, only the traceability catalogue grows.
 * **Injectivity holds with the new ids present.** Both golden sidecars already
   contain ids 900300 / 900301 / 166 / 19 / 20, and
   `test_market_map.py::test_injective_one_bet_per_type_except_documented_dnb_duplicate`
-  passes over all 94,421 outcome instances — one (id, line, side) per type, the
+  passes over all 94,421 outcome instances, one (id, line, side) per type, the
   only cross-id sharing still being Draw No Bet.
 * **Contract untouched.** `contract/market_types.json` and `packages/engine/**`
   were not edited; `run.py`, `SOURCE_MANIFEST.md`, `claims.py` and
@@ -255,7 +255,7 @@ python tools/build_market_census.py --check-gates contract/market_gates.json
 
 The gate artefact is folded from the **committed sample**
 (`tools/oracle_engine/fixtures/market_census_sample.json`, 24 rows), which carries
-none of the five ids this change touches — so it is fresh by construction, not
+none of the five ids this change touches, so it is fresh by construction, not
 stale-but-lucky. Nothing was regenerated here.
 
 ### Artefacts whose EVIDENCE text is now stale (not regenerated in this task)

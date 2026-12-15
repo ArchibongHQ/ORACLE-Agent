@@ -3,7 +3,7 @@
 Scope: the board delivered for 2026-10-22 (built 2026-10-21T23:47Z from a
 00:05 WAT chain), plus the CP-1 work packages that landed the same day.
 Every number below is read out of the artifacts in
-`.tmp/frozen_2026-10-22/` — none is estimated.
+`.tmp/frozen_2026-10-22/`, none is estimated.
 
 ## 0. What the run produced
 

@@ -243,7 +243,7 @@ measurement: **2026-10-24 10:22:43 +01:00**.
 
 Section 1's "`dist` is still the 2026-10-23 22:14:07 build" is **superseded**: the build is
 04:56:09Z and PID 11912 started 08:09:01Z, i.e. **after** it. `dist/fixtureFeed.js` now contains
-the Phase 0.3 identifiers — `oracle-picks` x5, `verifyPicksArtefact` x2, `picksItems` x2,
+the Phase 0.3 identifiers, `oracle-picks` x5, `verifyPicksArtefact` x2, `picksItems` x2,
 `picksSha` x2, `picksSha256` x1, `empty-items` x2. So the 0.3 code is **built and loaded**.
 
 Caveat, measured: source mtimes are **05:56:38 local** (04:56:38Z), 29 s *after* the dist write.

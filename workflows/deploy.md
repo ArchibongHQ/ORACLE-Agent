@@ -2,10 +2,10 @@
 
 ## Platform Decision
 
-**Railway** — persistent Node.js processes, pnpm monorepo support, GitHub auto-deploy,
-volumes for `.tmp/`, ~$10–15/mo for three services.
+**Railway**, persistent Node.js processes, pnpm monorepo support, GitHub auto-deploy,
+volumes for `.tmp/`, ~$10 to 15/mo for three services.
 
-**Not Netlify** — serverless only; cannot run persistent HTTP server, cron daemon, or
+**Not Netlify**, serverless only; cannot run persistent HTTP server, cron daemon, or
 Telegram long-poll bot.
 
 ---
@@ -17,11 +17,11 @@ Telegram long-poll bot.
 The web server currently binds `127.0.0.1` (localhost-only). For production:
 
 ```ts
-// apps/web/src/server.ts — change default host
+// apps/web/src/server.ts, change default host
 const host = opts.host ?? process.env.HOST ?? "0.0.0.0";
 ```
 
-Add a minimal bearer-token auth guard to `handleRequest()` — check
+Add a minimal bearer-token auth guard to `handleRequest()`, check
 `Authorization: Bearer $WEB_SECRET` on non-health routes. Add `WEB_SECRET` to `.env`.
 
 ### 2. Create a Railway project
@@ -42,7 +42,7 @@ Add a minimal bearer-token auth guard to `handleRequest()` — check
 
 In Railway → each service → Variables, paste every key from `.env`.
 
-> **Local vs Cloud flags** — three variables are intentionally throttled in `.env` for the
+> **Local vs Cloud flags**, three variables are intentionally throttled in `.env` for the
 > 8 GB local machine and must be set to their full values on Railway:
 >
 > | Variable | Local `.env` | Railway value |
@@ -120,7 +120,7 @@ git push origin feature/short-description
 ### Merging to main (triggers auto-deploy)
 
 ```bash
-# On GitHub — open PR: feature/... → main
+# On GitHub, open PR: feature/... → main
 # CI must be green (typecheck + test + build + lint + pytest)
 # Merge PR → Railway auto-deploys all three services within ~2 min
 ```
@@ -162,9 +162,9 @@ prior deploy → Redeploy.
 
 ## Next Code Tasks Before First Deploy
 
-1. **`apps/web/src/server.ts`** — change default host to `0.0.0.0` + add bearer token guard
-2. **`nixpacks.toml`** — add Python 3.12 + pip install so worker can call `tools/*.py`
-3. **`apps/web/src/page.ts`** — update tagline/marketing copy if desired
+1. **`apps/web/src/server.ts`**, change default host to `0.0.0.0` + add bearer token guard
+2. **`nixpacks.toml`**, add Python 3.12 + pip install so worker can call `tools/*.py`
+3. **`apps/web/src/page.ts`**, update tagline/marketing copy if desired
 4. Open PR: `feature/free-odds-fallbacks` → `main`
 
 ---

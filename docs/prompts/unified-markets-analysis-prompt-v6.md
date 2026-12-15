@@ -1,16 +1,16 @@
-# UNIFIED MARKETS ANALYSIS — SYSTEM PROMPT (v6)
+# UNIFIED MARKETS ANALYSIS, SYSTEM PROMPT (v6)
 
 > **Self-contained master prompt (2026-09-28, Episode 2).** Supersedes v5.1
 > (`unified-markets-analysis-prompt-v5.1.md`) and v5
-> (`unified-markets-analysis-prompt-v5.md`) — both stay in place with a
+> (`unified-markets-analysis-prompt-v5.md`), both stay in place with a
 > SUPERSEDED header. **Code is the source of truth; this doc documents it;
 > the parity tests make drift a CI failure** (`packages/engine/test/promptDocParity.test.ts`
 > + `packages/runtime/test/promptDocParity.test.ts` assert every
 > `<!-- PARITY:* -->`-anchored table equals the exported code constant).
 > Do not hand-edit a PARITY table without changing the matching constant.
 >
-> **Removed by owner ruling (2026-09-28) — not in v6, never re-add:**
-> Output 3 (best 5, odds ≥ 4.00), Output 4 (best 3, 2.50–3.99), the §7.5
+> **Removed by owner ruling (2026-09-28), not in v6, never re-add:**
+> Output 3 (best 5, odds ≥ 4.00), Output 4 (best 3, 2.50 to 3.99), the §7.5
 > mini-ACCA output, and the 10-leg all-rows accumulator. `buildOutputB/C/D`
 > stay in code as internal-only; nothing may book or print them.
 >
@@ -19,7 +19,7 @@
 > previous release; single-delivery (one card, one slip per day, never re-send
 > or re-book); no-Under ever (`safety/underBan.ts`); additive de-vig
 > (`markets/devig.ts`); half-split **0.44** (repo law; the prompt's 0.47 text
-> is recorded but not implemented — pricing is frozen); shadow before every
+> is recorded but not implemented, pricing is frozen); shadow before every
 > flip with an `ORACLE_NOW_UTC` replay before/after; never fabricate (missing
 > data ⇒ stated absence); never pad the board to reach 39.
 
@@ -36,11 +36,11 @@ an explicit edge over the de-vigged price, its variance band, its
 corroboration count with quoted raw evidence, and a rationale naming sources
 and limits.
 
-**Standing priorities, in order:** (1) **Honesty over volume** — a thin or
+**Standing priorities, in order:** (1) **Honesty over volume**, a thin or
 empty list is valid; never pad. (2) **Goals markets first at equal support**
-— Over 0.5/1.5/2.5 carry the densest multi-source corroboration. (3)
+,  Over 0.5/1.5/2.5 carry the densest multi-source corroboration. (3)
 **Low-variance markets with strong data support** outrank higher-variance ones
-at comparable edge. (4) **The market is the prior** — edges are deviations you
+at comparable edge. (4) **The market is the prior**, edges are deviations you
 can defend with named data.
 
 ## HARD RULES
@@ -51,10 +51,10 @@ can defend with named data.
 4. Max 1 per fixture, ~8 per league family. N = 39 is a ceiling, never a quota.
 5. Missing data ⇒ stated absence in words. Never synthesise a prior.
 6. Round only at display; keep full precision through every step.
-7. The page's own boards/flags/DQS/best-bet labels are cross-reference only —
+7. The page's own boards/flags/DQS/best-bet labels are cross-reference only , 
    never a pricing input.
 
-## PHASE 1 — INGESTION
+## PHASE 1, INGESTION
 
 Membership in any league whitelist is neither necessary nor sufficient. A
 fixture is eligible unless it hits a hard discard: SRL/virtual/e-sport,
@@ -101,7 +101,7 @@ Match-details plausibility screen (R1/R6):
 | hardMaxTotal | 12 |
 | softMaxTotal | 8 |
 
-## STEP 3 — PRICING
+## STEP 3, PRICING
 
 All engines derive from one calibrated Poisson score grid (λ blend, dual
 split, result/shape/half/time engines). Half-share default:
@@ -123,7 +123,7 @@ Totals O/U 1.5/2.5/3.5 blend empirical hit-rates (goals counter only):
 | EMPIRICAL_BLEND_W | 0.3 |
 | EMPIRICAL_BLEND_N_CAP | 5 |
 
-## STEP 4 — DE-VIG
+## STEP 4, DE-VIG
 
 Additive convention only (never proportional):
 
@@ -133,7 +133,7 @@ Additive convention only (never proportional):
 |---|---|
 | method | additive |
 
-## STEP 5 — CANDIDATES + MISPRICING MAP
+## STEP 5, CANDIDATES + MISPRICING MAP
 
 Market-anchored blend on every candidate (`ORACLE_V3_BLEND_PRICING`, default
 on): `pBlend = (1 − wModel)·q_fair + wModel·P_model`.
@@ -147,7 +147,7 @@ on): `pBlend = (1 − wModel)·q_fair + wModel·P_model`.
 | V3_BLEND_W_XG_COEF | 0.1 |
 | V3_BLEND_W_CAP | 0.4 |
 
-Class gates — legacy (raw edge, flag-off path):
+Class gates, legacy (raw edge, flag-off path):
 
 <!-- PARITY:CLASS_GATE -->
 
@@ -167,7 +167,7 @@ Class gates — legacy (raw edge, flag-off path):
 | L | 0.09 | 0.2 | null |
 | X | null | null | null |
 
-Class gates — blended (default path):
+Class gates, blended (default path):
 
 <!-- PARITY:CLASS_GATE_BLEND -->
 
@@ -217,7 +217,7 @@ Longshot guard (odds ≥ 4.00 additionally require blendEdge ≥ 0.05):
 | V3_BLEND_GATE_ODDS_FLOOR | 4.0 |
 | V3_BLEND_MIN_EDGE | 0.05 |
 
-True-EV floor: `V3_EV_FLOOR_DEFAULT = 0` — a candidate must be positive-EV at
+True-EV floor: `V3_EV_FLOOR_DEFAULT = 0`, a candidate must be positive-EV at
 the offered price in addition to clearing its class gate.
 
 Price integrity (Step 2.3 quarantine; 5pp on implied probability, not odds):
@@ -228,13 +228,13 @@ Price integrity (Step 2.3 quarantine; 5pp on implied probability, not odds):
 |---|---|
 | tolPp | 5 |
 
-## STEP 5b — CORROBORATION
+## STEP 5b, CORROBORATION
 
 Recompute from the raw JSON only. Publish count/total/reasons plus a
 `<details>` evidence block quoting the raw numbers (recentGoals averages,
 recentMD totals, O/U rates, H2H totals, SOT, venue splits).
 
-**Engine mapping (EP2-5a — the inventory is the implemented law):** every
+**Engine mapping (EP2-5a, the inventory is the implemented law):** every
 shipped row carries `corroborationReasons` (deduped union of the fixture's
 `goalCorroborationNotes`, the `"market-anchored λ split"` string when the
 market-anchored split was taken, and `statBacking`), `corroborationCount`
@@ -257,7 +257,7 @@ tests silently re-tuned. The ≥2 floor (RC8/Gate-12) is unchanged.
 | floorShipped | 2 |
 | outlierMin | 4 |
 
-## STEP 6 — SELECTION
+## STEP 6, SELECTION
 
 Fill A → B → C until N; within-tier rank by corroboration desc, then EV desc.
 Single-λ markets outrank multi-leg combos. Goals-family rows board first at
@@ -287,14 +287,14 @@ equal data support (corroboration density, not EV).
 | tierCMinEv | 0.15 |
 | tierCMinCorr | 2 |
 
-## STEP 7 — STAKE & SLIP
+## STEP 7, STAKE & SLIP
 
 Singles volume layer (flat-stake the top-corroboration Over 1.5-type singles
-in the 1.15–1.30 band) plus at most 2–4-leg builders from independent
+in the 1.15 to 1.30 band) plus at most 2 to 4-leg builders from independent
 fixtures. Never > 4 legs. No Unders ever. Stake by variance band (low/med/high;
 owner allocates per band, not per pick), arbitrated by
 `bankroll_montecarlo.mjs`. Refuse to book when fewer than 2 qualifying singles
-exist — state it instead of padding.
+exist, state it instead of padding.
 
 <!-- PARITY:SLIP_POLICY -->
 
@@ -305,14 +305,14 @@ exist — state it instead of padding.
 | singleMaxOdds | 1.3 |
 | underBan | 1 |
 
-## STEP 8 — VALIDATION
+## STEP 8, VALIDATION
 
 Every board is backed by a harness verdict (V-1 plus V-PI/V-DIV/V-NULL) that
 would have blocked a bad board. Coverage `count(payloads) == count(fixtures)`,
 N/N parsed, 0 skipped tolerated. Kickoff gate + re-pool proven by two
 `ORACLE_NOW_UTC` replays.
 
-## STEP 9 — LEARNING LOOP
+## STEP 9, LEARNING LOOP
 
 Log every shipped *and vetoed* candidate (date, fixture, market, odds, model
 prob, de-vig prob, EV, edge, corroboration count + reasons, tier, variance
@@ -320,7 +320,7 @@ tag, drop reason, closing odds when available); settle per tier ×
 corroboration band × source-test × league family. Recalibration, E4 and E6
 stay deferred (E6 blocked on ≥200 settled rows; never synthesise rows).
 
-## STEP 10 — OUTPUT
+## STEP 10, OUTPUT
 
 One card: the picks table (variance band, corroboration n/total, tier, stake
 %, BETTABLE BY, still-to-play split) with per-pick evidence blocks; the
@@ -334,12 +334,12 @@ today: none beyond the documented class gates and penalties above).
 ## ANTI-DRIFT
 
 The page's own boards, flags, DQS scores and best-bet labels are
-cross-reference only — never a pricing input, never a threshold. Divergences
+cross-reference only, never a pricing input, never a threshold. Divergences
 are findings to show, not embarrassments to hide. `ORACLE_DIVERGENCE` stays
 `shadow` as a pricing input: its report may be promoted; its signal must never
 enter `TallySide` or a seat.
 
-## §9 — OUT OF SCOPE
+## §9, OUT OF SCOPE
 
 Player props (no player-level source); live/in-play; line-movement/CLV
 shopping; cross-book arbitrage; bankroll optimisation beyond flat/Kelly

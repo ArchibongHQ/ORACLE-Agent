@@ -1,6 +1,6 @@
 # @oracle/research
 
-Small web-research utility — currently just scraping Google's "AI Mode" search results via Playwright.
+Small web-research utility, currently just scraping Google's "AI Mode" search results via Playwright.
 
 - **Entry points:** `src/index.ts`, `src/googleAiMode.ts`.
 - **Key exports:** `scrapeGoogleAiMode`, `GoogleAiModeResult` type. Consumed by `@oracle/llm` (for news intelligence).
