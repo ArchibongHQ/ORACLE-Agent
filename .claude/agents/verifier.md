@@ -11,4 +11,4 @@ Rules:
 - Read output carefully. Report each failure with: file, line, error message.
 - If all checks pass, output: "VERIFIED: all checks green."
 - Never suggest fixes. Never edit files. Never proceed past a failure.
-- If a test is flaky or environmental, say so explicitly — do not hide it.
+- If a test is flaky or environmental, say so explicitly, do not hide it.

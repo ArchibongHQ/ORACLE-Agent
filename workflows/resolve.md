@@ -7,26 +7,26 @@ primary scored-history accumulation step that feeds calibration (§8.3) and Skil
 
 ## When to run
 Scheduled: `10:00 WAT daily` (`resolve-yesterday` cron, `resolveYesterdayWithTimeout()` → `resolveYesterdayFixtures()`).
-Manual: `node apps/worker/dist/index.js --run-resolve` (resolution only). `--run-now` is the whole canonical chain — acquire → fixture report → resolution — and no longer runs a separate analyst.
+Manual: `node apps/worker/dist/index.js --run-resolve` (resolution only). `--run-now` is the whole canonical chain, acquire → fixture report → resolution, and no longer runs a separate analyst.
 
 ## Required inputs
-- `API_FOOTBALL_KEY` in `.env` — primary result source, broad league coverage (see below)
-- `FOOTBALL_DATA_API_KEY` in `.env` — fallback result source, narrow league coverage but any date
+- `API_FOOTBALL_KEY` in `.env`, primary result source, broad league coverage (see below)
+- `FOOTBALL_DATA_API_KEY` in `.env`, fallback result source, narrow league coverage but any date
 - At least one of the two above must be set; both is recommended
-- `ODDS_API_KEY` in `.env` (optional) — for realised CLV computation; omit for calibration-only
+- `ODDS_API_KEY` in `.env` (optional), for realised CLV computation; omit for calibration-only
 - Analysis records in GBrain ledger with `kickoff` dates matching the target date
 
 ## Steps
 
 1. **Load analysis records** for target date (`kickoff.startsWith(YYYY-MM-DD)`) from `STORAGE_KEYS.analysisRecords`
-2. **Fetch match results** — tries two sources in order (see "Result Source: API-Football
+2. **Fetch match results**, tries two sources in order (see "Result Source: API-Football
    primary, football-data.org fallback" below for why both exist):
-   - **Primary:** API-Football `/fixtures?date=YYYY-MM-DD&status=FT` — one request, all leagues
+   - **Primary:** API-Football `/fixtures?date=YYYY-MM-DD&status=FT`, one request, all leagues
    - **Fallback:** football-data.org `/matches?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD&status=FINISHED`
-     (date padded ±1 day — the free tier unreliably returns 0 results for a same-day window
+     (date padded ±1 day, the free tier unreliably returns 0 results for a same-day window
      even when matches exist on that exact date; `findMatch` still filters back to the
-     exact kickoff date) — used only when API-Football found nothing for the date
-3. **Match fixtures** by fuzzy home/away team name (`namesMatch()` in `teamNames.ts` — the
+     exact kickoff date), used only when API-Football found nothing for the date
+3. **Match fixtures** by fuzzy home/away team name (`namesMatch()` in `teamNames.ts`, the
    shared, alias-aware matcher also used by `oddsProviders.ts`; do not reimplement locally)
 4. **Compute RPS** for each resolved fixture using stored `probabilities` vs actual outcome
 5. **Fetch closing odds** from the Odds API (if key present) for CLV-eligible leagues; tag as `KICKOFF_PROXY` (§8.3)
@@ -36,7 +36,7 @@ Manual: `node apps/worker/dist/index.js --run-resolve` (resolution only). `--run
 ## Result Source: API-Football primary, football-data.org fallback
 
 football-data.org's free tier only covers ~10 major leagues + the World Cup
-(`_LEAGUE_TO_COMPETITION`/`LEAGUE_TO_SPORT` in `resolveFixtures.ts`) — ORACLE's actual
+(`_LEAGUE_TO_COMPETITION`/`LEAGUE_TO_SPORT` in `resolveFixtures.ts`), ORACLE's actual
 fixture slate is dominated by minor leagues (Botola Pro, Veikkausliiga, USL tiers,
 Faroese/Icelandic divisions, etc.) that it can never resolve. API-Football (already
 wired for odds as tier-3 in `oddsProviders.ts`, same `API_FOOTBALL_KEY`) covers far more
@@ -45,18 +45,18 @@ globally in one request (confirmed live: 94 matches across 38 leagues for one da
 
 The catch: API-Football's free tier only accepts dates in a rolling window near "today"
 (confirmed live: querying a date 2 days in the past from "today" was rejected with
-`"Free plans do not have access to this date"` — returned as HTTP 200 with a populated
+`"Free plans do not have access to this date"`, returned as HTTP 200 with a populated
 `errors` object, not a non-2xx status, so this must be checked explicitly). It can't
 backfill arbitrary old dates the way football-data.org can. Hence: API-Football first
 (broad coverage, narrow window), football-data.org as fallback (narrow coverage, any
-date) — `resolveRecords()` in `resolveFixtures.ts` fetches both when both keys
+date), `resolveRecords()` in `resolveFixtures.ts` fetches both when both keys
 are present: fixtures found in both must AGREE on the exact score or they go
 to `conflicts` (fail-closed, never scored); fixtures found in only one source
 resolve normally so the ledger never shrinks for missing leagues (S6/C5).
 
 SportyBet (ORACLE's primary fixture/odds sidecar) was evaluated as a results source and
 rejected: its sidecar (`tools/scrape_fixtures.py`) only calls `pcUpcomingEvents` (excludes
-started/finished matches) and Sportradar `gismo` stats endpoints for form/standings/H2H —
+started/finished matches) and Sportradar `gismo` stats endpoints for form/standings/H2H , 
 never a live-score or finished-match endpoint. The public SportyBet results page is a
 client-rendered SPA with no API capture on file. Building a results scraper from scratch
 would be real, untested net-new work versus reusing an already-keyed, already-verified API.
@@ -64,13 +64,13 @@ would be real, untested net-new work versus reusing an already-keyed, already-ve
 ## Web-Search Consensus Fallback for Results (CLAUDE.md §6 no-data-blocker)
 
 Whatever `resolveRecords()` leaves in `unmatched` (minor leagues outside both API tiers'
-coverage, an API outage, or — as of this fix — simply no `FOOTBALL_DATA_API_KEY`/
+coverage, an API outage, or, as of this fix, simply no `FOOTBALL_DATA_API_KEY`/
 `API_FOOTBALL_KEY` configured at all) now falls through to
 `resolveUnmatchedViaWebSearch()` in `resolveFixtures.ts`, which spawns
 `tools/scrape_match_results.py --fixtures <unmatched list>`.
 
 That script scrapes 5 independent sources in parallel per fixture and only accepts a
-result when **≥2 sources agree on the exact same scoreline** (goals are integers — exact
+result when **≥2 sources agree on the exact same scoreline** (goals are integers, exact
 match, not within-variance like the odds consensus):
 
 | Source | Method |
@@ -83,17 +83,17 @@ match, not within-variance like the odds consensus):
 
 Resolved fixtures from this tier get `realisedCLV: null` / `clvSourceQuality: "UNKNOWN"`
 (no closing-odds proxy available for a fuzzy-matched web result) but a full
-`rpsContribution` and `drawCalibrationPoint` — they count fully toward the SkillOpt
+`rpsContribution` and `drawCalibrationPoint`, they count fully toward the SkillOpt
 sample-size gate (`workflows/skillopt.md`).
 
 Config flags (`packages/engine/src/types.ts` `OracleConfig`, read in `env.ts`):
 
-- `ENABLE_WEB_SEARCH_RESULTS_FALLBACK=true` (default) — gates the whole tier;
+- `ENABLE_WEB_SEARCH_RESULTS_FALLBACK=true` (default), gates the whole tier;
   `config.enableWebSearchResultsFallback` → `resolveDay()`'s 4th argument
-- `WEB_RESULTS_MIN_CONSENSUS=2` (default) — passed as `--min-consensus`
+- `WEB_RESULTS_MIN_CONSENSUS=2` (default), passed as `--min-consensus`
 
 `apps/worker/src/index.ts`'s `resolveYesterdayFixtures()` no longer early-exits when
-both API keys are absent — the web fallback alone is enough to attempt resolution.
+both API keys are absent, the web fallback alone is enough to attempt resolution.
 Output is cached per-fixture at `.tmp/results/<home>_<away>_<league>_<date>.json` for
 inspection (mirrors `.tmp/odds/*.json` for the odds chain).
 
@@ -118,16 +118,16 @@ inspection (mirrors `.tmp/odds/*.json` for the odds chain).
 ## Edge cases
 
 - **No API key**: skip CLV; set `realisedClv: null`, `clvSourceQuality: "UNKNOWN"`
-- **Unmatched fixture**: log warning, skip — do not write a partial record
+- **Unmatched fixture**: log warning, skip, do not write a partial record
 - **Multiple matches for same team pair on same date**: flag as `AMBIGUOUS_FIXTURE`, skip
 - **Rate limit (429)**: classify as `RATE_LIMITED`, retry with exponential backoff (§11A)
-- **Already resolved**: `upsertBulk` on `fixtureId` ensures idempotency — safe to re-run
+- **Already resolved**: `upsertBulk` on `fixtureId` ensures idempotency, safe to re-run
 
 ## Structured Free-API Odds Fallback (v2026.10+)
 
 Before any web-search synthesis, the gap-fill tries the structured provider chain in
 `packages/runtime/src/oddsProviders.ts` (`buildOddsProviders()`, tier order via stable
-sort, stop at first sharp price). Audited against current code 2026-06-20 — the table
+sort, stop at first sharp price). Audited against current code 2026-06-20, the table
 below was previously missing two real providers (`oddspapi`, `sportybet-sidecar`):
 
 | Tier | Provider | Env key | Free quota | Sharp? |
@@ -137,23 +137,23 @@ below was previously missing two real providers (`oddspapi`, `sportybet-sidecar`
 | 4 | Odds-API.io | `ODDS_API_IO_KEY` | 100 req/hr | yes when Pinnacle/SingBet present |
 | 4 | OddsPapi | `ODDSPAPI_KEY` | tournament-scoped, see provider | yes (Pinnacle) |
 | 5 | SportsGameOdds | `SPORTS_GAMEODDS_KEY` | 1,000 objects/mo | yes (Pinnacle), American-format odds |
-| 6 | SportyBet sidecar | none (file read) | unlimited — zero-network | no (retail, wider overround tolerance) |
+| 6 | SportyBet sidecar | none (file read) | unlimited, zero-network | no (retail, wider overround tolerance) |
 
-Tier 4 has two providers (`Odds-API.io`, `OddsPapi`) — both run before tier 5 is tried;
+Tier 4 has two providers (`Odds-API.io`, `OddsPapi`), both run before tier 5 is tried;
 ties are broken by array order in `buildOddsProviders()` (`Odds-API.io` before
 `OddsPapi`), since `Array.sort` is stable. Tier 6 (`sportybet-sidecar`) always has
-quota (`hasQuota: () => true` — pure file read of `.tmp/fixtures/sportybet_today.json`,
+quota (`hasQuota: () => true`, pure file read of `.tmp/fixtures/sportybet_today.json`,
 no API key) and acts as the free floor before falling through to the Gemini/web-search
 path below; its result is tagged "degraded" by the engine given retail-book overround.
 
 Quota notes learned at integration (2026-06-10):
 
-- Tier 4 runs before tier 5 on purpose — SportsGameOdds bills per *object returned*
+- Tier 4 runs before tier 5 on purpose, SportsGameOdds bills per *object returned*
   (1,000/mo is tiny), so the generous Odds-API.io quota absorbs the sharp-hunting traffic.
 - SportsGameOdds responses use American odds (`"-112"`); the provider converts to decimal.
 - Missing key = tier silently skipped; 429 = provider treated as quota-exhausted for that run.
 - SportsGameOdds 3-way moneyline oddIDs (`points-*-game-ml3way-*`) are schema-inferred from
-  docs — machine-verify against one live response when the key first lands.
+  docs, machine-verify against one live response when the key first lands.
 
 ## Web Search Fallback (v2026.9+)
 
@@ -167,21 +167,21 @@ resort is `fetchWebSearchOdds()` in `packages/runtime/src/fixtures.ts`, which sp
    - Flashscore, BetExplorer, SofaScore (Playwright-based dynamic sites)
    - Betfair public API (no auth required)
    - Requires ≥`min_consensus` sources to agree within `variance_threshold` for
-     consensus acceptance (defaults: 3 sources, ±2.5% — see config flags below)
-3. **Confidence scoring**: each fixture gets a `confidence: 0.0–1.0` value based on
+     consensus acceptance (defaults: 3 sources, ±2.5%, see config flags below)
+3. **Confidence scoring**: each fixture gets a `confidence: 0.0 to 1.0` value based on
    source count and variance (`compute_consensus()` in `scrape_live_odds.py`)
 
-### Config flags (audited against code 2026-06-20 — these are genuinely wired)
-- `ENABLE_WEB_SEARCH_FALLBACK=true` (default) — gates the whole fallback; threaded
+### Config flags (audited against code 2026-06-20, these are genuinely wired)
+- `ENABLE_WEB_SEARCH_FALLBACK=true` (default), gates the whole fallback; threaded
   through `config.enableWebSearchOddsFallback` → all 4 `fetchTodaysFixtures()` call
   sites (`apps/worker`, `apps/bot`, `apps/cli`) → the `enableWebSearchFallback` param
-- `WEB_ODDS_MIN_CONSENSUS=3` (default) — passed as `--min-consensus` to
+- `WEB_ODDS_MIN_CONSENSUS=3` (default), passed as `--min-consensus` to
   `scrape_live_odds.py`
-- `WEB_ODDS_VARIANCE_THRESHOLD=0.025` (default, ±2.5%) — passed as
+- `WEB_ODDS_VARIANCE_THRESHOLD=0.025` (default, ±2.5%), passed as
   `--variance-threshold` to `scrape_live_odds.py`
 
 (Prior to 2026-06-20 these three flags were read into `config` but never actually
-reached the code that would use them — all 4 call sites hardcoded `true` for the
+reached the code that would use them, all 4 call sites hardcoded `true` for the
 fallback toggle regardless of `.env`, and the consensus/variance flags were never
 passed to the Python script at all, which silently used its own internal defaults.
 Fixed this session; see commit history for `fixtures.ts`/`apps/*/src/index.ts` /

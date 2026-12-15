@@ -1,4 +1,4 @@
-# Phase 2 evidence — settlement completion
+# Phase 2 evidence, settlement completion
 
 - S1: `hcpLine` threaded route → assessment → EVMarket; `settlePick` grades
   whole (push exact), half, quarter (half-win/half-loss splits); missing line

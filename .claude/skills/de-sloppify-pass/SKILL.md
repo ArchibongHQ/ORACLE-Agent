@@ -1,6 +1,6 @@
 ---
 name: de-sloppify-pass
-description: Cleanup pass — removes debug code, dead branches, and poor naming after implementation
+description: Cleanup pass, removes debug code, dead branches, and poor naming after implementation
 triggers: /de-sloppify, /cleanup-pass
 ---
 

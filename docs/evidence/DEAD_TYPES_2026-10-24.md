@@ -1,8 +1,8 @@
-# Dead contract types — dispositions (2026-10-24)
+# Dead contract types, dispositions (2026-10-24)
 
 > **Superseded count, same day.** The figures below were measured against the
 > **237**-type contract. Later on 2026-10-24, review D3 retired the 20 pre-split
-> `shots_*` 4.5–13.5 names and task_0010 added `shots_{over,under}_{31_5,32_5}`,
+> `shots_*` 4.5 to 13.5 names and task_0010 added `shots_{over,under}_{31_5,32_5}`,
 > so the contract is **221** and the dead set is **200** (not 216). The
 > dispositions file was re-measured against 221 (`184 + 37 = 221`, pinned by
 > `test_dead_type_dispositions.py`); read `docs/PIPELINE_MAP.md` §3 for the
@@ -26,8 +26,8 @@ events, 244,729 outcomes, sha256-verified).
 | shippable types | 92 | **92** (unchanged) |
 | dead types | 55 | **75** |
 
-The contract grew by 46 (22 `sot_*` at 3.5–13.5, 24 `shots_*` at 19.5–30.5), all
-46 are named, and the 20 legacy `shots_*` 4.5–13.5 members became dead because
+The contract grew by 46 (22 `sot_*` at 3.5 to 13.5, 24 `shots_*` at 19.5 to 30.5), all
+46 are named, and the 20 legacy `shots_*` 4.5 to 13.5 members became dead because
 nothing emits them any more. `55 + 20 = 75`, and `191 + 46 = 237`. Named outcomes
 rose by 278: the 296 newly-named 900394 outcomes, less 22 refused at 31.5/32.5
 (the contract stops at 30.5), plus 4 at the SOT 3.5 line, which the old 4.5
@@ -37,12 +37,12 @@ floor excluded. Shippable is unchanged, so none of this changes what may ship.
 
 | cause | count | meaning |
 |---|---|---|
-| `superseded` | 20 | `shots_*` 4.5–13.5 — `sot_*` carries the same lines now. Recommendation: **delete** once the TypeScript exhaustive `Record`s that still reference them are retired. |
-| `feed_absent` | 30 | this slate never quoted them (quarter goal lines, handicap quarter lines, `sh_draw`, card Unders). Recommendation: **keep** — vocabulary, no cost. |
+| `superseded` | 20 | `shots_*` 4.5 to 13.5, `sot_*` carries the same lines now. Recommendation: **delete** once the TypeScript exhaustive `Record`s that still reference them are retired. |
+| `feed_absent` | 30 | this slate never quoted them (quarter goal lines, handicap quarter lines, `sh_draw`, card Unders). Recommendation: **keep**, vocabulary, no cost. |
 | `id_unmapped` | 12 | SportyBet quotes the market and `market_map.py` has no branch: **lost coverage**. |
 | `line_excluded` | 13 | the id is mapped but the admitted line set refuses lines the feed prices. |
 
-## Recoverable coverage — 19 types, 1,740 outcomes
+## Recoverable coverage, 19 types, 1,740 outcomes
 
 This is the part of the 75 that is actually costing money:
 
@@ -54,10 +54,10 @@ This is the part of the 75 that is actually costing money:
 | `team_away_over25`, `team_away_over35` | 20 | Away O/U | 474 |
 | `corners_over_6_5`, `corners_over_12_5` | 166 | Corners O/U | 22 |
 
-`900300`/`900301` is the actionable pair: 165–170 market instances each on every
+`900300`/`900301` is the actionable pair: 165 to 170 market instances each on every
 event, **every outcome unmapped**, because `market_map.py` has no branch for the
 per-team corners ids. `_TEAM_LINES = (0.5, 1.5)` also refuses 1,048 team-total
-outcomes the feed prices at 2.5–5.5.
+outcomes the feed prices at 2.5 to 5.5.
 
 The 6 `gb_*` types are deliberately excluded from the recoverable count: the
 `goal_bounds` family is refused wholesale, so widening its lines would not make

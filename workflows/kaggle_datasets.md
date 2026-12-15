@@ -1,4 +1,4 @@
-# Kaggle Dataset Integration — ORACLE Workflow
+# Kaggle Dataset Integration, ORACLE Workflow
 
 ## On-disk status (verified 2026-10-21, v2-P5 follow-up)
 
@@ -29,13 +29,13 @@ game_lineups.csv, player_valuations.csv, clubs.csv) and `.tmp/kaggle/xg-ppda/`
 
 **Weekly list (2026-10-21 owner decision):**
 `python tools/kaggle_fetch.py --datasets player-scores,xg-ppda,beat-the-bookie`
-— wired as the first step of `runWeeklyKaggleRefresh`
+,  wired as the first step of `runWeeklyKaggleRefresh`
 (`apps/worker/src/dailyAcquisition.ts`). Two registry shapes:
 
 | key | shape | why |
 |---|---|---|
 | `player-scores`, `xg-ppda` | per-file (`-f`) | names published; dataset ≫ the files read |
-| `beat-the-bookie` | whole dataset (88 MB, no `-f`) | **no public file inventory** — the Kaggle view endpoint returns `"files": []`, so a guessed `-f` name would 404 every Saturday. Presence is proved by the consumer's own globs (`odds_series*.csv.gz`, `odds_series*matches.csv.gz`), and the entry is `optional` |
+| `beat-the-bookie` | whole dataset (88 MB, no `-f`) | **no public file inventory**, the Kaggle view endpoint returns `"files": []`, so a guessed `-f` name would 404 every Saturday. Presence is proved by the consumer's own globs (`odds_series*.csv.gz`, `odds_series*matches.csv.gz`), and the entry is `optional` |
 
 `optional=True` means: a failed/absent download prints
 `WARNING: optional dataset … unavailable` and the chain step still exits 0,
@@ -45,11 +45,11 @@ daily-board critical path, so a Kaggle hiccup there must not redden the chain an
 mask a real `player-scores` failure behind it. `player-scores`/`xg-ppda` remain
 required and still fail the step.
 
-### FotMob — deliberately NOT a Kaggle dataset
+### FotMob, deliberately NOT a Kaggle dataset
 
 There is no maintained Kaggle FotMob mirror. A Kaggle dataset search for
 `fotmob` / `fotmob xg` returns only one-off single-match scrapes (e.g. the 2024
-Euro or one Champions League final, a few KB each) — nothing that covers a
+Euro or one Champions League final, a few KB each), nothing that covers a
 fixture list, let alone the current season. Adding a slug would create a
 download with no consumer **and** a stale snapshot competing with the live feed.
 
@@ -68,9 +68,9 @@ The engine consumes the merged table, not the scrape directly, so a FotMob
 outage degrades to "no FotMob rows this run" (visible as `fotmob 0` in the
 `[xg-coverage]` line and the caption) instead of an empty prior.
 
-One source is **dead** (not missing — unbuildable by design, do not attempt):
+One source is **dead** (not missing, unbuildable by design, do not attempt):
 
-- **DEAD — 3A AH time-series** (`realsingwong/...`): public download is a
+- **DEAD, 3A AH time-series** (`realsingwong/...`): public download is a
   90-match `sample/` only; the 700 MB full set is not hosted. Documented in
   §3A below; no further action.
 
@@ -109,13 +109,13 @@ Download and integrate curated Kaggle football datasets to close ORACLE's data g
 
 ---
 
-## Phase 1 — Highest-Impact Datasets (GBM gate blockers)
+## Phase 1, Highest-Impact Datasets (GBM gate blockers)
 
 Run these in order. Each step feeds the next.
 
-### Step 1a — Extended Match History + Lower Leagues
+### Step 1a, Extended Match History + Lower Leagues
 
-**Dataset:** Club Football Match Data 2000–2025 (adamgbor)
+**Dataset:** Club Football Match Data 2000 to 2025 (adamgbor)
 
 ```bash
 mkdir -p .tmp/kaggle/club-football-2000-2025
@@ -132,7 +132,7 @@ python tools/backfill_oracle.py \
 
 **Also recommended:**
 ```bash
-# mexwell — 22 leagues, 25 seasons, referee data
+# mexwell, 22 leagues, 25 seasons, referee data
 kaggle datasets download -d mexwell/historical-football-resultsbetting-odds-data \
   -p .tmp/kaggle/mexwell --unzip
 
@@ -147,7 +147,7 @@ kaggle datasets download -d laisassini/soccer-bet-all-euro-data-from-1993-to-202
 
 ---
 
-### Step 1b — Asian Handicap + Line-Movement Features
+### Step 1b, Asian Handicap + Line-Movement Features
 
 **Dataset 1:** Beat The Bookie (32 bookmakers, hourly, 72h window)
 
@@ -175,7 +175,7 @@ GBM features added: `line_movement_slope`, `opening_to_close_delta`, `ah_open_li
 
 ---
 
-### Step 1c — SPI Attack/Defense Ratings (pi-ratings substitute)
+### Step 1c, SPI Attack/Defense Ratings (pi-ratings substitute)
 
 FiveThirtyEight SPI data is auto-fetched from GitHub (no Kaggle auth needed):
 
@@ -196,7 +196,7 @@ GBM features added: `home_spi_off`, `home_spi_def`, `away_spi_off`, `away_spi_de
 
 ---
 
-### Step 1d — PPDA + npxG (pressing + non-penalty xG)
+### Step 1d, PPDA + npxG (pressing + non-penalty xG)
 
 **Dataset:** Extended Football Stats for European Leagues xG (slehkyi)
 
@@ -214,9 +214,9 @@ GBM features added: `ppda`, `npxg_home`, `npxg_away`
 
 ---
 
-## Phase 2 — Soft Context + Squad Quality
+## Phase 2, Soft Context + Squad Quality
 
-### Step 2a — Squad Market Values (Transfermarkt)
+### Step 2a, Squad Market Values (Transfermarkt)
 
 ```bash
 kaggle datasets download -d davidcariboo/player-scores \
@@ -231,9 +231,9 @@ GBM feature added: `squad_value_ratio` (home_squad_value / away_squad_value)
 
 ---
 
-### Step 2b — Lineups (Soft Context — requires API key)
+### Step 2b, Lineups (Soft Context, requires API key)
 
-Runs automatically 60–75 min before kick-off in the daily worker:
+Runs automatically 60 to 75 min before kick-off in the daily worker:
 
 ```bash
 python tools/fetch_lineups.py
@@ -249,7 +249,7 @@ Injected into LLM decision prompt: formations, confirmed XI, defensive shape sco
 
 ---
 
-### Step 2c — FBref Player Stats (PPDA, Progressive Passes)
+### Step 2c, FBref Player Stats (PPDA, Progressive Passes)
 
 ```bash
 # 2025-26 (auto-updated weekly)
@@ -265,7 +265,7 @@ Process to team-level aggregates (add to GBM features in future sprint).
 
 ---
 
-## Phase 3 — Match Events + Advanced Analytics
+## Phase 3, Match Events + Advanced Analytics
 
 ### StatsBomb Open Data (event-level, shot locations)
 
@@ -287,7 +287,7 @@ Builds `ref_avg_cards` + `ref_foul_rate` lookup for GBM feature `ref_strictness_
 
 ---
 
-## Phase 3 ML Feature Layers (3A–3F)
+## Phase 3 ML Feature Layers (3A-3F)
 
 Six targeted feature layers filling concrete gaps in the GBM feature matrix. Each
 follows the same pattern: fetch tool → CSV → `load_X()` loader → `build_features()`
@@ -295,17 +295,17 @@ param → `--no-X` flag. All join via `_normalise_team()` (the shared TM↔fdco 
 
 | Phase | Feature | Tool | Status |
 | --- | --- | --- | --- |
-| 3A | HKJC AH line + 15-book consensus (`hkjcAhLine`, `ahConsensus15`, `ahSharpSoftGap`) | extend `fetch_odds_timeseries.py` | **BLOCKED — data unavailable.** The public `realsingwong` Kaggle download is only a 90-match `sample/` (EPL/LaLiga/SerieA, 2024-25), with **Chinese team names** and obfuscated bookmaker codes. The 700 MB full set the README describes is not actually hosted. Not buildable without another AH source. |
-| 3B | FTE/SPI calibrated probabilities (`prob1/prob2/probtie`, SPI off/def ratings) | `fetch_spi.py --local-dir` | **DONE** — `saurabhshahane/soccer-prediction-dataset` (538 soccer-spi CSV) loaded via existing loader. 45,109 match rows, 2016–2021. GBM SPI join 20.1%. |
-| 3C | PPDA pressing (`ppdaHome/Away/Diff`, `oppdaHome/Away`) | `fetch_ppda.py` | **DONE** — 10,850 match rows, top-5, 5% coverage. |
-| 3D | Squad availability (`availIdxHome/Away`, `keyPlayerHome/Away`, `availIdxDiff`) | new `fetch_squad_availability.py` | **DONE (redesigned)** — see below. |
-| 3E | Reverse line movement (`mlHomeDrift`, `mlDrawDrift`, `mlReverseLM`) | new `fetch_reverse_lm.py` | **DONE** — `eladsil/football-games-odds` moneyline snapshots. 2,379 matches, 9 leagues; GBM RLM join 4.4% (dataset spans 2016–2018). |
-| 3F | Match-day weather (`tempC`, `precipMm`, `windKph`, `isAdverse`) | new `fetch_weather.py` | **DONE** — Open-Meteo, no key. |
+| 3A | HKJC AH line + 15-book consensus (`hkjcAhLine`, `ahConsensus15`, `ahSharpSoftGap`) | extend `fetch_odds_timeseries.py` | **BLOCKED, data unavailable.** The public `realsingwong` Kaggle download is only a 90-match `sample/` (EPL/LaLiga/SerieA, 2024-25), with **Chinese team names** and obfuscated bookmaker codes. The 700 MB full set the README describes is not actually hosted. Not buildable without another AH source. |
+| 3B | FTE/SPI calibrated probabilities (`prob1/prob2/probtie`, SPI off/def ratings) | `fetch_spi.py --local-dir` | **DONE**, `saurabhshahane/soccer-prediction-dataset` (538 soccer-spi CSV) loaded via existing loader. 45,109 match rows, 2016 to 2021. GBM SPI join 20.1%. |
+| 3C | PPDA pressing (`ppdaHome/Away/Diff`, `oppdaHome/Away`) | `fetch_ppda.py` | **DONE**, 10,850 match rows, top-5, 5% coverage. |
+| 3D | Squad availability (`availIdxHome/Away`, `keyPlayerHome/Away`, `availIdxDiff`) | new `fetch_squad_availability.py` | **DONE (redesigned)**, see below. |
+| 3E | Reverse line movement (`mlHomeDrift`, `mlDrawDrift`, `mlReverseLM`) | new `fetch_reverse_lm.py` | **DONE**, `eladsil/football-games-odds` moneyline snapshots. 2,379 matches, 9 leagues; GBM RLM join 4.4% (dataset spans 2016 to 2018). |
+| 3F | Match-day weather (`tempC`, `precipMm`, `windKph`, `isAdverse`) | new `fetch_weather.py` | **DONE**, Open-Meteo, no key. |
 
-### 3D — Squad Availability (redesigned)
+### 3D, Squad Availability (redesigned)
 
 The original plan (per-match availability from a player-season injuries file) was
-unbuildable — `injuries/dataset.csv` has no club or match-date keys. Rebuilt from
+unbuildable, `injuries/dataset.csv` has no club or match-date keys. Rebuilt from
 the Transfermarkt `player-scores` dataset (already downloaded):
 
 ```bash
@@ -318,38 +318,38 @@ python tools/fetch_squad_availability.py --kaggle-dir .tmp/kaggle/player-scores
   Prototype variance on D1: mean 0.79, std 0.18, 28% of matches < 0.70.
 - `key_player_present` = is the club's top-valued rostered player in today's squad (1/0).
 - Top-5 leagues only; club names mapped to fdco canonical via `TM_CODE_TO_FDCO`
-  (Transfermarkt `club_code` → fdco short name — the single TM↔fdco bridge, also
+  (Transfermarkt `club_code` → fdco short name, the single TM↔fdco bridge, also
   reusable for the OTS name-gap fix).
 
 **Also wired live (2026-07-07, audit PR-6, not just the offline GBM trainer):**
 `tools/acquire_daily.py`'s `_maybe_fetch_squad_availability()` refreshes
 `availability_features.csv` during daily acquisition when
-`ORACLE_FETCH_SQUAD_AVAILABILITY=on` (off by default — requires
+`ORACLE_FETCH_SQUAD_AVAILABILITY=on` (off by default, requires
 `.tmp/kaggle/player-scores/` already downloaded). `scrape_fixtures.py` then
 looks up each team's MOST RECENT row (there's no "today's" row for a fixture
-that hasn't been played yet — this is a recency proxy, not a live lineup feed)
+that hasn't been played yet, this is a recency proxy, not a live lineup feed)
 and merges it into the sidecar as `stats.availability.{home,away}.idx` /
 `.keyPlayerPresent`, same pattern as the existing xG-table merge.
 `apps/worker/src/index.ts`'s `buildGoalsV3Input` reads `idx` into
 `V3LambdaInput.homeAvailabilityMult`/`awayAvailabilityMult`
 (`packages/engine/src/goalsV3/lambda.ts`), applied as a multiplier on the raw λ
-before shrinkage — a real, tool-derived replacement for the legacy engine's
+before shrinkage, a real, tool-derived replacement for the legacy engine's
 `injPenH`/`injPenA`, which is an LLM guess. Top-5 domestic leagues only; other
 fixtures simply get no mult (no-op, λ unchanged).
 
-### 3F — Match-Day Weather
+### 3F, Match-Day Weather
 
 ```bash
 python tools/fetch_weather.py --backfill-dir .tmp/backfill
 ```
 
-- Open-Meteo archive API (`archive-api.open-meteo.com/v1/archive`) — free, no key.
+- Open-Meteo archive API (`archive-api.open-meteo.com/v1/archive`), free, no key.
 - City-level coordinates per home team (`TEAM_CITY`, ~150 top-5 + English clubs).
-- Responses cached by `(lat, lon, date)` to `.tmp/weather/cache/` — re-runs hit disk.
+- Responses cached by `(lat, lon, date)` to `.tmp/weather/cache/`, re-runs hit disk.
 - `is_adverse` = precip > 5 mm OR wind > 50 km/h.
-- 19.5k unique (date, home) matches in scope; throttle 0.1–0.2 s between live calls.
+- 19.5k unique (date, home) matches in scope; throttle 0.1 to 0.2 s between live calls.
 
-### 3E — Reverse Line Movement
+### 3E, Reverse Line Movement
 
 ```bash
 kaggle datasets download -d eladsil/football-games-odds -p .tmp/kaggle/reverse-lm --unzip
@@ -361,9 +361,9 @@ python tools/fetch_reverse_lm.py --src-dir .tmp/kaggle/reverse-lm
 - `mlHomeDrift` = closing home implied-prob − opening; `mlReverseLM` = 1 when the
   line moves against the opening favourite (favourite weakens, or underdog firms).
 - English team names join fdco directly via `_normalise_team`. 9 leagues mapped
-  in `COMP_TO_DIV`; dataset spans 2016–2018 so GBM coverage is ~4%.
+  in `COMP_TO_DIV`; dataset spans 2016 to 2018 so GBM coverage is ~4%.
 
-### 3B — SPI / FTE Probabilities (Kaggle mirror)
+### 3B, SPI / FTE Probabilities (Kaggle mirror)
 
 `fivethirtyeight.com` is dead, but the soccer-spi CSV lives on in a Kaggle mirror:
 
@@ -372,18 +372,18 @@ kaggle datasets download -d saurabhshahane/soccer-prediction-dataset -p .tmp/kag
 python tools/fetch_spi.py --local-dir .tmp/kaggle/fte/soccer-spi
 ```
 
-No new tool — `fetch_spi.py --local-dir` already accepts the `spi_matches.csv`
+No new tool, `fetch_spi.py --local-dir` already accepts the `spi_matches.csv`
 from this download and the existing `load_spi_features()` loader joins it.
 
-### 3A — STILL BLOCKED (data does not exist publicly)
+### 3A, STILL BLOCKED (data does not exist publicly)
 
 The `realsingwong` AH time-series Kaggle download is a **90-match `sample/` only**
 (EPL/LaLiga/SerieA, 2024-25), with Chinese team names and obfuscated bookmaker
-codes — the 700 MB full set its README describes is not hosted. No fix without a
+codes, the 700 MB full set its README describes is not hosted. No fix without a
 different AH-odds source; do **not** waste a build attempt on the sample.
 
 ```bash
-# (download confirms the limitation — it is the sample, not the full set)
+# (download confirms the limitation, it is the sample, not the full set)
 kaggle datasets download -d realsingwong/european-football-asian-handicap-odds-time-series -p .tmp/kaggle/ah-timeseries --unzip
 ```
 
@@ -414,8 +414,8 @@ See: `.claude/plans/analyze-and-audit-all-dynamic-sedgewick.md`
 
 | Tier | Datasets | Key Feature |
 |---|---|---|
-| 1 (Critical) | Beat The Bookie, AH Time-Series, mexwell, Club Football 2000–2025, slehkyi xG/PPDA, Understat mirror, StatsBomb | Line movement, AH, backfill, PPDA, events |
-| 2 (High Value) | Transfermarkt, 5.7M records, FBref 2025-26, SPI, Euro Bet 1993–2023, Championship | Squad values, injuries, pressing, pi-ratings |
+| 1 (Critical) | Beat The Bookie, AH Time-Series, mexwell, Club Football 2000 to 2025, slehkyi xG/PPDA, Understat mirror, StatsBomb | Line movement, AH, backfill, PPDA, events |
+| 2 (High Value) | Transfermarkt, 5.7M records, FBref 2025-26, SPI, Euro Bet 1993 to 2023, Championship | Squad values, injuries, pressing, pi-ratings |
 | 3 (Supplement) | FBref FBRef, Sofascore+TM, injury datasets, match stats | Cross-validation, soft context |
 | 4 (Low Priority) | VAR data, stadium locations, market value prediction | Weather API lookup, VAR signals |
 
@@ -425,5 +425,5 @@ See: `.claude/plans/analyze-and-audit-all-dynamic-sedgewick.md`
 
 - **Column name mismatches:** Kaggle datasets vary in column naming. All tools use `_find_col()` fuzzy matching against a candidate list. If a new dataset uses unusual names, extend the candidates list in the relevant tool.
 - **Duplicate rows:** Kaggle datasets often overlap with football-data.co.uk CSVs. `backfill_oracle.py` uses a content-hash deduplication key (`match_id = hash(date+home+away+div+season)`).
-- **Kaggle quota:** Kaggle API has no hard quota for public dataset downloads. Large datasets (Beat the Bookie ~700MB, Club Football ~1GB) may take 2–10 minutes to download.
-- **API-Football lineup timing:** Lineups are released 60–70 min pre-kick. Running `fetch_lineups.py` before this window returns empty `startXI` arrays (confirmed=False). The tool skips fixtures outside the `--minutes-before` window automatically.
+- **Kaggle quota:** Kaggle API has no hard quota for public dataset downloads. Large datasets (Beat the Bookie ~700MB, Club Football ~1GB) may take 2 to 10 minutes to download.
+- **API-Football lineup timing:** Lineups are released 60 to 70 min pre-kick. Running `fetch_lineups.py` before this window returns empty `startXI` arrays (confirmed=False). The tool skips fixtures outside the `--minutes-before` window automatically.

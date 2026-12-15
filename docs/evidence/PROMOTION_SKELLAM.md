@@ -1,10 +1,10 @@
-# Promotion proof — `useSkellam=true`
+# Promotion proof, `useSkellam=true`
 
 Live since `16a8fc3` (2026-10-01, owner override). Previously `false`.
 
 ## Hypothesis
 Using the Skellam cross-check for the Asian-handicap / supremacy path instead
-of a matrix-only baseline produces stabler handicap pricing — falsified if
+of a matrix-only baseline produces stabler handicap pricing, falsified if
 handicap-family RPS or CLV is no better than the baseline it replaced.
 
 ## Scope, stated precisely
@@ -32,12 +32,12 @@ cross-checked by `golden.test.ts`.
 - Handicap picks: 0 resolved with the flag on.
 - Related and *not* to be conflated with this proof: Asian handicap only
   became settleable at all in Phase 2 (the `hcpLine` threading). Until that
-  landed, handicap results could not enter the ledger — so there is no
+  landed, handicap results could not enter the ledger, so there is no
   historical handicap baseline to beat, which is itself the reason this
   family's proof will take longest.
 
 ## Verdict
-**PENDING — insufficient data.**
+**PENDING, insufficient data.**
 
 ## Rollback
 `ORACLE_USE_SKELLAM=off`, or an explicit `useSkellam: false`.

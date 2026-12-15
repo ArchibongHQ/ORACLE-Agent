@@ -7,7 +7,7 @@
 
 ## Code Style & Guidelines
 
-TypeScript conventions load automatically when working with `.ts` files — see `.claude/rules/typescript.md`.
+TypeScript conventions load automatically when working with `.ts` files, see `.claude/rules/typescript.md`.
 
 ## Code Review (PR) Guidelines
 

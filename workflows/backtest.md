@@ -3,7 +3,7 @@
 ## Objective
 Evaluate a candidate quant-core change (lambda model, Dixon-Coles τ, Kelly fraction, or
 ranking-mode default) against a held-out historical window using strict walk-forward
-discipline. No change ships on a point-estimate improvement — it must clear the §8.3
+discipline. No change ships on a point-estimate improvement, it must clear the §8.3
 significance accept-gate (bootstrap CI + effect-size floor).
 
 ## Tool
@@ -12,8 +12,8 @@ significance accept-gate (bootstrap CI + effect-size floor).
 ## Required inputs
 - Backfilled GBrain ledger (run `workflows/backfill.md` first)
 - Candidate change description (passed as `--label "description"`)
-- `--train-end YYYY-MM-DD` — cutoff between training and test data
-- `--test-end YYYY-MM-DD` — end of the holdout period
+- `--train-end YYYY-MM-DD`, cutoff between training and test data
+- `--test-end YYYY-MM-DD`, end of the holdout period
 - `--metric rps` (default) or `accuracy`
 
 ## Walk-forward discipline
@@ -54,13 +54,13 @@ The harness enforces strict temporal ordering:
 ## Significance gate parameters (§8.3)
 | Parameter | Default | Notes |
 |---|---|---|
-| `minN` | 300 | [PR-16] Raised from 30 — n=30 is too thin to reliably resolve a delta this small via bootstrap CI without mistaking noise for signal. Hard floor; never lower for a core-param change |
+| `minN` | 300 | [PR-16] Raised from 30, n=30 is too thin to reliably resolve a delta this small via bootstrap CI without mistaking noise for signal. Hard floor; never lower for a core-param change |
 | `effectSizeFloor` | 0.002 | ~1% of the RPS frontier (≈0.21); smaller gains don't justify complexity |
 | `alpha` | 0.95 | 95% two-sided CI |
 | `nBootstrap` | 1000 | More = slower but tighter CI; 500 sufficient for screening |
 
 ## Rules
-- **NEVER** auto-apply a passing result — the report is advisory; a human reviews and applies
+- **NEVER** auto-apply a passing result, the report is advisory; a human reviews and applies
 - **NEVER** tune the pooling constant `k` or min-N floor with the optimizer (§8.4 overfitting rule)
 - A REJECTED result is still useful: it means the change isn't reliably better on this window
 - Re-test on a fresh window before claiming improvement if the test window has been seen before

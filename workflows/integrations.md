@@ -12,7 +12,7 @@ as a pluggable `Notifier` interface; channels activate only when their env vars 
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | POST to Bot API `sendMessage` (Markdown) |
 | Slack | `SLACK_WEBHOOK_URL` | POST to an incoming webhook |
 | Email | `MAIL_API_KEY`, `MAIL_FROM`, `MAIL_TO` (+ optional `MAIL_ENDPOINT`) | HTTP mail API, Resend-style (zero-dep, no SMTP) |
-| OpenClaw | `OPENCLAW_GATEWAY_URL`, `OPENCLAW_TOKEN` (+ optional `OPENCLAW_AGENT_ID`) | POST to local OpenClaw agent gateway — routes via any of its configured channels |
+| OpenClaw | `OPENCLAW_GATEWAY_URL`, `OPENCLAW_TOKEN` (+ optional `OPENCLAW_AGENT_ID`) | POST to local OpenClaw agent gateway, routes via any of its configured channels |
 
 A channel with missing/partial env is silently skipped (never an error).
 
@@ -20,7 +20,7 @@ A channel with missing/partial env is silently skipped (never an error).
 
 [OpenClaw](https://openclaw.ai) is a free, open-source personal AI agent that runs locally and connects LLMs (Claude, GPT, DeepSeek) to real software. It ships a **Gateway HTTP API** that accepts messages from external apps, then routes them via any channel the user has configured: Telegram, Discord, Slack, iMessage, WhatsApp, Matrix, and more.
 
-The [ClawHub marketplace](https://clawhub.ai) already has a **Football Value Bets skill** (`machina-sports/sports-skills`) — ORACLE's picks feed naturally into that ecosystem.
+The [ClawHub marketplace](https://clawhub.ai) already has a **Football Value Bets skill** (`machina-sports/sports-skills`), ORACLE's picks feed naturally into that ecosystem.
 
 **Gateway API used:** `POST {OPENCLAW_GATEWAY_URL}/v1/responses`
 (docs: <https://docs.openclaw.ai/gateway/openresponses-http-api>)
@@ -40,7 +40,7 @@ OPENCLAW_AGENT_ID=main
 ## Wiring
 
 The worker calls `buildNotifiers(env)` + `notifyAll(notifiers, summarizeBatch(batch))` after each
-daily batch (`apps/worker/src/index.ts`). `notifyAll` uses `Promise.allSettled` — one channel
+daily batch (`apps/worker/src/index.ts`). `notifyAll` uses `Promise.allSettled`, one channel
 failing never blocks the others or the batch.
 
 > **SINGLE-DELIVERY LAW (2026-09-13):** notifications via `notifyAll` carry **picks only when

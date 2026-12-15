@@ -1,11 +1,11 @@
-# Runbook — network / DNS outage during a booking run
+# Runbook, network / DNS outage during a booking run
 
 **Scope:** SportyBet unreachable (DNS, socket, 5xx window, proxy) during the daily
 chain, and the two recoveries for a card that shipped without its codes:
 `--recodes` (re-book what never booked) and `--resend` (re-send the same board with
 the current caption logic).
 **Last incident:** 2026-11-11 (13 of 14 slips lost their codes to a ~4.5-minute
-`TypeError:ENOTFOUND` window during the board re-price — and the first recovery's
+`TypeError:ENOTFOUND` window during the board re-price, and the first recovery's
 caption then lost two of the eight recovered codes at the 1,024-character cap).
 
 ---
@@ -31,7 +31,7 @@ book at all.
 `UND_ERR_CONNECT_TIMEOUT`, `fetch failed`, `socket hang up`, `http_5xx`, `http_429`,
 `network_down`, `reprice_budget_exhausted` (budget, not verdict).
 `bizCode_*`, `no_data`, `http_4xx`, `unmappable`, `no_live_price` are the server's
-verdict on an event — **not** an outage.
+verdict on an event, **not** an outage.
 
 ## 2. Confirm it is the network (30 s)
 
@@ -43,7 +43,7 @@ node -e "require('node:dns').lookup('www.sportybet.com',(e,a)=>console.log(e&&e.
 
 A 2026-11-11 note worth keeping: `nslookup` against 8.8.8.8 timed out **while** a
 12-way Node `dns.lookup` burst succeeded (124 ms). The resolver is flaky, not
-dead — one failed lookup is not a diagnosis, and one successful lookup is not an
+dead, one failed lookup is not a diagnosis, and one successful lookup is not an
 all-clear.
 
 ## 3. What the pipeline does now (automatically)
@@ -54,7 +54,7 @@ all-clear.
 | `createLiveFetchCache` (`packages/runtime/src/reprice.ts`) | Failures memoised for 90 s (`LIVE_CACHE_FAILURE_TTL_MS`), successes 2 min. Breaker opens after 3 consecutive transport failures → every event answers `network_down` for 30 s, then one probe. `clearFailures()` at the re-price → booking boundary. |
 | `bookDirectiveSlips` | A slip whose **every** failed leg failed on the wire is retried once, out of one budget (`ORACLE_BOOKING_OUTAGE_WAIT_MS`, default 300 s). Logs `[booking] OUTAGE-RETRY …` / `[booking] OUTAGE-BUDGET spent …`. |
 | Booking result | `networkDown: true` + `booking unavailable - SportyBet unreachable (<cause>)`. |
-| Caption | `plainReason` prints **"network outage — SportyBet unreachable"**. |
+| Caption | `plainReason` prints **"network outage, SportyBet unreachable"**. |
 | Re-price log | `[pipeline] WARN REPRICE outage: every one of the N fetch failures is a transport/DNS error …` |
 | Delivery | A day with ≥1 eligible slip and **zero** codes writes a stderr WARN, a `bookingCodesAlert` heartbeat and one Telegram notice naming the cause. The board still ships. |
 
@@ -84,7 +84,7 @@ The tool (`packages/runtime/src/recodes.ts` + `apps/worker/src/recodes.ts`):
 1. reads `.tmp/booking_<date>.json` and lists the kinds that were **due** a code
    and have none (optional long shots and `book_by_default: false` slips are not
    "due" one);
-2. loads the day's method file and re-books **only those kinds** (`onlyKinds`) —
+2. loads the day's method file and re-books **only those kinds** (`onlyKinds`) , 
    a kind that already has a code is never re-booked, so the owner can never be
    handed a second code for a slip they hold;
 3. merges the fresh tickets into the artifact: old tickets keep their slot and
@@ -94,9 +94,9 @@ The tool (`packages/runtime/src/recodes.ts` + `apps/worker/src/recodes.ts`):
 4. re-renders the HTML from `top39_final_<date>.json` with the same renderer prep
    (stats manifest + staking plan), split and gzip policy as the pipeline;
 5. re-sends through `sendTelegramDocument` with `forceRedelivery: true` and the
-   reason — the ledger records it, so the day still holds one authoritative card.
+   reason, the ledger records it, so the day still holds one authoritative card.
 
-`--dry-run` does steps 1–4 and then stops: **it never rewrites
+`--dry-run` does steps 1 to 4 and then stops: **it never rewrites
 `.tmp/booking_<date>.json`** (the day's only record) and sends nothing. Its log
 still reports what a real run would issue, so it is the thing to read before
 committing.
@@ -107,7 +107,7 @@ renderer must produce a page (a stale page is never sent).
 
 **If it still says `WARN still no code for …`:** the live book genuinely cannot
 price those legs (market closed, kickoff passed, selections suspended, or the
-outage is still on). The message names the kind and the reason — that is a real
+outage is still on). The message names the kind and the reason, that is a real
 "no code", not a defect. Check kickoffs: a slip whose legs have kicked off cannot
 be booked at any price.
 
@@ -140,7 +140,7 @@ Drop `--dry-run` only when the printed caption carries every code. Like
 through the delivery ledger.
 
 `--resend` never books, never touches `.tmp/booking_<date>.json` and never rebuilds
-the board — it re-renders the HTML from `top39_final_<date>.json` and re-sends it
+the board, it re-renders the HTML from `top39_final_<date>.json` and re-sends it
 with the **current** caption logic. That is the whole point: a delivery defect is
 fixed by re-delivering the same analysis, never by producing a new one.
 
@@ -151,7 +151,7 @@ drops code-less slip lines first, then notes, and prints exactly one
 `… and N more categories` trailer. Code lines are never dropped while prose
 remains. The second defect on that path was a short-name lookup: the caption merges
 by slip **name**, and `CAPTION_SHORT_NAMES.RESULTS` is `"Def & Results"` while the
-ticket label is `"Defence & Results"` — one missing alias silently lost a code.
+ticket label is `"Defence & Results"`, one missing alias silently lost a code.
 `SHORT_NAME_ALIAS` now maps it, and a test fails if that entry ever disappears.
 
 ## 4c. …or the ledger says "delivered" and nothing arrived
@@ -160,7 +160,7 @@ ticket label is `"Defence & Results"` — one missing alias silently lost a code
 (so a 2xx came back) and the owner's chat shows nothing. Do not re-send on the
 strength of the record alone: until 2026-11-14 a 2xx was **never read**. The
 fetch path returned on `res.ok` and the https path classified on the status code,
-so any 200 — a captive portal, an ISP interception page, an empty body — was
+so any 200, a captive portal, an ISP interception page, an empty body, was
 recorded as a delivery.
 
 **The rule now** (`readTelegramVerdict` in
@@ -173,7 +173,7 @@ body is Telegram's own JSON with `"ok": true`. Then:
   `[notify] telegram text delivered (message N)` for text sends);
 - a 2xx with a non-JSON body is a **retriable failure**, not a delivery;
 - a 2xx with `"ok": false` (chat not found, bot blocked) is a **terminal
-  refusal** — one attempt, no retry.
+  refusal**, one attempt, no retry.
 
 Check what actually happened:
 
@@ -182,7 +182,7 @@ Select-String -Path .tmp\servy_worker_stdout.log -Pattern "delivered \(message"
 Get-Content .tmp\delivery_ledger.json | Select-String -Pattern "telegramMessageId"
 ```
 
-A record from **before** 2026-11-14 will have no `telegramMessageId` — the Bot API
+A record from **before** 2026-11-14 will have no `telegramMessageId`, the Bot API
 cannot list chat history, so receipt for those days cannot be proven locally.
 Only the owner can confirm, and a re-send then needs a written reason via
 `--resend` (see §4b).
@@ -193,7 +193,7 @@ Only the owner can confirm, and a re-send then needs a written reason via
   a code.
 - **A delivered day is re-sent only with a written reason** (≥ 12 chars), stored
   in the ledger.
-- **R2 is a maximum, not a quota** — zero codes on a day with no bookable leg is
+- **R2 is a maximum, not a quota**, zero codes on a day with no bookable leg is
   legitimate; zero codes while slips were *due* one is an incident (this runbook).
 - **Never re-run the engine to fix a booking-only problem.** Board, method and
   re-price outputs are the record of what was analysed.
@@ -212,7 +212,7 @@ Get-Content .tmp/servy_worker_stderr.log -Tail 40   # [recodes] … / [recodes] 
 ```
 
 The card must show one line per category with its code; the caption's codes must
-match `.tmp/booking_<date>.json` `codes` — **all of them, not as many as fit** — and
+match `.tmp/booking_<date>.json` `codes`, **all of them, not as many as fit**, and
 the ledger must have one record for the date whose `redeliveryReason` is the text
 you passed.
 
@@ -230,7 +230,7 @@ node -e "const j=require('./.tmp/booking_2026-11-11.json');const want=new Set(Ob
 | `packages/runtime/test/recodes.test.ts` | only-missing-kinds booking, `GU5252` preserved, derived fields, no-op day, refusals |
 | `apps/booking/test/bookingResilience.test.ts` | `networkDown` + "unreachable" wording, mixed-failure rule, transport list |
 | `apps/booking/test/fetchEventData.test.ts` | 6-attempt resolver ladder vs 4-attempt HTTP ladder |
-| `apps/worker/test/captionCodes.test.ts` | "network outage — SportyBet unreachable", census / `allMissing`, `fitCodesUnderCap` (code lines survive, one trailer), all eight 11-11 codes inside 1,024 chars, the short-name alias |
+| `apps/worker/test/captionCodes.test.ts` | "network outage, SportyBet unreachable", census / `allMissing`, `fitCodesUnderCap` (code lines survive, one trailer), all eight 11-11 codes inside 1,024 chars, the short-name alias |
 | `apps/worker/test/recodes.test.ts` | `--recodes` and `--resend` CLIs: one delivery per run, reason required, dry run sends nothing, resend never books and never rebuilds the board |
 | `packages/notify/test/telegramEgress.test.ts` | 2xx verdict: `ok:true` + `message_id` is a delivery; HTML / empty 200 is retriable, `ok:false` is terminal; the document sender records nothing for an interception page |
 | `packages/notify/test/notify.test.ts` | text path records `telegramMessageId`; a 2xx `ok:false` throws without a retry loop or ledger record |

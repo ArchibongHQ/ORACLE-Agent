@@ -30,7 +30,7 @@ This decouples Phase 1 metrics from Phase 2 live-data requirements.
 ## Anti-leakage discipline (§8.7)
 - All features (xG, odds, lineup data) must have `timestamp < kickoff`
 - Team ratings (`TeamRatingsEngine`) must be computed from data up to but not including the match
-- No future data at any step — the harness halts and flags any unstamped feature
+- No future data at any step, the harness halts and flags any unstamped feature
 
 ## LLM leakage guard (§8.5)
 Historical fixtures inside the LLM's training-data window must be excluded from SkillOpt
