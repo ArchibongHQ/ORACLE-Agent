@@ -17,4 +17,4 @@ triggers: /coverage-until-threshold, /coverage-green
 3. Add focused unit/integration tests for those gaps.
 4. Repeat without changing production behavior unnecessarily.
 
-Do not write tests that merely inflate coverage — tests must assert real behavior.
+Do not write tests that merely inflate coverage, tests must assert real behavior.

@@ -2,7 +2,7 @@
 
 Merged 2026-09-30 from Repo A (`C:\Users\HP PC\Documents\ORACLE\scripts/`,
 separate git repo, HEAD `v4.3 conditioned DC12`). Repo A copies are
-**untouched** — retirement there is owner scope (§7 D3), not this repo.
+**untouched**: retirement there is owner scope (§7 D3), not this repo.
 
 Adaptations applied at merge (mechanical, behavior-preserving):
 - sibling imports → relative package imports (relative-first, absolute
@@ -13,7 +13,7 @@ Adaptations applied at merge (mechanical, behavior-preserving):
 - usage docstring → `python -m tools.oracle_engine.oracle_indep_run`;
 - 2026-10-01: `sys.path` fallback kept; absolute imports converted (F-C).
 
-Post-merge file hashes (sha256 over LF-normalized content, first 16 —
+Post-merge file hashes (sha256 over LF-normalized content, first 16
 normalized so Windows CRLF and Linux LF checkouts agree; enforced by
 `test_manifest.py`, which fails CI if any file changes without this
 manifest being updated):
@@ -62,8 +62,8 @@ manifest being updated):
 - 2026-10-24 (SOT / shots separation, review D1-D7): `market_map` 3e83cb344b250b6e
   and `run` 78c3a6505dbde7ee. `market_map` now maps SportyBet id 900393 (Shots on
   Target) to `sot_*` and id 900394 (total shots) to `shots_*`; both ladders are
-  MEASURED off the pinned 2026-10-23 scrape rather than remembered — SOT 3.5-13.5,
-  total shots 19.5-32.5 — and the twenty pre-split `shots_*` 4.5-13.5 names are
+  MEASURED off the pinned 2026-10-23 scrape rather than remembered, SOT 3.5-13.5,
+  total shots 19.5-32.5, and the twenty pre-split `shots_*` 4.5-13.5 names are
   refused now that nothing produces them (a stored one reads as
   `no_contract_type`, which is honest: it was priced off the SOT mean wearing a
   total-shots name). `run` resolves the census against `ROOT/.tmp` instead of the
@@ -90,10 +90,10 @@ manifest being updated):
   derogation set, every recorded `shipped` value re-derived from the live policy
   table, frozen policy + legacy tables, `POLICY_MARKET_GAP` (the shipped policy is
   13 goals/team-goals/BTTS kinds and answers `market_not_allowed` for
-  DC/DNB/AH/1X2 — which is why `admission()` cannot be a hard gate on the legacy
+  DC/DNB/AH/1X2: which is why `admission()` cannot be a hard gate on the legacy
   board), and the one-row-per-fixture decision for the BOARD as well as a slip
   (`evidence_engine.select()` builds its value board with `_one_per_fixture`).
-  `evidence_engine.py` untouched — reference replay still 9 legs.
+  `evidence_engine.py` untouched, reference replay still 9 legs.
 - 2026-10-18 (analyst failure reason, METHOD_VERSION unchanged): `analyst` records
   why a model call returned nothing (API message from the CLI envelope, timeout,
   missing binary), echoes it once to stderr, and returns it as `reason` on
@@ -109,13 +109,13 @@ Changelog (post-merge edits reflected above):
 - 2026-10-21 (same-date rewrite is non-destructive): `run.py` `a6d9eef4c49af98e`.
   The method artifact's write at `run.py:786` was an unconditional
   `os.replace`, so a later rerun of a date destroyed the evidence the delivered
-  board was built from — on 2026-10-21 that turned a 0.303 verifier disagreement
+  board was built from, on 2026-10-21 that turned a 0.303 verifier disagreement
   share into a reported 0.983, because the 16:43 file on disk was verified at the
   11:24 board clock. A same-date rewrite whose content DIFFERS now copies the
   outgoing bytes to `archive/method_<date>_<outgoing NOW>.json` and stamps
   `supersedes {archivedAs, archivedNow, archivedSha256}` on the replacement; a
   first write archives nothing and an identical rerun writes nothing. No number,
-  gate or board moves — the write path only.
+  gate or board moves, the write path only.
 - 2026-10-21 (evidence-only engine): `run.py` hash moves for the
   `--engine evidence` dispatch only; directive mode is unchanged. The new
   `evidence_engine.py` and `test_evidence_engine.py` are outside the locked
@@ -131,13 +131,13 @@ Changelog (post-merge edits reflected above):
 - 2026-10-15 (probe fix): `analyst` `_prune` no longer raises on numpy scalars (every
   goal leg's review packet failed in-process); status judged against the whole shortlist.
 - 2026-10-15 (wave B review fixes): `run` (oracle_indep_run.py) line restored to
-  its real hash (the earlier entry had overwritten it with run.py's — two files
+  its real hash (the earlier entry had overwritten it with run.py's, two files
   share the stem `run`); `run.py` filters fixture cards to allowed markets;
   `selection` drops the unused band constants; `analyst` evidence roots, λ and
   corner fields in the leg packet.
 - 2026-10-15 (METHOD_VERSION 2026-10-15.1, spec §23: allowed markets, seven
   slips, no price gates). `selection` hash moves: the legacy fallback's Value
-  band (1.15–3.5), Banker band (1.15–1.45) and MIN_SHIPPABLE_ODDS are removed
+  band (1.15-3.5), Banker band (1.15-1.45) and MIN_SHIPPABLE_ODDS are removed
   (owner B7); all other legacy bars stay. `run` hash moves (directive branch
   only): review_fn wiring into run_method (Opus review inside the method),
   board-level analyst call skipped in directive mode (verdicts already
@@ -236,29 +236,29 @@ Changelog (post-merge edits reflected above):
 - 2026-10-09 (WS5, directive selection engine). `run`, `pivot` and
   `candidates` hashes move; every other locked file is UNCHANGED.
   1. **`directive_select.py` NEW (not in the lock list above).** The
-     pattern-first selector (plan §2 G1–G7 + §8 board rules): `c` leads with
+     pattern-first selector (plan §2 G1-G7 + §8 board rules): `c` leads with
      p/edge/odds/DQ tiebreakers, senior-men's `+2` rank-only boost, D4 union
      gate, §8 tie/conflict → NO BET, 39-ceiling never padded, half-Kelly ≤5%,
      `no_bet` coverage for every analysed fixture without a pick.
-  2. **`candidates.py` — D6 legacy gates demoted to `policy_risks`** in
+  2. **`candidates.py`: D6 legacy gates demoted to `policy_risks`** in
      directive mode; `gates()` returns only the four hard rules. D2 pivot
-     trigger: the best-ranked G2–G7-passing candidate being an Under.
-  3. **`pivot.py` — directive ladder over `PIVOT_LINES`**, dual side agreement
-     (strength score AND F1–F10 tally net ≥ 2), every passing rung returned.
-  4. **`run.py` — mode dispatch** on `ORACLE_SELECTION_MODE` (default
+     trigger: the best-ranked G2-G7-passing candidate being an Under.
+  3. **`pivot.py`: directive ladder over `PIVOT_LINES`**, dual side agreement
+     (strength score AND F1-F10 tally net ≥ 2), every passing rung returned.
+  4. **`run.py`: mode dispatch** on `ORACLE_SELECTION_MODE` (default
      directive; unknown → directive + census warning); skew-tighten stays
      legacy-only; banned fixtures get a NO BET line in directive mode.
-  5. **`oracle_indep_run.py` — directive mode analyses thin-data fixtures**
+  5. **`oracle_indep_run.py`: directive mode analyses thin-data fixtures**
      (DQ deductions instead of `NO_GRANULAR` skips) so every fixture is
      listed. Legacy paths byte-for-byte (plan §6 criterion 7).
 - 2026-10-08 (WS4, ten signal families). `pivot` and `candidates` hashes move;
   every other locked file is UNCHANGED.
   1. **`signal_families.py` NEW (not in the lock list above).** The ten
-     independent signal families F1–F10 (plan §6): one vote per family,
+     independent signal families F1-F10 (plan §6): one vote per family,
      `p_f >= 0.60 → +1`, `p_f <= 0.40 → −1`, else 0; k=4 shrink on every team
      rate before use; numeric evidence strings on every non-abstain row; F7
      votes honestly with the tie-breaker subtraction left to WS5's G5 gate.
-  2. **`candidates.py` — `tally` now dispatches through
+  2. **`candidates.py`: `tally` now dispatches through
      `signal_families.score_tally`.** The neutral-tally +
      `UNCOMPUTABLE_SIGNALS` interlock this replaces was explicitly temporary
      ("until WS4 scores them", plan §10.4); every claim kind the directive
@@ -266,12 +266,12 @@ Changelog (post-merge edits reflected above):
      `claim_for` under `ORACLE_SELECTION_MODE=legacy` only ever returns the
      three kinds `evidence.score_candidate` has always scored, so the legacy
      board is byte-for-byte unchanged (plan §6 criterion 7).
-  3. **`pivot.py` — `tally_side`/`evaluate_rung` forward `mu_team` and
+  3. **`pivot.py`: `tally_side`/`evaluate_rung` forward `mu_team` and
      `league_corners_mu` into the family tally** so the pivot path reads the
      same scorer as the candidate path.
 - 2026-10-08 (AH ±2.5 ship/settle alignment). `market_map`, `pivot`, `staking`
   hashes move; every other locked file is UNCHANGED. Evidence: the 2026-10-06
-  run SHIPPED AH Home (+2.5) and the settlement ledger could not grade it —
+  run SHIPPED AH Home (+2.5) and the settlement ledger could not grade it
   ship-ability and settle-ability must move together. Changes:
   1. **`staking.AH_ABS_LINE_BY_DIGITS` gains `"250" → 2.5** (x100 because
      `"25"` is already the 2.25 quarter line).
@@ -279,52 +279,52 @@ Changelog (post-merge edits reflected above):
      `ah_*_plus/minus250` instead of refusing. AH ±3.5 stays refused (stated
      reason kept: admitting it is a behaviour change left for a golden-day
      measurement).
-  3. **`pivot.rung_market_type`** — comment-only: the "2.5 would collide with
+  3. **`pivot.rung_market_type`**: comment-only: the "2.5 would collide with
      2.25" example is obsolete now that 2.5 has its own digit code; 2.75 is
      the current no-code example.
   The card-ladder de-vig defect (`market_fair` on nested ladders) is recorded
-  in `market_map`'s KNOWN LIMITS, not fixed here — it is gated
+  in `market_map`'s KNOWN LIMITS, not fixed here, it is gated
   `UNSETTLEABLE_MARKET` so it never reaches a shipped row.
 - 2026-10-07 (WS3, census display). `run.py` hash moves; every other locked
   file is UNCHANGED. `run.py` now rolls up `candidates.py`'s §3d
   `uncomputable` census into `report["census"]["uncomputable_top"]`
   (top-10 by reason, counted by `claims.UncomputableCensus`) so the report
-  can surface it — display-only, no selection logic touched.
+  can surface it, display-only, no selection logic touched.
 - 2026-10-07 (WS3, market translation layer). `market_map` and `candidates`
   hashes move; every other locked file is UNCHANGED.
-  1. **`market_map.py` — 1X2 Home/Away now map (audit A6).** `home|1` and
+  1. **`market_map.py`: 1X2 Home/Away now map (audit A6).** `home|1` and
      `away|2` return `match_result` with the outcome on `side`; the
      `match_result_is_favourite_leg:1` refusal is gone. The contract type is
      team-`neutral` on purpose (TS `sideOfMarket` returns `"neutral"`, pinned by
      `marketTypesContract.test.ts`), so the direction lives on the `MarketMap` and
-     in the claim, not in the contract row — the same shape `dnb_*`/`ah_*` already
+     in the claim, not in the contract row, the same shape `dnb_*`/`ah_*` already
      use. Two bets, one type, two sides: `test_market_map` now pins
      `SAME_ID_MULTI_OUTCOME` so that is a stated law rather than an accident.
-  2. **`market_map.py` — card markets.** id 800063 (Match Cards, full time) maps
+  2. **`market_map.py`: card markets.** id 800063 (Match Cards, full time) maps
      the `N+` ladder onto `cards_over_N_5`; 800060-800062 (team cards) and
      800064-800065 (half cards) are refused each with its OWN reason string,
      because mapping a team's cards or a half's cards onto a match-total type
      would name one bet as another.
-  3. **`candidates.py` — `claim_for` now forwards to the new `claims.py`**, which
+  3. **`candidates.py`: `claim_for` now forwards to the new `claims.py`**, which
      owns the whole claim table (team totals, half totals, corners, cards,
      either-half, HT/FT, `dc_12`, the unions) and is MODE-GATED: under
      `ORACLE_SELECTION_MODE=legacy` it returns the pre-WS3 table, verified
      byte-identical against `git show HEAD:candidates.py` over all 8,544
      (type, side, line) combinations. The new module is deliberately NOT in the
-     lock list above — see the open item reported with WS3.
-  4. **`candidates.py` — `tally` no longer hands a new claim kind to the legacy
+     lock list above, see the open item reported with WS3.
+  4. **`candidates.py`: `tally` no longer hands a new claim kind to the legacy
      eight-block scorer, and the two hard gate reasons are stamped.**
      `evidence.score_candidate` only knows `goals`/`btts`/`result`; given
      anything else `_b_h2h` falls through to its result branch and
      `_b_xg`/`_b_venue`/`_b_recent` fall through to their BTTS branch. Measured on
      a fully-populated fixture, `corners_over_9_5` came back c=3 x=1 on exactly
-     those four blocks — a corners claim scored on a home/away win gap, enough to
+     those four blocks, a corners claim scored on a home/away win gap, enough to
      clear G5 on votes about a different market. So the new families get a
      neutral tally plus `UNCOMPUTABLE_SIGNALS` until WS4 supplies a scorer, and
      every card leg gets `UNSETTLEABLE_MARKET` (no result source in this repo
      carries a card count). Both are mode-gated, so the legacy board is
      untouched.
-  5. **`candidates.py` — §3d census.** `build_fixture` publishes
+  5. **`candidates.py`: §3d census.** `build_fixture` publishes
      `census["uncomputable"]` / `["uncomputableTotal"]`, counted by
      `claims.UncomputableCensus`. `run.py` must roll these up by key (it already
      does this for `unshippable`/`gated`); reported as an open item, not done
@@ -332,18 +332,18 @@ Changelog (post-merge edits reflected above):
 - 2026-10-07 (WS2 review, four defects closed). `run` hash moves;
   `oracle_indep_run` (`run:` at the head of the list) is UNCHANGED, as is every
   other locked file. 1. **`run.py` now forwards `inputs.lakeBaselines` into
-  `analyze_fixture`.** `analyze_one` — `run.py`'s only per-fixture call site —
+  `analyze_fixture`.** `analyze_one`: `run.py`'s only per-fixture call site
   called `analyze_fixture(ev, now, keep_vetoed=True)` and silently dropped the
   `league_baselines` keyword that §2a had already added. So in every directive
   run `directive_model.mu_team_for` saw no baselines on every fixture,
   `muSource` was unconditionally `"global"`, and §4.1's per-league rate was dead
   in production while `test_directive_model` proved the argument worked when a
-  test supplied it by hand — the exact "correct code on an unreachable path"
+  test supplied it by hand, the exact "correct code on an unreachable path"
   failure this manifest exists to catch. `analyze_one` and `analyze_all` both
   gained a default-`None` keyword (every existing call site unchanged) and
   `run()` passes the `lake` it already parsed at the `lake_sha` line. No-op in
   legacy mode by construction: `analyze_fixture` reads the argument only on the
-  `selection_mode() == "directive"` branch, and both directions are now pinned —
+  `selection_mode() == "directive"` branch, and both directions are now pinned
   byte-identical analysis in legacy mode with and without baselines, and a
   changed `muSource`/`muTeam` in directive mode. `analyze_all`'s memo key
   already carried `lake:<sha>`, so two runs differing only by baselines still
@@ -364,7 +364,7 @@ Changelog (post-merge edits reflected above):
   comparison. `run` gains the mode-gated directive lambda: `estimate_lambdas` is
   still called first and kept as the diagnostic `lamEnsemble`, and only
   `lh`/`la` are replaced, under `directive.selection_mode()`. In `legacy` mode
-  `directive_lambdas` is never called and the Grid is unchanged — also pinned by
+  `directive_lambdas` is never called and the Grid is unchanged, also pinned by
   test. `analyze_fixture` takes one new optional keyword, `league_baselines`
   (default None), used only to resolve `mu_team` by tournament id.
 - 2026-10-07 (merge `origin/main` into `fix/python-lam-dc-h`; `model`,
@@ -385,8 +385,8 @@ Changelog (post-merge edits reflected above):
   pre-merge review surfaced, each reproduced before it was fixed:
   1. **`report._slate_row` read the Phase-2 lambda diagnostics off the wrong
      object.** `lambdaBase`/`lamMarket`/`lamStats`/`tiltPct`/`fitResidual` were
-     read from `r["fixture"]` — the RAW sidecar event, which carries none of
-     them — so all five were unconditionally `None` on every slate row and the
+     read from `r["fixture"]`: the RAW sidecar event, which carries none of
+     them, so all five were unconditionally `None` on every slate row and the
      Phase 7 price panel's lambda branch could never fire. `lambdaBase` had
      escaped only because `model_weight` consumes it earlier in `candidates`;
      the other four had no path to the row at all. Fixed by forwarding all five
@@ -398,7 +398,7 @@ Changelog (post-merge edits reflected above):
      actually delivered at any of the four name sites. All four now go through
      it with the sibling fixture set.
   3. **`gates_policy.slate_sanity` did not stamp `skewTightenC`**, while the
-     Phase 7 banner hardcoded "C ≥ 3" — so raising the constant would have left
+     Phase 7 banner hardcoded "C ≥ 3", so raising the constant would have left
      the page asserting a threshold the engine no longer applies. The constant
      is now stamped and the banner reads it, falling back to an explicit
      "not stamped" rather than inventing a number.
@@ -409,26 +409,26 @@ Changelog (post-merge edits reflected above):
      is still broad on purpose (a bug must not take a fixture off the board) but
      is now recorded as `lambdaFitError` on the row.
   5. **`xg_source._finite` coerced numeric STRINGS**, while the TS mirror
-     requires `typeof xgf === 'number'` — so a quoted xG was REAL in Python and
+     requires `typeof xgf === 'number'`: so a quoted xG was REAL in Python and
      not-real in TS, the same row read two ways by the two engines. Python is
      now numbers-only. No golden fixture carries a string `xgf`, so this closes
      a gap rather than changing measured behaviour. (The TS side's case-sensitivity
      and `proxy*` gap, recorded under Phase 3 above, is closed by the same pass.)
   6. **`run.py` computed `sanityGates` over the PRE-tighten board** while its
-     comment claimed POST-tighten. Kept pre-tighten deliberately — the tripwire
+     comment claimed POST-tighten. Kept pre-tighten deliberately, the tripwire
      watches how the board was BUILT, and a post-tighten re-measurement reports
-     "within limit" for a board that visibly tripped — and the comment now says so.
+     "within limit" for a board that visibly tripped, and the comment now says so.
 
   `run.py` additionally stamps `slate["calibrationFit"]` (the fitted `k` table
   actually applied, gated by `ORACLE_CALIBRATION=on`) so the Phase 7
   reproducibility footer can name the fit from the artifact instead of reading
-  the fitted table off the render box — a file absent in some checkouts and
+  the fitted table off the render box, a file absent in some checkouts and
   possibly a different fit than the run used, either of which broke the
   byte-identical render the footer asserts. Declared in
   `contract/slate.schema.json`. REPORTING ONLY: no stake is scaled by `k`
   (`test_the_stake_is_not_scaled_by_the_calibration` still guards that).
 
-  NOTE — the payload pass-through is load-bearing and was missed the first
+  NOTE: the payload pass-through is load-bearing and was missed the first
   time. The renderer reads `.tmp/top39_final_{date}.json` (the TS payload built
   in `top39Pipeline.ts`), NOT the engine slate, and every engine-owned key
   reaches it only by being named in that payload. Stamping the slate alone left
@@ -439,15 +439,15 @@ Changelog (post-merge edits reflected above):
   `lambdaFitError` (defect 4) rides the ROW, not just `analysis["model"]`: it is
   stamped by `candidates.build_fixture` and read back by `report._slate_row`,
   and declared in `contract/slate.schema.json`. Without that it stopped at the
-  intermediate mapping and was on no delivered row — which is exactly the
+  intermediate mapping and was on no delivered row, which is exactly the
   invisibility the change was made to remove.
 
-- 2026-10-05 (plan **Phase 7** — "report and HTML", defects **R9/R10/R13**;
+- 2026-10-05 (plan **Phase 7**, "report and HTML", defects **R9/R10/R13**;
   `report` hash moves; `run` + `backtest` move outside the lock).
   `build_green_flags` recommends the best GATE-PASSING leg (was `cands[0]`,
-  rank order including gated rows — the card could show a gated "Over 4.0 @
+  rank order including gated rows, the card could show a gated "Over 4.0 @
   3.90" while the board shipped another leg) or "NO BET". `strength` is the
-  tally's own C-minus-X score (was `overallScore`, which Python never sets —
+  tally's own C-minus-X score (was `overallScore`, which Python never sets
   0 on all 77 fixtures). Slate rows carry the evidence/calibration trail:
   `tally`, `pBlend`, `calibrationK/Source`, `modelWeight`, `lambdaBase`,
   `lamMarket/lamStats/tiltPct/fitResidual`, `liveOdds/evLive` (all additive,
@@ -457,16 +457,16 @@ Changelog (post-merge edits reflected above):
   Replay-memo fix (`run`, outside the lock): the in-process memo keyed on
   (sidecar, now, news) but NOT behaviour flags, so backtest replays under two
   `ORACLE_LAMBDA_BASE` values returned the first run's cached fixtures for
-  the second — a confident delta of 0.0 on numbers never recomputed. The key
+  the second, a confident delta of 0.0 on numbers never recomputed. The key
   now includes the three `ORACLE_*` flags. Re-measured: slates differ, joined
-  delta Brier +0.0064 (n=1 — the board ships one supported row, correctly
+  delta Brier +0.0064 (n=1, the board ships one supported row, correctly
   weak evidence, not zero).
 
-- 2026-10-05 (plan **Phase 5** — "selection integrity", defects **R6/R12**;
+- 2026-10-05 (plan **Phase 5**, "selection integrity", defects **R6/R12**;
   `gates_policy` + `run` hashes move).
   `slate_sanity` is EMITTED now: run.py calls it over the board and stamps
-  `slate["sanityGates"]` (schema already allows the key). Two additive keys —
-  `majoritySide` ("over"/"rest"/None) and `action` ("flag"/"ok") — plus the
+  `slate["sanityGates"]` (schema already allows the key). Two additive keys
+  `majoritySide` ("over"/"rest"/None) and `action` ("flag"/"ok"): plus the
   public `is_overish` predicate and `tighten_skewed_board`, so the tripwire,
   the majority definition and the action share one module. On a tripped board
   the majority side needs C >= `SLATE_SKEW_TIGHTEN_C` (3); thinner rows drop
@@ -480,7 +480,7 @@ Changelog (post-merge edits reflected above):
   (both asserted in `test_selection_staking.py`). A redundant second dedupe
   with a different ordering would be worse than the one tested layer.
 
-- 2026-10-05 (plan **Phase 4** — "weight, damping and calibration", defects
+- 2026-10-05 (plan **Phase 4**, "weight, damping and calibration", defects
   **R4/R5**; `anchor` + `candidates` + `run` hashes move).
   `model_weight` gains the lambda-base inner caps: 0.25 under a market base
   (the price is already inside the lambdas, so a further 0.40 blend restates
@@ -506,20 +506,20 @@ Changelog (post-merge edits reflected above):
   against the price on this data, so the best calibrated probability IS the
   price. Calibration therefore ships behind `ORACLE_CALIBRATION=on` (default
   OFF): at `k = 0`, `p_ship := q` exactly, the S1 edge `p_ship - q` is
-  identically 0, and no candidate could ever pass — a fitted table must not
+  identically 0, and no candidate could ever pass, a fitted table must not
   silently convert the engine into a no-op. Phase 9 owns the flip decision.
   The weight caps and damping ARE live (they are the R4 fix); only the fitted
   `k` application is gated.
 
   Collateral, verified correct: the caps + damping take the golden day from 4
   S1 passers to 0. The old passers' edges (+2.4 to +4.5pp, EV +0.3 to +3.0%)
-  collapse to ~+1pp with negative EV — including Suriname v Guatemala over15
+  collapse to ~+1pp with negative EV, including Suriname v Guatemala over15
   @1.28 ("EV +3.0%"), which the settled ledger records as a 0-0 LOSS (-1.0u).
   The tightening killed a phantom edge on a leg we know lost. `test_board_quality`
   now states the reserves contract conditionally (empty S1 is valid; reserves
   fall back to supported-eligible overflow).
 
-- 2026-10-05 (plan **Phase 2** — "market-fitted lambda base", defect **R1**;
+- 2026-10-05 (plan **Phase 2**, "market-fitted lambda base", defect **R1**;
   `core` + `model` + `run` hashes move).
   `anchor_lambdas` had NO production call site, so lambda came 100% from 3-5
   match granular stats that were never adjusted for opponent strength. `core`
@@ -528,7 +528,7 @@ Changelog (post-merge edits reflected above):
   BTTS id 29 weight 0.7, x.5 team totals ids 19/20 weight 0.5; whole and quarter
   lines are not fitted), minimised over (ln lh, ln la). Books with margin > 25%
   are skipped, a residual above 0.005 rejects the fit, and fewer than 5 targets or
-  a missing 1X2 returns None — a thin book is a NORMAL outcome, not an error.
+  a missing 1X2 returns None, a thin book is a NORMAL outcome, not an error.
 
   Stdlib-only: a coarse log-grid followed by Nelder-Mead refinement. scipy is
   NOT a dependency and `core.py` is an exact mirror of `packages/engine/src/core/`,
@@ -545,8 +545,8 @@ Changelog (post-merge edits reflected above):
   **Measured effect on the `la_roche` fixture** (market p(X2) = 0.458, fitted
   residual 3.8e-06): `stats` gives lambda 1.348/0.878 and p(X2) 0.539; `market`
   gives 1.700/0.977 and p(X2) **0.471**. This is the intended repair of the
-  Phase 3 consequence recorded below — re-anchoring on the book directly instead
-  of letting a goals proxy do it by accident — and it lands the model back on
+  Phase 3 consequence recorded below, re-anchoring on the book directly instead
+  of letting a goals proxy do it by accident, and it lands the model back on
   the price.
 
   Empty-source branch: `mu` now reports `lh + la` like the populated branch.
@@ -554,7 +554,7 @@ Changelog (post-merge edits reflected above):
   to 2.7825, and `mu` is read downstream as "the total" (`oracle_indep_run.py:567`
   rounds it into the report; `pivot.py:135` pairs it with `p_under25`).
 
-- 2026-10-05 (plan Phase 3 / defect **R2** — "proxy xG double counting";
+- 2026-10-05 (plan Phase 3 / defect **R2**, "proxy xG double counting";
   `model` + `evidence` + `doctrine` + `gates_protocol` + `analyst` hashes move).
   `estimate_lambdas` S4 read `ev["xg"]` with NO `src` filter, so a `gismo-proxy`
   row was accepted as real xG. That row is a fit on the SAME season goals S1/S3
@@ -564,32 +564,32 @@ Changelog (post-merge edits reflected above):
   provenance predicate are now ONE definition in the new leaf module
   `xg_source.py` (it imports nothing from the package, so `oracle_indep_model`
   can use it without a cycle, and `core.py` stays a pure mirror of the TS core).
-  `gates_protocol._is_proxy_xg_side` had a latent bug — it matched ONLY
+  `gates_protocol._is_proxy_xg_side` had a latent bug, it matched ONLY
   `gismo-proxy` and did not case-fold, so a `"Gismo-Proxy"` src skipped the DQS
   proxy penalty entirely; the shared predicate fixes that.
 
   **Measured consequence, recorded because it moved a pinned guard.** On the
   `la_roche` fixture (proxy xG, `xgf` 1.809 / `xga` 0.616) dropping S4 moves
-  lambda from 1.80/0.62 to 1.35/0.88 and p(X2) from ~0.41 to 0.539 — i.e. AWAY
+  lambda from 1.80/0.62 to 1.35/0.88 and p(X2) from ~0.41 to 0.539, i.e. AWAY
   from the market, which prices p(X2) = 0.458 (1X2 1.77/3.70/4.30 de-vigged and
   fitted). That is the honest direction: the proxy was a coincidentally
   market-anchored signal, and removing a double-count cannot be justified by it
   staying near the price. It breaks
   `test_fixes_p1_followup.test_la_roche_python_model_x2_below_047_and_no_ah_away_plus_half`,
   which pinned p(X2) < 0.47 to stop AH Away +0.5 shipping. Left FAILING on
-  purpose — see the note appended to that test. Plan Phase 2 (market-fitted
+  purpose, see the note appended to that test. Plan Phase 2 (market-fitted
   lambda base) is the intended fix: it re-anchors lambda on the market directly
   instead of relying on a proxy to do it by accident.
 
 - 2026-10-04 (the **doctrine block** is wired into the evidence tally; `evidence` +
   `candidates` hashes move). `doctrine_votes` has shipped since P3 with a docstring
-  promising "ONE block vote for evidence.py's tally (`doctrine` block)" — and `doctrine`
+  promising "ONE block vote for evidence.py's tally (`doctrine` block)", and `doctrine`
   was never in `BLOCKS`, so the function had zero production callers and the BTB doctrine
   layer contributed nothing to corroboration. It is now called from the one place it was
   written for.
 
   The block **abstains by default, and that is not a stub**: of the layer's five signals
-  only the A5 residual is directional — competition reliability, forecastability, model
+  only the A5 residual is directional, competition reliability, forecastability, model
   disagreement and market dispersion describe HOW MUCH to trust a fixture, not WHICH WAY
   it goes, so they return `supports=None` and surface through `cautions`/`consensus_adj`
   rather than as free +1 votes. `score_candidate` grew optional `lam_h`/`lam_a`/`lam_dc_h`
@@ -598,11 +598,11 @@ Changelog (post-merge edits reflected above):
   block votes 0 and every existing caller's tally is unchanged.
 
   Adding a block changes `c`/`x`, which is the S1 corroboration gate (`C >= 2` value,
-  `C >= 3` banker, `X = 0`) — so the golden replay was measured before/after rather than
+  `C >= 3` banker, `X = 0`): so the golden replay was measured before/after rather than
   assumed. Numbers in the PR body.
 - 2026-10-04 (owner rules **O2/O3 made reachable** on the candidate path; `gates_policy` +
   `candidates` hashes move). `gate_owner_overrides` reads `league_tier`, `fair_away` and
-  `method_tag`, and `candidates.flags_for` supplied NONE of them — it emitted
+  `method_tag`, and `candidates.flags_for` supplied NONE of them, it emitted
   `"fair_away": None` literally. Consequences, both silent: **O3 could never fire**
   (`is_high_variance_league(None)` is False for every candidate, and `fair_away is not None`
   was unsatisfiable), and **O2 over-fired** (its `method_tag != "GOALS-RICH"` exemption was
@@ -612,7 +612,7 @@ Changelog (post-merge edits reflected above):
   once per fixture via `classify_fixture` (all inputs optional, all degrade to a documented
   default; `env_deflator` = `HIGH_STAKES_ENV_DEFLATOR` on a derby) and hoists the de-vigged
   1X2 above the candidate loop so the owner rules and the tag share it. Unchanged on purpose:
-  a candidate with NO tag is still vetoed by O2 — the fail-closed reading. New:
+  a candidate with NO tag is still vetoed by O2, the fail-closed reading. New:
   `test_owner_rules_live.py` (29 cases), which drives the real gate AND asserts the flags
   actually reach it through `build_fixture`, since a correct gate plus unwired flags is the
   state this found.
@@ -620,7 +620,7 @@ Changelog (post-merge edits reflected above):
   an additive `keep_vetoed` flag, default off = legacy output unchanged).
   `market_map` (SportyBet id+specifier+outcome -> contract MarketType; 1X2 Home/Away deliberately
   unshippable because `match_result` = favourite's win; AH +-2.5 unshippable (no such rung
-  exists in the contract) and +-3.5 left fail-closed pending a decision — the ORIGINAL reason,
+  exists in the contract) and +-3.5 left fail-closed pending a decision, the ORIGINAL reason,
   "TS prices `ah_*35` as -3.25", was a real TS pricer defect and is FIXED upstream in #148, so
   this line is now a choice rather than a workaround), `candidates` (priced entry -> canonical candidate: anchor blend, C'/X', gates,
   pivot; legacy `_gate_notes` kept/dropped table in its docstring) and `run` (CLI `python -m
@@ -640,16 +640,16 @@ Changelog (post-merge edits reflected above):
     the Python model path (committed fixture). Known: legacy `ev_of` still trusts an
     over-confident modelProb (e.g. Wisloka DNB +32.6%); the new run.py path bounds it
     with G1 at 15/10pp vs the market's own fair.
-- 2026-10-04 (engine-merge **P1**, §1.4 bug 8 — "production bypasses core.py").
+- 2026-10-04 (engine-merge **P1**, §1.4 bug 8, "production bypasses core.py").
   Red test first in `test_fixes_devig.py`; watched fail with
   `AssertionError: analyze_fixture still calls the legacy multiplicative devig`.
   - Both de-vig call sites in `analyze_fixture` routed through the shared
     `core.py`, replacing the legacy `oracle_indep_model.devig`:
-    * `was :382` — the 1X2 reference (`devig1`) is now `core.devig_shin`,
+    * `was:382`: the 1X2 reference (`devig1`) is now `core.devig_shin`,
       the 1X2 default the TS core uses and the method `parity_cases.json`
       records for every three-way book. This dictionary feeds `derived_fair`,
       so the old error propagated into every DC-1X and no-bet fair.
-    * `was :416` — the own-market fair is now `core.devig_power` for a
+    * `was:416`: the own-market fair is now `core.devig_power` for a
       two-way book, `core.devig_shin` for three, matching the shape rule the
       frozen contract records (270 power / 90 shin / 0 multiplicative).
       `DevigInputError` now DROPS the market rather than normalising garbage,
@@ -657,7 +657,7 @@ Changelog (post-merge edits reflected above):
   - **Why this was the worst of the nine.** `test_core_parity.py` asserts
     `core.py` reproduces TS across 360 frozen cases. Production never called
     `core.py`, so every one of those assertions was checking code that never
-    ran — the tests were validating the maths in a drawer nobody opened. A
+    ran, the tests were validating the maths in a drawer nobody opened. A
     green parity suite proved nothing about the engine's actual output.
   - `devig` removed from `run.py`'s imports. It and `model.Grid` stay
     importable from their own modules (`oracle_indep_selftest.py` and older
@@ -665,14 +665,14 @@ Changelog (post-merge edits reflected above):
     reaches for them, which `test_fixes_devig.py::test_bug8_*` now pins.
   - `test_bug8_*` asserts against comment-stripped source, because the first
     draft of that test was satisfied by the very comment recording the old
-    call — a source-scanning test that rots into passing while the code is
+    call, a source-scanning test that rots into passing while the code is
     wrong.
   - `run` hash recalculated above.
   - **Follow-on caught during review, not by any test.** Changing the own-market
     tag to `own-market:<method>` collided with a consumer that compared the tag
     for EQUALITY: `score_candidate`'s -4.0 "1X2 reference missing" penalty on
     market ids 10-13. An exact match would have stopped firing and silently
-    deleted the penalty — the full suite stayed green because a vanishing
+    deleted the penalty, the full suite stayed green because a vanishing
     penalty only shifts ranking, no assertion moves. The guard is now a
     `startswith("own-market")` prefix test, and two tests pin the tag shape to
     its own predicate. Both were mutation-checked: reverting the guard to exact
@@ -704,49 +704,49 @@ Changelog (post-merge edits reflected above):
     the core's. Recorded rather than silently tolerated.
 - 2026-10-04 (engine-merge **P1**, §1.4 bugs 4, 5, 6, 7, 9). Each written
   as a **red test first** in `test_fixes_devig.py` and watched fail. Together
-  these are the "model reads fields it does not understand" cluster — five
+  these are the "model reads fields it does not understand" cluster, five
   places where the engine read a plausible number that was not the one the plan
   intended. 31 fix tests now, 8 for these five bugs.
-  - **bug 4 — "xG source divides by 2.65"** (`model.py` :337-338). `xgf_h` and
+  - **bug 4, "xG source divides by 2.65"** (`model.py`:337-338). `xgf_h` and
     `xga_a` are PER-TEAM rates, so their product is per-team; dividing by
     `LEAGUE_MU` (a MATCH total) halved it. Observed red: `xG source 0.8151 !=
     per-team 1.6302`. This source carries the TOP weight (0.30), so halving the
     most-trusted input made the engine systematically pessimistic about scoring
     on EVERY fixture with xG. New named constant `PER_TEAM_MU = LEAGUE_MU / 2`
     so the factor of two is documented rather than rediscovered.
-  - **bug 5 — "season-goals source hardcodes n=8"** (`model.py` :322-325). The
+  - **bug 5, "season-goals source hardcodes n=8"** (`model.py`:322-325). The
     shrinkage count was the literal 8 for both sides while the sidecar carries
     its own `n` (which can be 1), so a single game was believed at eight games'
-    strength — the plan's 2-6 scoreline yielding lambda 3.6. `n` is now read
+    strength, the plan's 2-6 scoreline yielding lambda 3.6. `n` is now read
     per side; an absent `n` yields 0 (full shrinkage to the league prior) rather
     than a fabricated 8 or the other side's count.
-  - **bug 6 — "standings divide by min(played)"** (`model.py` :357-361). Two
+  - **bug 6, "standings divide by min(played)"** (`model.py`:357-361). Two
     defects. (a) Standing totals are CUMULATIVE, so dividing BOTH teams' totals
-    by `min(played)` inflated the longer-running team — 45 in 30 read as 45/6 =
+    by `min(played)` inflated the longer-running team, 45 in 30 read as 45/6 =
     7.50 goals/game. (b) `(num(x) or 0)` turned a MISSING total into a genuine
     zero, so a team with unrecorded goals conceded was read as conceding none:
     the best defensive record in the league, invented from absent data. Each
     team is now divided by its own `played`, and a missing total drops the
     source instead of fabricating it.
-  - **bug 7 — H2H** (`model.py` :158, :179-181). Three defects in one function.
+  - **bug 7, H2H** (`model.py`:158,:179-181). Three defects in one function.
     (a) Goals were read unoriented, so a team's average reported as the SUM of
     its home and away rates; now oriented on the per-meeting `home_team` via a
     new `ours` parameter, and only when BOTH named sides are ours.
     (b) home/away/draw counts were never tallied, so `draw_regime` always saw
-    0% H2H draws — a draw-heavy rivalry and a never-drawn one looked identical.
+    0% H2H draws, a draw-heavy rivalry and a never-drawn one looked identical.
     Now returns `n_home`/`n_away`/`n_draw`/`draw_rate` (including on the empty
     early-return, so a caller cannot mistake an absent key for a real 0).
     (c) `datetime.now()` made recency depend on WHEN the engine ran, breaking
     `--now` replays; `now` is now injected. Both call sites pass `ours`.
-  - **bug 9 — "cards per team are halved"** (`model.py` :652). `per_team`
+  - **bug 9, "cards per team are halved"** (`model.py`:652). `per_team`
     divided each team's OWN per-game average by the number of TEAMS, halving
-    it, while `lam_total` stayed the correct sum — so the two fields
+    it, while `lam_total` stayed the correct sum, so the two fields
     contradicted each other by exactly 2x on every fixture with disciplinary
     data. The even split of `CARDS_MU` is retained for the no-evidence case,
     which is the one place dividing by 2 is right.
   - `model` and `signals` hashes recalculated above. `markets` and `run`
     unchanged since the previous entry.
-- 2026-10-04 (engine-merge **P6/P7 modules**, new files, not yet wired — wiring is P8).
+- 2026-10-04 (engine-merge **P6/P7 modules**, new files, not yet wired, wiring is P8).
   `audit` (pre-ship row-level fail-CLOSED quarantine: price drift > 5pp, kickoff passed or
   <10 min lead, unmapped market, Under leak, duplicate fixture; infrastructure errors fail
   OPEN; ported from `tools/oracle_audit/board_gate.py`, which was deleted in P10 (settle_daily / reliability_curves / fit_rho now use tools/settlement); previously
@@ -756,7 +756,7 @@ Changelog (post-merge edits reflected above):
   adversarial review found 9 defects across the first drafts (wrong-side drift pass,
   int catalogue keys mass-quarantine, dead kickoff buffer, whole-packet evidence cite,
   ...); all fixed with tests before commit.
-- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired — wiring is P8).
+- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired, wiring is P8).
   `gates_protocol` (DQS, VL-1..10, nullMap, plausibility), `gates_policy`
   (G1-G7 with G1 vs the market's OWN fair, Under ban, S5, O1-O3, news, regime/GEM,
   slate sanity), `pivot` (full AH ladder -1.5..+1.5, same-line de-vig, push-aware
@@ -771,39 +771,39 @@ Changelog (post-merge edits reflected above):
   >=4 games per side.
 - 2026-10-04 (engine-merge **P2**, anchor + evidence). Two NEW modules, no
   existing file touched.
-  * `anchor.py` — market-as-prior blend (`pBlend = (1-w)*q + w*p`, w <= 0.40,
+  * `anchor.py`: market-as-prior blend (`pBlend = (1-w)*q + w*p`, w <= 0.40,
     side-family sample damping) and the continuous lambda-anchor weight
     `0.5*K/(n+K)` (no n<6 cliff). Ports TS ~6185-6314 / ~1665-1680.
-  * `evidence.py` — direction-aware C'/X' tally, ONE vote per data block (8
+  * `evidence.py`: direction-aware C'/X' tally, ONE vote per data block (8
     blocks), real xG only, H2H oriented by per-meeting home_team, a
     `greenFlagScore` that exists before any ranking can read it. Replaces the
     per-fixture, directionless, string-deduplicated TS count.
-- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired — wiring is P8).
+- 2026-10-04 (engine-merge **P3/P4/P5 modules**, new files, not yet wired, wiring is P8).
 - 2026-10-04 (engine-merge **P1**, §1.4 bugs 1 + 2). Both were written as
   **red tests first** in `test_fixes_devig.py` (9 tests) and watched fail.
-  - **bug 1 — "AH is never priced"** (`markets.py` :196, :222-227, :318-324).
+  - **bug 1, "AH is never priced"** (`markets.py`:196,:222-227,:318-324).
     Markets 16 / 66 / 88 read the handicap from `spec["total"]` (the GOALS
     line), but the sidecar carries it in `hcp` as `home:away`. So `line` was
-    None for every AH market and the pricer returned None — the market was
+    None for every AH market and the pricer returned None, the market was
     silently UNPRICED, which is worse than mispriced: a wrong price looks like
     a finding, while a missing one leaves no trace at all. New `_ah_line()`
     reads `hcp` and falls back to `total` if a sidecar ever carries it there.
-  - **bug 2 — "HNB/ANB fairs are wrong"** (`run.py` :381-386). Both no-bet
+  - **bug 2, "HNB/ANB fairs are wrong"** (`run.py`:381-386). Both no-bet
     legs used `h + a` as the denominator, pricing a no-bet market as though
     the draw and the loss were the same outcome. A no-bet bet PUSHES on the
     draw, so the home leg is h/(h+d) and the away leg is a/(d+a). The two
     errors push value in OPPOSITE directions (home under-priced ~8pp, away
     over-priced ~12pp on a 40/25/35 grid), so this could manufacture edge on
     either side. `price_goal_market` already computed these correctly from the
-    model grid (`markets.py` :204-212) — the inline block was overriding the
+    model grid (`markets.py`:204-212): the inline block was overriding the
     correct value with the wrong one. The block is now extracted as
     `derived_fair()` so the tests call PRODUCTION code rather than restating
     the arithmetic; the bug survived precisely because no test did.
   - `markets` and `run` hashes recalculated above. `model` is untouched.
-- 2026-10-03 (engine-merge **P1**, foundation — SCOPE WIDENED by the P0
+- 2026-10-03 (engine-merge **P1**, foundation, SCOPE WIDENED by the P0
   reachability pass, `docs/PORT_REACHABILITY_2026-10-03.md`): two new ports,
   neither of which was in the plan's P1 row:
-  * `rank_market.py` — TS `rankMarket` (`oracleBetMarketEngine.ts` :2510), the
+  * `rank_market.py`: TS `rankMarket` (`oracleBetMarketEngine.ts`:2510), the
     A-E ranking framework. The plan §4.1 listed it as NOT PORTED ("patterns
     trap-ranking"); it is REACHABLE and load-bearing, because
     `runOracleBetMarketEngine` :9414-:9418 computes the TOP-LEVEL
@@ -811,15 +811,15 @@ Changelog (post-merge edits reflected above):
     `confidence_of`, so the one live reader of the score is pinned by a test,
     and `parse_strong_bar`, which reads the committed
     `docs/strong_bar_calibration.json` (85 / **0.85**) rather than the
-    hard-coded 85 / 0.65 fallback — the calibrated `prob_gt` is the strict half
+    hard-coded 85 / 0.65 fallback, the calibrated `prob_gt` is the strict half
     of the STRONG conjunction, so using the fallback would over-label STRONG
     picks by a wide margin.
-  * `manual_method_layer.py` — TS `classifyFixture` (`manualMethodLayer.ts`
+  * `manual_method_layer.py`: TS `classifyFixture` (`manualMethodLayer.ts`
     :94). Plan §4.1 listed it as NOT PORTED; it ships `methodTag` /
     `methodPick` / `methodConfidence` on EVERY row plus again in
     `fixtureReports`. Its `methodTag` is also read at :10218 and :9799, but
     BOTH of those live inside `selectLumpedSlate` (:9923), which
-    `ORACLE_SELECTION_V3=on` never reaches — so this is an OUTPUT obligation,
+    `ORACLE_SELECTION_V3=on` never reaches, so this is an OUTPUT obligation,
     not a selection gate. Recorded here because a future phase that revives
     `selectLumpedSlate` must also port that gate.
   * Both are placed at **P1, not P4**: P1 is where the candidate object is first
@@ -829,36 +829,36 @@ Changelog (post-merge edits reflected above):
     them entirely undeclared, so a board could drop `overallScore` and still
     validate while the confidence field read nothing). Optional, not required,
     because the 2026-10-02 TS golden snapshot is the authority on required-ness.
-  * `test_rank_and_manual_method.py` — 61 tests. `test_manifest.py` widened to
+  * `test_rank_and_manual_method.py`, 61 tests. `test_manifest.py` widened to
     lock the two new ports. No pre-existing module's hash changes: P1 adds two
     modules and declares nine schema keys; it moves no pricing logic.
 - 2026-10-03 (engine-merge **P0**, contract + seam scaffold): new `contract.py`
-  — the Python half of the shared TS↔Python contract. It loads
+  the Python half of the shared TS↔Python contract. It loads
   `contract/slate.schema.json` and `contract/market_types.json` (both GENERATED
   by `packages/engine/src/marketsV3/marketTypes.ts` and locked by
   `packages/engine/test/marketTypesContract.test.ts`) and exposes
   `validate_slate`, `market_label`, `is_under_market`, `contract_version`.
   Also new: `test_slate_contract.py` (the pytest mirror of
   `packages/runtime/test/slateContract.test.ts`), `port_reachability.py`
-  (resolves the real call sites of every plan §4.1 "not ported" candidate — it
+  (resolves the real call sites of every plan §4.1 "not ported" candidate, it
   found FOUR of them are reachable, see `docs/PORT_REACHABILITY_2026-10-03.md`),
   and `snapshot_ts_slate.py` (writes the committed golden key map
   `docs/evidence/golden/2026-10-02/ts_slate_keys.json`).
   No existing module's hash changes: P0 adds a contract, it does not move any
-  pricing logic. `requirements.txt` gains `jsonschema` — `contract.py` REFUSES
+  pricing logic. `requirements.txt` gains `jsonschema`: `contract.py` REFUSES
   to validate (and therefore to ship) a slate without it, because a missing
   dependency must never read as a pass.
-- 2026-10-02 (overhaul P4/T1+E5): new `core.py` — the canonical Python
+- 2026-10-02 (overhaul P4/T1+E5): new `core.py`: the canonical Python
   probability core (Poisson grid, de-vig power + Shin, market margin, the
   calibration shrink) extracted so `oracle_indep_run.py` and the TS engine
   price the SAME numbers; `test_core_parity.py` pins the cross-language
   contract against `docs/evidence/golden/2026-10-02/parity_cases.json`.
   `run:` recalculated because E5 re-expressed the calibration shrink as
-  `p_s = q + SHRINK_ALPHA*(p - q)` — shrunk toward the DE-VIGGED MARKET
+  `p_s = q + SHRINK_ALPHA*(p - q)`, shrunk toward the DE-VIGGED MARKET
   probability `q` rather than toward 0.5. The old form
   `p_s = 0.5 + (p - 0.5)*0.40` shrank every probability toward a coin flip
   regardless of what the market actually believed, so a 0.80 model reading on a
-  0.73 market became 0.66 instead of 0.765 — i.e. it threw away the one piece of
+  0.73 market became 0.66 instead of 0.765, i.e. it threw away the one piece of
   information the price already carried. `SHRINK_ALPHA` stays an UNCALIBRATED
   midpoint, documented as such, and is not tuned to satisfy a test.
 - 2026-10-02 (overhaul P0/G1): `--sidecar <path>` (frozen capture, .gz-aware)
@@ -878,7 +878,7 @@ Changelog (post-merge edits reflected above):
   Pre-existing tree state recorded: `core.fit_market_lambdas` (Phase 2 market
   lambda base), `estimate_lambdas(markets=)` + `ORACLE_LAMBDA_BASE`, the
   `run.analyze_all` memo-key fix, and the `candidates` lam_dc_h threading all
-  landed without manifest updates — this entry refreshes every stale hash at
+  landed without manifest updates, this entry refreshes every stale hash at
   once rather than attributing each to its unlanded phase.
   - **DC12 relax (`oracle_indep_run._dc12_case`)**: thresholds parameterized
     (`DC12_DRAW_P_MAX=0.25`, `DC12_GAP_MIN=0.30`, `DC12_FORM_DIFF_MIN=4` +
@@ -904,7 +904,7 @@ Changelog (post-merge edits reflected above):
     keeps main's `flags_key` memo (covers BASE+CALIBRATION+DIVERGENCE).
   - `oracle_indep_run.py`: main's Phase-4 lambda diagnostics
     (`lambdaBase`/`lamMarket`/`lamStats`/`tiltPct`/`fitResidual`/
-    `lambdaFitError`) kept; `lam_dc_h` model entry dropped — main removed
+    `lambdaFitError`) kept; `lam_dc_h` model entry dropped, main removed
     the `dc_home_lambda` producer, so the import would have been a
     `NameError` at module load. `candidates` still threads
     `model.get("lam_dc_h")` (None-safe; doctrine abstains without it), and
@@ -916,11 +916,11 @@ Changelog (post-merge edits reflected above):
   - Surviving own work, verified below: DC12 relax (default off),
     totals push, dualKey shadow wiring, calibration report-only.
 
-- 2026-10-11 (orchestrator): `audit.py` 73bd2f7d28c27f34 — the board audit's label Under check now exempts "Both Halves Under 1.5 - No" (an Over-type claim; it had quarantined 4 STRONG picks on 10-09). `slate_calibration.py` — §16.4 recalibration fit made symmetric (a ≡ 0) so recalibrated complements sum to 1 (Over L + Under L had come to ≈1.031).
-- 2026-10-11 (orchestrator): `gates_policy.py` 599be14d1c4aaa0e — Both Halves Under 1.5 No label match accepts the board's dash-less spelling (it quarantined 3 STRONG picks in the 10-11 dry run).
-- 2026-10-12 (§17, METHOD_VERSION 2026-10-12.1): `run.py` 55240f18ddfd1d9a — `engineMeta.method` also stamps the §17.2 per-class shrink weights (`shrink`) and the §17.3 `slips_meta` (normative only), and the run log prints the shrink line. Unguarded files changed in the same item: `directive_select.py` (p_vote / p_val split, class A, GOALS/GOALRICH at slips.*.max_legs (39), goal markets exempt from the per-type cap, slips_meta), `directive_audit.py` (p_val re-derivation, veto on p_vote, normative GOALS/GOALRICH limit + goal-market type-cap exemption in the CAP trim), `slate_calibration.py` (`shrink_to_market`).
-- 2026-10-12 (§18 + §19, METHOD_VERSION 2026-10-12.2): `run.py` 7b187e77bf7494d3 — passes the slate `date` to `run_method` (seed of the §18 RANDOM slip draw). Unguarded files in the same item: new `directive_slips.py` (eleven slips, DC12 screen, Draw vote, slips_meta, memberships); `directive_select.py` (§18/§19 switches, slip-pool scoring below the single-pick floor, Draw group, DC12 uncapped, identity votes, K_m goal preference + lowest odds, EV gate off for picks, kappa fit, goal-rich Over floor 1.10, K_f fair before edge, `board`); `slate_calibration.py` (identity interim, `widen`/`fit_kappa`); `market_scorer.py` (slip-only Total Over 0.5 row, `odds_floor`); `directive_audit.py` (LEG trace + §18.1 caps for the eleven slips, Draw re-derivation in TIER, EV check honours `ev_gate_applies`).
-- 2026-10-12 (owner decisions under 2026-10-12.2): no guarded hash moves. `directive_slips.py`/`directive_select.py`/`directive_audit.py` — §18.1 exempt legs are outside the per-type count (neither blocked nor consuming the 12), the AH slip is exempt (`slips.ah.uncapped`); §19.7 single-pick edge gate and p floor read `p_vote` (`edge` = p_vote − fair, `edge_val` = p_val − fair, `gate_on`), audit EDGE/TIER follow.
+- 2026-10-11 (orchestrator): `audit.py` 73bd2f7d28c27f34, the board audit's label Under check now exempts "Both Halves Under 1.5 - No" (an Over-type claim; it had quarantined 4 STRONG picks on 10-09). `slate_calibration.py`: §16.4 recalibration fit made symmetric (a ≡ 0) so recalibrated complements sum to 1 (Over L + Under L had come to ≈1.031).
+- 2026-10-11 (orchestrator): `gates_policy.py` 599be14d1c4aaa0e, Both Halves Under 1.5 No label match accepts the board's dash-less spelling (it quarantined 3 STRONG picks in the 10-11 dry run).
+- 2026-10-12 (§17, METHOD_VERSION 2026-10-12.1): `run.py` 55240f18ddfd1d9a, `engineMeta.method` also stamps the §17.2 per-class shrink weights (`shrink`) and the §17.3 `slips_meta` (normative only), and the run log prints the shrink line. Unguarded files changed in the same item: `directive_select.py` (p_vote / p_val split, class A, GOALS/GOALRICH at slips.*.max_legs (39), goal markets exempt from the per-type cap, slips_meta), `directive_audit.py` (p_val re-derivation, veto on p_vote, normative GOALS/GOALRICH limit + goal-market type-cap exemption in the CAP trim), `slate_calibration.py` (`shrink_to_market`).
+- 2026-10-12 (§18 + §19, METHOD_VERSION 2026-10-12.2): `run.py` 7b187e77bf7494d3, passes the slate `date` to `run_method` (seed of the §18 RANDOM slip draw). Unguarded files in the same item: new `directive_slips.py` (eleven slips, DC12 screen, Draw vote, slips_meta, memberships); `directive_select.py` (§18/§19 switches, slip-pool scoring below the single-pick floor, Draw group, DC12 uncapped, identity votes, K_m goal preference + lowest odds, EV gate off for picks, kappa fit, goal-rich Over floor 1.10, K_f fair before edge, `board`); `slate_calibration.py` (identity interim, `widen`/`fit_kappa`); `market_scorer.py` (slip-only Total Over 0.5 row, `odds_floor`); `directive_audit.py` (LEG trace + §18.1 caps for the eleven slips, Draw re-derivation in TIER, EV check honours `ev_gate_applies`).
+- 2026-10-12 (owner decisions under 2026-10-12.2): no guarded hash moves. `directive_slips.py`/`directive_select.py`/`directive_audit.py`: §18.1 exempt legs are outside the per-type count (neither blocked nor consuming the 12), the AH slip is exempt (`slips.ah.uncapped`); §19.7 single-pick edge gate and p floor read `p_vote` (`edge` = p_vote − fair, `edge_val` = p_val − fair, `gate_on`), audit EDGE/TIER follow.
 - 2026-10-12 (§20, METHOD_VERSION 2026-10-12.3): no guarded hash moves. New `corners_slip.py` (twelfth slip CORNERS "Corners Only": Recent5 / SeasonTable corner groups, Poisson Over for total / home / away corner lines, corners-rich eligibility, one leg per fixture by most green groups then lowest odds, <= 39). `directive_slips.py` (`ELEVEN_KINDS`, CORNERS description, CORNERS uncapped per type); `directive_select.py` (`corners_slip` switch, per-record `corners` block, `slips["CORNERS"]`, `method.corners_slip`); `directive_audit.py` (§20.11 CORNERS LEG trace re-derived from the sidecar). Reference profile unchanged (`reference_profile.corners_slip` = false).
 - 2026-10-12 (review F7, drift guard between engine and verifier): no guarded hash moves (`directive_select.py` and `tools/oracle_verify/method.py` are unguarded). `directive_select.is_goal_market` also accepts the `book_as` market name `Goal Bounds*` and `gb_*` ids (spec 17.3 lists Goal Bounds as goal markets; `cap_walk` passes `book_as`), a no-op on current data because a Goal Bounds booking's `market_id` is its O/U row (5.5); the verifier's `GOALRICH_OVER_IDS` is now derived from `gates.goalrich_over_markets` in `contract/method_params.json` (the engine already did). The two sides still share no code (`test_ci_lock_20261009.py`).
 - 2026-10-12 (§19.8, METHOD_VERSION 2026-10-12.4): no guarded hash moves. `directive_select.display_stake` takes the pick's `ev_gate` and returns 0 when it is below `gates.ev_min` (the pick stays on the board and in slips; reference profile has `ev_gate` None, unchanged). The verifier re-derives no stake, so only its `VERIFIER_METHOD_VERSION` moves.
@@ -934,7 +934,7 @@ Changelog (post-merge edits reflected above):
 - 2026-10-19 (merge of origin/main into feature/under-low-scoring-gate, METHOD_VERSION 2026-10-19.2): `analyst.py` 28c60dd677defa4e (header line moved again) - the audit change (booleans reach the analyst; league half-goal averages in `soft_context`) merged with main's unavailable-reason change (the Opus review now says why it was unavailable). No behaviour change beyond the two.
 - 2026-10-18 (auto-gates, no METHOD_VERSION change): no guarded hash moves. Unguarded: `selection_score.py` (`decide()` single rule, strict numeric/`approved is True` checks, `ORACLE_SELECTION_AUTO_FLIP` kill switch), new `market_promotion.py` (machine-written `method_state.market_promotion` overlay: shadow contract families -> live after re-checking the `markets_promotion` bar; `ORACLE_MARKET_AUTO_PROMOTE` kill switch), `market_scorer.py` / `directive_slips.py` (`_market_status` and `_shadow_ids` read the overlay), `directive_select.py` (`MP.configure`). Verifier mirrors: `tools/oracle_verify/{selection_score,market_promotion,slips7,method}.py`. Writer + audit: `tools/settlement/{auto_gates,fit_method_state}.py` -> `.tmp/learning/auto_gates.jsonl`.
 
-- 2026-10-22 (CP-1, WP-1b audit gate + WP-3 downgrade provenance): `audit.py` 7a4a8933dbc1331c — the pre-ship gate now audits EVERY pick, not the subset whose market happened to resolve (2026-10-22 board: checked 3 -> 5, passed 5, failed 0). `analyst.py` 1d38ca5e407370bc — `apply_verdicts` records `stakeFactor: 0.5` on the row and in the `downgraded` census entry, so the half stake the plan applies is traceable to the verdict that caused it; no probability, price, gate or selection weight moved. Unguarded in the same item: `directive_select.py` c04fd41d188b963e — `CONTRACT_TYPE` gains the allowed ids the table was missing (`btts_no`, the Under complements the two-way de-vig needs, the 0.5/1.5 team ladders, `bh_o05`, the `*_or_over25_no` books) and `count_contract_type` DERIVES the §23.13 count/specials contract types from the id in the spelling `grading._count_line` parses, so `sot_ou_o95` and `cor_t_u95` no longer resolve to None (both had been quarantined `unmapped_market` and removed from a five-pick board). `test_audit_gate.py` asserts one representative id per family in `allowed_markets.prefixes`. `test_directive_select.py` was red on main from 2026-10-21: its "retired / banned market" example was `dnb_h`, which the owner activation put inside `allowed_markets.ids`; the example is now Correct Score and the contract is asserted directly.
+- 2026-10-22 (CP-1, WP-1b audit gate + WP-3 downgrade provenance): `audit.py` 7a4a8933dbc1331c, the pre-ship gate now audits EVERY pick, not the subset whose market happened to resolve (2026-10-22 board: checked 3 -> 5, passed 5, failed 0). `analyst.py` 1d38ca5e407370bc, `apply_verdicts` records `stakeFactor: 0.5` on the row and in the `downgraded` census entry, so the half stake the plan applies is traceable to the verdict that caused it; no probability, price, gate or selection weight moved. Unguarded in the same item: `directive_select.py` c04fd41d188b963e, `CONTRACT_TYPE` gains the allowed ids the table was missing (`btts_no`, the Under complements the two-way de-vig needs, the 0.5/1.5 team ladders, `bh_o05`, the `*_or_over25_no` books) and `count_contract_type` DERIVES the §23.13 count/specials contract types from the id in the spelling `grading._count_line` parses, so `sot_ou_o95` and `cor_t_u95` no longer resolve to None (both had been quarantined `unmapped_market` and removed from a five-pick board). `test_audit_gate.py` asserts one representative id per family in `allowed_markets.prefixes`. `test_directive_select.py` was red on main from 2026-10-21: its "retired / banned market" example was `dnb_h`, which the owner activation put inside `allowed_markets.ids`; the example is now Correct Score and the contract is asserted directly.
 
 - 2026-10-22 (owner-audit remediation R1-R10): `report.py` b8a980efe4882cf8 - `_contract_safe_rows` re-checks the rows the report is about to ship against `allowed_markets` (R10), so a market the contract cannot name cannot reach the page even if a selector regression let it into the board; `boardPolicyCensus.contractDropped` records the count (0 on the 2026-10-22 rebuild). `run.py` 5bf90fe5071ef4a1 - the run summary prints the two census numbers the audit asked for (`unmapped_market` R8, `under_leg_banned` R9) beside the existing STRONG/SUPPORTED/NO_BET counts, so the guards are visible in the log and not only in the artifact. Unguarded engine files changed in the same item: new `recommendations.py` (R1 `fit_phi` / `cap_unfitted_edges`, R2 `goal_gap` / `xg_total_from_sidecar`, R5 `why_codes`, R7 `normalise_event_id`), `directive_select.py` (R1 cap in `_settle` + `edge_capped_from`, R8 `unmapped_guard`, R9 `under_leg_guard`), `directive_slips.py` (defect 3: `DS.specials_sample` reads `corners.groups.Recent5`; defect 4: the xG slip drops Under legs, applies the `xg_backed` band from `contract/method_params.json`, ranks by EV), `report.py` also carries defect 3's priced-vs-qualified sentence. No METHOD_VERSION change: no probability, price or selection weight moved. Verifier mirrors in `tools/oracle_verify/`; the page in `packages/runtime/scripts/render_directive.py`.
 
@@ -977,22 +977,22 @@ Changelog (post-merge edits reflected above):
   green across fourteen `tools/oracle_engine` files plus this manifest.
 
 - 2026-10-26 (fixture-intelligence intake, METHOD_VERSION unchanged, ALL FLAGS OFF):
-  `report.py` fee9a17b2c4f487a — `intel_section` renders the sidecar block's own coverage
+  `report.py` fee9a17b2c4f487a, `intel_section` renders the sidecar block's own coverage
   count, sources and support table when a fixture carries one, and returns None (no key)
   when it does not, so a pre-intel slate keeps exactly the keys it had. `analyst.py`
-  73c778667c8590bc — `build_stats_packet` adds `intel.*` keys only when a block exists, so
+  73c778667c8590bc, `build_stats_packet` adds `intel.*` keys only when a block exists, so
   a verdict citing `intel.support.<id>` resolves against the packet or is dropped by the
   existing unknown-key rule; the analyst stays veto-only. `candidates.py`
-  19529cc7ca9fed71 — `_attach_intel` publishes the block and stamps `intelSupport` /
+  19529cc7ca9fed71, `_attach_intel` publishes the block and stamps `intelSupport` /
   `intelContradicted` on the REPORT path, only for markets the evidence speaks to, and
   only while `intel.enabled` is true (see the review row below for why that gate is not
   decoration). New guarded modules, registered in `test_manifest.NAMES` in this commit:
   `intel_contract.py` 2cbf538b01d61597 (parse/validate/hash; a malformed block is `None`,
   never a raise) and `intel_alignment.py` 9d76386a8473bec9 (§4.4 driver table → `a/b/c`,
   support, contradicted; neutral scores 0, a partial alignment cannot veto). Unguarded
-  files in the same item: `directive_select.py` — `intelSupport` appended LAST in `k_f`,
+  files in the same item: `directive_select.py`: `intelSupport` appended LAST in `k_f`,
   the §4.5 rule applied to the pick, `intelVerdict` names the decision;
-  `tools/fixture_intel/` — new package (registry, Tier-A matrix, one-call panel,
+  `tools/fixture_intel/`: new package (registry, Tier-A matrix, one-call panel,
   confirm-fetch, fill-only atomic merge, orchestrator + CLI). No gate value, probability,
   price or selection weight moved: `intel.enabled=false`, `gate="off"`, `rank="off"`.
   Proof: `test_intel_absent_is_noop` (4) plus the inert selection pins, 206 passed in
@@ -1005,7 +1005,7 @@ Changelog (post-merge edits reflected above):
   manifest failure). Six defects found by review, all of them in the "shipped inert"
   claim itself:
   (a) `_attach_intel` published the block while `intel.enabled` was false, which put
-      `intel.support.*` in the analyst packet and let the reviewer cite it — a SELECTION
+      `intel.support.*` in the analyst packet and let the reviewer cite it, a SELECTION
       change with every switch down. The master flag now gates the whole function, and
       `test_intel_report.py::test_a_block_publishes_nothing_while_the_master_flag_is_down`
       pins it.
@@ -1021,14 +1021,14 @@ Changelog (post-merge edits reflected above):
       past its own TTL at the point it enters the run (§5.2), against the run clock, so a
       stale block can never veto.
   (d) the intake stamped ``"enabled": false`` INTO every block it wrote, and
-      ``parse_intel`` refuses such a block while the merge was plain fill-only — so those
+      ``parse_intel`` refuses such a block while the merge was plain fill-only, so those
       dead blocks were un-replaceable. Flipping ``intel.enabled`` and re-running the
       intake would have printed "merged, exit 0" and changed nothing. The key is no longer
       written (a cache must not record a runtime switch), a dead/partial block is now
       refillable, and the audit row carries ``mergeFilled`` / ``mergeReplaced`` /
       ``mergeSkipped`` so a merge that latched nothing cannot look healthy.
   (e) ``_stamp_intel`` wrote ``intelSupport: None`` and ``k_f`` turned it into ``-1.0``,
-      i.e. a market the matrix never spoke to ranked BELOW one it scored 0.0 — the
+      i.e. a market the matrix never spoke to ranked BELOW one it scored 0.0, the
       imputation §4.3 forbids. The key is now written only when support exists, and the
       tie-break component is ``(1, support)`` / ``(0, 0.0)``: it states whether evidence
       exists instead of inventing a number for silence. The bias that creates (absence can

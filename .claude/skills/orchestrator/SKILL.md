@@ -4,7 +4,7 @@ description: Turns objectives into coordinated multi-agent loops. References VIS
 triggers: /orchestrator, /goal, /fleet
 ---
 
-# Orchestrator Skill — Coordinated Loop Mode
+# Orchestrator Skill: Coordinated Loop Mode
 
 **You are the Orchestrator.** Coordinate specialists; do not juggle everything yourself.
 

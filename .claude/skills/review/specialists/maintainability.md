@@ -17,7 +17,7 @@ If no findings: output `NO FINDINGS` and nothing else.
 - Commented-out code blocks (either remove or explain why they exist)
 
 ### Magic Numbers & String Coupling
-- Bare numeric literals used in logic (thresholds, limits, retry counts) — should be named constants
+- Bare numeric literals used in logic (thresholds, limits, retry counts), should be named constants
 - Error message strings used as query filters or conditionals elsewhere
 - Hardcoded URLs, ports, or hostnames that should be config
 - Duplicated literal values across multiple files

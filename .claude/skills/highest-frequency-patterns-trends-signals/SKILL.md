@@ -32,8 +32,8 @@ It produces three deliverables, chosen by the request:
 8. **Informative lines only.** Exclude trivially safe lines for candidates and accas: FT Under 4.5+, team Under 2.5+, half-time Under 2.5+, Asian handicaps beyond ±1.5, FT excluded-goals, and multigoals. They can still be adjudicated if a user brings them.
 9. **Whole and quarter lines.** Price whole lines (Over 2, AH -1, DNB, No Bet) with push maths: conditional hit rate excluding the refund, the refund probability, and EV including the refund. Quarter lines are skipped by default. Never present a whole line as if it were a .5 line.
 10. **Staleness.** Read `scraped_at`. If the odds are more than 3 hours old, say so prominently and tell the user to check live prices. When the user's odds differ from the feed, evaluate EV at the user's odds and mention the feed price.
-11. **Volatile competitions.** Tag youth (U15–U23), reserve, academy and B-team fixtures, and exclude them from accas by default. Tag women's fixtures and keep them, noting that their samples are thinner.
-12. **Honesty about accas.** Always show the cumulative probability of the whole slip landing (it multiplies). Recommend a realistic size, typically 5–15 legs. Never imply a 40-leg acca is likely to win.
+11. **Volatile competitions.** Tag youth (U15-U23), reserve, academy and B-team fixtures, and exclude them from accas by default. Tag women's fixtures and keep them, noting that their samples are thinner.
+12. **Honesty about accas.** Always show the cumulative probability of the whole slip landing (it multiplies). Recommend a realistic size, typically 5-15 legs. Never imply a 40-leg acca is likely to win.
 13. **No fabrication.** Every number you quote must come from the snapshot or the engine output. If a market cannot be priced from the data, say so (verdict REVIEW). Do not guess.
 14. **Plain football English.** Reasons read like a pundit with a spreadsheet: "Ried's last five all had three or more goals; the cup runs at 75% overs." Avoid jargon such as "posterior" or "de-vig" in user-facing text, apart from one short method line.
 15. **Not financial advice.** Selections are probabilistic. Never promise outcomes. If the user shows signs of chasing losses or distress about gambling, address that first.
@@ -76,13 +76,13 @@ Before you deliver, read every line:
 - For whole lines, did you state the refund?
 
 **Step 6: Verify**
-- Re-read odds for 3–5 picks directly from the raw snapshot (independent lookup).
+- Re-read odds for 3-5 picks directly from the raw snapshot (independent lookup).
 - Recompute one or two quoted frequencies by hand from `recentMatchDetails` or `recentMatchDetails_long`.
 - Confirm uniqueness (one pick per eventId) and that every KO is still in the future.
 - For high-stakes or very large outputs, ask a fresh sub-agent to spot-check 10 random lines against the raw data, if the user permits sub-agents.
 
 **Step 7: Deliver**
-- **Candidates and accas:** one line per pick: `rank. KO(local) | Home v Away (League) | Selection @odds | stats X% vs odds Y% | 2–3 key signals [flags]`.
+- **Candidates and accas:** one line per pick: `rank. KO(local) | Home v Away (League) | Selection @odds | stats X% vs odds Y% | 2-3 key signals [flags]`.
 - **Accas:** add the cumulative block ("first 5/10/15/20/40 legs: P(all win) …, combined odds …") and a one-line recommendation on slip size.
 - **Adjudication:** group by KEEP / MODIFY / REMOVE. For each pick give the verdict, then one or two plain-English sentences with the numbers, then the replacement (for MODIFY, or optionally for REMOVE).
 - Start with two or three caveat lines: snapshot age, odds floor, the "stats vs odds" meaning, and fixtures about to start.
@@ -104,7 +104,7 @@ Top level: `{date, scraped_at (ISO Z), events[], coverage{}}`. Each event:
 | `odds.allMarkets[] = {id, name, desc, group, specifier, outcomes[{id, desc, odds}]}` | **primary price source**: about 290 market types | everything |
 | `stats.form.{home,away}.{name,last5,w,d,l,streak}` | form; `name` is the H2H naming | H2H orientation |
 | `stats.recentMatchDetails.{home,away}[] = {venue, gf, ga, htGf, htGa, date}` | last ~5 results, HT score sometimes null | all goal predicates, halves |
-| `stats.recentMatchDetails_long.{side}[] = {cf, ca, date}` | ~14–22 recent matches' corners for/against | corners frequencies |
+| `stats.recentMatchDetails_long.{side}[] = {cf, ca, date}` | ~14-22 recent matches' corners for/against | corners frequencies |
 | `stats.overunder.{side}.{total,venue}.{overXX_pct, played}`, `ht_overXX_pct`, `sh_overXX_pct`, `matches` | season O/U rates (FT, 1H, 2H) | totals, halves |
 | `stats.scoringConceding.{side}.{total, home, away}` | btts_rate, failed_to_score_rate, clean_sheet_rate, scoring_1h_rate, goals_1h/2h_avg, conceded_1h/2h_avg, matches | BTTS, team goals, halves, venue model |
 | `stats.recentGoals.{side}.{scored_avg, conceded_avg, n}` | last-5 goal rates | form-goals model |
@@ -117,7 +117,7 @@ Top level: `{date, scraped_at (ISO Z), events[], coverage{}}`. Each event:
 
 **Other feeds:** map their fields onto this contract. The minimum viable set is `kickoff_utc`, an `allMarkets`-style price list, recent results with HT scores, and either xG or recent goal averages. Corners need per-match corner for/against lists.
 
-**Observed coverage on the 28 Oct slate** (399 events): xG 381, form and recent results 381, league baselines 378, corner lists 357, season O/U 309, scoring/conceding 309, specials 298, H2H 281, HT scores present in about 80% of recent rows, half-goal averages in about 47%. Expect cups and early-season ties to have season samples of n = 1–3. The shrinkage and reliability weights handle that.
+**Observed coverage on the 28 Oct slate** (399 events): xG 381, form and recent results 381, league baselines 378, corner lists 357, season O/U 309, scoring/conceding 309, specials 298, H2H 281, HT scores present in about 80% of recent rows, half-goal averages in about 47%. Expect cups and early-season ties to have season samples of n = 1-3. The shrinkage and reliability weights handle that.
 
 ---
 
@@ -147,7 +147,7 @@ Pushes are removed from the denominator, so each source gives a conditional hit 
 - **xG model:** λh = (xgf_h + xga_a)/2, λa = (xgf_a + xga_h)/2. Weight 1.0, n = min(30, xg.n).
 - **Form-goals model:** λ from `recentGoals` (last 5). Weight 0.8.
 - **Venue-split model:** λ from home-at-home and away-on-the-road scored/conceded. Weight 0.8, used only when both venue samples are at least 3.
-- **First-half share:** s1 = league `goals_p1_avg / goals_ft_avg`, clipped to 0.38–0.50 (default 0.45). Halves are independent Poissons with λ·s1 and λ·(1−s1).
+- **First-half share:** s1 = league `goals_p1_avg / goals_ft_avg`, clipped to 0.38-0.50 (default 0.45). Halves are independent Poissons with λ·s1 and λ·(1−s1).
 - **Corner models:** normal approximation with sd = 1.15·√μ (team 1.25·√μ). μ is built from long-run averages (w 1.0), last-5 averages (w 0.8), specials averages (w 0.8) and the league corner average (w 0.5).
 
 ---
@@ -178,25 +178,25 @@ SportyBet `allMarkets` IDs. Keys are what `picks.json` and `keys` mode use.
 | Double Chance | `10\|1X`, `10\|12`, `10\|X2` | DC | coverage 2; derived from 1X2 if missing | all |
 | DNB / No Bet | `11\|home/away`; `12\|Draw/Away` (void if home win); `13\|Home/Draw` (void if away win) | | push | candidates, adjudicate (not acca) |
 | Asian Handicap | `16\|home\|h`, `16\|away\|h` | all .5 and whole lines | whole = push; quarter skipped; candidates limited to \|h\| ≤ 1.5 | all |
-| Goals O/U | `18\|O\|L`, `18\|U\|L` | 0.5–7 | whole = push; candidates exclude Under ≥ 4.5 | all |
+| Goals O/U | `18\|O\|L`, `18\|U\|L` | 0.5-7 | whole = push; candidates exclude Under ≥ 4.5 | all |
 | Team Goals | `19\|O\|L` (home), `20\|O\|L` (away), `U` too | .5 lines | team Under ≥ 2.5 excluded | all |
 | BTTS | `29\|Yes`, `29\|No` | | | all |
 | Clean Sheet / Win to Nil | `31/32\|Yes/No`, `33/34\|Yes/No` | | negation props ("No") allowed but flagged | all |
 | Win Either Half | `50\|Yes/No` (home), `51\|…` (away) | | needs HT data; falls back to `odds.half.win_either_half` | all, with quota |
 | Halves Specials | `48/49` win both halves, `56/57` score in both halves, `58\|L\|Yes/No` both halves over, `59\|L\|Yes/No` both halves under, `52\|1st half/2nd half/Equal` highest scoring half | | needs HT | all |
-| FH/SH Goals | `68\|O/U\|L` (1H), `90\|O/U\|L` (2H) | 0.5–3.5 | whole = push; Under ≥ 2.5 excluded | all |
+| FH/SH Goals | `68\|O/U\|L` (1H), `90\|O/U\|L` (2H) | 0.5-3.5 | whole = push; Under ≥ 2.5 excluded | all |
 | FH/SH Team Goals | `69/70\|O/U\|L` (1H home/away), `91/92\|…` (2H) | 0.5, 1.5, 2.5 | | all |
 | FH/SH Result & BTTS | `60/83\|code` half 1X2, `63/85\|code` half DC, `75/95\|Yes/No` half BTTS | | needs HT | all |
-| Result/Goals Combos (OR) | `854–859\|L\|Yes/No` team/draw OR over/under; `860–862\|Yes/No` team/draw OR GG | | | all |
+| Result/Goals Combos (OR) | `854-859\|L\|Yes/No` team/draw OR over/under; `860-862\|Yes/No` team/draw OR GG | | | all |
 | Result/Goals Combos (AND) | `35` 1X2&GG, `36\|desc` O/U&GG, `37\|desc` 1X2&O/U, `546` DC&GG, `547\|desc` DC&Total | desc text, for example `547\|Home/Draw & Over 1.5` | parsed from outcome text | all (rarely clear the floor) |
-| Excluded Goals | `450004\|x` (FT), `810002\|x` (1H) — "total is NOT x" | | coverage K−1; FT version excluded from candidates (trivial) | 1H in candidates; both adjudicate |
+| Excluded Goals | `450004\|x` (FT), `810002\|x` (1H): "total is NOT x" | | coverage K−1; FT version excluded from candidates (trivial) | 1H in candidates; both adjudicate |
 | Multigoals | `548\|a-b`, `548\|No goal`, `548\|7+` | | overlapping ranges | adjudicate only |
 | Corners Total | `166\|O/U\|L` | .5 lines | needs corner lists | all |
 | Team Corners | `900300\|O/U\|L` (home), `900301\|…` (away) | | | all |
 | Corner Handicap | `165\|home\|h`, `165\|away\|h` | .5 lines | | all |
 
 **Observed but not modelled (and why):**
-- **Bookings / cards** (139, 152, 900304–7, 136–161, 800063–5): settlement units vary (cards vs booking points) and per-match card lists are missing. Extend with referee and card averages only after confirming the settlement rule.
+- **Bookings / cards** (139, 152, 900304-7, 136-161, 800063-5): settlement units vary (cards vs booking points) and per-match card lists are missing. Extend with referee and card averages only after confirming the settlement rule.
 - **Shots, SOT, offsides, fouls, tackles, posts** (900394, 900393, 900396, 900342, 900614, 900617 and team versions): only averages are available, no per-match lists, so fewer than 4 sources and the gate fails. Implement like corners if lists become available.
 - **Minute / time-band markets** (900313 goals 1-to-X min, 60180 early goals, 105, 101, 100, 900069): minute splits are only partial (`scoringConceding.minutes`, 5 matches).
 - **Correct score, HT/FT, HT/FT correct score, winning margin, exact goals, odd/even, next/last goal, Xth goal/corner, method of victory, qualify/overtime/penalties**: low base rates or no frequency signal.
@@ -209,7 +209,7 @@ SportyBet `allMarkets` IDs. Keys are what `picks.json` and `keys` mode use.
 ## 7. Gates
 
 A priced selection enters the pool only if **all** of these hold:
-- `min_odds ≤ odds ≤ max_odds` (default 1.16–2.50);
+- `min_odds ≤ odds ≤ max_odds` (default 1.16-2.50);
 - at least 4 sources, and summed reliability W ≥ 1.8;
 - `p_stats ≥ p_mkt + 0.02` (stats beat the price);
 - push markets: EV ≥ −6% (pattern mode, `pat_ev_min`; −2% otherwise);
@@ -230,7 +230,7 @@ A priced selection enters the pool only if **all** of these hold:
 2. **Fill stage:** the best remaining picks by score, with a cap of 5 per family (or the quota, if higher), until N is reached.
 3. Sort by score. Quota-filled picks with EV < −5% are flagged `[low edge]`; tell the user these are coverage picks.
 
-**Acca selection:** the best by score with one per fixture and a cap of 8 per family. Report the cumulative P(all win) and combined odds at legs 5, 10, 15, 20, 30 and 40. Recommend stopping where P(all) is still meaningful, typically 10–15 legs.
+**Acca selection:** the best by score with one per fixture and a cap of 8 per family. Report the cumulative P(all win) and combined odds at legs 5, 10, 15, 20, 30 and 40. Recommend stopping where P(all) is still meaningful, typically 10-15 legs.
 
 **Adjudication rules** (the engine applies them; you write the reasons):
 - **KEEP:** stats ≥ odds-implied, EV at the user's odds ≥ −6%, hit ≥ 60%, and the data is not thin.
@@ -238,7 +238,7 @@ A priced selection enters the pool only if **all** of these hold:
 - **REMOVE:** stats are more than 3 points below implied, or EV < −8%. Offer the best alternative in the fixture if one exists.
 - **MODIFY (any family):** otherwise, when the best gated alternative in the fixture scores ≥ 0.06 higher.
 - **REVIEW:** the market is not priceable, or the fixture is not in the snapshot.
-- Always report the hit rate, the refund (if any), stats vs implied, EV at the user's odds, fair odds, and the 2–4 strongest signals.
+- Always report the hit rate, the refund (if any), stats vs implied, EV at the user's odds, fair odds, and the 2-4 strongest signals.
 - Note when the user's odds beat the feed (it can turn a borderline pick into a KEEP) or are worse ("only take at X+").
 
 **Writing the reasons** (plain football English):
@@ -262,11 +262,11 @@ Top 10: ~10.5% to land at ~10x | Top 15: ~3.1% at ~33x | Top 20: ~0.9% at ~113x 
 **Adjudication:**
 ```
 KEEP (n)
-- LASK v Ried, Over 2.5 @1.35 — KEEP. 8 of the last 10 games across both sides had 3+ goals and the OFB Cup runs at 75% overs; stats 76% vs odds 69%. Only caution: past meetings were tight.
+- LASK v Ried, Over 2.5 @1.35, KEEP. 8 of the last 10 games across both sides had 3+ goals and the OFB Cup runs at 75% overs; stats 76% vs odds 69%. Only caution: past meetings were tight.
 MODIFY (n)
 - Liverpool v Chelsea, Over 3 @1.75 → Over 2.5 @1.49. Over 3 needs four goals (~45%); 3+ goals landed in 7 of 10 recent games.
 REMOVE (n)
-- Man City v Brighton, City Win Either Half @1.38 — REMOVE. Stats 56% vs odds 69%; Brighton lost a half in only 1 of their last 5.
+- Man City v Brighton, City Win Either Half @1.38, REMOVE. Stats 56% vs odds 69%; Brighton lost a half in only 1 of their last 5.
 ```
 Open with up to three caveat lines (snapshot age, floor, meaning of stats vs odds), and finish with nothing else unless there is a real next step.
 
@@ -276,7 +276,7 @@ Open with up to three caveat lines (snapshot age, floor, meaning of stats vs odd
 
 - [ ] The clock was checked at the start and again just before delivery; every KO is later than now + buffer.
 - [ ] One pick per fixture; no duplicate fixtures under different IDs or names.
-- [ ] Odds for 3–5 picks re-read from raw `allMarkets`.
+- [ ] Odds for 3-5 picks re-read from raw `allMarkets`.
 - [ ] One or two quoted frequencies recomputed by hand.
 - [ ] Whole-line picks state their refund.
 - [ ] The snapshot age is stated; stale odds are warned about.
@@ -314,10 +314,10 @@ Open with up to three caveat lines (snapshot age, floor, meaning of stats vs odd
 
 ## 12. Lessons from the 28 Oct 2026 slate
 
-- 399 fixtures, 233 still to kick off at analysis time, about 9,500 priced selections, and about 2,400 passing the gates. The best signals clustered at odds 1.25–1.35. Raising the floor trades hit rate for price; offer it.
+- 399 fixtures, 233 still to kick off at analysis time, about 9,500 priced selections, and about 2,400 passing the gates. The best signals clustered at odds 1.25-1.35. Raising the floor trades hit rate for price; offer it.
 - The strongest repeatable patterns were 1H/2H Over 0.5 in high-scoring cups (NM Cup, OFB Cup), team corner unders for low-corner sides against tight defences, "underdog +1.5" where the favourite rarely wins by 2+, and Home-or-Away in competitions with very low draw rates.
 - User "Over 3" whole-line picks were usually better as Over 2.5. Win Either Half on short prices for favourites was often over-priced by the market (the stats lagged the implied probability).
-- Women's fixtures had 2–4-game samples. Youth (U19) BTTS looked strong but is volatile, so exclude it from accas.
+- Women's fixtures had 2-4-game samples. Youth (U19) BTTS looked strong but is volatile, so exclude it from accas.
 - H2H names follow `stats.form.*.name`, not the event names. Orient H2H by those names, or the H2H rows silently drop.
 - About 20% of recent rows lack HT scores. Half-market sources then rely on the season rates and models, which is acceptable.
 - Some fixtures had no DC market. Deriving it from 1X2 avoided a "not priceable" verdict on a user pick.
@@ -348,9 +348,9 @@ Open with up to three caveat lines (snapshot age, floor, meaning of stats vs odd
 | Double Chance 1X / 12 / X2 ("Home or Away" = 12) | `10\|1X` / `10\|12` / `10\|X2` |
 | Draw No Bet Home / Away | `11\|home` / `11\|away` |
 | Asian Handicap "Away (-1.0)" | `16\|away\|-1` (home line +1 is `16\|home\|1`) |
-| Home / Away Team to Win Either Half — Yes | `50\|Yes` / `51\|Yes` |
+| Home / Away Team to Win Either Half, Yes | `50\|Yes` / `51\|Yes` |
 | Home / Away to score in both halves | `56\|Yes` / `57\|Yes` |
-| Both Halves Under 1.5 — No | `59\|1.5\|No` |
+| Both Halves Under 1.5, No | `59\|1.5\|No` |
 | Both Halves Over 0.5 / 1.5 | `58\|0.5\|Yes` / `58\|1.5\|Yes` |
 | 1st Half Over 0.5 / 2nd Half Over 1.5 | `68\|O\|0.5` / `90\|O\|1.5` |
 | 1H home team over 0.5 / 2H away team over 0.5 | `69\|O\|0.5` / `92\|O\|0.5` |
@@ -358,7 +358,7 @@ Open with up to three caveat lines (snapshot age, floor, meaning of stats vs odd
 | Home Team or Over 2.5 / Away or Over 2.5 / Draw or Over 2.5 | `854\|2.5\|Yes` / `858\|2.5\|Yes` / `856\|2.5\|Yes` |
 | Home or Under 2.5 / Away or Under 2.5 / Draw or Under 2.5 | `855\|2.5\|Yes` / `859\|2.5\|Yes` / `857\|2.5\|Yes` |
 | Home or GG / Draw or GG / Away or GG | `860\|Yes` / `861\|Yes` / `862\|Yes` |
-| Excluded Number of Goals – First Half "1" | `810002\|1` |
+| Excluded Number of Goals, First Half "1" | `810002\|1` |
 | Excluded Goals (FT) "3" | `450004\|3` |
 | Corners Over 8.5 / Home corners Under 4.5 / Away corners +1.5 | `166\|O\|8.5` / `900300\|U\|4.5` / `165\|away\|1.5` |
 | DC & Total, 1X2 & O/U, DC & GG… | `547\|Home/Draw & Over 1.5`, `37\|Home & Over 1.5`, `546\|Home/Away & Yes` (exact outcome text) |

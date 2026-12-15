@@ -14,7 +14,7 @@ Four project-authored lists ship with the linter. The fifth does not, on purpose
 Each `.txt` file is one entry per line. Lines starting with `#` are comments,
 including the leading block that documents the category.
 
-## `approved_words.txt` and `alternatives.json` — generated, MIT
+## `approved_words.txt` and `alternatives.json`: generated, MIT
 
 Built by `python tools/build_ste_wordlists.py` from the vendored OpenSTE
 wordset. See [PROVENANCE.md](PROVENANCE.md) for what that wordset is, what it

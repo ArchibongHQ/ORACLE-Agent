@@ -8,7 +8,7 @@ What this workflow accomplishes.
 - Input 2: description
 
 ## Tools Used
-- `tools/script_name.py` — what it does
+- `tools/script_name.py`: what it does
 
 ## Steps
 1. Step one

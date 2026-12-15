@@ -11,4 +11,4 @@ Configured by `/setup-gbrain`:
 - Current repo policy: read-write
 - Transcript ingest: incremental
 
-Note: the "GBrain Search Guidance" block (how/when to prefer `gbrain` over `Grep`) stays in the root `CLAUDE.md`, not here — `/sync-gbrain` auto-rewrites that block in place between `<!-- gstack-gbrain-search-guidance:start/end -->` markers, and those markers are anchored to `CLAUDE.md` specifically. Moving it here would break the auto-sync.
+Note: the "GBrain Search Guidance" block (how/when to prefer `gbrain` over `Grep`) stays in the root `CLAUDE.md`, not here, `/sync-gbrain` auto-rewrites that block in place between `<!-- gstack-gbrain-search-guidance:start/end -->` markers, and those markers are anchored to `CLAUDE.md` specifically. Moving it here would break the auto-sync.

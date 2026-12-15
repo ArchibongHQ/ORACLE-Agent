@@ -1,4 +1,4 @@
-# Local Development — Running All ORACLE Services
+# Local Development: Running All ORACLE Services
 
 ## The Problem: PC Crash on Full Stack Launch
 
@@ -26,7 +26,7 @@ pnpm start:local
 
 This runs `scripts/start-local.js` which starts services with 3-second gaps so they don't all spike RAM at the same moment. Press **Ctrl+C** to stop everything cleanly.
 
-**Do not** run `pnpm --filter @oracle/worker start`, `pnpm --filter @oracle/bot start`, and `pnpm --filter @oracle/web start` in three terminals simultaneously — that's what caused the crash.
+**Do not** run `pnpm --filter @oracle/worker start`, `pnpm --filter @oracle/bot start`, and `pnpm --filter @oracle/web start` in three terminals simultaneously, that's what caused the crash.
 
 ---
 
@@ -65,15 +65,15 @@ MAX_FIXTURES_PER_RUN=20          # Reduce from 50 to limit batch duration and RA
 
 | Service | Heap cap | Actual typical |
 |---|---|---|
-| oracle-web | 256 MB | ~80–120 MB |
-| oracle-bot | 256 MB | ~60–100 MB |
-| oracle-worker (idle) | 512 MB | ~100–150 MB |
-| oracle-worker (batch, 3 concurrent) | 512 MB | ~300–450 MB |
-| Python subprocess (scraper) | uncapped | ~100–200 MB |
-| Windows + background | — | ~3–4 GB |
-| **Total peak** | | **~4–5 GB of 8 GB** |
+| oracle-web | 256 MB | ~80-120 MB |
+| oracle-bot | 256 MB | ~60-100 MB |
+| oracle-worker (idle) | 512 MB | ~100-150 MB |
+| oracle-worker (batch, 3 concurrent) | 512 MB | ~300-450 MB |
+| Python subprocess (scraper) | uncapped | ~100-200 MB |
+| Windows + background | - | ~3-4 GB |
+| **Total peak** | | **~4-5 GB of 8 GB** |
 
-This leaves ~3 GB headroom — enough to avoid a crash.
+This leaves ~3 GB headroom, enough to avoid a crash.
 
 ---
 
@@ -81,20 +81,20 @@ This leaves ~3 GB headroom — enough to avoid a crash.
 
 1. Open Task Manager → Details tab → sort by Memory
 2. Look for `node.exe` processes exceeding their caps (shouldn't happen with `--max-old-space-size`)
-3. Look for `python.exe` processes — Playwright-based scrapers can hold memory if they crash mid-run
+3. Look for `python.exe` processes, Playwright-based scrapers can hold memory if they crash mid-run
 4. Kill any zombie Python processes: `taskkill /F /IM python.exe`
-5. Check `.tmp/` folder size — large accumulated reports/models can cause disk pressure which worsens paging
+5. Check `.tmp/` folder size, large accumulated reports/models can cause disk pressure which worsens paging
 
 ---
 
 ## Never Force-Kill a Node Process Touching `.tmp/gbrain`
 
-`GBrainAdapter` (`packages/storage/src/GBrainAdapter.ts`) is backed by PGlite —
+`GBrainAdapter` (`packages/storage/src/GBrainAdapter.ts`) is backed by PGlite
 Postgres compiled to WASM, running in-process with no separate server. It has
 no crash-recovery story: if the process is killed while a write is in flight
 (`taskkill /F`, PowerShell `Stop-Process -Force`, a hung-process cleanup, a
 host OOM-killer), the WASM heap's page files on disk can corrupt such that
-even a bare `SELECT 1` aborts on the *next* connection attempt — before any
+even a bare `SELECT 1` aborts on the *next* connection attempt, before any
 application query runs, during Postgres's own WAL-replay startup. There is no
 repair path: PGlite doesn't expose `pg_resetwal`/single-user recovery mode, so
 once this happens the store is a write-off, not a fix-it.
@@ -108,7 +108,7 @@ node process that might be mid-write to `.tmp/gbrain` (any `oracle punt`,
 `oracle analyze`, worker batch run, or anything instantiating
 `GBrainAdapter`). If a run needs to be stopped:
 
-1. Prefer `Ctrl+C` (SIGINT) in the owning terminal — Node's normal shutdown
+1. Prefer `Ctrl+C` (SIGINT) in the owning terminal, Node's normal shutdown
    lets in-flight PGlite operations finish or fail cleanly.
 2. If it must be killed from outside that terminal (e.g. an orphaned
    background task), send a plain `Stop-Process` (no `-Force`) first and give
@@ -119,21 +119,21 @@ node process that might be mid-write to `.tmp/gbrain` (any `oracle punt`,
 **If corruption happens anyway** (any `GBrainAdapter` call throws
 `Aborted(). Build with -sASSERTIONS for more info.`):
 
-1. Confirm it's the on-disk store, not a regression — a fresh in-memory
+1. Confirm it's the on-disk store, not a regression, a fresh in-memory
    instance (`new GBrainAdapter()`, no path) should still work fine.
-2. There is no recovery — `mv .tmp/gbrain .tmp/gbrain.corrupted-<date>` (don't
+2. There is no recovery, `mv.tmp/gbrain.tmp/gbrain.corrupted-<date>` (don't
    delete immediately; keep one copy in case offline forensic recovery of
    `oracle_v2026_ledger`/`oracle_v2026_bankroll` is ever worth attempting),
    then let the next run create a fresh store.
 3. Run `pnpm --filter @oracle/storage test` to confirm the fresh store
    round-trips correctly before resuming normal use.
 4. Calibration ledger, bankroll state, and Elo/Pi ratings accumulated since
-   the last successful read are lost — there is currently no periodic backup
+   the last successful read are lost, there is currently no periodic backup
    of `.tmp/gbrain`. Treat this as the cost of the force-kill, not a tooling
    bug to chase further right now.
 
 ---
 
-## Cloud (Railway) — No Change Needed
+## Cloud (Railway): No Change Needed
 
 Railway services each run in isolated containers with dedicated RAM. The heap caps in `package.json` apply there too (worker gets 512 MB, others 256 MB) but Railway allocates per-service so there's no contention. Set `BATCH_CONCURRENCY=8` in Railway environment variables to restore cloud-scale throughput.

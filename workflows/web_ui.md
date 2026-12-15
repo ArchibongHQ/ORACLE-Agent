@@ -22,10 +22,10 @@ pnpm --filter @oracle/web start        # http://127.0.0.1:8787  (override with P
 - Single fixture (`query`) → `fetchFixtureByName` (Odds API lookup, optional `league` hint). No match → friendly notice.
 - Pasted/uploaded list → `parseFixtureList` (same "Home vs Away, League, Kickoff" format as `today.txt`).
 - Analysis runs synchronously (LLM calls take seconds) with a client-side loading spinner.
-- Binds `127.0.0.1` only; **no auth** (single power user — PRD §1.3). Do not expose publicly as-is.
+- Binds `127.0.0.1` only; **no auth** (single power user, PRD §1.3). Do not expose publicly as-is.
 
 ## Stack
-Zero-dependency `node:http` (hand-rolled router, inline HTML/CSS) — matches the report.ts house style.
+Zero-dependency `node:http` (hand-rolled router, inline HTML/CSS): matches the report.ts house style.
 Logic split: `handleRequest()` (pure, unit-tested) + `startServer()` (socket I/O, owns one GBrainAdapter).
 
 ## Verified
