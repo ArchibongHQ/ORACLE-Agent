@@ -15,6 +15,21 @@ import re
 REPO = pathlib.Path(__file__).resolve().parents[1]
 OUT = REPO / "docs" / "evidence" / "STE_INVENTORY.md"
 
+
+def clean_dashes(text: str) -> str:
+    """Return text in the cleaned dash form used by the committed inventory.
+
+    Collected source text and the internal no-code marker still carry the
+    banned dash characters. Cleaning only at write time keeps needle matching
+    and marker counts working on the source form, while the generated file
+    regenerates byte-identical to the committed cleaned copy.
+    """
+    text = re.sub(r"(\d)\s*" + chr(8211) + r"\s*(\d)", r"\1 to \2", text)
+    text = text.replace(" " + chr(8212) + " ", ", ")
+    text = text.replace(chr(8212), ", ")
+    return text.replace(chr(8211), "-")
+
+
 ENGINE = "packages/engine/src/marketsV3/oracleBetMarketEngine.ts"
 LADDER = "packages/engine/src/marketsV3/familyLadder.ts"
 RENDERER = "packages/runtime/scripts/render_top39_html.py"
@@ -556,7 +571,7 @@ def main():
     # file mtimes it only ran on the runner, where checkout ordering made an
     # input newer than this document. Pinning the newline makes the output
     # byte-identical on every platform and keeps that comparison meaningful.
-    OUT.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    OUT.write_text(clean_dashes("\n".join(lines)), encoding="utf-8", newline="\n")
     print(f"wrote {OUT} ({len(lines)} lines)")
     print("engine/pattern sites:", len(engine_sites))
     print("renderer blocks:", len(renderer_rows))
