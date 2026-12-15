@@ -29,10 +29,10 @@ python -m pytest tools/ -q                # Python tool tests
 
 | Path | What it is |
 |---|---|
-| `packages/engine` | Deterministic quant core — math, batch, decision cascade, calibration, safety gates, swarm, RAG |
+| `packages/engine` | Deterministic quant core, math, batch, decision cascade, calibration, safety gates, swarm, RAG |
 | `packages/storage` | `StoragePort` + Memory/GBrain(PGlite)/Sql adapters |
 | `packages/llm` | LLM provider clients + model cascades (`cascade.ts` is the canonical model-ID table) |
-| `packages/runtime` | Shared app layer — fixtures, analysis orchestration, reports, punt pipeline |
+| `packages/runtime` | Shared app layer, fixtures, analysis orchestration, reports, punt pipeline |
 | `packages/notify` | Telegram/Slack/Email/OpenClaw push (env-gated, optional) |
 | `apps/worker` | Cron daemon; stamps `.tmp/worker_heartbeat.json` (surfaced at `/health`) |
 | `apps/web` | Zero-dep node:http UI/API, localhost-only |
@@ -40,7 +40,7 @@ python -m pytest tools/ -q                # Python tool tests
 | `apps/bot` | Telegram punt bot (single chat-ID gated) |
 | `apps/booking` | Playwright SportyBet accumulator agent (anonymous, no real money) |
 | `tools/` | Python data-acquisition + ML scripts (see `tools/lib/` for shared helpers) |
-| `workflows/` | Operational SOPs — the authoritative how-to for every recurring task |
+| `workflows/` | Operational SOPs, the authoritative how-to for every recurring task |
 | `archive/` | Pre-refactor monolith, kept for provenance only |
 
 ## How ORACLE picks
@@ -69,10 +69,10 @@ Full spec: `docs/method/ORACLE_METHOD.md`. Every number: `contract/method_params
 
 ## Where to read next
 
-- `VISION.md` — goals, KPIs, roadmap
-- `CLAUDE.md` — standing instructions for agent sessions (WAT framework, verification loop)
-- `ORACLE_PRD.md` — historical spec; rationale for the objective function and methodology gates
-- `workflows/` — per-task SOPs (daily run, resolve, backfill, backtest, skillopt, …)
+- `VISION.md`: goals, KPIs, roadmap
+- `CLAUDE.md`: standing instructions for agent sessions (WAT framework, verification loop)
+- `ORACLE_PRD.md`: historical spec; rationale for the objective function and methodology gates
+- `workflows/`: per-task SOPs (daily run, resolve, backfill, backtest, skillopt, …)
 
 ## Verification
 

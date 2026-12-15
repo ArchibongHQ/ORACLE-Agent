@@ -1,4 +1,4 @@
-# ORACLE — SESSION HANDOFF + SELF-CONTAINED IMPLEMENTATION PLAN v2
+# ORACLE: SESSION HANDOFF + SELF-CONTAINED IMPLEMENTATION PLAN v2
 
 **Created:** 2026-09-30
 **Produced by:** a read-only probe + planning session (Plan mode) followed by an Act-mode write of this document
@@ -11,7 +11,7 @@
 
 A fresh agent must be able to execute the whole plan **with no internet access and no access to the original conversation**. Therefore:
 
-- Every fact that came from a live network probe is written below as **`[RECORDED-FACT]`** — an observation already made on 2026-09-30. **Do not attempt to re-verify it**; treat it as ground truth.
+- Every fact that came from a live network probe is written below as **`[RECORDED-FACT]`**: an observation already made on 2026-09-30. **Do not attempt to re-verify it**; treat it as ground truth.
 - Nothing that requires the network is part of the work. Those items are quarantined in **§7 Deferrals**.
 - Every phase ends in a **PROOF** (commands) and a **Done when** (reviewer-checkable assertions).
 
@@ -19,7 +19,7 @@ A fresh agent must be able to execute the whole plan **with no internet access a
 
 ## B. What the planning session established (one paragraph)
 
-The pre-existing plan ("ONE REPORT, ONE ENGINE, THREE CODES") was probed line-by-line against the real source. Its diagnosis was broadly right but contained: (1) **wrong file paths** — the plan cited `ORACLE/scripts/render_top39_html.py` when the live file is `ORACLE Agent/packages/runtime/scripts/render_top39_html.py`; (2) **three factual errors refuted by live probes** — the "59 MB Telegram cap" (real cap is 50 MB), FotMob having "no venue split" (it does), and "no xG anywhere in Sportradar" (true only for the `gismo` namespace); (3) **a mis-framed root cause** for xG coverage ("matcher failure" when it is mostly source coverage plus a browser-transport failure); (4) **a missed critical bug** — the 09:15 stats gate reads a heartbeat file that nothing in the repo ever writes; and (5) **a missed structural fact** — the legacy Python engine lives in a **separate git repository**, so it cannot be retired from this one. All of these are corrected in the plan below.
+The pre-existing plan ("ONE REPORT, ONE ENGINE, THREE CODES") was probed line-by-line against the real source. Its diagnosis was broadly right but contained: (1) **wrong file paths**: the plan cited `ORACLE/scripts/render_top39_html.py` when the live file is `ORACLE Agent/packages/runtime/scripts/render_top39_html.py`; (2) **three factual errors refuted by live probes**, the "59 MB Telegram cap" (real cap is 50 MB), FotMob having "no venue split" (it does), and "no xG anywhere in Sportradar" (true only for the `gismo` namespace); (3) **a mis-framed root cause** for xG coverage ("matcher failure" when it is mostly source coverage plus a browser-transport failure); (4) **a missed critical bug**, the 09:15 stats gate reads a heartbeat file that nothing in the repo ever writes; and (5) **a missed structural fact**: the legacy Python engine lives in a **separate git repository**, so it cannot be retired from this one. All of these are corrected in the plan below.
 
 ---
 
@@ -27,18 +27,18 @@ The pre-existing plan ("ONE REPORT, ONE ENGINE, THREE CODES") was probed line-by
 
 | Skill | Use it for |
 |---|---|
-| `sportybet-stats-probe` | Phase 6. It owns the Sportradar `gismo` knowledge. **Finding F-05 requires editing this skill's own text** — it currently over-claims that no Sportradar surface has xG. |
+| `sportybet-stats-probe` | Phase 6. It owns the Sportradar `gismo` knowledge. **Finding F-05 requires editing this skill's own text**, it currently over-claims that no Sportradar surface has xG. |
 | `oracle-engine` | Phases 4 and 8. Pricer wiring, the `Classification`/bar logic in `oracleBetMarketEngine.ts`. |
 | `oracle-bet-candidates` | Phases 3 and 8. Slip policy, ticket composition, board rows. |
 | `tdd` and/or `test-until-green` | Every phase. The plan's `Done when` clauses are test assertions, not opinions. |
-| `independent-verifier-pass` | Before claiming a phase done — this plan's whole point is that unverified claims shipped before. |
+| `independent-verifier-pass` | Before claiming a phase done, this plan's whole point is that unverified claims shipped before. |
 | `code-review` | Before the final commit (Phase FINAL). |
-| `git-guardrails-claude-code` | Phase 0.1 prunes git worktrees — a destructive-adjacent git operation. |
+| `git-guardrails-claude-code` | Phase 0.1 prunes git worktrees, a destructive-adjacent git operation. |
 | `de-sloppify-pass` | After Phase 1 and Phase 3, where dead code and stale comments are removed. |
 
 ---
 
-## D. Reference these artefacts — do not duplicate them
+## D. Reference these artefacts: do not duplicate them
 
 | Artefact | Why it matters |
 |---|---|
@@ -46,10 +46,10 @@ The pre-existing plan ("ONE REPORT, ONE ENGINE, THREE CODES") was probed line-by
 | `handoff.md` | The existing narrative handoff (2026-09-28, Episode-2 plan). Phase 10 demotes it to a stub. |
 | `docs/prompts/unified-markets-analysis-prompt-v6.md` | The prompt-as-law doc. Constants referenced by the engine must not drift from it. |
 | `.claude/skills/sportybet-stats-probe/SKILL.md` | Holds the "no xG in Sportradar" claim that F-05 corrects. |
-| `tools/source_registry.json` | Declares `"xg.home.xgf": {"primary":"understat", ..., "gismo:proxy"}` — the proxy entry Phase 6 finally defines. |
+| `tools/source_registry.json` | Declares `"xg.home.xgf": {"primary":"understat",..., "gismo:proxy"}`, the proxy entry Phase 6 finally defines. |
 | `workflows/kaggle_datasets.md` | Documents the Kaggle inputs; already flags at least one dataset as not buildable. |
 | `.github/workflows/ci.yml` | The two CI gates. |
-| `docs/PIPELINE_MAP.md` | **Does not exist yet** — Phase 0.2 creates it. |
+| `docs/PIPELINE_MAP.md` | **Does not exist yet**: Phase 0.2 creates it. |
 
 ---
 
@@ -63,13 +63,13 @@ No secrets are reproduced in this document. The repository's `.env` contains `TE
 
 | ID | Question | Blocks |
 |---|---|---|
-| **D1** | **Which of the two ~3.8 MB daily HTML documents is canonical?** `oracle-top39-bets-{date}.html` or `oracle-fixtures-markets-{date}.html`. | Phase 2 entirely. If unanswered, Phase 2 must be recorded as BLOCKED and skipped — do not guess. |
+| **D1** | **Which of the two ~3.8 MB daily HTML documents is canonical?** `oracle-top39-bets-{date}.html` or `oracle-fixtures-markets-{date}.html`. | Phase 2 entirely. If unanswered, Phase 2 must be recorded as BLOCKED and skipped, do not guess. |
 | **D2** | Are the 12:00/13:00 punt prompts to be deleted? They are **not** spam: they are gated by `shouldReprompt()` and fire only while a slip is unfilled, and there are **two** named slips, not one. | Phase 1.6 (currently: no change). |
 
 ---
 ## §0. How to use this plan
 
-**Reader contract.** You are an LLM agent with **no internet access**. Nothing in this plan requires you to fetch anything. Where a live network probe was performed, the result is written as **`[RECORDED-FACT]`** — an observation already made on 2026-09-30. Treat `[RECORDED-FACT]` as ground truth and **do not attempt to re-verify it**. Steps that genuinely need the network are quarantined in **§7 Deferrals** and are explicitly not your job.
+**Reader contract.** You are an LLM agent with **no internet access**. Nothing in this plan requires you to fetch anything. Where a live network probe was performed, the result is written as **`[RECORDED-FACT]`**, an observation already made on 2026-09-30. Treat `[RECORDED-FACT]` as ground truth and **do not attempt to re-verify it**. Steps that genuinely need the network are quarantined in **§7 Deferrals** and are explicitly not your job.
 
 **Conventions.**
 - **Anchor** = an exact code string. Always locate code by anchor (`grep -n "<anchor>" <file>`), never by line number alone. Line numbers are given as `L<n> @6f41600` for orientation only.
@@ -82,7 +82,7 @@ No secrets are reproduced in this document. The repository's `.env` contains `TE
 
 ## §1. Environment and repository topology (verified)
 
-### 1.1 Two separate git repositories — read this twice
+### 1.1 Two separate git repositories: read this twice
 
 ```
 C:\Users\HP PC\Documents\ORACLE                 <- REPO A (git, branch main)  "legacy"
@@ -105,7 +105,7 @@ Both contain a real `.git/HEAD` pointing at `refs/heads/main`. Repo A sees Repo 
 cd "C:\Users\HP PC\Documents\ORACLE\ORACLE Agent"
 ```
 
-All relative paths below are relative to this directory. In bash, quote it (`cd "…/ORACLE Agent"`) — the space breaks unquoted paths.
+All relative paths below are relative to this directory. In bash, quote it (`cd "…/ORACLE Agent"`): the space breaks unquoted paths.
 
 ### 1.3 Toolchain (verified from `package.json`, `.github/workflows/ci.yml`)
 
@@ -142,8 +142,8 @@ python -m pytest tools/test_xg_funnel.py -q
 
 ### 1.4 The two open owner decisions
 
-- **D1 — Which daily document is canonical?** Two ~3.8 MB HTML files are produced every day (see §2.3). The original plan assumed one. **Phase 2 cannot start until the owner picks one.** Until then, Phase 1's ledger must accept *either* and merely refuse *duplicates*.
-- **D2 — Are the 12:00/13:00 punt prompts to be deleted?** They are *not* spam: they are gated by `shouldReprompt()` and only fire while a slip is unfilled, and there are **two** named slips, not one. Default: **keep them** unless the owner says otherwise.
+- **D1, Which daily document is canonical?** Two ~3.8 MB HTML files are produced every day (see §2.3). The original plan assumed one. **Phase 2 cannot start until the owner picks one.** Until then, Phase 1's ledger must accept *either* and merely refuse *duplicates*.
+- **D2, Are the 12:00/13:00 punt prompts to be deleted?** They are *not* spam: they are gated by `shouldReprompt()` and only fire while a slip is unfilled, and there are **two** named slips, not one. Default: **keep them** unless the owner says otherwise.
 
 ---
 ## §2. Verified ground truth
@@ -155,25 +155,25 @@ python -m pytest tools/test_xg_funnel.py -q
 | Symbol | Anchor | Value | Applies to |
 |---|---|---|---|
 | `TELEGRAM_HTML_BUDGET_BYTES` | `export const TELEGRAM_HTML_BUDGET_BYTES = 45 * 1024 * 1024;` | **45 MB** | the real HTML split budget |
-| `TELEGRAM_FILE_BUDGET_BYTES` | `return Math.floor(1.8 * 1024 * 1024);` | **1.8 MB** (up to 50 MB via `ORACLE_TELEGRAM_FILE_BUDGET_MB`) | xlsx only — now vestigial (spreadsheets are no longer sent) |
+| `TELEGRAM_FILE_BUDGET_BYTES` | `return Math.floor(1.8 * 1024 * 1024);` | **1.8 MB** (up to 50 MB via `ORACLE_TELEGRAM_FILE_BUDGET_MB`) | xlsx only, now vestigial (spreadsheets are no longer sent) |
 | QC assertion | `_all_parts_fit = all(b < 50 * 1024 * 1024 for b in _deliverable_bytes)` | **50 MB** | `render_top39_html.py` QC only |
 | Three stale comments | `the single HTML must stay within the 59MB Telegram cap` · `confirmed live 2026-08-22: 59MB, delivery rejected` · `(confirmed live: 59MB rejected)` | **59 MB** (WRONG) | `render_top39_html.py`, `fixtureWorkbook.ts`, `dailyAcquisition.ts` |
 
-**F-01 — The "59 MB cap" is a myth told in three files.** `59 MB` was the **size of a file that got rejected**, not the limit. `[RECORDED-FACT]` The Telegram Bot API `sendDocument` upload cap is **50 MB**; the download cap is 20 MB; a self-hosted local Bot API server lifts both. The code's actual budget (`45 MB`) is correct and has headroom. **The fix is documentation only — do not change `45 MB`.**
+**F-01, The "59 MB cap" is a myth told in three files.** `59 MB` was the **size of a file that got rejected**, not the limit. `[RECORDED-FACT]` The Telegram Bot API `sendDocument` upload cap is **50 MB**; the download cap is 20 MB; a self-hosted local Bot API server lifts both. The code's actual budget (`45 MB`) is correct and has headroom. **The fix is documentation only, do not change `45 MB`.**
 
 ### 2.2 Sender inventory (the "20 copies")
 
 Worker report path, `apps/worker/src/dailyAcquisition.ts`:
 
-- `sendTelegramText` — 4 call sites (anomaly/quarantine/alert paths)
-- `sendTelegramDocument` — 3 call sites (**two of them are the same delivery branch**)
+- `sendTelegramText`: 4 call sites (anomaly/quarantine/alert paths)
+- `sendTelegramDocument`: 3 call sites (**two of them are the same delivery branch**)
 
 Already-existing guards:
 
-- `workerUtils.ts` — `export function allowPicksText(): boolean { return process.env.ORACLE_ALLOW_PICKS_TEXT === "on"; }`
-- `dailyBatch.ts` — `if (allowPicksText()) { … } else { process.stdout.write("[daily-batch] SINGLE-DELIVERY: picks text suppressed …") }`
+- `workerUtils.ts`: `export function allowPicksText(): boolean { return process.env.ORACLE_ALLOW_PICKS_TEXT === "on"; }`
+- `dailyBatch.ts`: `if (allowPicksText()) { … } else { process.stdout.write("[daily-batch] SINGLE-DELIVERY: picks text suppressed …") }`
 
-**F-02 — The genuine duplicate sender is the bot.** `apps/bot/src/index.ts` (1510 lines) defines its **own** transport, bypassing `@oracle/notify`:
+**F-02, The genuine duplicate sender is the bot.** `apps/bot/src/index.ts` (1510 lines) defines its **own** transport, bypassing `@oracle/notify`:
 
 ```ts
 const API = (token: string, method: string) => `https://api.telegram.org/bot${token}/${method}`;
@@ -213,13 +213,13 @@ private dedupeKey(text: string): string {
 
 and it is tested by `packages/notify/test/telegramDedupe.test.ts` (4 cases).
 
-**F-03 — Two gaps in the dedupe:**
+**F-03, Two gaps in the dedupe:**
 
 1. **`telegramDocument.ts` has no dedupe at all.** Its only limit is `const TELEGRAM_CAPTION_LIMIT = 1024;`. Documents are the *actual* daily deliverable.
 2. **`recentSends` is an in-memory `Map` with a 10-minute TTL.** It is destroyed on process restart, so it cannot stop a re-send across cron ticks or a worker restart.
 
 ---
-### 2.5 The 09:15 gate is permanently broken — root-caused
+### 2.5 The 09:15 gate is permanently broken: root-caused
 
 `apps/worker/src/statsGapFill.ts` contains **exactly four** occurrences of the heartbeat token:
 
@@ -243,7 +243,7 @@ export const HEARTBEAT_FILE =
   process.env.ORACLE_HEARTBEAT_FILE?.trim() || join(ROOT, ".tmp", "worker_heartbeat.json");
 ```
 
-**F-04 — Confirmed on disk:** `.tmp/worker_heartbeat.json` exists (35,332 B) and `.tmp/stats_gapfill_heartbeat.json` **does not exist**. Therefore `isStatsGapFillFreshForToday()` returns `false` unconditionally, and the 09:15 log can never say "fresh/complete". This is the original plan's *"heartbeat path bug (successful run, no file written)"* — now provable in one command:
+**F-04, Confirmed on disk:** `.tmp/worker_heartbeat.json` exists (35,332 B) and `.tmp/stats_gapfill_heartbeat.json` **does not exist**. Therefore `isStatsGapFillFreshForToday()` returns `false` unconditionally, and the 09:15 log can never say "fresh/complete". This is the original plan's *"heartbeat path bug (successful run, no file written)"*, now provable in one command:
 
 ```bash
 test -f .tmp/stats_gapfill_heartbeat.json && echo PRESENT || echo ABSENT   # -> ABSENT
@@ -255,19 +255,19 @@ test -f .tmp/stats_gapfill_heartbeat.json && echo PRESENT || echo ABSENT   # -> 
 
 > *"No real `xG`/expected-goals field exists anywhere in SportyBet/Sportradar's gismo API."*
 
-`[RECORDED-FACT]` — **True for `gismo`, false for Sportradar as a whole.**
+`[RECORDED-FACT]`: **True for `gismo`, false for Sportradar as a whole.**
 
-- **gismo (no-auth) — CONFIRMED NO xG.** Base `https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/`. The host answers 200 (probed with a bare `User-Agent`). Probed against a live match `68932042`: `match_xg/68932042`, `stats_match_xg/68932042`, `stats_match_expectedgoals/68932042`, `match_expectedgoals/68932042`, `stats_match_extended/68932042`, `match_shotmap/68932042`, `stats_match_shotmap/68932042` → **all return** `{"queryUrl":"…","doc":[{"event":"exception",…}]}`. `match_get/68932042` returns 200 with 44 top-level keys (`_doc,_doctype,_id,_sid,_seasonid,_rcid,_tid,_utid,_dt,round,roundname,week,coverage,result,periods,updated_uts,ended_uts,p,ptime,timeinfo,teams,status,removed,facts,stadiumid,localderby,weather,pitchcondition,temperature,wind,windadvantage,matchstatus,postponed,cancelled,walkover,hf,periodlength,numberofperiods,overtimelength,tobeannounced,cards`) and **no xG key**.
-- **Sportradar Soccer Extended v4 — DOES have xG.** `[RECORDED-FACT]` `GET https://api.sportradar.com/soccer-extended/trial/v4/en/seasons/{season_sr_id}/competitors/{competitor_sr_id}/extended_statistics.json` returns team statistics including `goals_expected`, `goals_expected_created`, `chances_created`, `involvements_in_shots_on_target_goals_expected`, `involvements_in_shots_off_target_goals_expected`. Requires an API key (trial tier exists). **This is a paid/upgrade path, not the no-auth path.**
+- **gismo (no-auth): CONFIRMED NO xG.** Base `https://stats.fn.sportradar.com/sportybet/en/Etc:UTC/gismo/`. The host answers 200 (probed with a bare `User-Agent`). Probed against a live match `68932042`: `match_xg/68932042`, `stats_match_xg/68932042`, `stats_match_expectedgoals/68932042`, `match_expectedgoals/68932042`, `stats_match_extended/68932042`, `match_shotmap/68932042`, `stats_match_shotmap/68932042` → **all return** `{"queryUrl":"…","doc":[{"event":"exception",…}]}`. `match_get/68932042` returns 200 with 44 top-level keys (`_doc,_doctype,_id,_sid,_seasonid,_rcid,_tid,_utid,_dt,round,roundname,week,coverage,result,periods,updated_uts,ended_uts,p,ptime,timeinfo,teams,status,removed,facts,stadiumid,localderby,weather,pitchcondition,temperature,wind,windadvantage,matchstatus,postponed,cancelled,walkover,hf,periodlength,numberofperiods,overtimelength,tobeannounced,cards`) and **no xG key**.
+- **Sportradar Soccer Extended v4, DOES have xG.** `[RECORDED-FACT]` `GET https://api.sportradar.com/soccer-extended/trial/v4/en/seasons/{season_sr_id}/competitors/{competitor_sr_id}/extended_statistics.json` returns team statistics including `goals_expected`, `goals_expected_created`, `chances_created`, `involvements_in_shots_on_target_goals_expected`, `involvements_in_shots_off_target_goals_expected`. Requires an API key (trial tier exists). **This is a paid/upgrade path, not the no-auth path.**
 
 `SKILL.md`'s separate finding that *"there is NO separate gismo venue query; the data is embedded in `match_info`"* is **correct** and must be left alone.
 
-**F-05 — The skill's xG claim must be re-scoped to `gismo`,** and the Sportradar Extended v4 fact added, or the next agent will re-probe a dead end.
+**F-05, The skill's xG claim must be re-scoped to `gismo`,** and the Sportradar Extended v4 fact added, or the next agent will re-probe a dead end.
 
 ---
 ### 2.7 FotMob: the documented failure mode has a different root cause
 
-`tools/fetch_fotmob_xg.py` says, at anchor *"[2026-09-09 — wrong-id guard]"*:
+`tools/fetch_fotmob_xg.py` says, at anchor *"[2026-09-09, wrong-id guard]"*:
 
 > *"Team-id resolution on this box's living consent wall collapses every search to ONE featured team id (live probe: Arsenal/Manchester City/Real Madrid all resolved to **8456**, and every capture carried Arsenal's season xG)."*
 
@@ -275,24 +275,24 @@ and at the module docstring:
 
 > *"No venue split (FotMob team-overview payloads are season-aggregate; unlike Understat's per-match rows, there is no home/away breakdown to preserve here)."*
 
-`[RECORDED-FACT]` — **both statements describe the browser path, and the second is factually false.** FotMob now serves its JSON under `/api/data/`, and **every endpoint below answered HTTP 200 to a plain request carrying only `User-Agent: Mozilla/5.0` — no Playwright, no consent wall, no cookies:**
+`[RECORDED-FACT]`: **both statements describe the browser path, and the second is factually false.** FotMob now serves its JSON under `/api/data/`, and **every endpoint below answered HTTP 200 to a plain request carrying only `User-Agent: Mozilla/5.0`: no Playwright, no consent wall, no cookies:**
 
 | Endpoint | Observed response |
 |---|---|
 | `https://www.fotmob.com/api/data/matches?date=20260930` | **200**, 56,384 B, 36 leagues. Each `leagues[].matches[]` carries `id`, `leagueId`, `time`, `timeTS`, `status`, `tournamentStage`, and **`home.id` / `home.name` / `away.id` / `away.name`**. Examples: `id=5991874 home=USA (6713) away=Chile (9762)`; `id=5071384 home=Red Bull New York (6514) away=St. Louis City (1427963)`. |
-| `https://www.fotmob.com/api/data/teams?id=8456` | **200**, 733,329 B. Contains per-team `"xg":10.4988,"xgConceded":7.2473,"xPoints":9.248,"xgDiff":2.5012` and — decisively — `"tableFilterTypes":["all","home","away","xg"]`, i.e. **home/away xG splits exist**. Also player-level `Expected goals (xG)`, `Expected goals (xG) per 90`, `Expected goals on target (xGOT)`, `xG + xA per 90`, and a `fetchAllUrl` of the form `https://data.fotmob.com/stats/47/season/36781/_xg_team.json`. |
-| `https://www.fotmob.com/api/data/matchDetails?matchId=5991874` | **200**, 196,441 B. `content.stats.Periods.All[]` contains blocks titled `Top stats`, `Shots`, `Passes`, `Defence`, `Duels`, `Discipline` — and on this **pre-match** fixture every block's `stats` array is **empty**, because xG is populated only after the match. |
-| `https://www.fotmob.com/api/data/search/suggest?term=zamalek` | **200**, 2,345 B. (Note: the older `…/api/data/searchapi/suggest?term=…&lang=en` returns **404** — the path moved.) |
+| `https://www.fotmob.com/api/data/teams?id=8456` | **200**, 733,329 B. Contains per-team `"xg":10.4988,"xgConceded":7.2473,"xPoints":9.248,"xgDiff":2.5012` and, decisively, `"tableFilterTypes":["all","home","away","xg"]`, i.e. **home/away xG splits exist**. Also player-level `Expected goals (xG)`, `Expected goals (xG) per 90`, `Expected goals on target (xGOT)`, `xG + xA per 90`, and a `fetchAllUrl` of the form `https://data.fotmob.com/stats/47/season/36781/_xg_team.json`. |
+| `https://www.fotmob.com/api/data/matchDetails?matchId=5991874` | **200**, 196,441 B. `content.stats.Periods.All[]` contains blocks titled `Top stats`, `Shots`, `Passes`, `Defence`, `Duels`, `Discipline`: and on this **pre-match** fixture every block's `stats` array is **empty**, because xG is populated only after the match. |
+| `https://www.fotmob.com/api/data/search/suggest?term=zamalek` | **200**, 2,345 B. (Note: the older `…/api/data/searchapi/suggest?term=…&lang=en` returns **404**, the path moved.) |
 | `https://data.fotmob.com/stats/47/season/36781/_xg_team.json` | **403 Forbidden**, including with `Referer: https://www.fotmob.com/`. **Do not build on this host.** |
 
-**F-06 — Three corrections that follow:**
+**F-06, Three corrections that follow:**
 
 1. `/api/data/matches?date=` returns **team ids and match ids directly**, so **name-matching is unnecessary**. The `_payload_names_team` wrong-id guard exists only to contain the browser id-collapse.
 2. **Venue-split xG is available**, contradicting the module docstring.
 3. FotMob has **two distinct xG granularities** with two different jobs: `matchDetails` (post-match only) → feeds the *rolling prior*; `teams?id=` (season aggregate) → feeds *today's card*.
 
 ---
-### 2.8 Why xG coverage is low — the honest cause
+### 2.8 Why xG coverage is low: the honest cause
 
 On disk, `.tmp/xg/`:
 
@@ -302,17 +302,17 @@ On disk, `.tmp/xg/`:
 | `fotmob_xg.json` | **55** teams: Accrington Stanley, Barnsley, Bradford City, Bromley, Burton Albion, Cambridge United, Chesterfield, Cheltenham Town, Colchester United, Crawley Town, Crewe Alexandra, Fleetwood Town, Gillingham, Grimsby Town, Leicester City, Luton Town, Milton Keynes Dons, Newport County, Notts County, Oldham Athletic… |
 | `ai_mode_xg.json` | **48** teams: 7 de Abril RJ, 1 de Maio de Benguela, Trento, AE Larissa, AFK Csikszereda, Al Duhail, Al Arabi Doha, ASC Otelul Galati, Almusannah, Al Nahda… |
 | `team_xg_table.json` | **264** teams (merged). Sample: `"bayern munich": {"xgf":2.6348,"xga":1.0432,"n":8,"div":"D1","src":"understat","home":{…},"away":{…}}` |
-| `E0_*.csv`, `D1_*.csv`, `F1_*.csv`, `I1_*.csv`, `SP1_*.csv` | seasons 2014/15 to 2024/25. Header: **`date,home,away,xg_home,xg_away,goals_home,goals_away`**. **Total ≈ 19,837 data rows.** These are **not** football-data.co.uk files (those have ~100 columns) — they are a custom per-match real-xG corpus written by `tools/fetch_xg.py`. |
+| `E0_*.csv`, `D1_*.csv`, `F1_*.csv`, `I1_*.csv`, `SP1_*.csv` | seasons 2014/15 to 2024/25. Header: **`date,home,away,xg_home,xg_away,goals_home,goals_away`**. **Total ≈ 19,837 data rows.** These are **not** football-data.co.uk files (those have ~100 columns), they are a custom per-match real-xG corpus written by `tools/fetch_xg.py`. |
 
-**F-07 — The real cause of "2 of 168" is three-fold, and name-matching is the least of it:**
+**F-07, The real cause of "2 of 168" is three-fold, and name-matching is the least of it:**
 
 1. **Source coverage.** FotMob's daily set that day was 36 leagues and did **not** include Egyptian Second Division B, Liga Alef, Copa de la Reina or Copa Federación. No name-matcher can resolve data that does not exist.
-2. **Understat covers only E0/D1/F1/I1/SP1** (the five `.csv` prefixes) — top-5 European leagues only.
+2. **Understat covers only E0/D1/F1/I1/SP1** (the five `.csv` prefixes): top-5 European leagues only.
 3. **The Playwright id-collapse** (§2.7) silently drops captures via the wrong-id guard.
 
-**F-08 — The original claim "2 of 168 is a matcher failure, not an endpoint failure" is wrong in both directions.** It is *mostly* a coverage limit and *partly* a browser-transport failure. Neither is fixed by better string matching. The correct fix is §4 Phase 6.
+**F-08, The original claim "2 of 168 is a matcher failure, not an endpoint failure" is wrong in both directions.** It is *mostly* a coverage limit and *partly* a browser-transport failure. Neither is fixed by better string matching. The correct fix is §4 Phase 6.
 
-### 2.9 The "STRONGLY Recommended" bar — both halves
+### 2.9 The "STRONGLY Recommended" bar: both halves
 
 `packages/engine/src/marketsV3/oracleBetMarketEngine.ts`:
 
@@ -334,7 +334,7 @@ if (cls === "STRONGLY Recommended" && prob <= 0.65) cls = "Recommended";
 if (cls === "Recommended" && prob <= 0.55) cls = "Viable / Conservative";
 ```
 
-**F-09 — The bar is a *conjunction*, not one number:** `overall > 85` **AND** `prob > 0.65`. The renderer counts the *label*:
+**F-09, The bar is a *conjunction*, not one number:** `overall > 85` **AND** `prob > 0.65`. The renderer counts the *label*:
 
 ```python
 n_strong = sum(1 for c in top39 if c.get('classification') == 'STRONGLY Recommended')
@@ -344,7 +344,7 @@ So the counter is correct and the bar is the reason it reads zero. Reporting "th
 
 ### 2.10 Top-5 is taken by board position
 
-`packages/runtime/scripts/render_top39_html.py` (L1028–1037):
+`packages/runtime/scripts/render_top39_html.py` (L1028-1037):
 
 ```python
     # Top 5 highlights
@@ -353,7 +353,7 @@ So the counter is correct and the bar is the reason it reads zero. Reporting "th
     for c in t5:
         ev = c.get('ev', 0)
         highlights.append(
-            f"{c.get('home','')} vs {c.get('away','')} — {c.get('market','')} @ {c.get('odds',0):.2f} "
+            f"{c.get('home','')} vs {c.get('away','')}, {c.get('market','')} @ {c.get('odds',0):.2f} "
             f"(EV {'+' if ev>=0 else ''}{ev*100:.1f}%, "
             f"{c.get('flagCount',0)} flags, DQS {c.get('dqs',0)})"
         )
@@ -365,24 +365,24 @@ So the counter is correct and the bar is the reason it reads zero. Reporting "th
 ### 2.11 Flags and the existing rationale contract
 
 - `fr-flag` is already inline: `.fr-flag{{display:inline-block;background:rgba(46,204,113,.15);color:#27ae60;border-radius:4px;padding:1px 6px;margin:0 4px 3px 0;font-size:11px}}` inside `.fr-flags{{margin:6px 0}}`. Chips are built as `<span class="fr-flag">{label}</span>` (max 8) with a `no green flags` fallback.
-- A **rationale contract already exists** in the renderer (anchor `tally-supremacy — rationale contract, owner wording`), emitting:
-  `<div class="fr-answer">DATA SUPPORT: {YES|NO} — All indicators; METHODOLOGY: {tally-supremacy argmax over 12 priority and ALL other priced markets on slate|legacy EV fallback} — {n} priced candidate(s) compared; seated tally {t}; runner-up {ru}; lead +{lead}</div>`
+- A **rationale contract already exists** in the renderer (anchor `tally-supremacy, rationale contract, owner wording`), emitting:
+  `<div class="fr-answer">DATA SUPPORT: {YES|NO}, All indicators; METHODOLOGY: {tally-supremacy argmax over 12 priority and ALL other priced markets on slate|legacy EV fallback}, {n} priced candidate(s) compared; seated tally {t}; runner-up {ru}; lead +{lead}</div>`
   fed by fields `dataSupport`, `methodologyApplied`, `tallyContext{fixtureCandidates, ranked, runnerUpTally, lead}`.
-- **There is no `because`-style sentence anywhere** — `grep -n "because" packages/runtime/scripts/render_top39_html.py` returns nothing.
+- **There is no `because`-style sentence anywhere**, `grep -n "because" packages/runtime/scripts/render_top39_html.py` returns nothing.
 - `corroborationReasons` is already stamped per row and rendered as a list.
 
 ### 2.12 Slips and tickets
 
-`packages/runtime/src/slipPolicy.ts` computes: `singles` (Over-1.5-type in the 1.15–1.30 band, ≥2 required or it refuses with a stated reason), up to **2 builders** capped at `EP2_SLIP_MAX_LEGS`, plus `buildExtraTickets()` which adds labels:
+`packages/runtime/src/slipPolicy.ts` computes: `singles` (Over-1.5-type in the 1.15-1.30 band, ≥2 required or it refuses with a stated reason), up to **2 builders** capped at `EP2_SLIP_MAX_LEGS`, plus `buildExtraTickets()` which adds labels:
 
 ```
-`Full board (${full.length} legs, informational — not the policy ticket)`
-`Mega-combo (${mega.length} legs, informational — not the policy ticket)`
+`Full board (${full.length} legs, informational, not the policy ticket)`
+`Mega-combo (${mega.length} legs, informational, not the policy ticket)`
 ```
 
 Modes are `off | shadow | on` via `ORACLE_SLIP_POLICY`.
 
-**F-10 — The original plan's ticket names ("Single 1, Single 2, Builder 1, Builder 2, 28-leg informational") do not exist as literals.** The actual artefacts are `singles[]`, `builders[]`, `Full board (N legs…)`, `Mega-combo (N legs…)`. And **the board ceiling is 50, not 39** (`boardCounts: { ceiling: 50, … }` in `top39Pipeline.ts`; the comment there reads *"50 is a CEILING, not a floor … the legacy 44/42/39 question was a stale OUTPUT_A_MAX=39 constant, now unified"*).
+**F-10, The original plan's ticket names ("Single 1, Single 2, Builder 1, Builder 2, 28-leg informational") do not exist as literals.** The actual artefacts are `singles[]`, `builders[]`, `Full board (N legs…)`, `Mega-combo (N legs…)`. And **the board ceiling is 50, not 39** (`boardCounts: { ceiling: 50, … }` in `top39Pipeline.ts`; the comment there reads *"50 is a CEILING, not a floor … the legacy 44/42/39 question was a stale OUTPUT_A_MAX=39 constant, now unified"*).
 
 `packages/runtime/src/puntState.ts`:
 
@@ -397,7 +397,7 @@ Two slips. Retries are gated by `shouldReprompt(root, slipIndex, date) → slip 
 | File | Exists? |
 |---|---|
 | `handoff.md` | YES |
-| `docs/IMPLEMENTATION_CHECKLIST.md` | YES (**not** repo root — the original plan had the path wrong) |
+| `docs/IMPLEMENTATION_CHECKLIST.md` | YES (**not** repo root, the original plan had the path wrong) |
 | `AGENTS.md` | NO |
 | `CLAUDE.md` | YES, 183 lines, routes skills via `.claude/rules/gstack-integration.md` |
 | `docs/prompts/unified-markets-analysis-prompt-v6.md` | YES (the existing handoff doc had listed it as missing; it now exists) |
@@ -405,17 +405,17 @@ Two slips. Retries are gated by `shouldReprompt(root, slipIndex, date) → slip 
 `.claude/skills/` contains **12** directories, not 5:
 `build-until-green`, `coverage-until-threshold`, `de-sloppify-pass`, `independent-verifier-pass`, `oracle-bet-candidates`, `oracle-engine`, `orchestrator`, `review`, `ship-pr-until-green`, `sportybet-stats-probe`, `test-until-green`, `webperf`.
 
-`.claude/worktrees/` contains **8 stale worktrees** (Jul–Aug 2026), each a full clone of `tools/`, `packages/` and `apps/`:
+`.claude/worktrees/` contains **8 stale worktrees** (Jul-Aug 2026), each a full clone of `tools/`, `packages/` and `apps/`:
 `agent-a38f98f92b1472215`, `agent-a52763a7c4a9ea450`, `agent-a8b70031558b744ff`, `agent-ace579387f077ac96`, `agent-ad490cd892c34d3a9`, `agent-ad7ec0d5ce7893de0`, `agent-ae1149270bee6079c`, `fix-effective-config-v3patterns`.
 
-**F-11 — These 8 clones are why every repo-wide file search during the probe timed out and why "duplicates" appear everywhere.** Any agent that greps the repo without excluding `.claude/worktrees` will "find" nine copies of every tool. Prune them first (Phase 0).
+**F-11, These 8 clones are why every repo-wide file search during the probe timed out and why "duplicates" appear everywhere.** Any agent that greps the repo without excluding `.claude/worktrees` will "find" nine copies of every tool. Prune them first (Phase 0).
 
 ### 2.14 Cron schedule (`apps/worker/src/index.ts`)
 
 | Time (WAT) | Job |
 |---|---|
-| 07:00 | `stats-gapfill` — `runStatsGapFill` (stats gap-fill + xG refresh) |
-| 09:15 | gate — logs `isStatsGapFillFreshForToday()` |
+| 07:00 | `stats-gapfill`: `runStatsGapFill` (stats gap-fill + xG refresh) |
+| 09:15 | gate, logs `isStatsGapFillFreshForToday()` |
 | 09:30 | acquire |
 | 09:35 | main batch (`runUnifiedBatchOnce("cron", () => sendDailyFixtureReport())`) |
 | 09:40 | goals-only batch |
@@ -441,8 +441,8 @@ Two slips. Retries are gated by `shouldReprompt(root, slipIndex, date) → slip 
 | F-02 | High | `apps/bot/src/index.ts` has its own Telegram transport, bypassing `@oracle/notify` | P1.4 |
 | F-03 | **High** | Documents have **no** dedupe; text dedupe is 10-min, in-memory, restart-fragile | P1.2, P1.3 |
 | F-04 | **Critical** | `.tmp/stats_gapfill_heartbeat.json` is read but **never written** → 09:15 gate permanently false | P1.1 |
-| F-05 | Doc | Skill claims "no xG anywhere in Sportradar" — only true for gismo | P6.6 |
-| F-06 | **High** | FotMob: ids come free from `/api/data/matches`; venue split **does** exist | P6.1–P6.3 |
+| F-05 | Doc | Skill claims "no xG anywhere in Sportradar", only true for gismo | P6.6 |
+| F-06 | **High** | FotMob: ids come free from `/api/data/matches`; venue split **does** exist | P6.1-P6.3 |
 | F-07 | **High** | xG low-coverage cause is source coverage + browser transport, not name matching | P6.1, P6.4 |
 | F-08 | High | "Matcher failure" framing is wrong; reframe before building | P6 |
 | F-09 | **High** | STRONGLY bar is a conjunction (`>85` AND `>0.65`); reporting one number is wrong | P8.3 |
@@ -459,7 +459,7 @@ Each phase: **Steps** (exact edits) -> **Proof** (commands) -> **Done when** (re
 
 ---
 
-### PHASE 0 — Ground truth and hygiene
+### PHASE 0: Ground truth and hygiene
 
 **Steps**
 
@@ -518,7 +518,7 @@ ls docs/PIPELINE_MAP.md docs/evidence    # both exist
 - A repo-wide search for a tool name (e.g. `grep -rl "fetch_fotmob_xg.py" --include=*.ts .`) returns **one** hit per file, not nine.
 
 ---
-### PHASE 1 — Delivery integrity (fixes F-01, F-02, F-03, F-04)
+### PHASE 1: Delivery integrity (fixes F-01, F-02, F-03, F-04)
 
 **1.1 Fix the heartbeat the gate reads** (F-04). This is the single highest-value edit in the plan.
 
@@ -541,7 +541,7 @@ Replace it with a version that writes **both** files, so `worker_heartbeat.json`
   // 4. Stamp the heartbeat the 09:15 gate reads.
   //    [F-04] Previously this wrote ONLY `worker_heartbeat.json`, while
   //    isStatsGapFillFreshForToday() read STATS_GAPFILL_HEARTBEAT
-  //    (`.tmp/stats_gapfill_heartbeat.json`) — a file nothing in the repo ever
+  // (`.tmp/stats_gapfill_heartbeat.json`): a file nothing in the repo ever
   //    wrote, so the 09:15 gate reported "missing or partial" even after a
   //    perfectly successful 07:00 run. Write the gate's own file too.
   const gapFillState = {
@@ -566,9 +566,9 @@ Replace it with a version that writes **both** files, so `worker_heartbeat.json`
   }
 ```
 
-Add to the existing `node:fs` / `node:path` imports in that file whatever is missing — the file already imports `existsSync` and `readFileSync` from `node:fs` and `join`, `dirname` from `node:path`; add `mkdirSync` and `writeFileSync` to the `node:fs` import if absent.
+Add to the existing `node:fs` / `node:path` imports in that file whatever is missing, the file already imports `existsSync` and `readFileSync` from `node:fs` and `join`, `dirname` from `node:path`; add `mkdirSync` and `writeFileSync` to the `node:fs` import if absent.
 
-> Do **not** change the `partial` semantics or the `{ statsGapFill: … }` wrapper — `isStatsGapFillFreshForToday()` reads `state.statsGapFill.date` and `state.statsGapFill.partial`.
+> Do **not** change the `partial` semantics or the `{ statsGapFill: … }` wrapper, `isStatsGapFillFreshForToday()` reads `state.statsGapFill.date` and `state.statsGapFill.partial`.
 
 **Proof for 1.1**
 
@@ -581,7 +581,7 @@ test -f .tmp/stats_gapfill_heartbeat.json && echo PRESENT || echo ABSENT        
 **1.2 Create a persistent, date-scoped delivery ledger** (F-03). New file `packages/notify/src/deliveryLedger.ts`:
 
 ```ts
-/** Persistent delivery ledger — [F-03] the missing half of Telegram dedupe.
+/** Persistent delivery ledger, [F-03] the missing half of Telegram dedupe.
  *
  *  The existing TelegramNotifier dedupe (telegram.ts) is an in-memory Map with a
  *  10-minute TTL: it dies on process restart and cannot span cron ticks, so a
@@ -631,7 +631,7 @@ export function readLedger(path: string): LedgerFile {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as LedgerFile;
     if (Array.isArray(parsed.records)) return { version: 1, records: parsed.records };
   } catch {
-    /* absent or corrupt — start fresh; a corrupt ledger must never block delivery */
+    /* absent or corrupt, start fresh; a corrupt ledger must never block delivery */
   }
   return { version: 1, records: [] };
 }
@@ -644,10 +644,10 @@ export function ledgerKey(r: Pick<DeliveryRecord, "date" | "kind" | "contentHash
 }
 ```
 
-(continued in the next file — see 1.2 part 2)
+(continued in the next file, see 1.2 part 2)
 
 ---
-**1.2 part 2** — rest of `packages/notify/src/deliveryLedger.ts`:
+**1.2 part 2**: rest of `packages/notify/src/deliveryLedger.ts`:
 
 ```ts
 export function findDelivery(
@@ -732,7 +732,7 @@ const ledger = ledgerPath(ROOT);
 if (alreadyDelivered(ledger, record)) {
   process.stdout.write(
     `[notify] document ${record.subject} already delivered for ${record.date} ` +
-    `(sha256 ${contentHash.slice(0, 12)}) — skipped\n`
+    `(sha256 ${contentHash.slice(0, 12)}): skipped\n`
   );
   return "duplicate" as SendOutcome;      // reuse the module's existing outcome type
 }
@@ -746,13 +746,13 @@ recordDelivery(ledger, record);
 ```
 
 > **Implementation notes.**
-> 1. `telegramDocument.ts` currently does not know the delivery *date*. Add an **optional** field to its existing options interface — `deliveryDate?: string` — defaulting to the current WAT date string, and have `dailyAcquisition.ts` pass the real card date. Backward-compatible: do not change positional arguments.
+> 1. `telegramDocument.ts` currently does not know the delivery *date*. Add an **optional** field to its existing options interface, `deliveryDate?: string`: defaulting to the current WAT date string, and have `dailyAcquisition.ts` pass the real card date. Backward-compatible: do not change positional arguments.
 > 2. **Check the existing outcome type first.** Read `packages/notify/src/telegramRetryPolicy.ts` for `SendOutcome` and reuse its existing non-send member; if there is none, add `"duplicate"` to that union and update the `dailyAcquisition.ts` call sites that test truthiness so a duplicate is treated as *not an error*.
 
 **1.4 Route the bot's transport through `@oracle/notify`** (F-02). In `apps/bot/src/index.ts`, replace the private transport body of the existing `sendTo` and `sendDocumentTo` with calls to the shared package, **leaving every call site untouched**:
 
 ```ts
-// [F-02] Was a private fetch to api.telegram.org, bypassing @oracle/notify —
+// [F-02] Was a private fetch to api.telegram.org, bypassing @oracle/notify
 // so bot-originated report deliveries were invisible to the shared retry
 // policy, the 429 Retry-After handling, and (now) the delivery ledger.
 import { sendTelegramText, sendTelegramDocument } from "@oracle/notify";
@@ -766,7 +766,7 @@ async function sendTo(chatId: string, text: string): Promise<void> {
 
 For `sendDocumentTo`, delegate to `sendTelegramDocument` and keep the function's existing early-return when the file is missing.
 
-> **Do not** route chat *replies* through the ledger. Replies are interactive and must always send. Only the daily-report delivery path (1.3) consults the ledger. If `apps/bot`'s report-forwarding command sends `oracle-*.html`, set `deliveryDate` for it; if it forwards arbitrary files, pass `deliveryDate` and let the ledger dedupe — that is still correct because the hash differs per file.
+> **Do not** route chat *replies* through the ledger. Replies are interactive and must always send. Only the daily-report delivery path (1.3) consults the ledger. If `apps/bot`'s report-forwarding command sends `oracle-*.html`, set `deliveryDate` for it; if it forwards arbitrary files, pass `deliveryDate` and let the ledger dedupe, that is still correct because the hash differs per file.
 
 **1.5 Delete the three "59 MB cap" comments** (F-01). Replace the comment text (**do not** touch code) at:
 
@@ -774,7 +774,7 @@ For `sendDocumentTo`, delegate to `sendTelegramDocument` and keep the function's
 - `packages/runtime/src/fixtureWorkbook.ts`, anchor `confirmed live 2026-08-22: 59MB, delivery rejected` -> `50MB sendDocument cap; 59MB was the REJECTED FILE SIZE on 2026-08-22, not the limit`
 - `apps/worker/src/dailyAcquisition.ts`, anchor `(confirmed live: 59MB rejected)` -> `(50MB sendDocument cap; 59MB was the rejected file, not the limit)`
 
-**1.6 Punt retries (D2)** — **no change by default.** Record D2 in the ledger as "owner decision pending; behaviour unchanged."
+**1.6 Punt retries (D2)**, **no change by default.** Record D2 in the ledger as "owner decision pending; behaviour unchanged."
 
 ---
 **PROOF for Phase 1**
@@ -782,7 +782,7 @@ For `sendDocumentTo`, delegate to `sendTelegramDocument` and keep the function's
 ```bash
 # F-04
 test -f .tmp/stats_gapfill_heartbeat.json && echo PRESENT || echo ABSENT
-# F-03 — the new suites
+# F-03: the new suites
 pnpm vitest run packages/notify/test/deliveryLedger.test.ts
 pnpm vitest run packages/notify/test/telegramDocumentDedupe.test.ts
 pnpm vitest run packages/notify/test/telegramDedupe.test.ts
@@ -794,9 +794,9 @@ pnpm turbo run lint typecheck test build
 python -m pytest tools/ -q
 ```
 
-**New tests to write (these are the Done-when evidence — do not skip):**
+**New tests to write (these are the Done-when evidence, do not skip):**
 
-1. `packages/notify/test/deliveryLedger.test.ts` — at least 6 cases:
+1. `packages/notify/test/deliveryLedger.test.ts`: at least 6 cases:
    - `recordDelivery` then `alreadyDelivered` -> `true`
    - different `date` -> `false`
    - different `kind` -> `false`
@@ -804,7 +804,7 @@ python -m pytest tools/ -q
    - `recordDelivery` twice is idempotent (ledger has 1 record)
    - `pruneLedger` keeps only the named dates
    - corrupt ledger file -> `readLedger` returns empty and does not throw
-2. `packages/notify/test/telegramDocumentDedupe.test.ts` — mock `fetch`; call `sendTelegramDocument` twice with the same file -> `fetch` called **once**; call with a different file -> twice. Point `ORACLE_DELIVERY_LEDGER_FILE` at an `mkdtemp` path. This mirrors the repo's own precedent for exactly this reason — see `workerUtils.ts`'s comment anchor `test/production heartbeat-path leak fix`, which introduced `ORACLE_HEARTBEAT_FILE` so a test run never stamps the live `.tmp/worker_heartbeat.json`.
+2. `packages/notify/test/telegramDocumentDedupe.test.ts`: mock `fetch`; call `sendTelegramDocument` twice with the same file -> `fetch` called **once**; call with a different file -> twice. Point `ORACLE_DELIVERY_LEDGER_FILE` at an `mkdtemp` path. This mirrors the repo's own precedent for exactly this reason, see `workerUtils.ts`'s comment anchor `test/production heartbeat-path leak fix`, which introduced `ORACLE_HEARTBEAT_FILE` so a test run never stamps the live `.tmp/worker_heartbeat.json`.
 3. A `statsGapFill` test asserting **the file the gate reads is the file the job writes**: after `runStatsGapFill()` (with the Python runners stubbed), `.tmp/stats_gapfill_heartbeat.json` exists and `isStatsGapFillFreshForToday()` returns `true` for today and `false` for yesterday. Locate the existing worker test conventions first:
    ```bash
    grep -rl "isStatsGapFillFreshForToday" apps packages --include=*.ts
@@ -813,7 +813,7 @@ python -m pytest tools/ -q
 **Done when**
 
 - `test -f .tmp/stats_gapfill_heartbeat.json` -> `PRESENT` after a gap-fill run.
-- `isStatsGapFillFreshForToday()` returns `true` on a successful same-day run, and a unit test proves it. (This was impossible before — it returned `false` unconditionally.)
+- `isStatsGapFillFreshForToday()` returns `true` on a successful same-day run, and a unit test proves it. (This was impossible before, it returned `false` unconditionally.)
 - `packages/notify/test/deliveryLedger.test.ts` and `packages/notify/test/telegramDocumentDedupe.test.ts` exist and pass.
 - `grep -rn "59MB" packages apps tools docs` returns **zero** hits.
 - `apps/bot/src/index.ts` no longer contains a private `api.telegram.org` POST inside `sendTo`/`sendDocumentTo`; both delegate to `@oracle/notify`.
@@ -821,12 +821,12 @@ python -m pytest tools/ -q
 - `docs/evidence/P1.md` contains the raw output of every PROOF command above.
 
 ---
-### PHASE 2 — One canonical design — **BLOCKED on D1**
+### PHASE 2: One canonical design, **BLOCKED on D1**
 
 **Steps**
 
 1. Read `CANONICAL DOCUMENT (D1)` from `docs/PIPELINE_MAP.md`.
-2. If blank -> **stop**, write `P2: BLOCKED — D1 unanswered` in the ledger, and continue to Phase 3. **Do not guess.**
+2. If blank -> **stop**, write `P2: BLOCKED: D1 unanswered` in the ledger, and continue to Phase 3. **Do not guess.**
 3. If answered, add a **design pin** to `packages/notify/src/deliveryLedger.ts`:
 
 ```ts
@@ -838,7 +838,7 @@ export const PINNED_DESIGN_SHA256: string | undefined =
 ```
 
 4. In the Phase 1.3 guard, after the duplicate check, add: if `PINNED_DESIGN_SHA256` is set and `contentHash !== PINNED_DESIGN_SHA256` **and** the file's basename matches the canonical document's basename pattern -> refuse with a loud log and return the duplicate/refused outcome.
-   > **Why the basename check matters:** both documents are ~3.8 MB, so a size check cannot tell them apart, and a strict global hash pin would refuse every future day (the content changes daily). Pin the **design** (the builder identity), not the day's bytes — implement this as "the canonical document's basename pattern is allow-listed; the other pattern is refused", and record the day's *observed* sha256 in the ledger for audit.
+   > **Why the basename check matters:** both documents are ~3.8 MB, so a size check cannot tell them apart, and a strict global hash pin would refuse every future day (the content changes daily). Pin the **design** (the builder identity), not the day's bytes, implement this as "the canonical document's basename pattern is allow-listed; the other pattern is refused", and record the day's *observed* sha256 in the ledger for audit.
 5. Delete the caption builder **only if** `grep -rn "formatTopBankers\|summarizeTopPicks" apps packages` shows it is still on a live path; otherwise record it as already-suppressed by the SINGLE-DELIVERY LAW (`allowPicksText()`).
 
 **Proof**
@@ -853,19 +853,19 @@ pnpm vitest run packages/notify
 - With `ORACLE_PINNED_DESIGN_SHA256` unset, behaviour is unchanged and all tests pass.
 - With the canonical basename configured, a non-canonical document is **refused** and the refusal is logged with the basename; a test proves both branches.
 - The ledger records `{date, kind, contentHash, subject, telegramMessageId}` for every accepted delivery.
-- **Or:** `P2: BLOCKED — D1 unanswered` is recorded and nothing was changed.
+- **Or:** `P2: BLOCKED: D1 unanswered` is recorded and nothing was changed.
 
 ---
 
-### PHASE 3 — Three booking codes (fixes F-10)
+### PHASE 3: Three booking codes (fixes F-10)
 
-**3.1** In `packages/runtime/src/slipPolicy.ts`, add three explicit builders beside the existing `buildExtraTickets` (which step 3.2 deletes). Keep `slip.singles` and `slip.builders` — they remain the policy ticket.
+**3.1** In `packages/runtime/src/slipPolicy.ts`, add three explicit builders beside the existing `buildExtraTickets` (which step 3.2 deletes). Keep `slip.singles` and `slip.builders`: they remain the policy ticket.
 
 ```ts
 /** [P3] The three delivered booking codes. Replaces the open-ended ticket list
  *  (which had grown to include a "full board" and a "mega-combo" informational
  *  ticket) with exactly three named, deterministic builders.
- *  Board ceiling is 50 (top39Pipeline's boardCounts.ceiling), NOT 39 — the
+ * Board ceiling is 50 (top39Pipeline's boardCounts.ceiling), NOT 39, the
  *  "39" was a stale OUTPUT_A_MAX constant. */
 export type BookingCodeKind = "full-board" | "goals-only" | "dc12-only";
 
@@ -904,7 +904,7 @@ export function buildBookingCodes(
   const bookableRows = bookable(boardRows);
   if (bookableRows.length === 0) return [];
 
-  // 3.3 — unmapped legs are a HARD ERROR, never a silent skip.
+  // 3.3, unmapped legs are a HARD ERROR, never a silent skip.
   const unmapped = bookableRows.filter(
     (r) =>
       !GOALS_MARKET_TYPES.has(String(r.marketType ?? "")) &&
@@ -912,7 +912,7 @@ export function buildBookingCodes(
   );
   if (unmapped.length > 0) {
     throw new Error(
-      `[slipPolicy] ${unmapped.length} bookable leg(s) match no booking-code bucket — ` +
+      `[slipPolicy] ${unmapped.length} bookable leg(s) match no booking-code bucket, ` +
         `marketType(s): ${[...new Set(unmapped.map((r) => String(r.marketType)))].join(", ")}. ` +
         `Add them to GOALS_MARKET_TYPES or DC12_MARKET_TYPES; never skip silently.`
     );
@@ -956,7 +956,7 @@ export function buildBookingCodes(
 }
 ```
 
-> The `unmapped` guard does not reference `slip`; keep the `slip` parameter only if you also need the policy ticket inside this function. If unused, drop it and update the call site — do not leave an unused parameter that trips `noUnusedParameters`.
+> The `unmapped` guard does not reference `slip`; keep the `slip` parameter only if you also need the policy ticket inside this function. If unused, drop it and update the call site, do not leave an unused parameter that trips `noUnusedParameters`.
 
 **3.2** Delete the two informational tickets. Remove `buildExtraTickets` **and** its use in `packages/runtime/src/top39Pipeline.ts` (anchor `Owner-requested extra display tickets (full board + mega-combo). Computed`). Locate everything first:
 
@@ -966,7 +966,7 @@ grep -rn "buildExtraTickets" --include=*.ts packages apps
 
 Then at that call site, replace `extraTickets` with `bookingCodes = buildBookingCodes(slipInputRows, shadowSlip)` and publish `bookingCodes` on the artifact under that key so the renderer can read it. Delete the corresponding tests.
 
-**3.3** (implemented inside the snippet above — the `unmapped` throw.)
+**3.3** (implemented inside the snippet above, the `unmapped` throw.)
 
 **3.4** Send exactly three codes in the one text message. Find the composer with:
 
@@ -995,7 +995,7 @@ pnpm vitest run packages/runtime
 - All suites green.
 
 ---
-### PHASE 4 — One engine (fixes F-12)
+### PHASE 4: One engine (fixes F-12)
 
 **Steps**
 
@@ -1017,9 +1017,9 @@ grep -rn "oracle_goals_" --include=*.ts --include=*.py --include=*.mjs \
      packages apps workflows tools docs | grep -v ".claude/worktrees"
 ```
 
-Move any hit that is a live path into `archive/`. **Repo A's `scripts/oracle_goals_*.py` are OUT OF SCOPE** — separate repository (F-12, §7 D3).
+Move any hit that is a live path into `archive/`. **Repo A's `scripts/oracle_goals_*.py` are OUT OF SCOPE**, separate repository (F-12, §7 D3).
 
-4. Add `docs/PROMOTION_CHECKLIST.md` — a numbered list:
+4. Add `docs/PROMOTION_CHECKLIST.md`: a numbered list:
    1. edit `ORACLE/scripts` canonical Python (Repo A);
    2. run its self-test;
    3. copy to `tools/oracle_audit`;
@@ -1045,13 +1045,13 @@ python -m pytest tools/oracle_audit -q
 
 ---
 
-### PHASE 5 — Deterministic gap-fill (F-04 fixed in P1; F-14 here)
+### PHASE 5: Deterministic gap-fill (F-04 fixed in P1; F-14 here)
 
 **Steps**
 
-1. Write `tools/gapfill_daily.py` — one deterministic script covering xG, injuries, squad availability, referee, weather, corners. **Reuse, do not reinvent:** call the existing `tools/fetch_xg.py`, `tools/fetch_xg_fallback.py`, the injuries fetcher (`grep -l "injuries" tools/*.py`), `tools/fetch_squad_availability.py`, `tools/fetch_weather.py`, and `tools/fetch_corners.py` (which may not exist — `statsGapFill.ts` already treats its absence as "no gap"). Accept `--date YYYY-MM-DD --out .tmp/stats/{fixture_id}.json` and emit one JSON per fixture plus a summary. **Exit 0 with a named-missing report; exit non-zero only on a hard crash.**
+1. Write `tools/gapfill_daily.py`: one deterministic script covering xG, injuries, squad availability, referee, weather, corners. **Reuse, do not reinvent:** call the existing `tools/fetch_xg.py`, `tools/fetch_xg_fallback.py`, the injuries fetcher (`grep -l "injuries" tools/*.py`), `tools/fetch_squad_availability.py`, `tools/fetch_weather.py`, and `tools/fetch_corners.py` (which may not exist, `statsGapFill.ts` already treats its absence as "no gap"). Accept `--date YYYY-MM-DD --out.tmp/stats/{fixture_id}.json` and emit one JSON per fixture plus a summary. **Exit 0 with a named-missing report; exit non-zero only on a hard crash.**
 2. Wire it to the 07:00 cron in `apps/worker/src/index.ts` at anchor `cron.schedule("0 7 * * *", () => logJob("stats-gapfill@07:00-WAT", runStatsGapFill)`. Replace the Cline step by having `runStatsGapFill` (`statsGapFill.ts`) shell out to `tools/gapfill_daily.py` through the existing `runPythonScript` helper, keeping the existing per-field degradation and `partial` flag.
-3. Heartbeat: **already fixed in P1.1** — do not touch it again.
+3. Heartbeat: **already fixed in P1.1**, do not touch it again.
 4. Bound the heartbeat file (F-14). In `workerUtils.ts`, in `writeHeartbeat`, cap retained keys: after `current[event] = {…}`, delete the oldest entries when `Object.keys(current).length > 60`, keeping the 60 most recent by `.at`. Add a test.
 5. Kaggle: reconcile `workflows/kaggle_datasets.md` against what is on disk (`ls .tmp/kaggle`). Mark each documented dataset **present**, **missing** or **dead**; delete the dead ones from that document and from `tools/source_registry.json`.
 
@@ -1065,16 +1065,16 @@ node -e "const h=require('./.tmp/worker_heartbeat.json');console.log(Object.keys
 
 **Done when**
 
-- `tools/gapfill_daily.py` exists, is deterministic (prove it: run twice and diff the output — must be byte-identical), and names every missing source in its summary.
+- `tools/gapfill_daily.py` exists, is deterministic (prove it: run twice and diff the output, must be byte-identical), and names every missing source in its summary.
 - The 07:00 cron invokes it.
 - `.tmp/worker_heartbeat.json` retains at most 60 keys.
 - Every Kaggle entry in `workflows/kaggle_datasets.md` is labelled present/missing/dead; no "dead" source remains in `tools/source_registry.json`.
 - `python -m pytest tools/ -q` green.
 
 ---
-### PHASE 6 — xG and scrape coverage (fixes F-05, F-06, F-07, F-08)
+### PHASE 6: xG and scrape coverage (fixes F-05, F-06, F-07, F-08)
 
-> **Offline constraint.** You cannot call FotMob. All code below is written from `[RECORDED-FACT]` payload shapes. You **must** test against recorded fixture files, and the live switch-over is §7 **D1-ONLINE**. Do not stub the network in production code — write the code as if the network works, and inject a `fetchImpl` in tests.
+> **Offline constraint.** You cannot call FotMob. All code below is written from `[RECORDED-FACT]` payload shapes. You **must** test against recorded fixture files, and the live switch-over is §7 **D1-ONLINE**. Do not stub the network in production code, write the code as if the network works, and inject a `fetchImpl` in tests.
 
 **6.1 Replace the Playwright/search resolver with the plain-HTTP date endpoint.**
 
@@ -1096,7 +1096,7 @@ FOTMOB_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Apple
               "away":{"id":9762,"name":"Chile"}}]}]}
 ```
 
-Build `{normalise(home.name): home.id, normalise(away.name): away.id}` **and** a `(home_slug, away_slug) -> match_id` map from that one response. **Team ids then require no search at all** — this is the fix for F-06/F-07's transport component.
+Build `{normalise(home.name): home.id, normalise(away.name): away.id}` **and** a `(home_slug, away_slug) -> match_id` map from that one response. **Team ids then require no search at all**, this is the fix for F-06/F-07's transport component.
 
 **6.2 Fetch season xG per team id, and capture the venue split** (F-06).
 
@@ -1109,7 +1109,7 @@ Build `{normalise(home.name): home.id, normalise(away.name): away.id}` **and** a
 
 and at league level `"tableFilterTypes":["all","home","away","xg"]`, i.e. per-venue splits are present.
 
-- Parse **`xg`** -> `xgf` and **`xgConceded`** -> `xga`, **normalising to per-match** (divide by the same table's played/matches count if present; if it is not present, record `n` from the team's fixture count and store totals with `n` — do **not** silently emit totals as averages). The existing table stores `{"xgf","xga","n","div","src","home":{"xgf","xga","n"},"away":{...}}` — match that contract exactly.
+- Parse **`xg`** -> `xgf` and **`xgConceded`** -> `xga`, **normalising to per-match** (divide by the same table's played/matches count if present; if it is not present, record `n` from the team's fixture count and store totals with `n`, do **not** silently emit totals as averages). The existing table stores `{"xgf","xga","n","div","src","home":{"xgf","xga","n"},"away":{...}}`, match that contract exactly.
 - Populate `home`/`away` from the venue-filtered tables when available.
 - **Then delete this comment** from `fetch_fotmob_xg.py`:
   > `No venue split (FotMob team-overview payloads are season-aggregate; unlike Understat's per-match rows, there is no home/away breakdown to preserve here).`
@@ -1119,19 +1119,19 @@ and at league level `"tableFilterTypes":["all","home","away","xg"]`, i.e. per-ve
 **6.3 Split the two xG roles.** Document in `tools/fetch_fotmob_xg.py`'s docstring: `matchDetails` xG is **post-match only** (verified: pre-match stat blocks are empty) -> it feeds the rolling prior/training, never today's card; `teams?id=` season aggregate -> today's card.
 
 ---
-**6.4 Build the shot-based xG proxy for the long tail** — this is what actually raises coverage.
+**6.4 Build the shot-based xG proxy for the long tail**, this is what actually raises coverage.
 
 1. `tools/fit_xg_proxy.py`: read every `.tmp/xg/{DIV}_{SEASON}.csv` (header `date,home,away,xg_home,xg_away,goals_home,goals_away`, about 19,837 rows). Emit `tools/out/xg_proxy_coeffs.json` with the fitted coefficients of
    `xG ~ a + b*(shots_on_target) + c*(shots) + d*(corners)` (per side).
-   > **Data caveat — state it in the output file.** Those CSVs carry **xG and goals only**, not shots/corners. So you must join them to a shots source. Use, in priority order: (a) `gismo:stats_season_uniqueteamstats` season averages — `[RECORDED-FACT]` its per-stat shape is `{name, average, total, matches}` and it includes `shots_on_goal`, `shots_off_goal`, `corner_kicks`, `shots_blocked`, `ball_possession`, `goals_scored`, `goals_conceded`, keyed by team **`_id`**; (b) if that join is not possible offline, fit on `goals` as the target instead and label the output `goals_proxy`, **not** `xg_proxy`. **Never label a proxy as real xG.** The registry entry `"xg.home.xgf": {"primary":"understat","fallbacks":["fbref","gismo:proxy"],…}` in `tools/source_registry.json` is where the proxy must be registered, with the distinction preserved.
+   > **Data caveat, state it in the output file.** Those CSVs carry **xG and goals only**, not shots/corners. So you must join them to a shots source. Use, in priority order: (a) `gismo:stats_season_uniqueteamstats` season averages, `[RECORDED-FACT]` its per-stat shape is `{name, average, total, matches}` and it includes `shots_on_goal`, `shots_off_goal`, `corner_kicks`, `shots_blocked`, `ball_possession`, `goals_scored`, `goals_conceded`, keyed by team **`_id`**; (b) if that join is not possible offline, fit on `goals` as the target instead and label the output `goals_proxy`, **not** `xg_proxy`. **Never label a proxy as real xG.** The registry entry `"xg.home.xgf": {"primary":"understat","fallbacks":["fbref","gismo:proxy"],…}` in `tools/source_registry.json` is where the proxy must be registered, with the distinction preserved.
 2. Record in `tools/out/xg_proxy_coeffs.json`: source CSV count, row count, the fit's R-squared, and the exact seasons/divisions used.
 3. Wire the proxy as the last tier in `build_xg_table.py`'s traversal order (Understat > FotMob > Sofascore > FBref > **proxy**), tagged `"src": "gismo-proxy"` so `xg_funnel.py` reports it distinctly.
 
-**6.5 Use the existing coverage reporter — do not invent one.** `tools/xg_funnel.py` already exposes `format_coverage_note(coverage)` and `coverage_warnings(coverage)`, and `apps/worker/src/xgCoverageNote.ts` already renders `xG coverage: {covered}/{total} fixtures ({src} {n}, …)`. Extend the warning path to name **specific uncovered leagues** (from `teams_today.txt`'s league column) rather than only counts.
+**6.5 Use the existing coverage reporter, do not invent one.** `tools/xg_funnel.py` already exposes `format_coverage_note(coverage)` and `coverage_warnings(coverage)`, and `apps/worker/src/xgCoverageNote.ts` already renders `xG coverage: {covered}/{total} fixtures ({src} {n}, …)`. Extend the warning path to name **specific uncovered leagues** (from `teams_today.txt`'s league column) rather than only counts.
 
 **6.6 Correct the skill.** In `.claude/skills/sportybet-stats-probe/SKILL.md`, under the `2026-06-23` findings block, replace the sentence *"No real `xG`/expected-goals field exists anywhere in SportyBet/Sportradar's gismo API."* with:
 
-> *"No `xG` field exists in SportyBet/Sportradar's **gismo** API — re-verified live 2026-09-30: `match_xg`, `stats_match_xg`, `stats_match_expectedgoals`, `match_expectedgoals`, `stats_match_extended`, `match_shotmap`, `stats_match_shotmap` all return `event:"exception"`, and `match_get` returns 44 keys with no xG. This does NOT extend to Sportradar generally: Sportradar's paid **Soccer Extended v4** exposes real xG via `GET api.sportradar.com/soccer-extended/trial/v4/en/seasons/{season}/competitors/{competitor}/extended_statistics.json` -> `goals_expected`, `goals_expected_created`, `involvements_in_shots_on_target_goals_expected` (API key required; not available on the no-auth gismo host). Do not re-probe gismo for xG; use the proxy (`tools/out/xg_proxy_coeffs.json`) for the long tail."*
+> *"No `xG` field exists in SportyBet/Sportradar's **gismo** API, re-verified live 2026-09-30: `match_xg`, `stats_match_xg`, `stats_match_expectedgoals`, `match_expectedgoals`, `stats_match_extended`, `match_shotmap`, `stats_match_shotmap` all return `event:"exception"`, and `match_get` returns 44 keys with no xG. This does NOT extend to Sportradar generally: Sportradar's paid **Soccer Extended v4** exposes real xG via `GET api.sportradar.com/soccer-extended/trial/v4/en/seasons/{season}/competitors/{competitor}/extended_statistics.json` -> `goals_expected`, `goals_expected_created`, `involvements_in_shots_on_target_goals_expected` (API key required; not available on the no-auth gismo host). Do not re-probe gismo for xG; use the proxy (`tools/out/xg_proxy_coeffs.json`) for the long tail."*
 
 **PROOF**
 
@@ -1146,7 +1146,7 @@ grep -n "gismo\*\* API" .claude/skills/sportybet-stats-probe/SKILL.md
 
 **Done when**
 
-- `tools/fit_xg_proxy.py` runs offline and emits `tools/out/xg_proxy_coeffs.json` containing: row count (~19,837, within 5%), the R-squared, the divisions/seasons used, and the proxy label (`xg_proxy` or `goals_proxy` — never plain `xG`).
+- `tools/fit_xg_proxy.py` runs offline and emits `tools/out/xg_proxy_coeffs.json` containing: row count (~19,837, within 5%), the R-squared, the divisions/seasons used, and the proxy label (`xg_proxy` or `goals_proxy`, never plain `xG`).
 - `build_xg_table.py` includes the proxy as the final tier and tags its output with a distinct `src`.
 - `tools/fetch_fotmob_xg.py` contains the `/api/data/` URLs, resolves ids from `matches?date=`, and no longer contains the false "No venue split" sentence.
 - A test exists that feeds a **recorded** `matches` payload and a **recorded** `teams?id=` payload (store them under `tools/testdata/`) and asserts the parsed table shape `{xgf,xga,n,div,src,home{xgf,xga,n},away{…}}`.
@@ -1155,17 +1155,17 @@ grep -n "gismo\*\* API" .claude/skills/sportybet-stats-probe/SKILL.md
 - `docs/evidence/P6.md` records what is proven offline vs deferred to §7 D1-ONLINE.
 
 ---
-### PHASE 7 — Flags row + STE sentence
+### PHASE 7: Flags row + STE sentence
 
 **Steps**
 
 1. **Horizontal flags + one dropdown.** In `packages/runtime/scripts/render_top39_html.py`, the pick-detail evidence currently renders as vertical lists. Change the container at the `.fr-flags` / `.fr-flag` anchors to a single flex row (`display:flex;flex-wrap:wrap;gap:4px;align-items:center`) under the fixture name and market, and move the flag chips inside the pick's existing `<details>` block so **one button** reveals both flags and evidence.
-2. **STE sentence.** Add a pure helper near the rationale contract (anchor `tally-supremacy — rationale contract`):
+2. **STE sentence.** Add a pure helper near the rationale contract (anchor `tally-supremacy, rationale contract`):
 
 ```python
 def _ste_sentence(c):
     """STE rationale: one sentence, one number. Merges into the existing
-    tally-supremacy contract rather than sitting beside it — the count IS the
+    tally-supremacy contract rather than sitting beside it, the count IS the
     tally, the reason list IS corroborationReasons."""
     _tc = c.get('tallyContext') or {}
     n = _tc.get('ranked')
@@ -1178,9 +1178,9 @@ def _ste_sentence(c):
 ```
 
    Render it inside the same `<details>` as the flags.
-   > `[RECORDED-FACT]` the fields available on a board row are: `home, away, market, marketType, odds, bookOdds, modelProb, ev, edge, flagCount, flags, dqs, classification, corroborationCount, corroborationReasons, dataSupport, methodologyApplied, tallyContext, stillToPlay, tailGuard`. **Use only those** — do not invent fields.
+   > `[RECORDED-FACT]` the fields available on a board row are: `home, away, market, marketType, odds, bookOdds, modelProb, ev, edge, flagCount, flags, dqs, classification, corroborationCount, corroborationReasons, dataSupport, methodologyApplied, tallyContext, stillToPlay, tailGuard`. **Use only those**: do not invent fields.
 3. Show the datapoint count and the `corroborationReasons` list under the same dropdown.
-4. Keep the old tally text under an audit expander — wrap the existing `fr-answer` div in `<details><summary>Audit</summary>…</details>`. **Do not delete it.**
+4. Keep the old tally text under an audit expander, wrap the existing `fr-answer` div in `<details><summary>Audit</summary>…</details>`. **Do not delete it.**
 
 **Proof**
 
@@ -1194,11 +1194,11 @@ grep -n "display:flex" packages/runtime/scripts/render_top39_html.py
 
 - `tools/test_render_top39_html.py` passes, and **you add a test** asserting one `Select <market> because <n> data points agree` sentence is emitted per pick.
 - A fixture-driven snapshot written to `docs/evidence/P7.html` shows one horizontal flag row behind one dropdown per pick.
-- The old tally text still exists inside an `<details>` audit expander (`grep -c "fr-answer"` unchanged or moved into details — not removed).
+- The old tally text still exists inside an `<details>` audit expander (`grep -c "fr-answer"` unchanged or moved into details, not removed).
 
 ---
 
-### PHASE 8 — Best definition, Top 5, live counters (fixes F-09, F-13)
+### PHASE 8: Best definition, Top 5, live counters (fixes F-09, F-13)
 
 **Steps**
 
@@ -1258,11 +1258,11 @@ grep -n "display:flex" packages/runtime/scripts/render_top39_html.py
 ```
 
    Render `· 3 picks within 2 points` under the STRONGLY counter.
-   > **Field check:** `overallScore` is returned by `rankMarket` in the engine — confirm it is stamped onto the board row before relying on it:
+   > **Field check:** `overallScore` is returned by `rankMarket` in the engine, confirm it is stamped onto the board row before relying on it:
    > ```bash
    > grep -n "overallScore" packages/engine/src/marketsV3/oracleBetMarketEngine.ts packages/runtime/src/top39Pipeline.ts
    > ```
-   > If it is not on the row, add it at the engine's row-construction site. Do not recompute it in Python — two implementations would drift.
+   > If it is not on the row, add it at the engine's row-construction site. Do not recompute it in Python, two implementations would drift.
 
 **PROOF**
 
@@ -1278,19 +1278,19 @@ pnpm turbo run typecheck test build
 - `docs/strong_bar_calibration.json` exists with all listed keys, including `confidence` and `ledgerRows`.
 - The bar values in the engine are read from config with the old constants as fallback; a test proves that deleting the JSON restores `85 / 0.65`.
 - The report displays **both** bar numbers and the basis/confidence beside the counter.
-- Top 5 is the five highest-ranked by (grade, weighted support, shrunk EV) — a test with a deliberately out-of-order `top39` proves the 5 are not the first 5.
+- Top 5 is the five highest-ranked by (grade, weighted support, shrunk EV), a test with a deliberately out-of-order `top39` proves the 5 are not the first 5.
 - Near-miss text renders (e.g. `3 picks within 2 points`).
 - All suites green.
 
 ---
-### PHASE 9 — Skills inventory and `AGENTS.md`
+### PHASE 9: Skills inventory and `AGENTS.md`
 
 **Steps**
 
-1. Write `docs/SKILLS_INVENTORY.md` listing all **12** repo skills (§2.13) with their one-line purpose (read each `SKILL.md` front-matter `description`), plus a clearly separate section for machine-level skills. **Do not enumerate machine paths you cannot inspect** — write `[not inspectable from this repo]` instead of guessing.
+1. Write `docs/SKILLS_INVENTORY.md` listing all **12** repo skills (§2.13) with their one-line purpose (read each `SKILL.md` front-matter `description`), plus a clearly separate section for machine-level skills. **Do not enumerate machine paths you cannot inspect**, write `[not inspectable from this repo]` instead of guessing.
 2. Create root `AGENTS.md` that mirrors `CLAUDE.md`'s routing **without duplicating rules**: a short index linking `.claude/rules/gstack-integration.md`, `.claude/rules/verification.md`, `.claude/rules/typescript.md`, `.claude/rules/git-workflow.md`, plus the 12-skill table.
 3. **Rename nothing.** Add this line verbatim to `AGENTS.md`:
-   > *"This repo uses `.md` files for agent instructions. Do not convert `.md` to any other extension — every reference in `CLAUDE.md`, `docs/`, and `workflows/` would break."*
+   > *"This repo uses `.md` files for agent instructions. Do not convert `.md` to any other extension, every reference in `CLAUDE.md`, `docs/`, and `workflows/` would break."*
 4. Add one line to `CLAUDE.md` pointing at `AGENTS.md` so the router references it.
 
 **Proof**
@@ -1311,7 +1311,7 @@ git status --short | grep -E "^.R" || echo "no renames"
 
 ---
 
-### PHASE 10 — One handoff ledger
+### PHASE 10: One handoff ledger
 
 **Steps**
 
@@ -1332,9 +1332,9 @@ grep -c "\[ \]" HANDOFF.md
 - `handoff.md` and `docs/IMPLEMENTATION_CHECKLIST.md` each contain a pointer to `HANDOFF.md` and no competing checklist.
 - Every checklist row links to an evidence file.
 
-> **Note on this very document — CORRECTED 2026-09-30 (probe finding).** A root `HANDOFF.md` **already existed** before this plan was saved, and on Windows `handoff.md` and `HANDOFF.md` are the **same file** (case-insensitive filesystem). It held **4,074 lines / 464,496 chars** of the 2026-09-28 Episode-2 plan. **Do NOT overwrite it.** As executed on 2026-09-30, this plan was **prepended** as the `# CURRENT - 2026-09-30` section, the prior section was demoted to `# ARCHIVE (superseded 2026-09-30)`, and a byte-identical copy of the prior content was preserved at `docs/HANDOFF_ARCHIVE_2026-09-28.md`. A standalone copy of this plan lives at `HANDOFF_2026-09-30_PLAN_V2.md`.
+> **Note on this very document, CORRECTED 2026-09-30 (probe finding).** A root `HANDOFF.md` **already existed** before this plan was saved, and on Windows `handoff.md` and `HANDOFF.md` are the **same file** (case-insensitive filesystem). It held **4,074 lines / 464,496 chars** of the 2026-09-28 Episode-2 plan. **Do NOT overwrite it.** As executed on 2026-09-30, this plan was **prepended** as the `# CURRENT - 2026-09-30` section, the prior section was demoted to `# ARCHIVE (superseded 2026-09-30)`, and a byte-identical copy of the prior content was preserved at `docs/HANDOFF_ARCHIVE_2026-09-28.md`. A standalone copy of this plan lives at `HANDOFF_2026-09-30_PLAN_V2.md`.
 >
-> **Phase 10 remaining work is therefore:** wire the §5 checklist into this document as the live tracker with `Status` / `Evidence` columns, and demote `docs/IMPLEMENTATION_CHECKLIST.md` to a stub pointing here. Do **not** create or replace `HANDOFF.md` — it is already the single tracker.
+> **Phase 10 remaining work is therefore:** wire the §5 checklist into this document as the live tracker with `Status` / `Evidence` columns, and demote `docs/IMPLEMENTATION_CHECKLIST.md` to a stub pointing here. Do **not** create or replace `HANDOFF.md`: it is already the single tracker.
 
 ---
 ## §5. The single handoff ledger (copy into `HANDOFF.md`)
@@ -1344,12 +1344,12 @@ grep -c "\[ \]" HANDOFF.md
 | P0.1 | 8 stale worktrees pruned; repo searches return single hits | [ ] | `docs/evidence/P0.md` |
 | P0.2 | `docs/PIPELINE_MAP.md` written; `CANONICAL DOCUMENT (D1)` recorded | [ ] | `docs/evidence/P0.md` |
 | P0.3 | Both document sha256 + byte counts recorded | [ ] | `docs/evidence/P0.md` |
-| P1.1 | **Heartbeat fixed** — gate's file is written; `test -f` says PRESENT; test proves fresh-today | [ ] | `docs/evidence/P1.md` |
+| P1.1 | **Heartbeat fixed**: gate's file is written; `test -f` says PRESENT; test proves fresh-today | [ ] | `docs/evidence/P1.md` |
 | P1.2 | `packages/notify/src/deliveryLedger.ts` created + exported | [ ] | `docs/evidence/P1.md` |
 | P1.3 | Document path consults the ledger; restart-safe; dedupe test green | [ ] | `docs/evidence/P1.md` |
 | P1.4 | Bot transport delegates to `@oracle/notify`; replies still always send | [ ] | `docs/evidence/P1.md` |
 | P1.5 | All "59MB" comments gone; one rule documented (50 MB cap / 45 MB budget) | [ ] | `docs/evidence/P1.md` |
-| P2 | Canonical design pinned and enforced — **or** `BLOCKED: D1 unanswered` | [ ] | `docs/evidence/P2.md` |
+| P2 | Canonical design pinned and enforced, **or** `BLOCKED: D1 unanswered` | [ ] | `docs/evidence/P2.md` |
 | P3.1 | `buildBookingCodes` emits exactly 3 codes | [ ] | `docs/evidence/P3.md` |
 | P3.2 | `buildExtraTickets` + "Mega-combo" removed; tests removed | [ ] | `docs/evidence/P3.md` |
 | P3.3 | Unmapped `marketType` is a hard error; test asserts the throw | [ ] | `docs/evidence/P3.md` |
@@ -1379,7 +1379,7 @@ grep -c "\[ \]" HANDOFF.md
 | FINAL | Worker restarted on merged code; one document + one text delivered | [ ] | `docs/evidence/FINAL.md` |
 
 ---
-## §6. Final acceptance — what the reviewer will run, and the expected result
+## §6. Final acceptance: what the reviewer will run, and the expected result
 
 A reviewer (the session that wrote this plan) will run exactly this and expect exactly these outcomes:
 
@@ -1433,7 +1433,7 @@ pnpm turbo run lint typecheck test build
 python -m pytest tools/ -q
 ```
 
-**Rejection criteria — the work is sent back if any of these hold:**
+**Rejection criteria, the work is sent back if any of these hold:**
 
 - Any step claims done without a `docs/evidence/P{n}.md` containing the raw command output.
 - `docs/strong_bar_calibration.json` exists but lacks `confidence`, or reports a 36-row threshold without `"confidence": "low"`.
@@ -1468,4 +1468,4 @@ The original plan was a good *diagnosis* with three defects that would have stop
 4. quarantines everything that genuinely needs the network into §7;
 5. treats the two owner decisions (D1, D2) as explicit blockers rather than silent guesses.
 
-**Start at Phase 0. Then do P1.1** — the one-line heartbeat fix that has been keeping the 09:15 gate permanently red is the highest value-per-character change in the entire plan.
+**Start at Phase 0. Then do P1.1**, the one-line heartbeat fix that has been keeping the 09:15 gate permanently red is the highest value-per-character change in the entire plan.

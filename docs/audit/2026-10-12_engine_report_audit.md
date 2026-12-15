@@ -1,4 +1,4 @@
-# ORACLE engine + HTML report audit — why the 2026-10-11 picks were long-priced
+# ORACLE engine + HTML report audit: why the 2026-10-11 picks were long-priced
 
 Date: 2026-10-12. Branch `bugfix/audit-1012` (worktree `wt-audit-1012`, based on `feature/directive-method`).
 Live checkout read-only; no services touched, no Telegram, no bookings, no state-changing git there.
@@ -31,19 +31,19 @@ Plain-English glosses used throughout:
 1. **Root cause of the high odds = the §16.4 recalibration, amplified by the green-flag margin and the EV gate
    (high confidence).** The slate fit `logit p' = b·logit p_raw` with b ≈ 0.66 (class R) / 0.68 (class G)
    pulls every probability toward 0.5 while `fair` is left untouched. Result on 7,475 settled candidates:
-   p − hit = **+6.2 pts at fair 0.2–0.3, +5.9 at 0.3–0.4, +4.6 at 0.4–0.5, −0.8 at 0.5–0.6, −3.9 at 0.6–0.7,
-   −8.8 at 0.7–0.8**, whereas p_raw − hit stays within −3.0…+2.7 and fair − hit within −1.9…+2.2.
+   p − hit = **+6.2 pts at fair 0.2-0.3, +5.9 at 0.3-0.4, +4.6 at 0.4-0.5, −0.8 at 0.5-0.6, −3.9 at 0.6-0.7,
+   −8.8 at 0.7-0.8**, whereas p_raw − hit stays within −3.0…+2.7 and fair − hit within −1.9…+2.2.
    So underdogs (long odds) get inflated p and "edge", favourites get deflated. The same transform is applied
-   to each family before voting, so green flags follow: a family votes green on **65–73 % of candidates with
-   fair < 0.45 but only 16–25 % with fair ≥ 0.55** (raw gap only +0.7…+2.7 pts; recalibrated gap +5…+6 pts).
-   With p ≥ 0.50 also required, the only place both can pass is fair 0.40–0.50, i.e. odds ≈ 2.0–2.4 —
+   to each family before voting, so green flags follow: a family votes green on **65-73 % of candidates with
+   fair < 0.45 but only 16-25 % with fair ≥ 0.55** (raw gap only +0.7…+2.7 pts; recalibrated gap +5…+6 pts).
+   With p ≥ 0.50 also required, the only place both can pass is fair 0.40-0.50, i.e. odds ≈ 2.0-2.4
    exactly where 91 of 157 picks sit. Counterfactual with b = 1 (no recalibration, same rules): 168 picks,
-   bands 77 / 56 / 35 (<1.6 / 1.6–2.0 / 2.0–3.0) instead of 28 / 43 / 96.
+   bands 77 / 56 / 35 (<1.6 / 1.6-2.0 / 2.0-3.0) instead of 28 / 43 / 96.
 2. **No selection rule tested earns money, because the model adds no information beyond the market (high
    confidence).** Logistic fit on all settled candidates: weight on the market 1.02, weight on ORACLE's
    deviation from it **−0.10 (CI −0.46…+0.17)**. Brier: p 0.2355, p_raw 0.2376, fair **0.2265** (market best).
    Picks: hit 51.7 % [44, 60] vs promised 60.0 % vs fair 48.4 %; ROI −0.8 %. Edge size does not predict
-   hits (edge 0.08–0.12: 51.5 %; 0.12–0.15: 50.0 %), and 76 of 157 picks have edge ≥ 0.12, just under the
+   hits (edge 0.08-0.12: 51.5 %; 0.12-0.15: 50.0 %), and 76 of 157 picks have edge ≥ 0.12, just under the
    0.15 veto: the engine selects where it disagrees most with the market, i.e. where it is most wrong.
 3. **The owner's observation is right about hit rate, not about money.** Lower-odds alternatives in the same
    fixture did hit more often, but paid less, and ended at the same ROI (table §2). For accumulators the hit
@@ -67,11 +67,11 @@ Plain-English glosses used throughout:
 | Odds | Picks: n dec, hit [CI] | fair | ROI | STRONG candidates: hit / fair / ROI | All candidates: hit / fair / ROI |
 |---|---|---|---|---|---|
 | < 1.60 | 26, **65.4 %** [46, 81] | 65.7 % | −6.3 % | 67.2 % / 65.8 % / −3.8 % (n 58) | 68.1 % / 67.7 % / −5.3 % (n 3,455) |
-| 1.60–1.99 | 35, **54.3 %** [38, 70] | 51.2 % | −1.2 % | 48.8 % / 52.0 % / −11.8 % (n 82) | 51.2 % / 52.3 % / −9.0 % (n 1,688) |
-| 2.00–2.99 | 84, **46.4 %** [36, 57] | 41.8 % | +0.9 % | 47.5 % / 42.0 % / +3.0 % (n 122) | 37.7 % / 38.0 % / −9.2 % (n 2,058) |
-| ≥ 3.00 | 0 | — | — | 0 | 28.5 % / 28.9 % / −11.4 % (n 274) |
+| 1.60-1.99 | 35, **54.3 %** [38, 70] | 51.2 % | −1.2 % | 48.8 % / 52.0 % / −11.8 % (n 82) | 51.2 % / 52.3 % / −9.0 % (n 1,688) |
+| 2.00-2.99 | 84, **46.4 %** [36, 57] | 41.8 % | +0.9 % | 47.5 % / 42.0 % / +3.0 % (n 122) | 37.7 % / 38.0 % / −9.2 % (n 2,058) |
+| ≥ 3.00 | 0 | - | - | 0 | 28.5 % / 28.9 % / −11.4 % (n 274) |
 
-By day (picks, <1.6 / 1.6–2.0 / 2.0–3.0): 10-09 66.7 / 35.7 / 45.7 %; 10-11 64.3 / 66.7 / 47.4 %.
+By day (picks, <1.6 / 1.6-2.0 / 2.0-3.0): 10-09 66.7 / 35.7 / 45.7 %; 10-11 64.3 / 66.7 / 47.4 %.
 
 ### 2b. Picks vs a lower-odds candidate of the same fixture (paired, same fixtures)
 
@@ -81,7 +81,7 @@ By day (picks, <1.6 / 1.6–2.0 / 2.0–3.0): 10-09 66.7 / 35.7 / 45.7 %; 10-11 
 | lower odds, ≥ pick's green groups, 0 against | 95 | 49.4 % / 57.4 % (alt odds 1.61) | +7.0 [0.0, +14.0] | −8.3 [−20.8, +5.7] |
 | lower odds, ≥ 2 green, 0 against | 119 | 48.1 % / 57.3 % | +8.5 [+1.9, +15.1] | −8.4 [−20.8, +4.6] |
 
-45 of 157 picked fixtures had a lower-odds STRONG candidate with at least as many green groups — it lost only
+45 of 157 picked fixtures had a lower-odds STRONG candidate with at least as many green groups, it lost only
 on group share, edge or p in the `K_m` tie-break.
 
 ### 2c. Counterfactual selection rules (picked fixtures; each chooses within the fixture's STRONG set)
@@ -91,22 +91,22 @@ on group share, edge or p in the `K_m` tie-break.
 | current `K_m` (green, share, edge, p) | 28 / 43 / 96 | 51.7 % | 48.4 % | −0.8 % |
 | **L: max green groups, then lowest odds** | 49 / 48 / 70 | **54.7 %** | 52.2 % | −1.4 % |
 | lowest odds STRONG | 49 / 48 / 70 | 54.7 % | 52.3 % | −1.6 % |
-| max p STRONG | — | 55.1 % | 52.2 % | −0.9 % |
+| max p STRONG | - | 55.1 % | 52.2 % | −0.9 % |
 | no recalibration (b = 1), `K_m` | 77 / 56 / 35 (168 picks) | 57.1 % | 57.4 % | −4.7 % |
 | no recalibration, rule L | 128 / 28 / 12 | 60.5 % | 64.9 % | −10.7 % |
-| §17 shrink-to-market, w = 0.15 | **0 picks** | — | — | — |
+| §17 shrink-to-market, w = 0.15 | **0 picks** | - | - | - |
 
 Rule L vs current: 47 of 157 picks change; paired hit **+2.8 pts [+0.7, +5.5]**, paired ROI −0.6 [−5.2, +4.7].
 Both days point the same way for hit rate (10-09 48.6 vs 47.2 %; 10-11 60.5 vs 56.2 %).
 "Require p ≥ 0.55 at odds ≥ 2.0": kept legs hit 59.3 % vs dropped 40.7 %, but ROI flips sign between days
-(10-09 kept −13.3 % vs dropped −1.1 %; 10-11 +16.9 % vs −18.4 %) — not a stable money rule.
+(10-09 kept −13.3 % vs dropped −1.1 %; 10-11 +16.9 % vs −18.4 %): not a stable money rule.
 
 ### 2d. Other measured effects
 
 - **EV gate (Benter c, α = β = 0.5) kills low odds:** of candidates passing edge/p/veto, it removes
-  **68–75 %** below 2.0 but only **18–25 %** at 2.0–3.0. With c ≈ halfway between p and fair, EV_gate ≥ 0
+  **68-75 %** below 2.0 but only **18-25 %** at 2.0-3.0. With c ≈ halfway between p and fair, EV_gate ≥ 0
   needs edge ≈ 2 × (1/odds − fair) ≈ 2 × 4.4 pts ≈ 9 pts, which mostly the recalibration-inflated long sides reach.
-- **Shin vs proportional fair:** fair_prop − fair_shin = −0.9 pts below 1.6, +0.8 pts at 2.0–3.0 — adds
+- **Shin vs proportional fair:** fair_prop − fair_shin = −0.9 pts below 1.6, +0.8 pts at 2.0-3.0, adds
   ~1.7 pts of relative edge to long odds; same direction, small. No pick depends on it (0/167 fail edge with
   proportional fair).
 - **Closing-line drift (picks with a closing price, n 79):** mean closing/booked −1 = +0.65 % (slightly
@@ -124,34 +124,34 @@ Both days point the same way for hit rate (10-09 48.6 vs 47.2 %; 10-11 60.5 vs 5
 |---|---|
 | p, p_raw, fair, push in [0, 1]; `edge = p − fair`; `ev = p(1−Q)o + Q − 1`; `c` (Benter); `ev_gate = c(1−Q)·o_book + Q − 1` | **0 violations** over every candidate of both days |
 | picks with p·odds or push-aware return ≥ 1.30 | 0 (pick EV: min 6.0 %, median 14.0 %, max 28.6 %; mean claimed edge 11.7 pts) |
-| picks with fair < 0.35 | 0 (13 picks with fair < 0.40, all 2–3 green groups) |
+| picks with fair < 0.35 | 0 (13 picks with fair < 0.40, all 2-3 green groups) |
 | identical (λh, λa) in two families | 0 records |
 | picks without `leagueId` / on the global μ | 0 / 0 (17 league names map to >1 leagueId and are grouped apart, as §9.5 requires) |
-| first-half share clamp [0.40, 0.50] | 51 records at 0.40, 32 at 0.50, of 267 (31 % clamped) — informational |
+| first-half share clamp [0.40, 0.50] | 51 records at 0.40, 32 at 0.50, of 267 (31 % clamped), informational |
 | `book_as` vs pick side/sign, all 91 picks | 91/91 consistent; 10 Away O/U Over 0.5 booked as `Goal Bounds - Away 1-3+` (better-price equivalence, §5.5, by design) |
 | booked legs: bound market == `book_as` | 125/125; bound odds vs analysed +0.86 % mean (−2.6 % … +9.3 %) |
-| **TS re-price (R8) push convention** | **defect, fixed** — see §4 |
+| **TS re-price (R8) push convention** | **defect, fixed**, see §4 |
 | TS `pushProb` recovered from (p, ev, odds) | 2 board rows disagree with the engine's push (Mallorca AH +1: 0.06 vs 0.24; Westerlo Over 3: 0.05 vs 0.18). Consumer is the legacy slip policy only; not changed (see proposal 6) |
 
 ## 4. Defect fixed (with regression tests)
 
-**F1 — live re-price dropped valid push-capable rows.** `packages/runtime/src/top39Pipeline.ts` (re-price
+**F1, live re-price dropped valid push-capable rows.** `packages/runtime/src/top39Pipeline.ts` (re-price
 call) passed the directive row's `p` = P(win | no push) (METHOD §4.7) into `RepriceRow.pShip`, which is
 documented as P(win ∪ push). The push-aware EV became `p·o − 1 − Q(o−1)` instead of `p(1−Q)o + Q − 1`.
 On 2026-10-11 it dropped Rennes AH +1, St. Gallen AH +1, IK Start Over 3, Babelsberg DNB, Morrinhos DNB and
 Aachen DNB at "live EV −2.3 % … −16.3 %"; their method EV at the live price was +8.4 % … +19.1 % and the
 spec EV gate (c-based) +0.1 % … +7.0 %. Effect: the board/top39 and the title showed 33 instead of 39 rows
-(the booked directive slips were not affected — booking runs its own spec-compliant live check).
+(the booked directive slips were not affected, booking runs its own spec-compliant live check).
 Fix: `reprice.ts:directiveWinOrPushProb` converts `p·(1−Q) + Q` for directive rows only (legacy rows unchanged).
-Tests: `packages/runtime/test/reprice.test.ts` — new block pins the real Babelsberg numbers (raw p reproduces
+Tests: `packages/runtime/test/reprice.test.ts`: new block pins the real Babelsberg numbers (raw p reproduces
 the −16.33 % drop; converted p gives +8.39 % = method EV and keeps the row).
 
-**F2 — report: NO BET tile mixed populations.** `render_directive.py:render_header` printed
+**F2, report: NO BET tile mixed populations.** `render_directive.py:render_header` printed
 "731 matches with NO BET" (all non-picks, including 439 started and 116 too-little-data) while the census says
 NO_BET 176. Now two tiles: "matches with NO BET after analysis" and "matches not analysed (started, near the
 start, or not enough data)". Test `test_header_kpis_equal_json_counts` updated.
 
-**F3 — report: odds were invisible.** New section `#odds` (`render_odds_profile`): selections per odds band
+**F3, report: odds were invisible.** New section `#odds` (`render_odds_profile`): selections per odds band
 with mean market and model chance and legs per slip; "Lower odds in the same match" (pick vs the same match's
 lowest-odds candidate with ≥ the pick's green groups and 0 against, and whether it passes all tests; 57 of 91
 on 10-11); "Settled results by odds" from the learning file (`--outcomes`, default `.tmp/learning/outcomes.jsonl`,
@@ -162,25 +162,25 @@ rule re-derived independently on an injected fixture, history table incl. push/r
 No change under `tools/oracle_engine/**` (no arithmetic or spec-contradicting defect found there), so
 `SOURCE_MANIFEST.md` and the CI lock are untouched.
 
-## 5. HTML report review (§D) — 10-11 page vs `method_2026-10-11.json`
+## 5. HTML report review (§D): 10-11 page vs `method_2026-10-11.json`
 
 - All 91 summary rows checked programmatically: odds, edge, EV gate, EV at our probability, green/applicable
-  groups, slip membership, goal-rich badge, rank order — **0 mismatches** (the Flags column's `data-v` is a
+  groups, slip membership, goal-rich badge, rank order, **0 mismatches** (the Flags column's `data-v` is a
   sort key `g + g/a`, by design).
 - Title "ORACLE Daily Picks (33/39)" vs "91 selections in all": the 33 is the R8-pruned board (F1); with the fix
-  it would read 39/39. The page never explains that 91 STRONG picks exist but slips hold 6–67 of them.
-- KPI "731 matches with NO BET" — fixed (F2).
+  it would read 39/39. The page never explains that 91 STRONG picks exist but slips hold 6-67 of them.
+- KPI "731 matches with NO BET", fixed (F2).
 - Slip value table: Bankers "Our chance 22.80 %, market 7.01 %, return if our chance is right +124.1 %" is the
   **planned 6-leg** slip at total odds 9.83, but the code row shows the **booked 5-leg** total 6.98 (one leg was
   dropped by the since-fixed "Under leg" bug). Same mismatch for every slip (Goals 39 planned / 28 booked).
 - "Return if our chance is right +29,364 %" (39-acca) / "+1,162,942.9 %" (Full board) are model-product
   fantasies (model claims 1 in 5.7·10^8, market 1 in 3.1·10^12). §17.3 (other team) already removes them.
-- "Shortest-priced, all sources agree": ordered by (green groups, p), not by price; 6 picks priced 1.27–1.55
-  (e.g. Universidad Nacional Over 1.5 @1.27) are outside it while it holds legs at 1.55–1.56. The label promises
+- "Shortest-priced, all sources agree": ordered by (green groups, p), not by price; 6 picks priced 1.27-1.55
+  (e.g. Universidad Nacional Over 1.5 @1.27) are outside it while it holds legs at 1.55-1.56. The label promises
   something the rule does not do.
 - Summary text "More green groups of sources rank first. Edge only decides between selections with the same
   support" is accurate, but nothing warned that green-group count is strongly tied to long odds (§1.1). F3 adds that.
-- No odds-band summary and no settled history — added (F3).
+- No odds-band summary and no settled history, added (F3).
 
 ## 6. METHOD proposals for the owner (not applied; each needs a METHOD_VERSION bump and an independent
 matching change in `tools/oracle_verify`)
@@ -196,12 +196,12 @@ matching change in `tools/oracle_verify`)
    Note: §17 `p_val` (other team) fixes the value gates but keeps §16.4 for votes and ranking, so the
    long-odds tilt of the green-group count and of the within-fixture rank survives §17 unless this is adopted.
 2. **Within-fixture choice: among candidates with the most green groups, take the lowest odds (rule L).**
-   Issue: `K_m` breaks green-group ties by share, then edge — edge is the inflated, information-free number.
+   Issue: `K_m` breaks green-group ties by share, then edge, edge is the inflated, information-free number.
    Evidence: paired hit +2.8 pts [+0.7, +5.5], ROI −0.6 [−5.2, +4.7] over 157 fixtures; 47 picks change;
-   bands 49/48/70. Change: §8.2 `K_m = (|grn groups|, −odds, edge, p)` (share dropped or kept after odds —
+   bands 49/48/70. Change: §8.2 `K_m = (|grn groups|, −odds, edge, p)` (share dropped or kept after odds
    owner choice). Risk: lower payout per leg; ROI unchanged within noise. Bump: yes; verifier `method.py` K_m.
 3. **EV gate: drop the Benter `c` gate until (α, β) are fitted, or evaluate it on `p_val` only.**
-   Evidence: with α = β = 0.5 it removes 68–75 % of value-passing legs below 2.0 vs 18–25 % above, i.e. it is a
+   Evidence: with α = β = 0.5 it removes 68-75 % of value-passing legs below 2.0 vs 18-25 % above, i.e. it is a
    second long-odds filter. Change: §16.6 gate off while `benter.source = default`. Risk: more low-odds picks
    with a near-zero true edge. Overlaps §17 (gate on `p_val`); decide together.
 4. **Rank across fixtures and fill slips by market chance, not by edge, after green groups** (§9.3 `K_f`:
@@ -227,15 +227,15 @@ matching change in `tools/oracle_verify`)
 
 ## 8. Verification
 
-- `pnpm turbo run typecheck test --filter=@oracle/runtime --concurrency=1` — 87 files, 1,452 tests passed.
-- `pnpm exec biome check` on the 3 changed TS files — 0 errors (2 pre-existing warnings, untouched lines).
-- `python tools/ste_gate.py tools/testdata/ste_golden/oracle-top39-bets-2026-10-02.html.gz` — PASSED.
-- `python tools/build_ste_inventory.py` — no change to `docs/evidence/STE_INVENTORY.md`.
+- `pnpm turbo run typecheck test --filter=@oracle/runtime --concurrency=1`, 87 files, 1,452 tests passed.
+- `pnpm exec biome check` on the 3 changed TS files, 0 errors (2 pre-existing warnings, untouched lines).
+- `python tools/ste_gate.py tools/testdata/ste_golden/oracle-top39-bets-2026-10-02.html.gz`, PASSED.
+- `python tools/build_ste_inventory.py`, no change to `docs/evidence/STE_INVENTORY.md`.
 - Re-render of 10-11 with the patched renderer: QC pass, STE errors 0.
-- `python -m pytest tools -q --basetemp=.tmp/pytest_tmp_aud -p no:cacheprovider` — 4,736 passed, 37 skipped,
+- `python -m pytest tools -q --basetemp=.tmp/pytest_tmp_aud -p no:cacheprovider`, 4,736 passed, 37 skipped,
   1 xfailed (CI lock `tools/test_ci_lock_20261009.py` included).
 
-## 9. Addendum — the owner's three complaints (2026-10-11 slate)
+## 9. Addendum: the owner's three complaints (2026-10-11 slate)
 
 Sources: sidecar `.tmp/fixtures/sportybet_today.json` (1X2 odds, standings, last-5, goals, xG, H2H),
 `method_2026-10-11.json`, settled outcomes. Numbers in the JSON under `owner_addendum`.
@@ -246,7 +246,7 @@ Scripts `.tmp/aud/{ah_audit,ah2,ah3}.py`. "Favourite" = shorter 1X2 price in the
 **No sign, mapping or grid defect.** Every AH rung that is the same bet as another market has the identical
 model probability on every fixture of both days (p_raw gap 0.000000): Away (+0.5) = DC Draw or Away (186
 fixtures on 10-11), Home (+0.5) = DC Home or Draw (129), Home (−0.5) = 1X2 Home (181), AH 0 = DNB (92 + 86);
-their fair prices agree within 0.3 pts. So AH reads the same λ / Dixon–Coles grid as 1X2, and the ladder key is
+their fair prices agree within 0.3 pts. So AH reads the same λ / Dixon-Coles grid as 1X2, and the ladder key is
 correctly the home handicap (`hcp=-1` → `Away (+1.0)`; 91/91 picks, 125/125 bound legs). Pushes are handled as
 the spec says (p conditional on no push; 4 of the 30 settled AH picks pushed).
 
@@ -262,14 +262,14 @@ the spec says (p conditional on no push; 4 of the 30 settled AH picks pushed).
 
 The raw model (before recalibration) rates underdogs too high and favourites too low, and the results side with
 the market. Why: every family shrinks attack and defence toward the league mean while teams have played few
-games (Season k = 4 after 5–9 games = 30–45 % shrink, Recent5 k = 3, H2H k = 3), and the §6.3 calibration matches
+games (Season k = 4 after 5-9 games = 30-45 % shrink, Recent5 k = 3, H2H k = 3), and the §6.3 calibration matches
 only the slate means of P(home), P(draw), P(over 2.5); it has no parameter for the spread of team strength. All
 families inherit the same compression, so all vote green on the underdog's plus line → 3 green groups → top of
 `K_m` and `K_f`. Within a fixture, edge then picks the rung where the compression is largest (+0.5 / +1 at odds
-2.0–2.5) over the safer +1.5 (Rennes: +1 @2.25, edge 14.5 pts, beat +1.5 @1.74, edge 7.9 pts).
+2.0-2.5) over the safer +1.5 (Rennes: +1 @2.25, edge 14.5 pts, beat +1.5 @1.74, edge 7.9 pts).
 
 10-11 AH picks: 36 (30 plus lines, 30 on the market underdog, 7 pivots from an Under); settled 12 W / 14 L / 4 P;
-hit 46 % vs fair 47 % — they lost at the market's rate, not worse. The 25 settled underdog-plus picks hit 52.4 %
+hit 46 % vs fair 47 %, they lost at the market's rate, not worse. The 25 settled underdog-plus picks hit 52.4 %
 vs fair 49.2 %. A counterfactual that bans underdog plus lines (same rules otherwise, both days) gives 139 picks,
 hit 50.8 %, ROI −2.6 % (current 167 picks, 51.7 %, −0.8 %): **banning them does not help**; the fix belongs in the
 λ model.
@@ -301,7 +301,7 @@ once on each day. Where it fails (10-11):
    `Over/Under total=1.5 → Over 1.5` is correct (the 10-09 pick booked).
 
 Settled: Over 1.5 candidates hit 73.2 % vs fair 70.3 % (n 123). Below the floor, goal-rich fixtures priced < 1.25
-hit **90.7 % vs fair 81.9 % (n 54, CI 80–96 %)**; other fixtures < 1.25 hit 69.7 % vs fair 77.6 % (n 33). One day.
+hit **90.7 % vs fair 81.9 % (n 54, CI 80-96 %)**; other fixtures < 1.25 hit 69.7 % vs fair 77.6 % (n 33). One day.
 
 ### 9.3 Goal-rich fixtures got non-goal markets
 

@@ -1,4 +1,4 @@
-# WS2d backfill + WS10 selection backtest — 2026-10-18
+# WS2d backfill + WS10 selection backtest: 2026-10-18
 
 **Status:** staging data restored; WS10 writer shipped; **auto-flip NOT approved** on this
 sample. No live mode, market status or contract threshold changed.

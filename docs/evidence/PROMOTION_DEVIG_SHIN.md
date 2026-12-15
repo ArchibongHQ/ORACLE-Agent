@@ -1,4 +1,4 @@
-# Promotion proof — `ORACLE_DEVIG_METHOD=shin`
+# Promotion proof: `ORACLE_DEVIG_METHOD=shin`
 
 Live since `16a8fc3` (2026-10-01, owner override). Previously unset, which
 routed through the legacy `ORACLE_SHIN_DEVIG` selector (Shin when on,
@@ -6,7 +6,7 @@ additive otherwise).
 
 ## Hypothesis
 Shin's insider-trading correction is the least-biased 1X2 de-vig on this book,
-so edges measured against it are closer to true — falsified if a Shin-fair
+so edges measured against it are closer to true, falsified if a Shin-fair
 board shows systematically different realised RPS from the additive-fair
 board on the same fixtures.
 
@@ -31,7 +31,7 @@ model is compared against, not the price paid. CLV is the confirming metric.
   draw segment must be read separately before this is called proven.
 
 ## Verdict
-**PENDING — insufficient data.**
+**PENDING, insufficient data.**
 
 ## Rollback
 `ORACLE_DEVIG_METHOD=additive`, `=multiplicative`, or `ORACLE_SHIN_DEVIG=off`

@@ -127,7 +127,7 @@ Option considered and **not** recommended as default: letting Sonnet browse (`--
 
 Why: the flat 4-5 point uplift seen today is either real skill or systematic over-confidence. Only settled results can tell; this makes the answer automatic.
 
-### T. Transport (section 1) — `call_claude_cli()` and new `call_transport()`
+### T. Transport (section 1): `call_claude_cli()` and new `call_transport()`
 
 - Build CLI args in a pure function `cli_args(model, system_prompt, schema)` (unit-testable).
 - Move the fixed rules text into the system prompt; keep the PICKS JSON on stdin.

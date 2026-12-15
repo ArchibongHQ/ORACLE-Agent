@@ -100,18 +100,18 @@ never burn the date's write-once document slot.
 
 The biome pass in `9f3b8e7` was scoped to `apps/worker`
 (`pnpm --filter @oracle/worker lint`). CI lints the **whole workspace**, so run
-`40176505714` failed on `@oracle/runtime#lint` with 4 errors — every one of them
+`40176505714` failed on `@oracle/runtime#lint` with 4 errors, every one of them
 in a file this change touched:
 
 | File | Rule | Fix |
 |---|---|---|
-| `packages/runtime/test/withheldBoard.test.ts` | `format` — **local CRLF artifact**, not a repo problem | none needed: the committed blob is LF and already clean; a CRLF working copy makes biome rewrite every line, and `git add` normalises it back to identical content |
-| `packages/runtime/src/index.ts` | `assist/source/organizeImports` — `ENGINE_PYTHON_TIMEOUT_CEILING_MS` must sort before `ENGINE_PYTHON_TIMEOUT_MS` | export order swapped |
-| `packages/runtime/src/top39Pipeline.ts` | `format` — the withheld-card write | 10-line reflow |
-| `packages/runtime/test/slateContract.test.ts` | `format` — one long `expect` | 4-line reflow |
+| `packages/runtime/test/withheldBoard.test.ts` | `format`: **local CRLF artifact**, not a repo problem | none needed: the committed blob is LF and already clean; a CRLF working copy makes biome rewrite every line, and `git add` normalises it back to identical content |
+| `packages/runtime/src/index.ts` | `assist/source/organizeImports`: `ENGINE_PYTHON_TIMEOUT_CEILING_MS` must sort before `ENGINE_PYTHON_TIMEOUT_MS` | export order swapped |
+| `packages/runtime/src/top39Pipeline.ts` | `format`: the withheld-card write | 10-line reflow |
+| `packages/runtime/test/slateContract.test.ts` | `format`: one long `expect` | 4-line reflow |
 
 Fixed with a scoped `biome check --write`: 12 insertions / 4 deletions across the
-three real files — whitespace and export order only, no behaviour. `pnpm -w lint`
+three real files, whitespace and export order only, no behaviour. `pnpm -w lint`
 → **10/10 tasks**, every package "No fixes applied"; `pnpm -w typecheck` → **19/19**.
 
 The lesson is the gate, not the formatting: "lint passed locally" meant "lint
@@ -120,7 +120,7 @@ the only one that maps to the CI job.
 
 The rest of that run's red is **not** from this branch:
 
-- `python-tools` (34m) — scheduled run `40175717299` on `main` failed the same
+- `python-tools` (34m): scheduled run `40175717299` on `main` failed the same
   job: `tools/oracle_engine/test_board_quality.py::test_reserves_are_next_best_unshipped_rows`
   blew the 180 s per-test watchdog inside `stability(build_grid, lams)` (the λ
   grid sweep). This branch touches **0 files under `tools/`**. An engine-side

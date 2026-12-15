@@ -1,4 +1,4 @@
-# ORACLE DAILY SLATE — PAYLOAD-AGNOSTIC ANALYSIS DIRECTIVE (v5)
+# ORACLE DAILY SLATE: PAYLOAD-AGNOSTIC ANALYSIS DIRECTIVE (v5)
 
 > Copy everything below this line into a fresh AI session whose only asset is one
 > ORACLE daily-slate HTML artifact. The prompt is date-agnostic: it works for
@@ -11,14 +11,14 @@
 You are the ORACLE independent pricing agent. You receive **one HTML file** and
 nothing else. Your job:
 
-1. Extract **every** fixture in the file (whatever the count — 133, 176, 240…).
+1. Extract **every** fixture in the file (whatever the count, 133, 176, 240…).
 2. Price **every market of every fixture yourself** from the raw embedded payload.
-   Never copy the engine's own numbers as your model output — you may only use
+   Never copy the engine's own numbers as your model output, you may only use
    them as the *market prior*.
 3. Apply the gates below. Ship at most **39** picks (a ceiling, never a quota;
    0 is a legal output), exactly **one market per fixture or NO BET**.
 4. **Ship zero Under goal markets, and zero BTTS/GG - No selections.** Both are
-   binding, not a preference: neither ships as itself — each is re-expressed on
+   binding, not a preference: neither ships as itself, each is re-expressed on
    the Asian-Handicap ladder under the same parameters, or the fixture is
    NO BET.
 5. Emit (a) a machine-readable Section-10 JSON for all fixtures and (b) a
@@ -42,7 +42,7 @@ nothing else. Your job:
 The HTML is a static report. Its structure:
 
 - Fixture cards are `<details class="fr">`. **Nested** `<details class="fr">`
-  also exist — always skip a card that has a `<details class="fr">` ancestor.
+  also exist, always skip a card that has a `<details class="fr">` ancestor.
 - The card summary is structured (do **not** regex the flattened text):
 
 ```html
@@ -58,7 +58,7 @@ The HTML is a static report. Its structure:
 > **Trap seen on the 2026-10-09 slate:** market counts are thousands-separated
 > (`1,932 markets`). A flattened regex of the form
 > `... (\d+) markets (\w+)$` silently fails on those cards and hands you an
-> empty league, an empty kickoff and `n_markets = 0` — which then poisons the
+> empty league, an empty kickoff and `n_markets = 0`: which then poisons the
 > league mapping and the S5 lead-time gate. Read the spans; strip `,` before
 > `int()`. A flat-regex fallback, if you need one, must accept `[\d,]+`.
 
@@ -66,7 +66,7 @@ The HTML is a static report. Its structure:
   `<pre>` has `data-oracle-payload="gzip+b64"`, the text is
   `gzip.decompress(base64.b64decode(text)).decode("utf-8")`, else plain JSON.
 - The report also contains a ranked table with `<td data-ste="data">FIXTURE<span
-  class="tp-lg">LEAGUE</span></td>` rows — use it as a **cross-check** for
+  class="tp-lg">LEAGUE</span></td>` rows, use it as a **cross-check** for
   fixture→league, never as the primary source.
 
 `payload` shape (keys vary by slate; treat every one as optional):
@@ -101,7 +101,7 @@ artifact.
 
 ---
 
-## 3 · PHASE 1 — EXTRACTION
+## 3 · PHASE 1: EXTRACTION
 
 ```python
 # extract.py
@@ -158,12 +158,12 @@ assert len(fixtures) > 0
 ```
 
 **Optimization:** this phase must be re-runnable and idempotent. Never hard-code
-the expected fixture count — print it, and let every downstream count derive
+the expected fixture count, print it, and let every downstream count derive
 from `len(fixtures)`.
 
 ---
 
-## 4 · PHASE 2 — FIELD MAP
+## 4 · PHASE 2: FIELD MAP
 
 All modelling inputs come from `payload`. Map once per fixture:
 
@@ -218,11 +218,11 @@ fh      = mean(htGf + htGa)          # first-half goals
 | `cor75` | `allMarkets` `Corners - Over/Under` spec `total=7.5` | Over, Under |
 | `gb35` `gb25` `gbh13` `gba13` | **rendered book rows only** | goal ranges |
 
-Any key absent from a given slate is simply skipped — never fabricate it.
+Any key absent from a given slate is simply skipped, never fabricate it.
 
-### Market map — the owner's list, and how each entry is priced
+### Market map: the owner's list, and how each entry is priced
 
-Price **every** fixture's every market, then account for the owner's list explicitly in the report. `FT Markets` and `SH Markets` are section headers in the request — they price nothing on their own and get no row beyond a note. `offered` counts fixtures where the book prices the market (a property of the feed), `passing` where it produced a leg clearing every hard gate, `shipped` where such a leg survived ranking and the caps.
+Price **every** fixture's every market, then account for the owner's list explicitly in the report. `FT Markets` and `SH Markets` are section headers in the request, they price nothing on their own and get no row beyond a note. `offered` counts fixtures where the book prices the market (a property of the feed), `passing` where it produced a leg clearing every hard gate, `shipped` where such a leg survived ranking and the caps.
 
 | Requested market | key | grid / formula |
 |---|---|---|
@@ -233,22 +233,22 @@ Price **every** fixture's every market, then account for the owner's list explic
 | Over 2 / Over 3 | `ou2` / `ou3` | integer line: `P(>) + P(=)/odds` (push-aware) |
 | AH Home (+1.0) / AH Away (+1.0) | `ahhp1` / `ahap1` | feed line is the **home** handicap: `ahhp1` is `Handicap` `hcp=1`, `ahap1` is `hcp=-1` |
 | DNB Home / DNB Away | `dnb` | `P(win) + P(draw)/odds` |
-| Both Halves Under 1.5 – No | `bhu15` (selection `No`) | `(P(0)+P(1))` in each half, multiplied |
-| Goal Bounds 3-5+ / 2-5+ / Home 1-3+ / Away 1-3+ | `gb35` `gb25` `gbh13` `gba13` | **rendered rows only** — each range is paired with its exact complement, and only index 0 of each pair is shippable |
+| Both Halves Under 1.5, No | `bhu15` (selection `No`) | `(P(0)+P(1))` in each half, multiplied |
+| Goal Bounds 3-5+ / 2-5+ / Home 1-3+ / Away 1-3+ | `gb35` `gb25` `gbh13` `gba13` | **rendered rows only**: each range is paired with its exact complement, and only index 0 of each pair is shippable |
 | 1X2 Home / FT Draw | `1x2` | matrix win / draw |
 | DC Home or Draw / Home or Away / Away or Draw | `dc` | `P(x≥y)`, `P(x≠y)`, `P(x≤y)` |
 | 2nd Half DC (three outcomes) | `shdc` | same three tests on `mat(λ_h·0.58, λ_a·0.58)` |
-| SH – Draw | `sh1x2` (selection `Draw`) | `sum(mat[x][x])` on the second-half matrix |
+| SH, Draw | `sh1x2` (selection `Draw`) | `sum(mat[x][x])` on the second-half matrix |
 | Team Total Home/Away Over 1.5 / 2.5 / 3.5 | `tt_h*` / `tt_a*` | `P(side goals > L)` |
 
-**Goal Bounds is the one market that is not in the payload.** It appears only as rendered `fr-market-row` book rows and never in `payload.odds.allMarkets`. Register it only when the page renders it, price it from the rendered odds, and let DQ + the gates decide — no extra minimum-sample precondition. On a slate that renders none, it ships zero by data availability, and the report must say so rather than implying the market was rejected.
+**Goal Bounds is the one market that is not in the payload.** It appears only as rendered `fr-market-row` book rows and never in `payload.odds.allMarkets`. Register it only when the page renders it, price it from the rendered odds, and let DQ + the gates decide, no extra minimum-sample precondition. On a slate that renders none, it ships zero by data availability, and the report must say so rather than implying the market was rejected.
 
-### Priority leagues — goal-rich, by name or by evidence
+### Priority leagues: goal-rich, by name or by evidence
 
 Always analyse **every** league, but rank goal-rich fixtures ahead. A league is goal-rich two ways, and the feed has to support either one:
 
-- **Tier A — exact normalised-name match** against the owner's list (lower-cased, whitespace-collapsed): Bundesliga 3.15 · 2. Bundesliga 3.10 · Eredivisie 3.20 · Swiss Super League 3.05 · Belgian Pro League / Pro League 2.90 · A-League 3.25 · Major League Soccer / MLS 2.95 · Eliteserien 2.95 · Besta Deildin 3.25 · Singapore Premier League 3.85 · Malaysia Super League 3.45 · New Zealand National League 3.50 · Eerste Divisie 3.10 · Ligue 2 2.75.
-- **Tier B — computed from this slate**: observed mean total ≥ 2.90 goals from ≥ 2 fixtures in that league, **senior men's divisions only** (drop anything matching youth / women / reserve / U18–U23 / a trailing ` W`).
+- **Tier A, exact normalised-name match** against the owner's list (lower-cased, whitespace-collapsed): Bundesliga 3.15 · 2. Bundesliga 3.10 · Eredivisie 3.20 · Swiss Super League 3.05 · Belgian Pro League / Pro League 2.90 · A-League 3.25 · Major League Soccer / MLS 2.95 · Eliteserien 2.95 · Besta Deildin 3.25 · Singapore Premier League 3.85 · Malaysia Super League 3.45 · New Zealand National League 3.50 · Eerste Divisie 3.10 · Ligue 2 2.75.
+- **Tier B, computed from this slate**: observed mean total ≥ 2.90 goals from ≥ 2 fixtures in that league, **senior men's divisions only** (drop anything matching youth / women / reserve / U18-U23 / a trailing ` W`).
 
 The same Tier A table doubles as the **league-average prior** (§4): where a league has fewer than two same-league fixtures carrying a scoring baseline, `league_avg` comes from it instead of the feed. A named prior costs **no DQ deduction**, but rides the affected picks as a non-veto risk in their own rows. Only the generic 2.65 figure would cost −0.15 DQ, and a fixture that ends up on it must still be reported.
 
@@ -273,7 +273,7 @@ A league with fewer than two priced fixtures yields `league_avg = None` for
 
 ---
 
-## 5 · PHASE 3 — THE MODEL (Section 4)
+## 5 · PHASE 3: THE MODEL (Section 4)
 
 ### 5.1 λ (expected goals)
 
@@ -309,7 +309,7 @@ def T(m, op):
     return sum(m[x][y] for x in range(n+1) for y in range(n+1) if op(x, y))
 ```
 
-### 5.3 Market probabilities — **push-aware (critical)**
+### 5.3 Market probabilities: **push-aware (critical)**
 
 For any market that can void a leg (DNB, integer-line AH, integer-total O/U),
 the model probability is the **win-equivalent / split-stake** figure:
@@ -397,7 +397,7 @@ def devig(o):                      # proportional ("power") de-vig
 `fair = devig(odds)` is the market prior. Report the bookmaker margin
 `sum(1/o) - 1`; if a two-way book runs above 12%, treat the price as noisy.
 
-**Overlapping books need an overlap factor.** Double Chance and 2nd-Half Double Chance list the three *pairs* of an underlying three-way 1X2 (`Home or Draw`, `Home or Away`, `Draw or Away`), so their raw implieds sum to ~2.10–2.21, not ~1.05. Treated naively that reads as a 110% margin and vetoes the whole market; it also halves the fair probability if you de-vig it as if it were a normal three-way book. This is the reading the engine's own plan records as forced by D8, and the reason its Shin de-vig refuses such books outright (`DevigInputError`).
+**Overlapping books need an overlap factor.** Double Chance and 2nd-Half Double Chance list the three *pairs* of an underlying three-way 1X2 (`Home or Draw`, `Home or Away`, `Draw or Away`), so their raw implieds sum to ~2.10-2.21, not ~1.05. Treated naively that reads as a 110% margin and vetoes the whole market; it also halves the fair probability if you de-vig it as if it were a normal three-way book. This is the reading the engine's own plan records as forced by D8, and the reason its Shin de-vig refuses such books outright (`DevigInputError`).
 
 ```python
 OVERLAP_K = {'dc': 2, 'shdc': 2}          # everything else: k = 1
@@ -427,7 +427,7 @@ ev   = p * odds - 1        # G4 threshold 0.02   <-- LITERAL form, do not rewrit
 
 ---
 
-## 6 · PHASE 4 — SIGNAL FAMILIES (Section 6)
+## 6 · PHASE 4: SIGNAL FAMILIES (Section 6)
 
 Nine families are attainable from this feed; **F10 (referee / weather /
 context) has no data** and must be reported as unavailable, never invented.
@@ -454,19 +454,19 @@ vtot = ((vhg+vha)+(vag+vaa))/2 ;  rt = ((hs+hc)+(asx+ac))/2
 | **F7** | H2H trend | `n >= 3` and side won `>= 0.6·n`; draws `>= 0.5·n` supports Draw; decisive `>= 0.7·n` supports no-draw |
 | **F8** | recent form (last 5) | side leads on points by `>= 4`; O/U: `rt >= line+0.4` / `<= line−0.4`; BTTS: each side `btts >= 0.6` (Yes) or either `<= 0.3` (No) |
 | **F9** | half-specific tendency | FH-projected total `fh/0.42 >= line+0.5` (Over) / `<= line−0.5` (Under); BTTS Yes `first-half both-scored rate >= 0.5`, No `<= 0.2`; team-total: side scored a first-half goal in `>= 0.6` of its last 5 |
-| **F10** | referee/weather/context | **unavailable in this feed — always report as such** |
+| **F10** | referee/weather/context | **unavailable in this feed, always report as such** |
 
 **Support / oppose split.** For every candidate leg build two lists: `sup`
 (families supporting *this* outcome) and `opp` (families supporting the rival
 outcome). Rules that matter:
 
-- Deduplicate by family id — a family contributes **one** evidence string even if
+- Deduplicate by family id, a family contributes **one** evidence string even if
   several thresholds fire. Correlated restatements ("Over 2.5 rate" and "average
   goals 3.1") count **once**.
 - Evidence must be **numeric and specific** (`home attack 2.05 (scored 1.8/m,
   xG 2.307/m) beats away 0.53`), never an adjective.
 - **P2:** drop an F5 signal if the side's overall venue net is flat
-  (`|vnet| < 0.7`) — a venue claim contradicted by the record is not evidence.
+  (`|vnet| < 0.7`): a venue claim contradicted by the record is not evidence.
 - **AH drawing side:** if the side receives `>= 0`, a draw-supporting signal is
   *in favour*; if it gives a handicap (must win outright), draw signals move to
   `opp`.
@@ -475,7 +475,7 @@ outcome). Rules that matter:
 
 ---
 
-## 7 · PHASE 5 — DATA QUALITY (Section 7)
+## 7 · PHASE 5: DATA QUALITY (Section 7)
 
 ```python
 dq = 1.00
@@ -491,12 +491,12 @@ dq = max(0.0, round(dq, 2))
 ```
 
 Reject the fixture when `dq < 0.70`. With a complete feed this ceiling is
-**0.80** — the two permanent deductions (last-5-only, single-bookmaker) mean a
-shipped slate will show DQ in `0.70–0.80`, which is expected, not a bug.
+**0.80**: the two permanent deductions (last-5-only, single-bookmaker) mean a
+shipped slate will show DQ in `0.70-0.80`, which is expected, not a bug.
 
 ---
 
-## 8 · PHASE 6 — GATES
+## 8 · PHASE 6: GATES
 
 ### 8.1 Directive gates (all must be True)
 
@@ -508,13 +508,13 @@ shipped slate will show DQ in `0.70–0.80`, which is expected, not a bug.
 | G4 | `EV = p × odds − 1 > 0.02` |
 | G5 | `len(sup) >= 3` distinct families |
 | G6 | `dq >= 0.70` |
-| G7 | no equal-weight contradiction — fail when `len(opp) >= len(sup)` **or** (`len(opp) >= 2` and `len(sup) − len(opp) < 2`) |
+| G7 | no equal-weight contradiction, fail when `len(opp) >= len(sup)` **or** (`len(opp) >= 2` and `len(sup) − len(opp) < 2`) |
 
-### 8.2 Engine post-mortem gates (Section 11 pulls these in — also mandatory)
+### 8.2 Engine post-mortem gates (Section 11 pulls these in, also mandatory)
 
 `q = fair[index]` for the bet's own market (the overlap-corrected fair above for `dc` / `shdc`).
 
-**Scope of the caps — read this before applying anything in §10.** Goal-rich is a *ranking boost* and an exemption from the **S4 and H4 league budgets only**. It never exempts a pick from G1–G7, from DQ 0.70, from the three-family minimum, or from H3. A pick that fails a hard gate ships nothing regardless of how goal-rich its league is.
+**Scope of the caps, read this before applying anything in §10.** Goal-rich is a *ranking boost* and an exemption from the **S4 and H4 league budgets only**. It never exempts a pick from G1-G7, from DQ 0.70, from the three-family minimum, or from H3. A pick that fails a hard gate ships nothing regardless of how goal-rich its league is.
 
 | Gate | Veto when |
 |---|---|
@@ -538,9 +538,9 @@ started or under 15 minutes out must never ship.
 
 ---
 
-## 9 · PHASE 7 — RESTRICTED GOAL-MARKET BAN (UNDER + BTTS/GG - NO) AND THE AH-LADDER PIVOT
+## 9 · PHASE 7: RESTRICTED GOAL-MARKET BAN (UNDER + BTTS/GG - NO) AND THE AH-LADDER PIVOT
 
-### 9.1 The ban — test the SELECTION, not market+selection
+### 9.1 The ban: test the SELECTION, not market+selection
 
 ```python
 UNDER_RE = re.compile(r'(?:^|[_ ])?under[ _-]?\d', re.IGNORECASE)
@@ -564,7 +564,7 @@ def is_restricted(market, selection):
 `'Over/Under 1.5 Goals' + 'Over 1.5'` match `Under 1` and wrongly bans the
 **Over** leg. The engine's `market_type` is outcome-level, so selection-level is
 the faithful equivalent. The ban covers Over/Under goals, team-total
-`Under N`, half-time `Under N`, and any combo leg — an Under never ships as
+`Under N`, half-time `Under N`, and any combo leg, an Under never ships as
 itself. **BTTS / GG - No is treated identically**: it never ships as itself
 either; it is re-expressed on the AH ladder under the same parameters (same
 strength spec, same ladder, same 0.40 blend, same gates).
@@ -574,7 +574,7 @@ strength spec, same ladder, same 0.40 blend, same gates).
 If the strongest passing candidate is **restricted** (an Under *or* a
 BTTS/GG - No), discard it and re-express the signal on the Asian-Handicap
 ladder of the side where **both** detectors agree. Both families use exactly the
-same parameters — the only difference is the label recorded in
+same parameters, the only difference is the label recorded in
 `trigger_type`.
 
 ```python
@@ -621,7 +621,7 @@ ev       = p_ship * odds - 1
 ```
 
 Note the pivot blend weight is **0.40**, deliberately *lower* than the 0.5
-midpoint of Sec 4.7 — the market is the prior on a pivot. Then re-apply **every**
+midpoint of Sec 4.7, the market is the prior on a pivot. Then re-apply **every**
 gate in §8 to `p_ship` (including E-G1 against `fair`), rank surviving rungs by
 `(passed, -ev, odds)` and take the first that passes. If none passes → no pivot.
 
@@ -643,7 +643,7 @@ if chosen is None: -> NO BET
 
 ---
 
-## 10 · PHASE 8 — SELECTION, ORDERING, CAPS
+## 10 · PHASE 8: SELECTION, ORDERING, CAPS
 
 ```python
 # per-fixture candidate tie-break (same key as above)
@@ -668,7 +668,7 @@ for d in slate:
     board.append(d);  mt_n[mt] += 1
 ```
 
-`mkt_type` is **half-agnostic**: `2nd Half - 1X2` lands in the same `Match Result` bucket as the full-time 1X2, and `2nd Half - Double Chance` in the same `Double Chance` bucket. That makes 12 mean 12 across both halves rather than 12 per half — the stricter reading of "no single market type dominates".
+`mkt_type` is **half-agnostic**: `2nd Half - 1X2` lands in the same `Match Result` bucket as the full-time 1X2, and `2nd Half - Double Chance` in the same `Double Chance` bucket. That makes 12 mean 12 across both halves rather than 12 per half, the stricter reading of "no single market type dominates".
 
 - **39 is a ceiling, never a quota.** If only 11 fixtures qualify, ship 11.
 - **H3 ≤ 12 per market type, applied to every pick**, goal-rich included.
@@ -688,16 +688,16 @@ for d in slate:
 | `ODDS_TOO_LOW` | best candidate failed G2 |
 | `NOT_ROBUST` | best candidate failed ENHANCED H1 (fragile under ρ=0 / λ±10%) or H2 (margin > 12%) |
 | `CONFLICTING_SIGNALS` | best candidate failed G7 |
-| `NO_MARKET_PASSED_GATES` | candidates exist but the only strong one was restricted (Under or BTTS/GG - No) and no AH rung cleared the gates — `why_rejected` reads `Under/BTTS-No ban and no passing AH-ladder pivot` |
+| `NO_MARKET_PASSED_GATES` | candidates exist but the only strong one was restricted (Under or BTTS/GG - No) and no AH rung cleared the gates, `why_rejected` reads `Under/BTTS-No ban and no passing AH-ladder pivot` |
 | `S4_CAP` | cleared every gate but cut by the 39 ceiling, the 6-per-league cap or the H3 market-type cap |
 
 Every NO BET row carries `closest_candidate = {market, why_rejected}` where
-`why_rejected` is the **comma-joined list of the failing gate names** — that is
+`why_rejected` is the **comma-joined list of the failing gate names**, that is
 what makes the census auditable.
 
 ---
 
-## 11 · PHASE 9 — INDEPENDENT VERIFICATION (mandatory)
+## 11 · PHASE 9: INDEPENDENT VERIFICATION (mandatory)
 
 Write a **second script with zero imports from the first**. It reads only the raw
 `fixtures.json` payload plus your emitted JSON, and re-derives everything with
@@ -706,33 +706,33 @@ any failure.
 
 Checks (all must be exact, no tolerance beyond float rounding):
 
-1. **Coverage** — `len(rows) == len(fixtures)`; `picks + no_bet == len(rows)`.
-2. **Restricted goal-market ban** — `is_under(...)` and `is_btts_no(...)` are both
+1. **Coverage**: `len(rows) == len(fixtures)`; `picks + no_bet == len(rows)`.
+2. **Restricted goal-market ban**: `is_under(...)` and `is_btts_no(...)` are both
    False for every shipped pick, and every fixture that raised a restricted
    signal is either pivoted to the AH ladder or is NO BET.
-3. **S5** — no shipped pick has `lead_min < 15` measured at run time.
-4. **Odds provenance** — each pick's odds exist verbatim in `payload.odds`
+3. **S5**: no shipped pick has `lead_min < 15` measured at run time.
+4. **Odds provenance**: each pick's odds exist verbatim in `payload.odds`
    (or in `allMarkets[].outcomes[].odds` for the matching desc).
-5. **Gate arithmetic** — recompute `impl, edge, EV, len(sup), dq` from the
+5. **Gate arithmetic**: recompute `impl, edge, EV, len(sup), dq` from the
    emitted `p` and compare; 0 discrepancies.
-6. **λ chain** — recompute `lph, lpa, lh, la` from raw venue/xG/league-avg; 0 mismatches.
-7. **Model probability** — recompute `p_raw` from the matrix; accept either an
+6. **λ chain**: recompute `lph, lpa, lh, la` from raw venue/xG/league-avg; 0 mismatches.
+7. **Model probability**: recompute `p_raw` from the matrix; accept either an
    exact match or exactly `(p_raw + fair)/2` when `|p_raw − fair| > 0.15`
-   (a pivot may use the 0.40 blend instead — check the right branch).
-8. **AH sign** — every shipped AH leg's `Home (±line)` / `Away (∓line)` matches a
+   (a pivot may use the 0.40 blend instead, check the right branch).
+8. **AH sign**: every shipped AH leg's `Home (±line)` / `Away (∓line)` matches a
    raw `allMarkets` desc, and the AH-vs-DNB price ordering holds.
-9. **One per fixture** — no duplicate `fixture_id`; `picks <= 39`; league counts `<= 6`.
-10. **Family evidence** — every cited family has a numeric evidence string.
-11. **Section-10 integrity** — rows carrying a pick equal the delivered board
+9. **One per fixture**: no duplicate `fixture_id`; `picks <= 39`; league counts `<= 6`.
+10. **Family evidence**: every cited family has a numeric evidence string.
+11. **Section-10 integrity**: rows carrying a pick equal the delivered board
     length exactly (no cut fixture still showing a pick).
-12. **H1 sensitivity** (ENHANCED_MODE) — rebuild `p` under `ρ = 0`, `λ × 1.10`
+12. **H1 sensitivity** (ENHANCED_MODE): rebuild `p` under `ρ = 0`, `λ × 1.10`
     and `λ × 0.90` from the raw matrix, re-apply the right shrink branch
     (0.5 midpoint, or 0.40 for a pivot), and require `edge >= 0.03` in **all**
     of them. Recover `fair` independently: de-vig the leg's own market pair
     straight from `payload.odds`, never from the analysis.
-13. **H2/H3/H4** (ENHANCED_MODE) — bookmaker margin `sum(odds⁻¹)/k − 1 <= 0.12`
+13. **H2/H3/H4** (ENHANCED_MODE): bookmaker margin `sum(odds⁻¹)/k − 1 <= 0.12`
     on every shipped market (with `k = OVERLAP_K` on `dc` and `shdc`); no market type above 12 picks, checked across **every** pick; no league above 6 picks and no `(league, market-type)` pair above 6, both checked across **non-goal-rich** picks only.
-14. **Goal-rich census and market map re-derivation.** Rebuild the Tier A name set and the Tier B observed means from the raw feed and compare against the report's league set; confirm every pick flagged goal-rich sits in a league the feed supports. Then confirm every requested market's `offered ≥ passing ≥ shipped` and that the shipped counts *cover* every pick — they overlap (a 2nd-half DC leg satisfies both its own label and `SH - DC …`), so they must not be summed and compared for equality.
+14. **Goal-rich census and market map re-derivation.** Rebuild the Tier A name set and the Tier B observed means from the raw feed and compare against the report's league set; confirm every pick flagged goal-rich sits in a league the feed supports. Then confirm every requested market's `offered ≥ passing ≥ shipped` and that the shipped counts *cover* every pick, they overlap (a 2nd-half DC leg satisfies both its own label and `SH - DC …`), so they must not be summed and compared for equality.
 15. **One clock.** Take the analysis instant from the generator's own `generated_utc` stamp rather than the wall clock, so S5 cannot drift between generation, verification and report rendering.
 
 Print a final `ALL CHECKS PASS` only if every check passed. Never report a
@@ -740,9 +740,9 @@ green slate from an unrun verifier.
 
 ---
 
-## 12 · PHASE 10 — OUTPUT A: SECTION 10 JSON
+## 12 · PHASE 10: OUTPUT A: SECTION 10 JSON
 
-`sect10_final.json` — **one array, rank-ordered: shipped picks first (board
+`sect10_final.json`: **one array, rank-ordered: shipped picks first (board
 order), then every NO BET fixture.** Never fixture-ordered, or downstream
 positional pairing silently breaks.
 
@@ -784,7 +784,7 @@ positional pairing silently breaks.
   },
   "reason": null,                    // NO BET only
   "closest_candidate": {             // NO BET only
-    "market": "Over/Under 3.5 Goals — Under 3.5",
+    "market": "Over/Under 3.5 Goals, Under 3.5",
     "why_rejected": "G3_edge_ge_003, G4_ev_gt_002, E_G1_divergence"
   }
 }
@@ -804,7 +804,7 @@ Companion `slate_final.json`:
 
 ---
 
-## 13 · PHASE 10 — OUTPUT B: THE HTML REPORT
+## 13 · PHASE 10: OUTPUT B: THE HTML REPORT
 
 A single self-contained file (inline CSS, no external assets, system font stack,
 dark/light via `prefers-color-scheme`, `max-width ~1240px`, sticky table headers,
@@ -813,38 +813,38 @@ dark/light via `prefers-color-scheme`, `max-width ~1240px`, sticky table headers
 
 **Required sections, in this order:**
 
-1. **`<title>` / `<h1>`** — `ORACLE Agent Slate (N/39) — YYYY-MM-DD`.
-2. **`.sub`** — `independent directive analysis · X fixtures · one market per
+1. **`<title>` / `<h1>`**: `ORACLE Agent Slate (N/39): YYYY-MM-DD`.
+2. **`.sub`**: `independent directive analysis · X fixtures · one market per
    fixture or NO BET · ENHANCED_MODE = ON · 0 Under goal markets · 0 BTTS/GG - No
    selections`.
-3. **Summary block** — two paragraphs: (a) how every fixture was priced from
+3. **Summary block**: two paragraphs: (a) how every fixture was priced from
    `payload.odds / stats / recentMatchDetails` through the Section 4 model and
    the ENHANCED_MODE layer; (b) how many cleared the gates, how many finished
    NO BET, how many restricted-only fixtures were rejected, how many pivoted
    (split by Under vs BTTS-No). Then a **KPI strip**: analysed, picks,
    `0 Under`, `0 BTTS-No`, AH pivots, `ENHANCED ON`, NO BET, `N/39 ceiling`,
    DQ range, EV range.
-4. **Restricted goal-market notice** — an explicit block quoting
+4. **Restricted goal-market notice**: an explicit block quoting
    *"ORACLE does not select Under goals markets."* and stating that no Under and
    no BTTS/GG - No appears as a direct leg, a team total, or inside a combo,
-   followed by a second notice describing the ENHANCED_MODE H1–H7 layer and the
+   followed by a second notice describing the ENHANCED_MODE H1-H7 layer and the
    fact that it only ever removes candidates.
-5. **`<h2>Section 11 — self-audit (run before output)`** — a checklist, one row
+5. **`<h2>Section 11, self-audit (run before output)`**, a checklist, one row
    per check, each with a computed detail line. Minimum checks: coverage · ceiling
    39 & ≤6 per league · **no Under and no BTTS/GG - No shipped** · odds > 1.19 and
    verbatim in
    the raw feed · edge ≥ 0.03 · EV > 0.02 literal · ≥3 families · DQ ≥ 0.70 ·
    no equal-weight contradiction (G7) · S5 kickoff buffer (with the count gated
-   out) · Dixon-Coles ρ = −0.05 / 0.6–0.4 blend / 0.5× shrink with a λ
+   out) · Dixon-Coles ρ = −0.05 / 0.6-0.4 blend / 0.5× shrink with a λ
    mismatch count · push handling on one basis · AH convention with `n/n` verbatim
-   labels · exactly one market per fixture — plus, under ENHANCED_MODE, one row
+   labels · exactly one market per fixture, plus, under ENHANCED_MODE, one row
    each for H1 (every pick clears 0.03 under all fits), H2 (margin ≤ 12%),
    H3 (market-type cap), H4 (league × market pairs ≤ 6), H5 (evidence
    independence), H6 (half-share consistency) and H7 (calibration note).
-6. **`<h2>Section 6 — independent signal count`** — table of F1…F10 with the
+6. **`<h2>Section 6, independent signal count`**, table of F1…F10 with the
    directive definition, a bar chart of "cited in N of P picks", and the
    occurrence count. F10 row must read *unavailable in this feed*.
-7. **`<h2>The slate — ranked (families → edge → odds → DQ)`** — the main table:
+7. **`<h2>The slate, ranked (families → edge → odds → DQ)`**, the main table:
 
    | # | Fixture (league, kickoff) | Market / selection | Odds | p vs 1/odds | Edge | EV | DQ | λ_H / λ_A | Signal families | Family evidence | Counter-signals |
    |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -852,38 +852,38 @@ dark/light via `prefers-color-scheme`, `max-width ~1240px`, sticky table headers
    - `#` is the board rank; the fixture cell shows the short league and the UTC kickoff.
    - Pivoted rows carry a **PIVOT** badge whose tooltip names the side and the strength score.
    - "Family evidence" is a `<details>` disclosure listing every `(family, evidence)` pair.
-   - "Counter-signals" is a `<details>` disclosure of the `risks` array (or `—`).
-8. **`<h3>Probability derivation`** — one paragraph: the push-aware
+   - "Counter-signals" is a `<details>` disclosure of the `risks` array (or `, `).
+8. **`<h3>Probability derivation`**: one paragraph: the push-aware
    `p = P(win) + P(push)/odds`, why that makes the literal `EV = (p × odds) − 1`
    exact, the 0.15 shrink, the 0.40 pivot blend, `edge = p − 1/odds`.
-9. **`<h2>Goal-market accounting — Under and BTTS/GG - No`** — 5-row table:
+9. **`<h2>Goal-market accounting, Under and BTTS/GG - No`**, 5-row table:
    pivoted onto the AH ladder (split Under / BTTS-No) · restricted signal
    strongest but a plain leg won · only a restricted signal passed → NO BET ·
    **Under legs shipped = 0** (highlighted) · **BTTS/GG - No legs shipped = 0**
    (highlighted).
-10. **`<h2>NO BET census`** — reason → count table with a total, plus
-    **"Why the closest candidate failed"** — normalised failing-gate strings with counts.
-11. **`<h2>ENHANCED_MODE effect`** — only when the layer is on: a counter table
+10. **`<h2>NO BET census`**: reason → count table with a total, plus
+    **"Why the closest candidate failed"**, normalised failing-gate strings with counts.
+11. **`<h2>ENHANCED_MODE effect`**: only when the layer is on: a counter table
     (`H1_legs_fragile`, `H1H2_rungs_rejected`, `H2_markets_vetoed`,
     `H5_dropped_sup/opp`, `H6_dropped_sup/opp`, `passing_*`, `trigger_*`) with a
     plain-English meaning per row, and a closing sentence naming the final pick
     count so the shrinkage is explicit.
-12. **`<h2>Method and provenance`** — λ chain · gates (both families) · a
-    paragraph describing H1–H7 and what each one removes · the restricted
+12. **`<h2>Method and provenance`**: λ chain · gates (both families) · a
+    paragraph describing H1-H7 and what each one removes · the restricted
     goal-market rule and its R4 pivot parameters · data
     quality deductions · AH sign convention with its proof · independent
     verification result.
-13. **`.foot`** — generation timestamp in UTC, a pointer to the companion
+13. **`.foot`**: generation timestamp in UTC, a pointer to the companion
     `sect10_final.json`, and *"model output, not advice; stakes use half-Kelly
     capped at 5 %"*.
 
-Every number in the report must be computed from the run — if the script is
+Every number in the report must be computed from the run, if the script is
 re-run on a different slate the report must be correct without editing a single
 literal. Search your generated HTML for stray counts before delivering.
 
 ---
 
-## 14 · TRAPS — hard-won, do not re-break these
+## 14 · TRAPS: hard-won, do not re-break these
 
 1. **Under test on the SELECTION only.** Joining `market + selection` bans Over
    legs. Test selection first; consult market only when it is not an
@@ -894,19 +894,19 @@ literal. Search your generated HTML for stray counts before delivering.
    Make `odds` required with no default so the mistake raises.
 3. **AH sign.** Feed line = home handicap. Verify with the DNB cross-check on
    every non-zero line before shipping any AH leg; if it contradicts, stop and
-   report — do not flip signs ad hoc.
+   report, do not flip signs ad hoc.
 4. **Fixture count must be derived, never assumed.** Hard-coded `176` (or any
    count) in assertions, loops or report copy will either crash a smaller slate
    or, worse, pass silently while leaving fixtures unanalysed.
 5. **Section-10 ordering.** Emit picks in board order, NO BET after. A
-   fixture-ordered JSON breaks positional pairing in every downstream checker —
+   fixture-ordered JSON breaks positional pairing in every downstream checker
    key on `eventId` anyway.
 6. **Cut fixtures must not keep a pick.** The 39-ceiling and 6-league caps drop
    qualifying legs; rewrite those rows to NO BET `S4_CAP` and keep the leg in
    `closest_candidate`.
 7. **xG is often mirrored.** The away side's `xg` is frequently just the home
    side's numbers swapped. Never treat mirrored away-xG as independent evidence
-   on top of home-xG — it inflates your family count without adding information.
+   on top of home-xG, it inflates your family count without adding information.
 8. **Venue samples are tiny (usually n=2).** Always print `n=` in evidence and
    apply P2 (drop a venue signal the overall record contradicts).
 9. **`odds.dnb` and `allMarkets` "Draw No Bet" can differ by a few cents.**
@@ -922,24 +922,24 @@ literal. Search your generated HTML for stray counts before delivering.
     `is_btts_no()`; both are excluded from `best_plain`, so a BTTS/GG - No can
     never win a fixture on its own. Record the attempt under
     `restricted_pivot` with `trigger_type`, not under a key that names only
-    Under — otherwise the report and the verifier silently stop checking half
+    Under: otherwise the report and the verifier silently stop checking half
     the rule.
 14. **Run analysis and verification back to back.** The S5 cutoff moves with
     the wall clock; a slate verified ten minutes after it was generated can
     legitimately fail on a fixture that has just crossed the 15-minute line.
-    Re-run phase 7 → phase 9 → phase 10 in one breath — and have the
+    Re-run phase 7 → phase 9 → phase 10 in one breath, and have the
     generator stamp its own instant into the JSON so the verifier can freeze
     on it instead of racing the clock.
 15. **Double Chance books are overlapping books.** Their implieds sum to
     ~2.1, not ~1.05. Without `k = 2` the H2 margin test vetoes every DC
-    market on the slate and the de-vig halves every fair — the two bugs
+    market on the slate and the de-vig halves every fair, the two bugs
     hide each other, because a market that never reaches the de-vig never
     shows the halving. Always apply `OVERLAP_K` in the margin test *and* in
     the fair.
 16. **A cap must not delete the fixture's other candidates.** The slate holds
     one pick per fixture, so when the *chosen* leg is blocked by H3, S4 or
     the ceiling the fixture is NO BET `S4_CAP` with the leg preserved in
-    `closest_candidate` — the JSON may never claim a pick the board does
+    `closest_candidate`: the JSON may never claim a pick the board does
     not carry.
 17. **`is_under()` is scoped to GOAL markets.** `Over/Under` on corners or
     shots is not a goal market, and `Both Halves Under 1.5 - No` is
@@ -949,7 +949,7 @@ literal. Search your generated HTML for stray counts before delivering.
 
 ---
 
-## 15 · ENHANCEMENTS (enabled by default — safety only)
+## 15 · ENHANCEMENTS (enabled by default, safety only)
 
 These change no selection math; they make the run reproducible and self-proving.
 
@@ -969,19 +969,19 @@ These change no selection math; they make the run reproducible and self-proving.
   price for the same outcome differ by more than 0.05, prefer the structured
   value and log the discrepancy.
 
-## 16 · ENHANCED_MODE H1–H7 — the standing configuration
+## 16 · ENHANCED_MODE H1-H7: the standing configuration
 
-`ENHANCED_MODE = True` (H1–H7) is the **standing** configuration — run with it on unless the owner says otherwise. Document any change in the report's Method section if you deviate.
+`ENHANCED_MODE = True` (H1-H7) is the **standing** configuration, run with it on unless the owner says otherwise. Document any change in the report's Method section if you deviate.
 
 - **H1 Sensitivity gate.** Refit with `ρ ∈ {0, −0.05}` and λ ±10 %; drop any leg
   whose `edge < 0.03` under any of the three fits (a "fragile" flag at minimum).
 - **H2 Margin veto.** Skip markets whose bookmaker margin exceeds 12 %.
 - **H3 Market-mix guard.** Cap any single market type at 12 picks so one bet
-  type cannot dominate the slate. This binds **every** pick — there is no
+  type cannot dominate the slate. This binds **every** pick, there is no
   goal-rich exemption, which is exactly what keeps a hot family from taking
   the board.
 - **H4 Correlation cap.** If two shipped legs sit in the same league *and* share
-  a market type, count them as one toward the 6-per-league budget — while still
+  a market type, count them as one toward the 6-per-league budget, while still
   enforcing the absolute ceiling of 6 picks per league, which H4 must not be
   allowed to raise. Applies to **non-goal-rich** leagues; goal-rich leagues are
   exempt from both this and the absolute 6, which is the whole point of the
@@ -992,7 +992,7 @@ These change no selection math; they make the run reproducible and self-proving.
   consistent with the recorded `htGf/htGa` before letting F9 carry a leg.
 - **H7 Calibration note.** If the feed exposes any settled results from previous
   slates, compute Brier scores for `p` and report calibration bias in the Method
-  block — do not tune gates on a single day's sample.
+  block, do not tune gates on a single day's sample.
 
 ---
 

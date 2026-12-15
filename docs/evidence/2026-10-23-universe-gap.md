@@ -3,7 +3,7 @@
 §5 recorded that `test_engine_and_verifier_pick_identically[normative]` is `xfail(strict=True)`
 because the two sides do not price the same markets, and named the family list from
 `ORACLE_METHOD.md`. This file replaces that memory with the frozen-artifact numbers and splits the
-gap into the two questions it actually contains — one about **rules**, one about **coverage** —
+gap into the two questions it actually contains, one about **rules**, one about **coverage**
 because only the second is a universe problem.
 
 Reproduce (artifacts are the frozen 2026-10-09 CLIs from `tools/test_ci_lock_20261009.py`):
@@ -29,7 +29,7 @@ So **18 of 65** are a coverage gap and **47 of 65** are the Under-leg ban. Any c
 that treats the 65 as one number would "fix" 47 picks by adding markets that already price, and
 would not touch the rule that decides them.
 
-That split is the decision the next slate has to make: **does the engine ship Under legs?** —
+That split is the decision the next slate has to make: **does the engine ship Under legs?**
 `ORACLE_METHOD.md` §8.1 says the normative universe does not; the verifier's `base_rows` does. Until
 that is ruled, pick-set equality cannot converge, because one side is not trying to.
 
@@ -42,7 +42,7 @@ that is ruled, pick-set equality cannot converge, because one side is not trying
 | highest scoring half (`hsh_1h`, `hsh_2h`, `hsh_equal`, `hsh_*_1h/2h/eq`) | **1281** | compare half-grid totals: `argmax(tot(F), tot(S), eq)` |
 | team scores both halves (`team_scores_both_halves_*`, `wbh_*`) | **484** | `P(F_i>0) · P(S_i>0)` per team |
 | corner under rungs (`corners_{home,away}_under_{2.5…6.5}`) | **394** | corner grids already exist; these are the Under side of the corner ladders |
-| clean sheet (`clean_sheet_home/away`) | **312** | `g[0, :]` / `g[:, 0]` — already available, no new math |
+| clean sheet (`clean_sheet_home/away`) | **312** | `g[0,:]` / `g[: 0]`: already available, no new math |
 | `X or Over 2.5` No side (`home/away/draw_or_over25_no`) | **303** | `1 − (hsh-style union)` on the full grid |
 | team totals under (`team_*_under25/35`) | **289** | Under side of team-total rows the engine already sums |
 | BTTS by half (`fh_btts_yes`, `sh_btts_yes`) | **284** | `F[1:,1:]` / `S[1:,1:]` sums |
@@ -53,7 +53,7 @@ that is ruled, pick-set equality cannot converge, because one side is not trying
 | both halves over 1.5 (`bh_over15_yes`) | **143** | `P(F≥2) · P(S≥2)` |
 | | **4415** | |
 
-None of the twelve needs a new model — every one is a sum over grids the engine already builds
+None of the twelve needs a new model, every one is a sum over grids the engine already builds
 (`g`, `F`, `S`, corner grids). The gap is **mapping and gating**, not probability theory, which is
 why §5 could state that the shared core is exact on every market both sides price: **0 numeric
 disagreements across 113 + 78 cross-priced picks**.
@@ -77,7 +77,7 @@ disagreements across 113 + 78 cross-priced picks**.
 ## 4. Why this is not in the gate-green commit
 
 Adding a family changes which markets reach the board (`TOP39`, the seven slips, `gate_edge`), i.e.
-it changes what ships — the same reason `fh_o05`'s recal class waited for a ruling (§8 of the gate
+it changes what ships, the same reason `fh_o05`'s recal class waited for a ruling (§8 of the gate
 evidence). The measured inventory above is the input to that decision, and it is the part that can
 be made irreversible today: the numbers, the split, and the reproduction command.
 

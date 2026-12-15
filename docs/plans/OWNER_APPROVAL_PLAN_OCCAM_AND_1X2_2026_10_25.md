@@ -1,7 +1,7 @@
-# Owner approval plan — Occam's Law and the missing Home/Away (1X2) markets
+# Owner approval plan: Occam's Law and the missing Home/Away (1X2) markets
 
 **Date:** 2026-10-25
-**Status:** proposal — nothing in this document has been implemented
+**Status:** proposal, nothing in this document has been implemented
 **Method state audited:** `method_2026-10-25.json` (the live run of 2026-10-25)
 **Author's rule:** every number below is reproduced by a script in Appendix A. Three
 earlier readings in this investigation were reversed by measurement and are recorded
@@ -12,36 +12,36 @@ in §3.6 so they are not re-litigated.
 ## 0. Read this page first
 
 **The question.** Why do Home/Away (1X2) markets never appear on the 39-pick board,
-even though both are enabled and pass the contract gate? And how should Occam's Law —
-prefer the simplest explanation and the fewest moving parts — be applied to ORACLE?
+even though both are enabled and pass the contract gate? And how should Occam's Law
+prefer the simplest explanation and the fewest moving parts, be applied to ORACLE?
 
 **The answer, in one sentence.** 1X2 is not disabled, not gate-starved and not
 broken: 54 1X2 legs reach STRONG tier, but the board admits legs by two wildly
-different standards — a leg carrying a third green evidence flag needs an edge of only
-**+0.0599** to take a slot, while a leg without one needs **+0.1487** — and 1X2's best
+different standards, a leg carrying a third green evidence flag needs an edge of only
+**+0.0599** to take a slot, while a leg without one needs **+0.1487**, and 1X2's best
 leg is **+0.1455**. It misses by **0.0032**.
 
-**The diagnosis — two ordinary rules compounding.** Neither rule is exotic, and each is
+**The diagnosis, two ordinary rules compounding.** Neither rule is exotic, and each is
 defensible alone.
 
 1. **`p_min = 0.50` is a coin-flip threshold.** Applied to a three-outcome market it
    deletes **89% of 1X2 legs** (10.9% survive for Home, 5.1% for Away). It also deletes
    **10 of the 13** 1X2 legs that scored all three green flags. The single 1X2 leg with
-   the largest disagreement in the whole book (edge **+0.2328**) is not rescued — the
+   the largest disagreement in the whole book (edge **+0.2328**) is not rescued, the
    veto deletes it for disagreeing too much.
 2. **The survivors are ranked green-count-first.** `k_f`
    (`tools/oracle_engine/directive_select.py:1392`) puts the raw green count ahead of
-   edge, and that count is capped at 3 — so 38 fixtures hold a `g=3` leg, those 38 take
+   edge, and that count is capped at 3, so 38 fixtures hold a `g=3` leg, those 38 take
    34 of the 39 slots at edges as low as **+0.0599**, and the 5 leftover slots are
    contested at **+0.1487** and above.
 
 1X2 loses both ways: the threshold strips its `g=3` legs, then the ranker charges its
 remaining `g=2` legs the *ceiling* price. The board is therefore neither "the best bets"
-nor "the most evidenced bets" — it is one threshold thinning a count that a second rule
+nor "the most evidenced bets", it is one threshold thinning a count that a second rule
 then spends.
 
 **What this is not.** There is no bug to patch, and no gate to relax. The board has no
-stated objective — it is the emergent residue of ~9 boolean gates, 4 recalibration
+stated objective, it is the emergent residue of ~9 boolean gates, 4 recalibration
 classes, 3 slate dials and a 6-key sort, each added to fix a specific past complaint.
 Occam's Law does not say "remove features"; it says "state one objective, and let
 everything else be a consequence of it". Right now the objective is unstated, so a
@@ -54,14 +54,14 @@ owner can make**. They are ordered by evidence strength, not by size:
 |---|------|--------|------|------|
 | A1 | State the board's one objective in writing, before any code changes | 1 h | none | prerequisite |
 | A2 | Decide whether 1X2 coverage is a *requirement* or an *outcome* | 30 min | none | **owner decision** |
-| **A4** | **Make `p_min = 0.50` market-aware** — it deletes 89% of 1X2 legs and 10 of its 13 best-evidenced ones | ~2 h | **low** | **root cause** |
-| A3 | Make the admission standard uniform: rank by edge (or edge/share), not raw flag count | ~1 day | medium — changes board composition | contributing |
+| **A4** | **Make `p_min = 0.50` market-aware**, it deletes 89% of 1X2 legs and 10 of its 13 best-evidenced ones | ~2 h | **low** | **root cause** |
+| A3 | Make the admission standard uniform: rank by edge (or edge/share), not raw flag count | ~1 day | medium, changes board composition | contributing |
 | A5 | Reconcile the veto/rank contradiction (`veto_abs_gap` vs edge ranking) | ~2 h | low | contributing |
 | A7 | Document the invariants that are *deliberate* so they are never "fixed" | 1 h | none | hygiene |
-| ~~A6~~ | ~~Unify the two selectors~~ — **withdrawn**: measured, the two selectors already agree (§3.7) | — | — | **retired** |
+| ~~A6~~ | ~~Unify the two selectors~~, **withdrawn**: measured, the two selectors already agree (§3.7) | - | - | **retired** |
 
 A4 comes before A3 because A3 has nothing to rank until A4 stops deleting 1X2's
-best-evidenced legs. A4 is also the cheapest item on the list — one JSON value.
+best-evidenced legs. A4 is also the cheapest item on the list, one JSON value.
 
 **What I recommend against** (§6): changing the 39 cap, changing Shin de-vig, adding a
 1X2-specific rule, or relaxing `veto_abs_gap`. Each is either already correct or would
@@ -69,7 +69,7 @@ trade one unexplained behaviour for another.
 
 ---
 
-## 1. The 1X2 funnel — what actually happens to every leg
+## 1. The 1X2 funnel: what actually happens to every leg
 
 All figures from the live run, 819 fixtures in the slate, 690 carrying priced
 candidates, 20,783 candidate legs in total.
@@ -120,7 +120,7 @@ this plan exists to resolve, and §2.3 states it in one table.
 
 ---
 
-## 2. The mechanism — proved, not inferred
+## 2. The mechanism: proved, not inferred
 
 ### 2.1 The board, by the numbers
 
@@ -160,16 +160,16 @@ This is the finding. Because `k_f` compares `green` (the raw count) before it co
 
 | Leg | Green | Applicable | Edge | Board slot? |
 |---|---|---|---|---|
-| `cor_a_o55` | 3 | 3 | **+0.0599** | **yes** — cheapest admission on the board |
+| `cor_a_o55` | 3 | 3 | **+0.0599** | **yes**: cheapest admission on the board |
 | `shdc_x2` | 3 | 3 | +0.0655 | yes |
 | `cor_a_o45` | 3 | 3 | +0.0662 | yes |
-| `dc_1x` | 2 | 2 | +0.1499 | yes — only because a slot was left |
-| `tth_o25` | 2 | 2 | +0.1492 | yes — leftover slot |
-| `dc_x2` | 2 | 2 | +0.1488 | yes — leftover slot |
-| `ah_h_-0.5` | 2 | 2 | +0.1488 | yes — leftover slot |
-| `ou_2h_o15` | 2 | 2 | +0.1487 | yes — **the last leftover slot** |
-| **`x12_h` best leg** | **2** | **2** | **+0.1455** | **no — 0.0032 short** |
-| **`x12_a` best leg** | **2** | **2** | **+0.1442** | **no — 0.0045 short** |
+| `dc_1x` | 2 | 2 | +0.1499 | yes, only because a slot was left |
+| `tth_o25` | 2 | 2 | +0.1492 | yes, leftover slot |
+| `dc_x2` | 2 | 2 | +0.1488 | yes, leftover slot |
+| `ah_h_-0.5` | 2 | 2 | +0.1488 | yes, leftover slot |
+| `ou_2h_o15` | 2 | 2 | +0.1487 | yes, **the last leftover slot** |
+| **`x12_h` best leg** | **2** | **2** | **+0.1455** | **no, 0.0032 short** |
+| **`x12_a` best leg** | **2** | **2** | **+0.1442** | **no, 0.0045 short** |
 
 Read the first and the ninth row together. A corner leg at **+0.0599** is on the board.
 The best 1X2 leg at **+0.1455** is not. Two and a half times the measured edge, and it
@@ -182,7 +182,7 @@ only exists for the five leftovers.
 
 ### 2.4 Why 1X2 can almost never produce that third flag
 
-Green flags are counted per **evidence group** — `SeasonTable`, `Recent5`, `H2H`, `xG`
+Green flags are counted per **evidence group**: `SeasonTable`, `Recent5`, `H2H`, `xG`
 (`contract/method_params.json → evidence_groups`, §16.3). A group is applicable if any
 member is applicable; green if every applicable member beats the market by
 `green_margin` 0.02.
@@ -200,11 +200,11 @@ Thirteen legs out of 1,378. Across the whole slate, 319 of 4,090 STRONG legs (7.
 `green = 3`; for 1X2 it is 0.9%. An 8.6× gap. The reason is structural: every other major
 market's settlement is a function of goals (`Over 2.5`, `BTTS`, handicaps, team totals),
 and the evidence groups are overwhelmingly goal-shaped. 1X2's settlement is a function of
-*which* goals went where — a stricter question the same evidence answers less often.
+*which* goals went where, a stricter question the same evidence answers less often.
 
 **But 1X2 is not locked out of the STRONG tier.** Of its 54 STRONG legs, **52 qualify
 through the `green == applicable` branch** (green = 2, applicable = 2, `group_share` =
-1.0) — the rescue clause in the tier rule works exactly as designed. The tier is fine.
+1.0): the rescue clause in the tier rule works exactly as designed. The tier is fine.
 What fails is the *board*, because all 52 of those legs land in the `green = 2` tier,
 where admission costs **+0.1487** (§2.3).
 
@@ -217,10 +217,10 @@ is strong. There is something wrong with it charging two different prices for a 
 | Removed by | Count | Detail |
 |---|---|---|
 | `p_min` 0.50 | **10** | `p_vote` = 0.2070, 0.2871, 0.3514, 0.3599, 0.3686, 0.3880, 0.4153, 0.4349, 0.4556, 0.4569 |
-| `veto_abs_gap` 0.15 | **1** | `x12_a` at edge **+0.2328** — the largest disagreement in the 1X2 book |
+| `veto_abs_gap` 0.15 | **1** | `x12_a` at edge **+0.2328**, the largest disagreement in the 1X2 book |
 | Reached the gate | **2** | both displaced *inside their own fixture* by another `g=3` leg in an ordinary tie-break |
 
-The two survivors — `x12_a` +0.0779 and `x12_h` +0.1054 — were beaten by `bhu15_no`
+The two survivors, `x12_a` +0.0779 and `x12_h` +0.1054, were beaten by `bhu15_no`
 +0.1445 and `ah_h_-0.5` +0.1105 respectively. Both are `g=3`, both share 1.0, so edge
 decided; nothing 1X2-specific happened. Note their edges: the only two 1X2 legs that clear
 every gate have edges *below* the `g=2` board bar. Even a perfect run would not have put
@@ -242,7 +242,7 @@ tth_o05 / tta_o05 / cor_a_o25 / dc_1x / tth_o25   (1 each)
 
 Six of the 39 rows are second-half Over/Under 1.5, five are second-half double chance,
 and seven are corners. Nobody specified any of that. It is the residue of which markets
-score a third green flag often enough to buy a slot cheaply — corners contribute 7 of the
+score a third green flag often enough to buy a slot cheaply, corners contribute 7 of the
 39 rows and include both the cheapest admission on the board (`cor_a_o55` at +0.0599) and
 one of the widest dispersions in the pool.
 
@@ -254,15 +254,15 @@ important finding in this audit.
 
 | Fixture | Its best `g=3` leg | What was picked instead |
 |---|---|---|
-| `sr:match:72036248` | `btts_no` +0.0968 | **nothing** — `no_bet = True`, no pick at all |
+| `sr:match:72036248` | `btts_no` +0.0968 | **nothing**: `no_bet = True`, no pick at all |
 | `sr:match:72608034` | `cor_a_o35` **+0.1069** (g=3, share 1.0) | `shdc_x2` **+0.1418** (g=**2**, share 1.0) |
 | `sr:match:73265464` | `cor_a_o35` **+0.1047** (g=3, share 1.0) | `shdc_x2` **+0.1267** (g=**2**, share 1.0) |
 | `sr:match:72961050` | `ou_u35` **+0.1020** (g=3, share 1.0) | `shdc_x2` **+0.1186** (g=**2**, share 0.667) |
 
-**No selector is inverted — and that is worth saying plainly.** I tested the tempting
+**No selector is inverted, and that is worth saying plainly.** I tested the tempting
 hypothesis that the per-fixture pick ranks on edge while the board ranks on green. It is
 false: across all 398 picks, the pick is the fixture's **highest-green-count** leg in
-**379 (95.2%)** and the highest-edge leg in only **81 (20.4%)** — a subset of the same 379.
+**379 (95.2%)** and the highest-edge leg in only **81 (20.4%)**, a subset of the same 379.
 The pick and the board share a key. All 19 exceptions are *eligibility* exclusions: in
 16 of them the greener leg had already failed `p_min`, 2 were `selectable = False`, and
 1 had `sop_ok = False`. Not one lost on price.
@@ -280,7 +280,7 @@ The arithmetic closes exactly:
  +5  g==a leftover slots                    -> 39 rows
 ```
 
-34 + 5 = 39. Every board row is accounted for and no leg is left unexplained — which is
+34 + 5 = 39. Every board row is accounted for and no leg is left unexplained, which is
 what makes this a diagnosis rather than a story. Getting here required killing four
 looser hypotheses (§3.7), three of which are the ones a hurried audit would have shipped.
 
@@ -291,7 +291,7 @@ looser hypotheses (§3.7), three of which are the ones a hurried audit would hav
 The brief was: audit fixture analysis → market selection → pick logic to analyst-grade
 standard. Here is each stage, what it does, what the live run shows, and a verdict.
 
-### 3.1 Fixture analysis — **sound**
+### 3.1 Fixture analysis: **sound**
 
 The engine builds a bivariate-Poisson-style score grid per fixture and calibrates it
 across the slate (`tools/oracle_engine/slate_calibration.py`). Three dials are
@@ -305,7 +305,7 @@ very market it is being compared against.
 
 **Verdict: keep.** This stage is doing what an analyst would do.
 
-### 3.2 Market selection — the gates — **mis-specified for 3-way markets**
+### 3.2 Market selection: the gates, **mis-specified for 3-way markets**
 
 Contract gates, verbatim from `contract/method_params.json`:
 
@@ -317,7 +317,7 @@ Contract gates, verbatim from `contract/method_params.json`:
 
 The first two problems are arithmetic, not opinion.
 
-**Problem 1 — `p_min = 0.50` is a coin-flip threshold applied to a three-outcome
+**Problem 1, `p_min = 0.50` is a coin-flip threshold applied to a three-outcome
 market.** By construction, one of three outcomes must exceed 0.50, two need not. Measured
 effect on 1X2:
 
@@ -331,20 +331,20 @@ The away market is filtered **2.1× harder** than the home market, while carryin
 home preference. Dropping `p_min` alone lifts qualifying legs from 3,132 to **5,793**,
 of which 1X2 is 248 + 302.
 
-**Problem 2 — the veto and the ranking point in opposite directions.** `veto_abs_gap`
+**Problem 2, the veto and the ranking point in opposite directions.** `veto_abs_gap`
 rejects any leg whose disagreement with the market exceeds 15 percentage points: 2,166
 of 20,783 legs (10.4%). Every surviving leg therefore has edge in `[0.03, 0.15]`. The
 board then fills its last 5 slots by edge **descending** (§2.3), so the survivors that
 disagree *most* are precisely the ones admitted at the margin. The system excludes the
 legs it distrusts for disagreeing too much, and then spends its remaining capacity on
 whatever disagrees most among those it kept. It is chasing the very quantity it just
-called evidence of error. Eight of the 39 board legs sit at ≥0.145 — hard against the
+called evidence of error. Eight of the 39 board legs sit at ≥0.145, hard against the
 ceiling.
 
 **Verdict: `p_min` needs a market-aware form; the veto/rank contradiction needs one of
 the two to move.**
 
-### 3.3 Evidence and STRONG tier — **well-built, but the score is used as a rank key**
+### 3.3 Evidence and STRONG tier: **well-built, but the score is used as a rank key**
 
 The tier rule (`_flags_strong`, `directive_select.py:729`):
 
@@ -356,7 +356,7 @@ Four evidence groups (§16.3): `SeasonTable` (Season + Table), `Recent5`, `H2H`,
 `xG(real)`. A group is applicable if any member is; green if every applicable member
 beats the market by 0.02; opposing if any member is 0.02 below.
 
-This is a sound, conservative tier definition — it demands unanimity (no opposition) and
+This is a sound, conservative tier definition, it demands unanimity (no opposition) and
 either breadth (3 groups) or completeness (all applicable groups green).
 
 The error is not the definition. The error is that the *count* is then reused as the
@@ -373,13 +373,13 @@ obvious counter-hypothesis that 1X2 is starved of applicable groups, and it is f
 
 Nearly every leg in every market has 2 applicable groups. 1X2 is *typical* here, not
 exceptional. `group_share` (green ÷ applicable) is already computed at
-`directive_select.py:680` and carried on every candidate — and `k_f` uses it only as the
+`directive_select.py:680` and carried on every candidate, and `k_f` uses it only as the
 **second** key, behind the raw count.
 
 **Verdict: keep the tier; stop using the raw count as the rank key.**
 
 
-### 3.4 Pick logic — **one key used consistently; the key is the problem**
+### 3.4 Pick logic: **one key used consistently; the key is the problem**
 
 `k_f` (`directive_select.py:1392`) is the cross-fixture key, compared descending:
 
@@ -395,7 +395,7 @@ def k_f(rec, c, cfg):
     return (g, share, prio, edge, p, rec["dq"]["score"])
 ```
 
-`g` is first. `share` second. `prio` third — a label-derived promotion that outranks
+`g` is first. `share` second. `prio` third, a label-derived promotion that outranks
 edge. `edge` is only fourth.
 
 Consequences, all measured:
@@ -405,7 +405,7 @@ Consequences, all measured:
 - `prio` (goal-rich → 2, senior → 1) outranks edge. A leg in a goal-rich fixture beats a
   higher-edge leg in a non-goal-rich fixture, regardless of price.
 - The within-fixture ranker at `directive_select.py:833` (`rank_R`) is
-  `R = (-tier_rank, -|green_groups|, -group_share, -g, -p_vote, …)` — the same raw count,
+  `R = (-tier_rank, -|green_groups|, -group_share, -g, -p_vote, …)`, the same raw count,
   same position, sorted ascending. Two functions, one ordering. That consistency is a
   virtue: there is **no** disagreement between `records[].pick` and the board (measured:
   95.2% of picks are their fixture's highest-green leg, and every exception is an
@@ -413,23 +413,23 @@ Consequences, all measured:
 
 So the defect is not that two selectors disagree. It is that **one selector is used
 everywhere and it ranks on a proxy instead of the objective.** `green` is a *count of
-evidence groups in agreement*, capped at 3, computed from groups whose sizes differ — and
+evidence groups in agreement*, capped at 3, computed from groups whose sizes differ, and
 it is being used as if it were a quality score.
 
 **Verdict: keep one ranker, change its key (A3). Keep `p_min` out of the evidence count's
 way (A4).**
 
-### 3.5 Slip and render layer — **cleared of suspicion**
+### 3.5 Slip and render layer: **cleared of suspicion**
 
 This was the first hypothesis and it was wrong. `directive_slips.py:576` returns `True`
-for TOP39 before the `slip_eligible` test runs, so the board — which *is* the TOP39 slip —
+for TOP39 before the `slip_eligible` test runs, so the board, which *is* the TOP39 slip
 is exempt from `slip_eligible`. `slip_eligible` only bites on `THEMED_SLIPS`
 (`SLIP_ORDER_SEVEN[7:]`). `x12_h`/`x12_a` carry `slip_eligible: ["RESULTS"]`, and the
-RESULTS slip independently shows 0 1X2 legs — consistent with §2, not causal.
+RESULTS slip independently shows 0 1X2 legs, consistent with §2, not causal.
 
 **Verdict: not the cause. Recorded so it is not re-investigated.**
 
-### 3.6 What is already analyst-grade — do not touch
+### 3.6 What is already analyst-grade: do not touch
 
 Credit where due, and a warning against "fixing" working parts:
 
@@ -440,36 +440,36 @@ Credit where due, and a warning against "fixing" working parts:
 | Class recalibration §16.4 | `R` b=0.794 (n=13,448), `G` b=0.918 (n=16,829), `C` b=0.542 (n=1,967), `H` identity (n=2,228) | Fitted on **settled outcomes**, not on today's prices. This is the right source. |
 | Slate dials H/rho/S | grid-searched per run | Correct, and insulated from single-fixture anchoring. |
 | Shrink weight | `w = 0.15` uniform across every market | Uniform means it is not a hidden discriminator. Good. |
-| Per-bet-type offsets | all `None` — superseded by §16.4 | Nothing is silently debiased for one market and not another. Good. |
+| Per-bet-type offsets | all `None`: superseded by §16.4 | Nothing is silently debiased for one market and not another. Good. |
 | 39 cap | a **maximum**, not a quota (PIPELINE_MAP §3b) | Leave it. |
 | Exactly 4 booking codes, de-vig partner rule | invariants | Leave them. |
 
-### 3.7 Four readings I reversed — recorded so they are not repeated
+### 3.7 Four readings I reversed: recorded so they are not repeated
 
 1. **"1X2 is gate-starved."** False. 75 and 35 legs pass; `dc_x2` passes fewer.
 2. **"1X2 has only 2 applicable evidence groups, so `green == applicable` never fires."**
-   False. 92% of *every* market's legs have 2 applicable groups; 1X2 is typical — and the
+   False. 92% of *every* market's legs have 2 applicable groups; 1X2 is typical, and the
    clause does fire, for 52 of 54 STRONG 1X2 legs.
 3. **"Thin markets show larger measured edge, so the board is chasing illiquidity."**
-   False. Median-of-medians edge is +0.017 for thin markets and +0.018 for deep markets —
+   False. Median-of-medians edge is +0.017 for thin markets and +0.018 for deep markets
    no gradient. Corner markets instead show a wide symmetric dispersion
    (`cor_a_o65` +0.145 … `cor_h_o25` −0.129), which is the signature of noise, not edge.
 4. **"Two inverted selectors: the pick ranks on edge, the board ranks on green."**
    **False, and this one was nearly shipped.** The per-fixture pick is green-first in
    **379 of 398** cases (95.2%) and edge-first in only 81 (20.4%). Of the 19 fixtures where
    a greener leg existed and lost, **16 lost to `p_min`**, 2 to `selectable = False`, and
-   1 to `sop_ok = False` — every one an eligibility gate, none a preference. There is no selector conflict; there is one
+   1 to `sop_ok = False`: every one an eligibility gate, none a preference. There is no selector conflict; there is one
    selector with a bad key. Had I written the inversion into the plan, item A6 would have
-   sent a developer to unify two functions that already agree — and the real culprit
+   sent a developer to unify two functions that already agree, and the real culprit
    (`p_min`) would have shipped unchanged.
 
 The mechanism in §2 survived all four tests, but only after test 4 rewrote *which* rule is
-named as primary. What the tests killed, they killed cheaply — which is the point of
+named as primary. What the tests killed, they killed cheaply, which is the point of
 running them before writing the fix, not after.
 
 ---
 
-## 4. Occam's Law — the diagnosis
+## 4. Occam's Law: the diagnosis
 
 ### 4.1 What Occam's Law actually asks for
 
@@ -514,7 +514,7 @@ All three are present:
 3. **A proxy is spent as if it were the objective** (§3.4, §2.4). The green count is a
    count of agreeing evidence groups, capped at 3, and it decides both fixtures and slots.
    Worse, the threshold that governs the count (`p_min`) is calibrated as if every market
-   were two-way, so the count is thinned hardest exactly where evidence is scarcest — and
+   were two-way, so the count is thinned hardest exactly where evidence is scarcest, and
    then the thinned count is the thing being ranked.
 
 None of these is a coding bug. Each is what happens when a rule is added without an
@@ -525,14 +525,14 @@ objective to attach it to.
 > **The board is the 39-leg portfolio with the highest expected log growth, subject to
 > one leg per fixture, priced after Shin de-vig, using probabilities calibrated on
 > settled outcomes. Every other rule is a sanity assertion that can only reject a leg
-> for being malformed or unpriced — never for being merely less preferred.**
+> for being malformed or unpriced, never for being merely less preferred.**
 
 Why log growth and not edge: edge is a first-moment quantity, and maximising it prefers
 the noisiest estimates. Expected log growth (the Kelly criterion) is the quantity that
 compounds, and it automatically penalises the variance that a raw-edge ranking ignores.
 Kelly's own reference work is explicit that **practitioners bet a fraction of Kelly
 precisely "to reduce the chance of ruin, reduce volatility, and account for model
-error"** — which is the same admission that a measured edge is not a certain edge.
+error"**, which is the same admission that a measured edge is not a certain edge.
 See §7 for sources.
 
 Under that statement:
@@ -546,7 +546,7 @@ Under that statement:
 ### 4.5 The honest part: there may be no fix, only a decision
 
 If the owner's requirement is "the board must sometimes show Home or Away", then that is
-a **coverage requirement**, and it cannot be derived — it must be stated. Two honest
+a **coverage requirement**, and it cannot be derived, it must be stated. Two honest
 options:
 
 - **"1X2 coverage is a requirement."** Then specify it: *when a 1X2 leg passes the
@@ -554,11 +554,11 @@ options:
   costs one board slot and is trivial to implement (A2 + A3).
 - **"1X2 coverage is an outcome."** Then the current behaviour is *correct*, and the
   right action is to document that 1X2 is a deliberately reserve market that ships only
-  when it wins on merit — and to stop treating its absence as a defect.
+  when it wins on merit, and to stop treating its absence as a defect.
 
 Both are defensible. What is not defensible is leaving it unstated, because then the
 answer to "why is Home/Away missing?" is "because a corner leg scored 0.0599 and yours
-scored 0.1455" — which is true, and which nobody can defend to a customer.
+scored 0.1455", which is true, and which nobody can defend to a customer.
 
 **This decision is A2, and it gates A3 together with A4. I am not proposing to make it for
 you.**
@@ -572,12 +572,12 @@ risk, and how to verify and roll back. Nothing is implemented.
 
 One item (**A6**) is listed as **withdrawn**: it was proposed, measured, and disproved
 during this review. It is kept in the document because a withdrawn item with its
-disproving measurement attached is worth more than a tidy list — it stops the next person
+disproving measurement attached is worth more than a tidy list, it stops the next person
 re-proposing it.
 
 ---
 
-### A1 — Write down the board's objective before touching code
+### A1: Write down the board's objective before touching code
 
 **What.** Add one paragraph to `docs/PIPELINE_MAP.md` §3b stating what the 39-pick board
 is for, in the form given in §4.4. No code changes.
@@ -589,13 +589,13 @@ goal exists, every subsequent change is a preference dressed as a fix, and "why 
 missing?" has no answer except a four-decimal tie.
 
 **Evidence.** §4.2 (fourteen rules), §4.3 (three symptoms).
-**Effort.** 1 hour.  **Risk.** None — documentation only.
+**Effort.** 1 hour. **Risk.** None, documentation only.
 **Verify.** The paragraph names a single ranking quantity and states that the other
 thirteen rules may only reject, not prefer.
 
 ---
 
-### A2 — OWNER DECISION: is 1X2 coverage a requirement or an outcome?
+### A2: OWNER DECISION: is 1X2 coverage a requirement or an outcome?
 
 **What.** Decide one of:
 
@@ -609,7 +609,7 @@ thirteen rules may only reject, not prefer.
 **Why.** This is not a technical question and cannot be derived from the data. Under (b),
 1X2's current absence **is correct behaviour** and the only defect is that nobody wrote
 that down. Under (a), a concrete mechanism is needed, and the cheapest honest one is a
-coverage constraint — not a gate relaxation, which would flood the board.
+coverage constraint, not a gate relaxation, which would flood the board.
 
 Note that (b) does **not** make A4 optional. A4 is about whether `p_min` is a correct
 filter, which is a separate question from whether 1X2 must appear on the board. An owner
@@ -622,10 +622,10 @@ a defect regardless of which market they belong to.
 
 ---
 
-### A3 — Rank on one quantity instead of two admission standards  *(secondary)*
+### A3: Rank on one quantity instead of two admission standards *(secondary)*
 
 **Status: contributing cause, not the root cause.** Fix A4 first. On its own, A3 does
-**not** put a single 1X2 leg on the board — all 13 `g=3` 1X2 legs fail earlier (§2.4), so
+**not** put a single 1X2 leg on the board, all 13 `g=3` 1X2 legs fail earlier (§2.4), so
 A3 alone only changes which *other* markets occupy the 39 slots.
 
 **What.** Change the comparator so that evidence breadth cannot outrank a large edge
@@ -646,16 +646,16 @@ presence of a third green flag. A proxy for confidence is standing in for the th
 proxies.
 
 **Evidence.**
-- 34 of 39 board rows are `green=3`; only 5 slots are open to `green=2` legs (§2.1–2.2).
+- 34 of 39 board rows are `green=3`; only 5 slots are open to `green=2` legs (§2.1-2.2).
 - The 5 open slots are decided at edge **+0.1487 … +0.1499** (§2.3).
 - A `green=3` corner leg wins a slot at **+0.0599**; 1X2's best is **+0.1455** (§2.3).
 - 1X2 reaches `green=3` on **13 of 1,378 legs** (0.9%), and **10 of those 13 die at
-  `p_min`** (§2.4) — hence the dependency on A4.
+  `p_min`** (§2.4): hence the dependency on A4.
 
 **Expected effect.** Under A3a, a leg at +0.145 competes directly with legs at +0.1487;
 board composition shifts toward whichever markets have the largest measured edge, and the
 `green=3` cliff disappears. Corner markets lose the 7 cheap rows they currently hold.
-Board composition **will change** — that is the point, and it is why A2 must come first.
+Board composition **will change**: that is the point, and it is why A2 must come first.
 
 **Effort.** ~1 day including tests (`tools/oracle_engine/test_rank_and_manual_method.py`
 already covers `_rank` and has a `_rank(**overrides)` helper).
@@ -668,7 +668,7 @@ log-growth of the old vs new board before switching.
 
 ---
 
-### A4 — Make `p_min` market-aware, or drop it  *(PRIMARY — highest value, lowest risk)*
+### A4: Make `p_min` market-aware, or drop it *(PRIMARY, highest value, lowest risk)*
 
 **Status: this is the root cause.** It removes 10 of 1X2's 13 best-evidenced legs and 89%
 of its book, before any ranking happens.
@@ -679,14 +679,14 @@ of its book, before any ranking happens.
 **Where.** `contract/method_params.json` (gate block); enforced in `directive_select.py`.
 
 **Why.** 0.50 is a coin-flip threshold. On a **three-outcome** market no single outcome is
-usually above 0.50, so the filter is not asking "is this priceable" — it is asking "is this
+usually above 0.50, so the filter is not asking "is this priceable", it is asking "is this
 the favourite". Measured consequences:
 
-- It filters `x12_a` at 5.1% versus `x12_h` at 10.9% — a 2.1× penalty — while the away legs
+- It filters `x12_a` at 5.1% versus `x12_h` at 10.9%, a 2.1× penalty, while the away legs
   have the **better** median edge (+0.029 vs +0.018). A product with no stated home
   preference is structurally home-only.
 - It deletes **10 of the 13** 1X2 legs that scored all three green flags, with `p_vote`
-  spread from 0.2070 to 0.4569 — i.e. it is not removing bad legs, it is removing *close*
+  spread from 0.2070 to 0.4569, i.e. it is not removing bad legs, it is removing *close*
   ones (§2.4).
 - The next gate up then removes the most valuable one anyway: the single largest
   disagreement in the 1X2 book (**+0.2328**) is deleted by `veto_abs_gap` for being too
@@ -696,8 +696,8 @@ the favourite". Measured consequences:
 qualifying legs 3,132 → 5,793; `x12_h` 75 → 248, `x12_a` 35 → 302.
 
 **Expected effect.** More candidates, and away-side legs stop being filtered twice. By
-itself it will **not** put 1X2 on the board — the `g=2` admission price is still +0.1487
-(A3) — but it is the only change that restores 1X2's best-evidenced legs to the pool where
+itself it will **not** put 1X2 on the board, the `g=2` admission price is still +0.1487
+(A3): but it is the only change that restores 1X2's best-evidenced legs to the pool where
 any ranking can see them. Without it, A3 has nothing to rank.
 
 **Effort.** ~2 hours.  **Risk.** Low, but a larger candidate pool changes downstream ranks,
@@ -709,12 +709,12 @@ legs now reach the STRONG tier; assert no leg with `|g| > 0.15` appears.
 
 ---
 
-### A5 — Resolve the veto/rank contradiction
+### A5: Resolve the veto/rank contradiction
 
 **What.** Pick one reading of `veto_abs_gap` and make the ranking agree with it:
 
 - **(i) Data-integrity reading (recommended).** The veto exists to reject impossible
-  disagreements. Keep 0.15, but stop ranking by the quantity it distrusts — cap the
+  disagreements. Keep 0.15, but stop ranking by the quantity it distrusts, cap the
   ranking's sensitivity above ~0.10, or rank on log growth, which is concave and therefore
   self-limiting.
 - **(ii) Distrust reading.** If large disagreement really is evidence of error, then the
@@ -731,7 +731,7 @@ piling legs against it.
 
 ---
 
-### A6 — RETIRED: there are not two selectors  *(superseded — kept as a guard)*
+### A6: RETIRED: there are not two selectors *(superseded, kept as a guard)*
 
 **Status: withdrawn after measurement.** I proposed this item, tested it, and it is
 wrong. Recorded here so it is not re-proposed.
@@ -740,7 +740,7 @@ wrong. Recorded here so it is not re-proposed.
 a fixture could hold a `green=3` STRONG leg and still ship a lower-evidence pick.
 
 **What the data says.** Across 398 picks, the pick is the fixture's highest-**green** leg
-in **379 (95.2%)** and the highest-**edge** leg in only **81 (20.4%)** — and those 81 are a
+in **379 (95.2%)** and the highest-**edge** leg in only **81 (20.4%)**, and those 81 are a
 subset of the 379. The two rankers agree by construction: `rank_R`
 (`directive_select.py:833`) and `k_f` (`:1392`) both put the green count first. The name
 check also settles it: `two_objective` occurs **0** times in the run file.
@@ -750,12 +750,12 @@ a selector conflict):
 
 | Fixture | Explanation | Type |
 |---|---|---|
-| `72036248` | `no_bet = True` — a downstream rule declined to bet the fixture | eligibility |
+| `72036248` | `no_bet = True`: a downstream rule declined to bet the fixture | eligibility |
 | `72608034` | `cor_a_o35` had `selectable = False` | eligibility |
 | `73265464` | `cor_a_o35` had `selectable = False` | eligibility |
 | `72961050` | `ou_u35` passed `selectable` but had **`sop_ok = False`** | eligibility |
 
-All four are eligibility exclusions **downstream of the contract gate** — not a ranking
+All four are eligibility exclusions **downstream of the contract gate**, not a ranking
 disagreement. Of the 19 fixtures where a greener leg existed and lost, **16 lost at
 `p_min`**, 2 at `selectable`, 1 at `sop_ok`. Not one of the 19 was outranked on price.
 That is why A4, not this item, is the fix.
@@ -768,7 +768,7 @@ diverged.
 
 ---
 
-### A7 — Record what is deliberate, so it is never "fixed"
+### A7: Record what is deliberate, so it is never "fixed"
 
 **What.** Add to `docs/PIPELINE_MAP.md` §3b a short "do not change" list: 39 is a maximum
 not a quota; exactly 4 booking codes; de-vig partner rule; Shin de-vig; `x12_d` excluded by
@@ -788,16 +788,16 @@ Stated explicitly, with reasons, because these are the obvious moves and each is
 | Tempting fix | Why not |
 |---|---|
 | **Raise the 39 cap** | 39 is an invariant (§3b) and the board already cannot fill its 5 open slots at a sane edge. The cap is not binding. |
-| **Lower `edge_min` 0.03** | It is not binding either — every STRONG leg already clears it. Lowering it changes nothing on the board and quietly widens the pool. |
-| **Raise `veto_abs_gap` above 0.15** | This would admit legs the system currently calls unreliable. The 5 open slots are already decided at 0.1487 — the ceiling is what is doing the work, not the floor. |
+| **Lower `edge_min` 0.03** | It is not binding either, every STRONG leg already clears it. Lowering it changes nothing on the board and quietly widens the pool. |
+| **Raise `veto_abs_gap` above 0.15** | This would admit legs the system currently calls unreliable. The 5 open slots are already decided at 0.1487, the ceiling is what is doing the work, not the floor. |
 | **Add a "1X2 gets N slots" rule** | This is quota logic by another name, and §3b is explicit that 39 is a maximum, not a quota. It also violates Occam's Law by adding rule fifteen. |
-| **Change the de-vig** | Already Shin (§16.5), which is the best-practice choice for favourite–longshot bias (§7). Nothing to fix. |
+| **Change the de-vig** | Already Shin (§16.5), which is the best-practice choice for favourite-longshot bias (§7). Nothing to fix. |
 | **Re-fit the recalibration classes** | Already fitted on settled outcomes with large samples (`C` b=0.542 on n=1,967 is the smallest). Refitting would be re-doing correct work with less data. |
-| **Widen the evidence groups for 1X2** | This would raise `green` to 3 for 1X2 by definition-shopping — manufacturing the flag that the ranking rewards. It fixes the symptom by corrupting the measure. |
+| **Widen the evidence groups for 1X2** | This would raise `green` to 3 for 1X2 by definition-shopping, manufacturing the flag that the ranking rewards. It fixes the symptom by corrupting the measure. |
 
 ---
 
-## 7. Web grounding — what the literature says, and which parts ORACLE follows
+## 7. Web grounding: what the literature says, and which parts ORACLE follows
 
 I checked the two load-bearing claims against current sources rather than asserting them.
 
@@ -807,7 +807,7 @@ use less than full Kelly in order to reduce the chance of ruin, reduce volatilit
 account for model error."* That last clause is the admission that a measured edge is an
 estimate with error. A first-moment ranking (raw `edge`) cannot express that; a log-growth
 ranking prices it in automatically. This is the basis for A3b.
-*Source: [Kelly criterion](https://en.wikipedia.org/wiki/Kelly_criterion) — quote
+*Source: [Kelly criterion](https://en.wikipedia.org/wiki/Kelly_criterion): quote
 re-verified verbatim 2026-10-25.*
 
 **2. De-vig must not be proportional, and longshots are the reason.** On two-outcome
@@ -815,29 +815,29 @@ markets, verbatim: bettors *"tend to overvalue 'longshots' and relatively underv
 favorites"*, and *"losing 5% by betting on the favorite, but losing 40% on longshots is not
 uncommon."* The same page states that *"the goto_conversion, Power and Shin"* methods *"can
 be used to measure the bias by converting betting odds to true probabilities."* ORACLE
-already uses **Shin** (§16.5), which models insider-driven mispricing directly — so this
+already uses **Shin** (§16.5), which models insider-driven mispricing directly, so this
 part of the engine is at published best practice and should be left alone.
-*Source: [Favourite-longshot bias](https://en.wikipedia.org/wiki/Favourite-longshot_bias) —
+*Source: [Favourite-longshot bias](https://en.wikipedia.org/wiki/Favourite-longshot_bias)
 quote re-verified verbatim 2026-10-25.*
 
 **3. Raw edge is variance-blind.** A leg at +0.145 in a corner market and a leg at +0.145
 in Over 2.5 carry very different variance; edge alone cannot separate them. The
 measurement in §3.7 shows corner markets with wide *symmetric* dispersion
-(`cor_a_o65` +0.145 … `cor_h_o25` −0.129) — the signature of noise rather than edge.
+(`cor_a_o65` +0.145 … `cor_h_o25` −0.129), the signature of noise rather than edge.
 Log-growth ranking handles this; raw-edge ranking does not.
 
 **4. Model-side reference.** The bivariate-Poisson score model with a low-score correction
-that `slate_calibration.py` implements is the standard Dixon–Coles construction; the `rho`
-dial in the grid search *is* that correction. Nothing needs to change — cited only so the
+that `slate_calibration.py` implements is the standard Dixon-Coles construction; the `rho`
+dial in the grid search *is* that correction. Nothing needs to change, cited only so the
 owner can see §3.1 is not an internal invention.
 
-### 7.1 The grounding set — 26 sources, and what each one actually bears on
+### 7.1 The grounding set: 26 sources, and what each one actually bears on
 
 Phase 0 item 3 of the sibling fixture-intelligence plan requires this document to carry the same
 ≥20-source grounding its research was done under. The set below is that set. **[F]** = fetched and
 read in full; **[S]** = page exists and its title/publisher was confirmed through a search result, but
-it was not read end-to-end — cited for *existence and topic*, never for a number. A row marked
-**[F] — HTTP 403** was fetched and refused, which is a measured negative result, not a read source.
+it was not read end-to-end, cited for *existence and topic*, never for a number. A row marked
+**[F]: HTTP 403** was fetched and refused, which is a measured negative result, not a read source.
 
 **Load-bearing** rows are the ones a reader can use to falsify this plan. **Background** rows informed
 it. **Panel only** rows are the prediction sites the sibling plan acquires from; no claim *here*
@@ -845,41 +845,41 @@ depends on them, and they are listed so the count is transparent rather than pad
 
 | # | Source | Ver. | Bears on |
 |---|---|---|---|
-| — | [Kelly criterion](https://en.wikipedia.org/wiki/Kelly_criterion) | **[F]** | **Load-bearing** — A3b (log-growth ranking, "account for model error"), quoted in §7 |
-| C5 | [Favourite-longshot bias](https://en.wikipedia.org/wiki/Favourite-longshot_bias) | **[F]** | **Load-bearing** — the de-vig claim and the longshot overvaluation quoted in §7 |
-| C1 | [Football-Data.co.uk — using the closing odds to test a tipster's skill](https://football-data.co.uk/blog/closing_odds.php) | **[F]** | **Load-bearing** — the closing-line ratio is the only price test this plan accepts; it is why A1 asks for an objective *before* code |
-| C2 | Cain, Law & Peel (2000), *The Favourite–Longshot Bias and Market Efficiency in UK Football Fixed-Odds Betting* | [S] | **Load-bearing** — A4's market-aware `p_min`: the bias is a property of the price structure, so a single cut-off cannot be right for every market |
-| D3 | Wheatcroft (2019), *Evaluating probabilistic forecasts of football matches: The case against the Ranked Probability Score* | **[F]** | **Load-bearing** — the promotion bar must be scored with ignorance/log score, not RPS alone (§3.3) |
-| B1 | Madsen (2025), *Goal-line oracles*, PLOS ONE 20(1): e0312487 | **[F]** | **Load-bearing** — crowd consensus is "a supplementary rather than sole prediction tool" *against betting odds*: agreement is a check, never an edge |
-| B2 | Ranjan & Gneiting (2010), *Combining Probability Forecasts*, JRSS-B 72(1):71 | [S] | Background — equal weighting is a baseline, not a law; why A3's replacement key must be measured, not asserted |
-| B3 | *Forecast combinations: an over 50-year review* (arXiv:2205.04216) | [S] | Background — when combination helps and when it hurts |
-| B4 | Lichtendahl, Grushka-Cockayne, Jose & Winkler, *Averaging Probability Forecasts: Back to the Future* (HBS WP 19-039) | [S] | Background — dependence between forecasters must be modelled explicitly |
-| C3 | *Are Betting Markets Inefficient?* (J. Sports Economics, 2023) | [S] | Background — inefficiency claims must survive simulation and real-data tests |
-| C4 | Stockholm School of Economics WP, *The Favourite–Longshot Bias in Fixed-Odds Betting Markets* | [S] | Background — the bias belongs to the book's price structure, not to the team |
-| C6 | [Mathematics of bookmaking](https://en.wikipedia.org/wiki/Mathematics_of_bookmaking) | [S] | Background — how the overround is formed and removed; why `fair` stays the de-vig output |
-| D1 | Mead, O'Hare & McMenemy (2023), *Expected goals in football*, PLOS ONE 18(4): e0282295 | **[F]** | Background — §3.1's "sound" verdict: richer-feature xG beats traditional stats |
-| D2 | Pålsson & Laurens (2023), *Forecasting Football Corner Odds*, Lund University | **[F]** | Background — corners are overdispersed count data (NB, not Poisson), and models transfer badly across leagues: the §3.7 dispersion reading |
-| A1 | [metaratings.ru — football predictions](https://metaratings.ru/prognozy/futbol/) | [S] | Panel only |
-| A2 | [bookmaker-ratings.ru — expert tips](https://bookmaker-ratings.ru/tip/sport-types/tip-footbal-tips-betting/) | [S] | Panel only |
-| A3 | [soccer365.ru — predictions](https://soccer365.ru/predictions/) | [S] | Panel only |
-| A4 | [bombardir.ru — live match statistics](https://bombardir.ru/online/) | [S] | Panel only |
+| - | [Kelly criterion](https://en.wikipedia.org/wiki/Kelly_criterion) | **[F]** | **Load-bearing**: A3b (log-growth ranking, "account for model error"), quoted in §7 |
+| C5 | [Favourite-longshot bias](https://en.wikipedia.org/wiki/Favourite-longshot_bias) | **[F]** | **Load-bearing**: the de-vig claim and the longshot overvaluation quoted in §7 |
+| C1 | [Football-Data.co.uk, using the closing odds to test a tipster's skill](https://football-data.co.uk/blog/closing_odds.php) | **[F]** | **Load-bearing**: the closing-line ratio is the only price test this plan accepts; it is why A1 asks for an objective *before* code |
+| C2 | Cain, Law & Peel (2000), *The Favourite-Longshot Bias and Market Efficiency in UK Football Fixed-Odds Betting* | [S] | **Load-bearing**: A4's market-aware `p_min`: the bias is a property of the price structure, so a single cut-off cannot be right for every market |
+| D3 | Wheatcroft (2019), *Evaluating probabilistic forecasts of football matches: The case against the Ranked Probability Score* | **[F]** | **Load-bearing**: the promotion bar must be scored with ignorance/log score, not RPS alone (§3.3) |
+| B1 | Madsen (2025), *Goal-line oracles*, PLOS ONE 20(1): e0312487 | **[F]** | **Load-bearing**: crowd consensus is "a supplementary rather than sole prediction tool" *against betting odds*: agreement is a check, never an edge |
+| B2 | Ranjan & Gneiting (2010), *Combining Probability Forecasts*, JRSS-B 72(1):71 | [S] | Background, equal weighting is a baseline, not a law; why A3's replacement key must be measured, not asserted |
+| B3 | *Forecast combinations: an over 50-year review* (arXiv:2205.04216) | [S] | Background, when combination helps and when it hurts |
+| B4 | Lichtendahl, Grushka-Cockayne, Jose & Winkler, *Averaging Probability Forecasts: Back to the Future* (HBS WP 19-039) | [S] | Background, dependence between forecasters must be modelled explicitly |
+| C3 | *Are Betting Markets Inefficient?* (J. Sports Economics, 2023) | [S] | Background, inefficiency claims must survive simulation and real-data tests |
+| C4 | Stockholm School of Economics WP, *The Favourite-Longshot Bias in Fixed-Odds Betting Markets* | [S] | Background, the bias belongs to the book's price structure, not to the team |
+| C6 | [Mathematics of bookmaking](https://en.wikipedia.org/wiki/Mathematics_of_bookmaking) | [S] | Background, how the overround is formed and removed; why `fair` stays the de-vig output |
+| D1 | Mead, O'Hare & McMenemy (2023), *Expected goals in football*, PLOS ONE 18(4): e0282295 | **[F]** | Background, §3.1's "sound" verdict: richer-feature xG beats traditional stats |
+| D2 | Pålsson & Laurens (2023), *Forecasting Football Corner Odds*, Lund University | **[F]** | Background, corners are overdispersed count data (NB, not Poisson), and models transfer badly across leagues: the §3.7 dispersion reading |
+| A1 | [metaratings.ru, football predictions](https://metaratings.ru/prognozy/futbol/) | [S] | Panel only |
+| A2 | [bookmaker-ratings.ru, expert tips](https://bookmaker-ratings.ru/tip/sport-types/tip-footbal-tips-betting/) | [S] | Panel only |
+| A3 | [soccer365.ru, predictions](https://soccer365.ru/predictions/) | [S] | Panel only |
+| A4 | [bombardir.ru, live match statistics](https://bombardir.ru/online/) | [S] | Panel only |
 | A5 | [championat.com](https://www.championat.com) | [S] | Panel only |
 | A6 | [sports.ru](https://www.sports.ru) | [S] | Panel only |
 | A7 | [ru.whoscored.com](https://ru.whoscored.com) | [S] | Panel only |
-| A8 | [forebet.com/ru — mathematical predictions](https://forebet.com/ru/) | **[F] — HTTP 403** | Panel only, and a measured constraint: the site refuses a plain fetch, which is why the sibling plan acquires through a browser tier rather than a `requests.get()` loop |
+| A8 | [forebet.com/ru, mathematical predictions](https://forebet.com/ru/) | **[F]: HTTP 403** | Panel only, and a measured constraint: the site refuses a plain fetch, which is why the sibling plan acquires through a browser tier rather than a `requests.get()` loop |
 | A9 | [sportsdaily.ru](https://www.sportsdaily.ru) | [S] | Panel only |
-| A10 | [totalcorner.com — corner totals and hit rates](https://www.totalcorner.com) | [S] | Panel only |
-| A11 | [xfoot.ru — per-match corner counts](https://xfoot.ru) | [S] | Panel only |
-| A12 | [statof.com — team form and corners](https://www.statof.com) | [S] | Panel only |
+| A10 | [totalcorner.com, corner totals and hit rates](https://www.totalcorner.com) | [S] | Panel only |
+| A11 | [xfoot.ru, per-match corner counts](https://xfoot.ru) | [S] | Panel only |
+| A12 | [statof.com, team form and corners](https://www.statof.com) | [S] | Panel only |
 
 **Count, stated plainly.** 26 sources: 7 read in full (**[F]**), 1 fetched and refused (A8, HTTP 403),
 18 confirmed for existence and topic (**[S]**). Six rows are load-bearing for a specific decision in
-this document; the rest are background or panel. The two *internal* grounds in §7 — the variance
-argument (point 3) and the Dixon–Coles construction (point 4) — are measurements and a code
+this document; the rest are background or panel. The two *internal* grounds in §7, the variance
+argument (point 3) and the Dixon-Coles construction (point 4), are measurements and a code
 reference, not citations, and are labelled as such for that reason.
 
 **What the literature does not settle.** There is no published rule for how many distinct
-markets should appear on a 39-leg board. Coverage is a product decision — which is exactly
+markets should appear on a 39-leg board. Coverage is a product decision, which is exactly
 why A2 is an owner decision and not an engineering one.
 
 
@@ -896,10 +896,10 @@ Sequenced so every step is measurable and no step depends on an unmeasured assum
 | 3 | **A4** `p_min` (root cause) | Re-measure 1X2 gate pass rates; all 13 `g=3` 1X2 legs now reach STRONG |
 | 4 | **A5** veto/rank contradiction | Re-measure board edge distribution |
 | 5 | **A3** single rank quantity | 30-day settled log-growth, old vs new |
-| ~~6~~ | ~~A6 unify selectors~~ | withdrawn — see §3.7 |
+| ~~6~~ | ~~A6 unify selectors~~ | withdrawn, see §3.7 |
 
 A4 and A5 land before A3 because both are cheap, low-risk, and change the pool that A3
-ranks — doing A3 first would mean measuring against a pool that is about to change.
+ranks, doing A3 first would mean measuring against a pool that is about to change.
 
 **Promotion rule.** Per `docs/PROMOTION_CHECKLIST.md`, nothing here ships on a single run.
 A3 in particular must be replayed across at least 30 settled days and compared on
@@ -911,16 +911,16 @@ log growth, not on how the board looks.
 
 **Approve, in this order:**
 
-1. **A2** — answer (a) requirement or (b) outcome. Nothing else can be specified first.
-2. **A1 + A7** — write the objective and the do-not-touch list. 2 hours, zero risk.
-3. **A4** — make `p_min` market-aware. Two hours, one JSON value, **the root cause**.
-4. **A5** — resolve the veto/rank contradiction. Two hours, low risk.
-5. **A3** — one rank quantity. One day, medium risk, needs a 30-day replay.
-6. ~~**A6**~~ — withdrawn. There is no selector conflict; measuring it saved a day of
+1. **A2**: answer (a) requirement or (b) outcome. Nothing else can be specified first.
+2. **A1 + A7**: write the objective and the do-not-touch list. 2 hours, zero risk.
+3. **A4**: make `p_min` market-aware. Two hours, one JSON value, **the root cause**.
+4. **A5**: resolve the veto/rank contradiction. Two hours, low risk.
+5. **A3**: one rank quantity. One day, medium risk, needs a 30-day replay.
+6. ~~**A6**~~, withdrawn. There is no selector conflict; measuring it saved a day of
    pointless refactoring and, more importantly, redirected the fix to A4.
 
-**The finding in one line:** 1X2 does not reach the board because `p_min = 0.50` — a
-coin-flip threshold applied to a three-outcome market — deletes 10 of its 13
+**The finding in one line:** 1X2 does not reach the board because `p_min = 0.50`: a
+coin-flip threshold applied to a three-outcome market, deletes 10 of its 13
 best-evidenced legs before ranking happens, and the 5 slots that remain are then priced at
 **+0.1487** while 1X2's best surviving leg is **+0.1455**. It misses by 0.0032.
 
@@ -930,9 +930,9 @@ first; the rules then have something to be consistent with.
 
 ---
 
-## Appendix A — Reproduction, and what is *not* yet verified
+## Appendix A: Reproduction, and what is *not* yet verified
 
-Every number in §1–§4 comes from one script, run against the live run file. No number in
+Every number in §1-§4 comes from one script, run against the live run file. No number in
 this document was written from memory or inferred from a partial read.
 
 ```
@@ -941,20 +941,20 @@ python .tmp/verify_plan_numbers.py            # 15 blocks, top to bottom
 
 | Block | Produces | Cited in |
 |---|---|---|
-| 1–2 | slate census: 819 fixtures, 20,783 legs, 690 priced, 398 picks | §2.2 |
+| 1-2 | slate census: 819 fixtures, 20,783 legs, 690 priced, 398 picks | §2.2 |
 | 3 | board composition by market | §2.1, §2.5 |
-| 4–5 | `green` distribution per market; 319 / 4,090 STRONG legs | §2.4 |
+| 4-5 | `green` distribution per market; 319 / 4,090 STRONG legs | §2.4 |
 | 6 | the two admission standards, +0.0599 vs +0.1487 | §2.3 |
-| 7–8 | STRONG-tier reconciliation; fate of the 54 1X2 legs | §1 |
+| 7-8 | STRONG-tier reconciliation; fate of the 54 1X2 legs | §1 |
 | 9 | 38 → 34 → 39 arithmetic, all four fixtures named | §2.6 |
 | 10 | the 5 `g==a` leftover rows | §2.3 |
-| 11–14 | pick keys: 379/398 green-first, 81/398 edge-first, 19 exceptions | §2.6, §3.4, A6 |
+| 11-14 | pick keys: 379/398 green-first, 81/398 edge-first, 19 exceptions | §2.6, §3.4, A6 |
 | **15** | **fate of all 13 `g=3` 1X2 legs: 10 `p_min`, 1 veto, 2 displaced** | **§2.4, A4** |
 
 **Two field-shape traps** that will waste an afternoon if re-discovered:
 
 - `green`, `applicable` and `opposing` are *family-level lists*, not counts. The usable
-  fields are `green_groups` and `group_n`. `applicable_groups` is always `None` — it is a
+  fields are `green_groups` and `group_n`. `applicable_groups` is always `None`: it is a
   decoy name that reads exactly like the field you want.
 - `tier` lives on `pick`, not on candidates. On a candidate it is `None`, which makes an
   ineligible leg look like an untiered one. Use `selectable`, `sop_ok` and
@@ -967,6 +967,6 @@ python .tmp/verify_plan_numbers.py            # 15 blocks, top to bottom
 - `cor_a_o35` is `selectable = False` in two fixtures. That `selectable` is doing the
   excluding is measured; *why* that market is not selectable was not traced.
 - All effort estimates are estimates.
-- Every figure here is one slate on one day. Nothing in §1–§4 has been replayed across
-  settled days — which is precisely why A3 carries a 30-day replay gate (§8) and why no
+- Every figure here is one slate on one day. Nothing in §1-§4 has been replayed across
+  settled days, which is precisely why A3 carries a 30-day replay gate (§8) and why no
   item in this plan is approved for promotion on the strength of this document alone.

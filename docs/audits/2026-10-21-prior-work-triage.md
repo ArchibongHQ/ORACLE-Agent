@@ -1,4 +1,4 @@
-# Prior-work triage — 2026-10-21
+# Prior-work triage: 2026-10-21
 
 ## Archive
 

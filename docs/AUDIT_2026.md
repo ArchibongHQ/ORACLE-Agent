@@ -1,4 +1,4 @@
-# ORACLE Full Audit — August 2026
+# ORACLE Full Audit: August 2026
 
 Scope: entire repo (`packages/*`, `apps/*`, `tools/`, `scripts/`, `workflows/`, docs).
 Method: read CLAUDE.md / README.md / VISION.md / ORACLE_PRD.md / handoff.md + full source
@@ -7,7 +7,7 @@ Status legend: ✅ fixed this session · 🔧 recommended · 🌐 out-of-scope s
 
 ---
 
-## 1. Product requirements — what ORACLE actually is
+## 1. Product requirements: what ORACLE actually is
 
 A deterministic-first football betting decision engine that scrapes SportyBet fixtures,
 prices markets from a Poisson/xG blend, cross-checks with an LLM ensemble, gates every
@@ -34,7 +34,7 @@ packages/runtime ◀────────────── packages/engine (
 
 Findings & fixes:
 - ✅ **Orphaned modules wired**: `oddsProviders.ts`, `fixtures.ts`, `resolveFixtures.ts`
-  existed but were unreachable from runtime's public surface — now exported.
+  existed but were unreachable from runtime's public surface, now exported.
 - ✅ **Typed error hierarchy** (`engine/src/errors.ts`): `OracleError` base +
   `ConfigError/FixtureDataError/OddsError/LLMError/StorageError`, replacing stringly
   `throw new Error(...)` so callers can branch on class instead of message-matching.
@@ -58,9 +58,9 @@ banker selection, short-slip ≤ long-slip sizing.
 
 Suggestions:
 - 🔧 The catalog's `family` field is "advisory" while `PRICEABLE_FAMILIES` decides
-  pricing — collapse these into one source of truth: add `priceable: boolean` to
+  pricing, collapse these into one source of truth: add `priceable: boolean` to
   `MarketCatalogEntry` at generation time so the generator owns the policy.
-- 🔧 Player-prop markets (ids 38–41, 770–778, 800xxx) carry hundreds of player-name
+- 🔧 Player-prop markets (ids 38-41, 770-778, 800xxx) carry hundreds of player-name
   outcomes that bloat `catalog.generated.ts` (~8k lines). Move player rosters to a
   separate generated file keyed by fixture-date; keep the catalog structural.
 - 🌐 Add an explicit `MarketKey` branded type (`marketId + specifier`) to kill the
@@ -73,7 +73,7 @@ Suggestions:
 - ✅ errors.ts gives packages a shared failure vocabulary.
 - 🔧 `resolveFixtures`/`oddsProviders` return shapes should be declared as `satisfies`
   against exported interfaces so drift fails typecheck, not tests.
-- 🔧 Telegram adapter: retry exists (PR-10) but no idempotency key — a retried send can
+- 🔧 Telegram adapter: retry exists (PR-10) but no idempotency key, a retried send can
   double-post after a timeout-but-delivered response. Add a client-side dedupe map keyed
   by content hash + chatId with a short TTL.
 - 🌐 If ORACLE ever exposes an HTTP API, adopt OpenAPI-from-Zod (zod-openapi) so the
@@ -83,7 +83,7 @@ Suggestions:
 
 Deliverables are Telegram HTML + XLSX workbooks.
 - 🔧 Workbook budget warnings ("fixtures file 8296 bytes exceeds 512-byte budget") fire
-  constantly in tests — either raise the budget to match reality or split columns;
+  constantly in tests, either raise the budget to match reality or split columns;
   permanent WARN noise trains operators to ignore warnings.
 - 🔧 Standardize report section ordering via one shared template module consumed by both
   dailyFixtureReport and goalsWorkbook (currently two renderers drift independently).
@@ -106,25 +106,25 @@ Deliverables are Telegram HTML + XLSX workbooks.
 - 🔧 Enable `turbo.json` `outputs` caching for test tasks' junit/json reporters so CI
   can surface flaky-test history.
 
-## 7–8. Implementation plan & AI-agentic alignment
+## 7-8. Implementation plan & AI-agentic alignment
 
-"How do we implement this agentic, aligned with the objective?" — ORACLE's own pattern
+"How do we implement this agentic, aligned with the objective?", ORACLE's own pattern
 (deterministic core + bounded LLM units + verification) IS the right agentic answer.
 Recommendations to push it further:
 
 1. **Bounded-unit prompts**: each LLM call already gets structured context. Formalize it:
    a `PromptUnit` record {contract, contextBlock, verifier} stored next to the code it
-   serves, so prompt changes are reviewed like code (promptDocParity tests hint at this —
+   serves, so prompt changes are reviewed like code (promptDocParity tests hint at this
    extend them to cover all call sites).
 2. **Verifier-first**: every LLM output path should have a machine-checkable verifier
-   before acceptance (verification.test.ts does this for briefings — replicate for
+   before acceptance (verification.test.ts does this for briefings, replicate for
    newsIntel reshape outputs).
 3. **Agent-runbooks**: convert handoff.md-style sessions into `docs/runbooks/*.md` with
    explicit preconditions/postconditions so any agent (or human) can execute a unit
    without conversation history.
 4. 🔧 Self-audit loop: a scheduled agent job that re-runs the lowScoringBacktest grid,
    compares recommended thresholds vs adopted ones, and opens an issue when they diverge
-   >3pp — closes the calibration loop autonomously.
+   >3pp, closes the calibration loop autonomously.
 5. 🌐 MCP server wrapper around the ledger/store so future agents query ORACLE state
    through typed tools instead of ad-hoc scripts.
 
@@ -134,10 +134,10 @@ Current: ~1,900+ tests green across 11 packages (engine 1101, llm 163, notify 69
 storage 51, booking 33, web 22, cli 14, runtime ~500). Golden + parity + monotonicity +
 property grids present. Fixes this session: new `errors.test.ts`.
 
-- ✅ Verified: full `turbo typecheck test build` — 30/33 first pass; sole failure was
+- ✅ Verified: full `turbo typecheck test build`: 30/33 first pass; sole failure was
   `fixtureWorkbook > splits markets…` timing out at 5000ms under parallel load, passes
   in 403ms isolated. Runtime re-run: 48/48 files, 9/9 tasks.
-- 🔧 Raise default `testTimeout` to 10s (or set per-test) for workbook/report tests —
+- 🔧 Raise default `testTimeout` to 10s (or set per-test) for workbook/report tests
   they're I/O-bound and trip under parallel load.
 - 🔧 Add retry-on-flake (`retry: process.env.CI ? 1 : 0`) so one slow disk doesn't fail CI.
 - 🔧 Coverage thresholds: none enforced. Add `coverage.thresholds.lines: 80` for
@@ -148,7 +148,7 @@ property grids present. Fixes this session: new `errors.test.ts`.
 ## 10. Review/refactor backlog (prioritized)
 
 P1 (do next):
-1. TypeScript 7 migration trial on a scratch branch — measure tsc wall-time; if clean,
+1. TypeScript 7 migration trial on a scratch branch, measure tsc wall-time; if clean,
    adopt (native compiler also improves editor latency dramatically).
 2. Vitest 4 upgrade (breaking changes are mostly config renames; run per-package).
 3. Catalog generator: emit `priceable` + split player props into their own file.
@@ -170,9 +170,9 @@ P2:
 P3 / out-of-scope ideas:
 11. 🌐 Static HTML dashboard for ledger/CLV/equity-curve trends.
 12. 🌐 MCP server exposing typed queries over the store/ledger for agent consumers.
-13. 🌐 Kaggle refresh currently warns "no credentials" in prod-like runs — make it a
+13. 🌐 Kaggle refresh currently warns "no credentials" in prod-like runs, make it a
     hard config error when the weekly schedule is enabled but creds are absent.
-14. 🌐 Multi-bookmaker odds ingestion (the sidecar/Pinnacle CLV plumbing exists) —
+14. 🌐 Multi-bookmaker odds ingestion (the sidecar/Pinnacle CLV plumbing exists)
     generalize `OddsProvider` into a registry so adding Bet9ja/1xBet is config-only.
 15. 🌐 Bankroll simulation harness: Monte-Carlo the ledger's historical picks under
     Kelly/fractional sizing to recommend stake policy empirically.

@@ -1,4 +1,4 @@
-# ORACLE Improvement Plan — August 2026
+# ORACLE Improvement Plan: August 2026
 
 Companion to `AUDIT_REPORT_2026-08.md`. Every item is a **bounded, independently implementable
 unit** (PRD §11A style): objective → files touched → acceptance criteria. Priorities:
@@ -11,7 +11,7 @@ parameters (PRD §8.4).
 
 ---
 
-## P0 — Contract & hygiene (do now)
+## P0: Contract & hygiene (do now)
 
 ### P0-1 · Typed AgentError taxonomy (closes W2 / PRD §11A.2)
 - **Objective:** replace prose `throw new Error("...")` at provider/pipeline boundaries with the
@@ -42,7 +42,7 @@ parameters (PRD §8.4).
 
 ### P0-4 · Dependency modernization wave (closes W3)
 - Order of operations (each its own PR, verification loop between):
-  1. Refresh lockfile (`pnpm install`) — zero code change.
+  1. Refresh lockfile (`pnpm install`): zero code change.
   2. Biome 2.4→2.5.
   3. Vitest 2→3→4 (run full suite between majors).
   4. Node CI 22→24 (+ engines field in root package.json).
@@ -52,12 +52,12 @@ parameters (PRD §8.4).
 
 ---
 
-## P1 — Objective alignment & architecture
+## P1: Objective alignment & architecture
 
 ### P1-1 · Opening-odds snapshot + line-movement ledger (closes W1 / BTB §15+§21)
 - **Objective:** persist per-fixture opening prices at first observation; compute verified
   movement (open→current) instead of proxy-only signals; upgrade CLV quality tagging.
-- **Design:** extend the existing frozen-odds registry pattern — on first odds fetch per
+- **Design:** extend the existing frozen-odds registry pattern, on first odds fetch per
   `(fixtureId, market)` write `{ openedAt, openOdds }` via StoragePort (`upsertBulk`, idempotent);
   later fetches append `{ observedAt, odds }` samples (cap N=20). New pure module
   `packages/runtime/src/lineMovement.ts`: `computeMovement(open, current)` → velocity, direction,
@@ -80,12 +80,12 @@ parameters (PRD §8.4).
   significance gate), then execute removal. Deletes ~2k lines of dual-maintenance surface.
 
 ### P1-4 · Machine-readable QC assertion (BTB §34)
-- Emit `qc: { checks: Array<{id, passed}> }` with every analysis — the 21 BTB final-QC questions
+- Emit `qc: { checks: Array<{id, passed}> }` with every analysis, the 21 BTB final-QC questions
   as deterministic predicates where possible (EV computed, vig removed, AH tested, low-scoring
   tested, GEM searched, NO-BET allowed…). Surface failures in RunManifest.
 - **Accept:** QC block round-trips; a deliberately broken fixture fails ≥1 check in tests.
 
-### P1-5 · Mega-module splits (closes W4) — one PR per file, pure moves only
+### P1-5 · Mega-module splits (closes W4): one PR per file, pure moves only
 - `execution/index.ts` → `execution/{scanMarkets,ranking,riskModifiers,stakeSizing}.ts`
 - `math/index.ts` → `math/{distributions,matrix,kelly,diagnostics,regime}.ts` (keep barrel export
   so imports don't change)
@@ -106,7 +106,7 @@ parameters (PRD §8.4).
 
 ---
 
-## P2 — Research & infrastructure tracks
+## P2: Research & infrastructure tracks
 
 | ID | Item | Rationale |
 |----|------|-----------|
@@ -140,13 +140,13 @@ P2 items slot in as capacity allows; P2-6/P2-10 recommended immediately after P0
 ## Completed (2026-08-22)
 
 - **BTB §26 Absolute Selection** implemented (`packages/engine/src/marketsV3/absoluteSelection.ts`,
-  12 unit tests) — see AUDIT_REPORT_2026-08.md §"Implemented".
+  12 unit tests): see AUDIT_REPORT_2026-08.md §"Implemented".
 - **slateGate time-bomb fixed**: `test/slateGate.test.ts`'s `job()` helper hardcoded
   `kickoff: "2026-08-01T15:00:00Z"`; once that date passed, the gate's
   `already_kicked_off` discard removed every fixture and 10 tests failed. The helper
   now derives a dynamic +24h kickoff; the explicit past-kickoff discard test is
   unaffected. Full runtime suite green: 793/793.
-  *Lesson for the repo*: audit all test fixtures for absolute dates — prefer
+  *Lesson for the repo*: audit all test fixtures for absolute dates, prefer
   relative-to-now construction everywhere (candidate follow-up: grep for
   absolute ISO dates in test/ dirs).
 

@@ -1,4 +1,4 @@
-# Promotion proof — `ORACLE_CALIBRATION_LEDGER=on`
+# Promotion proof: `ORACLE_CALIBRATION_LEDGER=on`
 
 Live since `16a8fc3` (2026-10-01, owner override). Previously `shadow`
 (write-only).
@@ -6,7 +6,7 @@ Live since `16a8fc3` (2026-10-01, owner override). Previously `shadow`
 ## Hypothesis
 Applying the ledger's learned `calibFactor` and isotonic 1X2 adjustment to
 live pricing improves calibration and therefore CLV, once the factor is
-estimated from enough settled bets — falsified if applied factors degrade RPS,
+estimated from enough settled bets, falsified if applied factors degrade RPS,
 or if the drift guard clamps often enough that the feature is inert.
 
 ## This was the highest-risk flip in the batch (accepted knowingly)
@@ -27,7 +27,7 @@ nearly triple the Elo weight in the ensemble fusion.
 - **Existing significance gate**: per-segment `accepted = false` below
   `SIGNIFICANCE_MIN_N` stays in force with the flag ON.
 - **Sampling-noise cross-check**: the factor is a win-rate ratio whose standard
-  error is ~2.9% at the n=300 floor but ~15.8% at the global n=10 floor — the
+  error is ~2.9% at the n=300 floor but ~15.8% at the global n=10 floor, the
   second case is exactly what the bound exists to stop.
 
 ## Primary metric
@@ -43,7 +43,7 @@ consecutive days. A non-zero clamp count is a revert signal, not a tuning knob.
 - The drift guard has not yet seen live traffic.
 
 ## Verdict
-**PENDING — insufficient data.** Highest-risk item in the batch; watch it
+**PENDING, insufficient data.** Highest-risk item in the batch; watch it
 first.
 
 ## Rollback

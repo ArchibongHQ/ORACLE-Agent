@@ -1,4 +1,4 @@
-# Fixture Intelligence — frozen internal interfaces
+# Fixture Intelligence: frozen internal interfaces
 
 **Status:** implementation freeze, 2026-10-26. Plan:
 `docs/plans/FIXTURE_INTELLIGENCE_ENGINE_PLAN_2026_10_25.md`.
@@ -49,7 +49,7 @@ class IntelBlock:
     def ru_source_count(self) -> int       # sources with lang == "ru"
 
 def parse_intel(ev: dict, *, now: str | None = None) -> IntelBlock | None
-    # None when: key absent, value not a dict, or {"enabled": False} — the three "no-op" cases.
+    # None when: key absent, value not a dict, or {"enabled": False}: the three "no-op" cases.
 def validate_intel(obj: Any) -> tuple[list[str], list[str]]   # (errors, warnings); never raises
 def intel_sha(obj: Any) -> str
 def support_of(block: IntelBlock | None, market_id: str | None) -> float | None
@@ -130,13 +130,13 @@ def run_date(date: str, *, sidecar: Path | None = None, limit: int | None = None
 ## Engine consumption (report / packet / selection)
 
 ```python
-# candidates.py — attached next to newsIntel (ev_n pattern at :482)
+# candidates.py: attached next to newsIntel (ev_n pattern at:482)
 ev_n = {**ev, "newsIntel": news, "intel": intel_raw}   # intel_raw is the RAW dict or absent
 cand["intelSupport"] = float | None                    # from intel_contract.support_of
 cand["intelContradicted"] = bool
 # report.py
 def intel_section(fx: dict) -> dict | None             # matrix count, sources+urls, support table
-# analyst.py — packet gains intel.* keys only when a block exists
+# analyst.py: packet gains intel.* keys only when a block exists
 # directive_select.py
 #   Phase 3: intel_support appended LAST in k_f, -1.0 when None (never breaks a non-tie)
 #   Phase 4: one eligibility line + one tier downgrade, only when intel.enabled and status == complete

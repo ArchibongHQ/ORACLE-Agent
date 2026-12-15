@@ -1,4 +1,4 @@
-# 2026-10-23 — the four reds, ruled and closed
+# 2026-10-23: the four reds, ruled and closed
 
 You asked for a decision, as an analyst and a bettor, on each of the four engine
 tests the last wave left red, and then to proceed with the open todo list. Here
@@ -13,14 +13,14 @@ test so the two cores cannot drift apart again.
 
 ---
 
-## 1. `test_corners_wp6::test_verifier_parity` — one shared core (your ruling)
+## 1. `test_corners_wp6::test_verifier_parity`: one shared core (your ruling)
 
 **What was wrong.** `corners_slip._phi()` read `contract/method_state.json`
 *itself*, from disk. So the engine priced corners with the fitted dispersion
 (φ = 1.541213, n = 246) even when the caller passed `method_state=None`, while
 the verifier's `slips20.corner_phi(P, state)` took the state as an argument and
 priced the same fixture at the contract default (1.2). Measured on `cor_t_o85`:
-engine `p_raw` 0.7104 against the verifier's 0.7437 — 0.033 apart on the same
+engine `p_raw` 0.7104 against the verifier's 0.7437, 0.033 apart on the same
 book, same devig, same λ.
 
 **The ruling.** The dispersion fit is an input, not a global. A run's numbers
@@ -43,7 +43,7 @@ read is gone.
 
 **No schema change was needed, and that is checked rather than assumed.**
 `contract/slate.schema.json` is `additionalProperties: false`, but it describes
-the TS engine's slate (`top39`, `verdictTable`, `boardPolicyCensus`, …) — it has
+the TS engine's slate (`top39`, `verdictTable`, `boardPolicyCensus`, …): it has
 no `corners` property at all, and the Python `method_*.json` record is not
 validated by it. So `phi_source` is an additive report field on a document no
 schema governs; adding it to the slate schema would have described the wrong
@@ -51,18 +51,18 @@ file.
 
 ---
 
-## 2. `test_method_amendments_17::test_class_a_for_every_ah_rung` — decided: AH keeps R
+## 2. `test_method_amendments_17::test_class_a_for_every_ah_rung`: decided: AH keeps R
 
 **What was wrong.** `market_scorer` stamps every AH rung `cls="R"` and
 calibrates it with the class-R mapping (n = 9 291 settled outcomes). Then
 `shrink_class()` overrode the value path to class **A**, whose interim weight is
-`w_cap_ah` = **0.10** against `w_cap_default` = 0.15 — and
+`w_cap_ah` = **0.10** against `w_cap_default` = 0.15, and
 `method_state.n_by_class` has **no A bucket**, so no fit can ever lift that cap.
 A live market was welded to "we don't trust this number" for ever, having just
 been calibrated as if we did. The rule was written when the live profile scored
 no AH rung at all, so it was inert; AH going live on 2026-10-21 made it
 load-bearing. The contract's own `reference_profile.ah_class` is and always was
-**false** — live was the odd one out.
+**false**: live was the odd one out.
 
 **The ruling.** Class A means *"this number reached the value path with no
 calibrated mapping"*. An AH rung does not qualify. `shrink.ah_class` is now a
@@ -72,7 +72,7 @@ when asked, for the legacy path and for the day a market really arrives
 uncalibrated.
 
 **Evidence this was the *safety* defect too.** On the 2026-10-18 replay the
-verifier was dropping 14 of 39 board legs as unsafe — every one of them an AH
+verifier was dropping 14 of 39 board legs as unsafe, every one of them an AH
 rung, every one with the same pair of reasons:
 
 ```
@@ -84,17 +84,17 @@ After the contract switch: `PASS=152 DROP=0 SAFETY_ONLY=3`.
 
 **What it does to tonight's board (measured on
 `.tmp/oracle_engine/method_2026-10-23.json`: 185 picks, 16 AH legs).** The rank
-key's inputs — tier, green-group count, group share, `edge_vote`, `p_vote`,
-priority, DQ — are all independent of the shrink weight, and the pick gates read
+key's inputs, tier, green-group count, group share, `edge_vote`, `p_vote`,
+priority, DQ, are all independent of the shrink weight, and the pick gates read
 `p_vote` too, so **the board and its order do not move**. What moves is each AH
 leg's *value* probability: `p = fair + w·(p_raw − fair)`, so w 0.10 → 0.15 adds
-0.004–0.007 to `p` and 0.008–0.012 to `ev` across the 16 legs. In other words the
+0.004-0.007 to `p` and 0.008-0.012 to `ev` across the 16 legs. In other words the
 ruling changes no bet tonight; it stops the card from under-stating what it
 already believes about the AH rungs it books.
 
 ---
 
-## 3. `test_method_amendments_20::test_over_only_and_new_lines_included` — decided: the fit is the rule, 1.2 is the prior
+## 3. `test_method_amendments_20::test_over_only_and_new_lines_included`: decided: the fit is the rule, 1.2 is the prior
 
 The assertion (`phi == CSP["var_ratio"] == 1.2`) is correct *as written for a
 state-less call* and was only failing because of §1's hidden read. Ruled, and
@@ -109,14 +109,14 @@ have to be hand-edited every re-fit. The state file exists for exactly this.
 
 ---
 
-## 4. `test_under_env_23_15::test_replay_every_shipped_under_is_low_env` — decided: the check was measuring the wrong thing
+## 4. `test_under_env_23_15::test_replay_every_shipped_under_is_low_env`: decided: the check was measuring the wrong thing
 
 **What was wrong (measured, not assumed).** The alert read
 `RANK_ORDER(... 37 of 38 positions differ, share 0.974)`. Both sides were
-ordering by the same key — the engine's board is *exactly* its `rank_R` order
+ordering by the same key, the engine's board is *exactly* its `rank_R` order
 (recomputed from the slate's own pick rows: identical), and `slips7.rank_key`
 mirrors `rank_R` term for term. The divergence was that on a handful of board
-fixtures the two sides picked **a different bet** — the shipped check now
+fixtures the two sides picked **a different bet**: the shipped check now
 measures it itself and prints `RANK_SCOPE: 5 of 38 common fixture(s) picked a
 different market on each side ... order compared on the 33 same-market leg(s)`
 (`.tmp/replay_18b/arm_A/verify.json` → `notes`):
@@ -125,7 +125,7 @@ different market on each side ... order compared on the 33 same-market leg(s)`
 |---|---|---|
 | `sr:match:72036220` | `cor_t_o95` (Corners Over 9.5) | `ou_u3` (Under 3) |
 
-`ou_u3` is a market the contract cannot name (R8) and an Under leg (R9) — the
+`ou_u3` is a market the contract cannot name (R8) and an Under leg (R9), the
 engine refuses it before it picks and takes the next eligible market; the
 verifier's independent selection never learnt those two guards, so it keeps the
 refused leg. Comparing positions across *different bets* produced a 0.974 share
@@ -137,16 +137,16 @@ raises **no `RANK_ORDER` alert at all** (`alerts: []`).
 (`_method_diff`, `ENGINE_MISMATCH`), which compare the engine's own pick and
 passed. An order difference belongs to `rank_order_check`. The check now
 compares the legs both sides agree on, and **says how many it set aside and
-why** (`RANK_SCOPE` note) — it never excludes silently, and it does not touch
+why** (`RANK_SCOPE` note): it never excludes silently, and it does not touch
 either engine's selection. The tolerance for genuine displacement is unchanged.
 
-The test's own invariant — every shipped Under 3.5/4.5 is low-env (fair floor +
-Season/Recent5 family totals) — was already green and stays the assertion it was
+The test's own invariant, every shipped Under 3.5/4.5 is low-env (fair floor +
+Season/Recent5 family totals): was already green and stays the assertion it was
 written for.
 
 ---
 
-## R2 xG blend — measured, and not promoted
+## R2 xG blend: measured, and not promoted
 
 The engine prices totals off `lambda.total` and reports `goalGap.xg` beside it.
 Blending changes every total-goals price on every card, so it needed evidence.
@@ -161,7 +161,7 @@ that have an archived sidecar *and* graded outcomes):
 
 | w | n | log-loss(total) | d | OU2.5 log-loss | d | Brier |
 |---|---|---|---|---|---|---|
-| 0.00 | 261 | −1.93063 | – | −0.72582 | – | 0.25996 |
+| 0.00 | 261 | −1.93063 | - | −0.72582 | - | 0.25996 |
 | 0.20 | 261 | −1.91768 | +0.01295 | −0.71282 | +0.01299 | 0.25557 |
 | 0.40 | 261 | −1.90861 | +0.02202 | −0.70238 | +0.02344 | 0.25193 |
 | 0.50 | 261 | −1.90549 | +0.02514 | −0.69806 | +0.02775 | 0.25039 |
@@ -169,7 +169,7 @@ that have an archived sidecar *and* graded outcomes):
 | 1.00 | 261 | −1.90457 | +0.02606 | −0.68547 | +0.04034 | 0.24526 |
 
 Every weight helps both rules, and the gain is monotone to w ≈ 0.75. **But 261
-rows over 3 days is not promotion evidence** — the harness carries the same
+rows over 3 days is not promotion evidence**, the harness carries the same
 1 500-row bar the recalibration fits use, so `verdict` reports this as a
 measurement and the xG total stays report-only, not promoted in the contract.
 
@@ -188,7 +188,7 @@ Two caveats a reader should see rather than infer:
 
 ---
 
-## Scrape gap — one number, three causes; now three numbers
+## Scrape gap: one number, three causes; now three numbers
 
 On 2026-10-22 the sidecar said: listing `apiTotalNum` 135, `eventsForDate` 116,
 `coveragePct` 85.9, and **`malformedSkipped` 73**. One word covering three very
@@ -199,7 +199,7 @@ with the banned SRL/virtual feed out of the denominator):
 
 | counter | meaning |
 |---|---|
-| `srlVirtualSkipped` | the SRL/virtual feed the method bans by design — **not** data loss |
+| `srlVirtualSkipped` | the SRL/virtual feed the method bans by design, **not** data loss |
 | `noIdentitySkipped` | no home/away/start time in the payload |
 | `badStartTimeSkipped` | a start time that cannot be converted |
 | `malformedSkipped` | a non-dict row |
@@ -207,12 +207,12 @@ with the banned SRL/virtual feed out of the denominator):
 So "116 of ~132" was never 16 lost fixtures: it was a big listing, a large
 banned-feed block, and a couple of broken rows, printed as one number. The
 coverage line can now be audited line by line. (Today's card, for scale: 347
-events, `coveragePct` 97.7, enrichment 100% — the scraper is not failing
+events, `coveragePct` 97.7, enrichment 100%, the scraper is not failing
 generally; the gap is what the listing contains.)
 
 ---
 
-## Contract vocabulary — quantified, deliberately not half-landed
+## Contract vocabulary: quantified, deliberately not half-landed
 
 `contract/market_types.json` is **generated** from
 `packages/engine/src/marketsV3/marketTypes.ts` by
@@ -243,7 +243,7 @@ BTTS-by-half + 1H clean sheet (2 899 rows, all mechanical rules the grader can
 already execute at another line), (2) team Unders / 2H O/U / corners 1X2 (787
 rows), (3) half-series (1 863 rows, needs a genuinely new grading rule), (4)
 cards. That sequence makes ~3 700 of the 6 775 rows shippable before the hard
-one, and it closes R8's cost — the board is small partly because the vocabulary
+one, and it closes R8's cost, the board is small partly because the vocabulary
 is narrow, not only because the card is thin.
 
 ---
@@ -265,7 +265,7 @@ is narrow, not only because the card is thin.
 | post-commit smoke (listing, xG, `test_checks`, `corners_wp6`) | **81 passed** in 34 s | `.tmp/F2.out` |
 
 **Known reds, recorded not fixed (Q7).** `tools/settlement/test_auto_gates.py`
-has two failures — `test_zero_n_families_are_not_promoted` (it wants
+has two failures, `test_zero_n_families_are_not_promoted` (it wants
 `shadow_families > 50`, the live contract has 0) and
 `test_qualifying_shadow_family_is_promoted_and_goes_live` (it wants `markets.ou_o35.status ==
 "shadow"`, the live contract has `live`). Both tests read the **real**
@@ -274,11 +274,11 @@ since promoted every shadow family. Verified pre-existing rather than caused
 here: at base `59491d31` the same two facts are identical
 (`ou_o35: live`, 0 shadow families, script `.tmp/mp_base.json`). Fixing them
 means giving those tests a fixture contract, which is a test-hygiene change
-of its own — not a rider on a method ruling.
+of its own, not a rider on a method ruling.
 
 ---
 
-## Erratum — 2026-10-23 (later), after the gate re-green
+## Erratum: 2026-10-23 (later), after the gate re-green
 
 `docs/evidence/2026-10-23-gate.md` is the full record. Three corrections to the above:
 

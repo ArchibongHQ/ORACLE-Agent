@@ -1,4 +1,4 @@
-# Promotion proof — `ORACLE_V3_REFEREE_CARDS=on`
+# Promotion proof: `ORACLE_V3_REFEREE_CARDS=on`
 
 Live since `16a8fc3` (2026-10-01, owner override). Previously `off`
 (diagnostic-only shadow).
@@ -6,7 +6,7 @@ Live since `16a8fc3` (2026-10-01, owner override). Previously `off`
 ## Hypothesis
 Nudging the cards Poisson mean toward the assigned referee's own shrunk
 cards-per-game rate (bounded to +/-15%) prices cards markets better than
-ignoring the referee — falsified if cards-side CLV does not improve, or if
+ignoring the referee, falsified if cards-side CLV does not improve, or if
 the nudge increases pricing error on the lines it touches.
 
 ## Why the risk here is low (and why that is an argument, not an excuse)
@@ -25,7 +25,7 @@ calibration gap (mean claimed cards probability vs realised).
 ## Acceptance rule
 `n >= 300 resolved cards-family picks AND |ΔRPS| >= 0.002 AND CI_upper < 0`.
 Cards is a small share of the board, so per-family n will be the binding
-constraint — this is expected to take longer than the slate-level flags.
+constraint, this is expected to take longer than the slate-level flags.
 
 ## Current data status
 - Cards-family settled picks: **0**. The engine prices cards for the map but
@@ -33,7 +33,7 @@ constraint — this is expected to take longer than the slate-level flags.
 - Coverage is EPL-only; every other league takes the no-op path today.
 
 ## Verdict
-**PENDING — insufficient data.**
+**PENDING, insufficient data.**
 
 ## Rollback
 `ORACLE_V3_REFEREE_CARDS=off` restores byte-identical pre-blend pricing

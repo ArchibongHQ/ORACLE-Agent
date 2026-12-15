@@ -1,4 +1,4 @@
-# ORACLE Selection & Delivery Overhaul — Implementation Plan (2026-10-02)
+# ORACLE Selection & Delivery Overhaul: Implementation Plan (2026-10-02)
 
 > **Audience:** an LLM coding agent (Claude Code, Codex, etc.) implementing every fix below, and the
 > owner/reviewer approving each PR. Written to be executed top-to-bottom without any other context.
@@ -6,9 +6,9 @@
 > from-scratch reference model run on the same sidecar, and a code read of the scraper, the TS
 > pricer, the Python engine, the audit gate, the slip builder, the renderer and the Telegram path.
 > **Golden evidence (committed with this plan):** `docs/evidence/golden/2026-10-02/`
-> - `sportybet_sidecar_2026-10-02.trimmed.json.gz` — the exact 224-event sidecar the report was built
+> - `sportybet_sidecar_2026-10-02.trimmed.json.gz`, the exact 224-event sidecar the report was built
 >   from (player-prop markets removed, everything else byte-identical in content). 1.0 MB.
-> - `reference_model.py` + `reference_select.py` — the independent reference oracle used in the
+> - `reference_model.py` + `reference_select.py`: the independent reference oracle used in the
 >   audit. `python reference_model.py <outdir> && cd <outdir> && python <path>/reference_select.py`.
 >   It is NOT production code; it is the acceptance oracle for the numbers quoted in this plan.
 
@@ -47,15 +47,15 @@
 
 | # | Defect | Evidence (2026-10-02) | Effect |
 |---|---|---|---|
-| 1 | **Card factor inflates probabilities ×1.10** | `volatilityAdjustedProb` (`packages/engine/src/marketsV3/oracleBetMarketEngine.ts:1062-1075`) multiplies by `1−(cards−4)/10` clamped **[0.85, 1.10]**; `cardsProxy` (`:5900`) is the *mean of per-team* yellow averages (~2), compared to a *per-match* threshold (4.0). 179/224 fixtures and 36/39 picks got ×1.10; the other 3 got >1. Reproduces shipped numbers (Bray DC12 fair 0.758×1.1 = 0.834, shipped 83.2%). Test `packages/engine/test/lowVarianceCore.test.ts:123` uses per-match inputs (3.2/4.8). | Every short-priced market with fair p ≈ 0.73–0.76 becomes "+EV". Board floods with DC-12 (19) and 2nd-half DC (10). Independent model: only 2/39 picks positive EV, 27 negative (−4% to −11%). |
+| 1 | **Card factor inflates probabilities ×1.10** | `volatilityAdjustedProb` (`packages/engine/src/marketsV3/oracleBetMarketEngine.ts:1062-1075`) multiplies by `1−(cards−4)/10` clamped **[0.85, 1.10]**; `cardsProxy` (`:5900`) is the *mean of per-team* yellow averages (~2), compared to a *per-match* threshold (4.0). 179/224 fixtures and 36/39 picks got ×1.10; the other 3 got >1. Reproduces shipped numbers (Bray DC12 fair 0.758×1.1 = 0.834, shipped 83.2%). Test `packages/engine/test/lowVarianceCore.test.ts:123` uses per-match inputs (3.2/4.8). | Every short-priced market with fair p ≈ 0.73-0.76 becomes "+EV". Board floods with DC-12 (19) and 2nd-half DC (10). Independent model: only 2/39 picks positive EV, 27 negative (−4% to −11%). |
 | 2 | **Scraper mis-maps DNB / AH / BTTS** | `tools/scrape_fixtures.py:1520-1552` matches by substring (`"draw no bet" in name`, `"asian handicap" in name`, `"both teams" in name`) so half-time variants overwrite full-time. DNB also uses wrong outcome ids (`"5"`,`"6"`; real ids are `4`=Home, `5`=Away). AH reads `o["handicap"]` which SportyBet never sends (line lives in `specifier: "hcp=-0.5"`). Result: `dnb.home` = **2nd-half DNB Away** price on 221/224, `dnb.away` null 224/224, `ah` null 224/224, `btts` null 110/224 although GG/NG exists for 185. | Engine de-vigs DNB/BTTS/AH from these typed fields (`oracleBetMarketEngine.ts:6072-6094`, `findBookOdds :4934-4975`) ⇒ those families are mis-priced or unpriced; they almost never surface. |
-| 3 | **Python engine shrinks toward 0.5** | `tools/oracle_engine/oracle_indep_run.py:59,365,565` `p_s = 0.5 + (p−0.5)·0.40`. A true 0.80 becomes 0.62; the file's own comment (`:618`) says "odds < 1.57 could never pass". Crown requires positive shrunk edge (`:935`). | Engine #2 can never champion a low-variance market. Its board only reorders the TS board (`applyPythonBoardAgreement`, `packages/runtime/src/top39Pipeline.ts:173`) — it never vetoes. |
+| 3 | **Python engine shrinks toward 0.5** | `tools/oracle_engine/oracle_indep_run.py:59,365,565` `p_s = 0.5 + (p−0.5)·0.40`. A true 0.80 becomes 0.62; the file's own comment (`:618`) says "odds < 1.57 could never pass". Crown requires positive shrunk edge (`:935`). | Engine #2 can never champion a low-variance market. Its board only reorders the TS board (`applyPythonBoardAgreement`, `packages/runtime/src/top39Pipeline.ts:173`), it never vetoes. |
 | 4 | **Audit engine runs after shipping, fail-open** | `apps/worker/src/auditSlot.ts` at 09:45 (board ships 09:35), default `shadow`. | Of the three engines only the TS pricer decides. No independent veto exists in practice. |
-| 5 | **Under-ban vetoes instead of pivoting** | 1,337 vetoes "under-ban (delivery rule)" (`oracleBetMarketEngine.ts:5956-5962`). Pivot code exists only as an annotation (`pivotedFrom`, `:7004`) on AH legs that pass independently; the older `familyLadder.ts` pivot is not on the live path. | Low-scoring fixtures produce nothing. Reference: 3 of 5 genuine value picks today were Unders; Eldense–Oviedo U2.5 converts to **Oviedo AH +0.5 @1.52, p 70.3% vs fair 61.2%, EV +6.8%**. |
+| 5 | **Under-ban vetoes instead of pivoting** | 1,337 vetoes "under-ban (delivery rule)" (`oracleBetMarketEngine.ts:5956-5962`). Pivot code exists only as an annotation (`pivotedFrom`, `:7004`) on AH legs that pass independently; the older `familyLadder.ts` pivot is not on the live path. | Low-scoring fixtures produce nothing. Reference: 3 of 5 genuine value picks today were Unders; Eldense-Oviedo U2.5 converts to **Oviedo AH +0.5 @1.52, p 70.3% vs fair 61.2%, EV +6.8%**. |
 | 6 | **Booking slips wrong** | Report shipped 3 singles + Builder 1 + Builder 2 + Full board (39) + Goals only + DC/1-2 only = 8 tickets. Telegram caption (`apps/worker/src/dailyAcquisition.ts:375-382`) carries **no codes**. Full board 39 legs @12,433: P(hit) ≈ 0.05% even by the engine's own (inflated) numbers. | Owner rule violated (exactly 4 slips, codes with the caption). |
 | 7 | **Board is filled to the ceiling** | 39/39 every day because of #1 + SEAT-CARRY waivers (`:6427-6447` lets edge < bar through; `evFloor −0.005`). Caveat text even admits "Near-fair Tier E rows … listed for completeness". `SLATE_CEILING = 50` (`marketsV3/outputs.ts:235`). | Owner rule: 39 is a ceiling; fewer is allowed; zero is allowed. |
-| 8 | **Report shows raw implied as "market"** | "82.8% vs 79.4%" — 79.4% = 1/1.26, not the de-vigged fair (73.4%). | The displayed edge understates true model–market divergence by ~6pp; reviewers cannot see the margin. |
-| 9 | **Data acquisition gaps** | Season `goals` present 51/224 although league table covered for 182 (93 even have `standings` with gf/ga/played); xG both sides 6/224; topGoals 16, topAssists 11, lineup 21; injuries / goalMinutes / matchStats / referee / weather 0/224. Null Map claims recentGoals/scoringConceding/recentMatchDetails absent 206/206 — sidecar has them 216/203/216 of 224 (audits the wrong object). | λ (expected-goals) inputs are thin; 124/224 fixtures have < 5 league games and their "season O/U%" (n = 1–2) is used as 0%/100% evidence. |
+| 8 | **Report shows raw implied as "market"** | "82.8% vs 79.4%", 79.4% = 1/1.26, not the de-vigged fair (73.4%). | The displayed edge understates true model-market divergence by ~6pp; reviewers cannot see the margin. |
+| 9 | **Data acquisition gaps** | Season `goals` present 51/224 although league table covered for 182 (93 even have `standings` with gf/ga/played); xG both sides 6/224; topGoals 16, topAssists 11, lineup 21; injuries / goalMinutes / matchStats / referee / weather 0/224. Null Map claims recentGoals/scoringConceding/recentMatchDetails absent 206/206, sidecar has them 216/203/216 of 224 (audits the wrong object). | λ (expected-goals) inputs are thin; 124/224 fixtures have < 5 league games and their "season O/U%" (n = 1-2) is used as 0%/100% evidence. |
 | 10 | **Fixed bars ignore odds band & margin** | `MIN_EDGE_PCT = 2` vs raw implied, `MIN_ODDS = 1.19` (TS) / 1.15 (Py), EV floor 0. SportyBet margin measured on the slate: 5.8% (Asian O/U) … 10.9% (win-either-half). | Short-odds low-variance markets need different, explicit rules; today they pass only via bugs. |
 
 ### 1.2 What changes (one paragraph)
@@ -90,7 +90,7 @@ evidence and yesterday's results, at < 6 MB.
 | Season goals present (incl. standings-derived) | 51/224 | **≥ 144/224** |
 | xG (real or proxy, both sides) | 6/224 | **≥ 170/224** (proxy wherever SOT/shots exist) |
 | Golden-replay picks that the reference rates "Avoid" (EV ≤ −3%) | 27/39 shipped | **0** |
-| Golden-replay board size | 39 (forced) | **5–30**, whatever qualifies |
+| Golden-replay board size | 39 (forced) | **5-30**, whatever qualifies |
 | DC-family share of board | 74% | **≤ 35%** |
 | Booking slips built / in caption | 8 / 0 | **4 / 4** |
 | HTML size | 20.4 MB | **≤ 6 MB** |
@@ -106,7 +106,7 @@ evidence and yesterday's results, at < 6 MB.
 | R2 | Exactly **4 SportyBet booking slips** from the ≤39 selections: (1) Full Board (≤39), (2) Goals Only, (3) DC Only (1X, 12, X2), (4) ACCA Builder = top 5 by EV & edge. | P3.1 "exactly 3 codes"; EP2-8 singles/builders policy tickets |
 | R3 | The 4 slips accompany the HTML report **and** appear in the Telegram caption, daily. | Caption without codes |
 | R4 | Unders are not "banned to nothing": an Under signal **pivots to Asian Handicap +0.5 or +1.0** for Home or Away, chosen from multiple granular datapoints (stronger, likelier to score, better form, …). Unders themselves still never ship. | "Owner locked rule ② … veto" as implemented |
-| R5 | Low-variance markets (O/U 1.5/2.5/3.5, Asian O2/O3, team totals 0.5/1.5, BTTS Y/N, AH ±0.5/±1.0, DC, DNB, win-either-half, 1H/2H O/U, Both Halves U1.5 – No, Home/Away or O2.5, corners 6.5–11.5, team corners, SOT, 12 & O2.5, top assist) must be **eligible** with explicitly defined parameters instead of the five blocking filters. | Fixed 2pp bar, 1.19 floor, SEAT-CARRY waivers, under-ban veto |
+| R5 | Low-variance markets (O/U 1.5/2.5/3.5, Asian O2/O3, team totals 0.5/1.5, BTTS Y/N, AH ±0.5/±1.0, DC, DNB, win-either-half, 1H/2H O/U, Both Halves U1.5, No, Home/Away or O2.5, corners 6.5-11.5, team corners, SOT, 12 & O2.5, top assist) must be **eligible** with explicitly defined parameters instead of the five blocking filters. | Fixed 2pp bar, 1.19 floor, SEAT-CARRY waivers, under-ban veto |
 
 Decision points left to the owner (defaults chosen so work can proceed; each is one constant):
 - **OD-1** Banker-track EV tolerance (default `−0.5%`, see S1). Set `0` to require strict +EV.
@@ -124,13 +124,13 @@ Decision points left to the owner (defaults chosen so work can proceed; each is 
 09:35 apps/worker dailyAcquisition.sendDailyFixtureReport
         └─ runTop39Pipeline (packages/runtime/src/top39Pipeline.ts)
              ├─ Python engine pre-slate run (ORACLE_PYTHON_ENGINE=on default)  [ENGINE 2]
-             ├─ runOracleBetMarketSlate → oracleBetMarketEngine.ts            [ENGINE 1 — decides]
+             ├─ runOracleBetMarketSlate → oracleBetMarketEngine.ts [ENGINE 1, decides]
              ├─ applyPythonBoardAgreement  (reorders only; never removes)
              ├─ selectionPolicyV2 → boardRows (≤ SLATE_CEILING 50)
              ├─ buildShadowSlip (singles+builders) + buildBookingCodes (3 codes)
              ├─ bookAccumulator per ticket (apps/booking, Playwright)
              ├─ render_top39_html.py → .tmp/reports/oracle-top39-bets-{date}.html (20 MB)
-             └─ sendTelegramDocument(caption: "ORACLE — Low-Variance Top-50 (N picks…)")  ← no codes
+             └─ sendTelegramDocument(caption: "ORACLE, Low-Variance Top-50 (N picks…)") ← no codes
 09:45 auditSlot: tools/oracle_audit/audit_run.py (shadow, fail-open, AFTER ship)        [ENGINE 3]
 ```
 
@@ -190,7 +190,7 @@ skeleton. Everything in P3 depends on P2.
 
 ---
 
-### PHASE 0 — Golden replay harness (do this first; ~3 h)
+### PHASE 0: Golden replay harness (do this first; ~3 h)
 
 #### G1. Golden loader + offline replay CLI
 - **Problem:** no deterministic way to prove a change improves the board; the live sidecar is
@@ -198,13 +198,13 @@ skeleton. Everything in P3 depends on P2.
 - **Fix:**
   1. `packages/runtime/src/goldenReplay.ts`: `loadGoldenSidecar(path): SportyBetEvent[]` (gunzip +
      JSON parse; events shape is the live sidecar shape).
-  2. `packages/runtime/scripts/replay_golden.mjs` — runs `runOracleBetMarketSlate` +
+  2. `packages/runtime/scripts/replay_golden.mjs`: runs `runOracleBetMarketSlate` +
      selection + `buildBookingCodes` with `nowUtc = 2026-10-02T08:57:00Z`, **no booking, no
      network, no Telegram**; writes `.tmp/replay/2026-10-02/board.json` and `slips.json`.
   3. Python: `tools/oracle_engine/golden.py` exposing `load_golden(path)`; `oracle_indep_run` gains
      `--sidecar <path>` and `--now <iso>` arguments (update manifest).
   4. Root `package.json` script: `"replay:golden": "node packages/runtime/scripts/replay_golden.mjs docs/evidence/golden/2026-10-02/sportybet_sidecar_2026-10-02.trimmed.json.gz"`.
-- **Tests:** `packages/runtime/test/goldenReplay.test.ts` — loads 224 events; first event
+- **Tests:** `packages/runtime/test/goldenReplay.test.ts`: loads 224 events; first event
   `eventId === "sr:match:68932364"`, `home === "Kazakhstan"`.
 - **Acceptance:** `pnpm replay:golden` finishes < 120 s, produces a board.
 
@@ -225,12 +225,12 @@ skeleton. Everything in P3 depends on P2.
     fixture + same market.
   - **Reference value picks recovered:** at least **3 of these 6** appear, matched on the same
     fixture and the same direction family (an AH pivot counts for an Under):
-    - Naestved–Nykoebing Over 1.5
+    - Naestved-Nykoebing Over 1.5
     - Suriname Over 0.5
-    - Dukla–Jablonec Over 1.5
-    - St Kitts–Cuba Over 1.5
-    - Eldense–Oviedo → Oviedo AH +0.5
-    - Dundalk–Bohemians Over 1.5
+    - Dukla-Jablonec Over 1.5
+    - St Kitts-Cuba Over 1.5
+    - Eldense-Oviedo → Oviedo AH +0.5
+    - Dundalk-Bohemians Over 1.5
   - **Board size** in [5, 30].
   - **DC share** ≤ 35%.
 
@@ -238,10 +238,10 @@ skeleton. Everything in P3 depends on P2.
 
 ---
 
-### PHASE 1 — Data acquisition (scraper) (~1.5 d)
+### PHASE 1: Data acquisition (scraper) (~1.5 d)
 
 All in `tools/scrape_fixtures.py` unless stated. Tests in `tools/test_scrape_fixtures_odds.py`
-(new) using markets reconstructed from the golden (`{"markets": event["odds"]["allMarkets"]}` —
+(new) using markets reconstructed from the golden (`{"markets": event["odds"]["allMarkets"]}`
 entries keep `id`, `name`, `specifier`, outcome `id`/`desc`/`odds`).
 
 #### D1. `_parse_odds`: id-exact market matching (fixes DNB / BTTS / AH)
@@ -279,7 +279,7 @@ entries keep `id`, `name`, `specifier`, outcome `id`/`desc`/`odds`).
   |---|---|---|---|---|
   | Kazakhstan v Moldova `sr:match:68932364` | `{home:"1.38", away:"3.10"}` | `{yes:"2.20", no:"1.67"}` | `{line:0, home:"1.38", away:"3.10"}` | `"-0.5":{home:"1.91",away:"1.90"}`, `"1":{home:"1.06",away:"9.50"}`, `"0.5":{home:"1.23",away:"4.20"}` |
   | Belgium v Turkiye `sr:match:68931482` | `{home:"1.26", away:"3.90"}` | `{yes:"1.61", no:"2.35"}` | `{line:0, home:"1.26", away:"3.90"}` | `"-1":{home:"1.91",away:"1.90"}`, `"0.5":{home:"1.19",away:"4.80"}` |
-  - **Select golden events by `eventId`, never by team name** — the slate has two fixtures with
+  - **Select golden events by `eventId`, never by team name**, the slate has two fixtures with
     home "Belgium" (v Turkiye and v Northern Ireland, DNB 1.09/6.20). Note the catalogue's `name`
     for id 16 is the display text "Handicap"; only `id` + `specifier` are reliable.
   - Property test over all 224 golden events: whenever the catalogue lists market id `11`, typed
@@ -344,7 +344,7 @@ entries keep `id`, `name`, `specifier`, outcome `id`/`desc`/`odds`).
 - **Acceptance:** golden re-enrichment ≥ 170/224 both sides (real or proxy).
 
 #### D6. Top scorers / assisters coverage (16 / 11 of 224)
-- Same `_id`/`uid` trap suspected in `_parse_top_goals`/`_parse_top_assists` (`:2390`, `:2503`) —
+- Same `_id`/`uid` trap suspected in `_parse_top_goals`/`_parse_top_assists` (`:2390`, `:2503`)
   they accept `team_id, team_uid`; verify which matches with the probe skill, fix, and **emit the
   top 5 per team** (name, goals, assists, matches) instead of only the top 1 (needed for E7 top-
   assist pricing and for the key-player concentration signal in E6).
@@ -379,7 +379,7 @@ entries keep `id`, `name`, `specifier`, outcome `id`/`desc`/`odds`).
 
 ---
 
-### PHASE 2 — Probability core (TS engine #1, mirrored in Python engine #2) (~2 d)
+### PHASE 2: Probability core (TS engine #1, mirrored in Python engine #2) (~2 d)
 
 New shared folder `packages/engine/src/core/` (TS) and `tools/oracle_engine/core.py` (Python). The
 TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. Parity test in P4.
@@ -413,9 +413,9 @@ TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. 
   (`ORACLE_DEVIG` explicit shin per handoff Ph4).
 - **Fix:** `core/devig.ts`:
   - two-way markets (O/U, team totals, BTTS, DNB, AH, half totals, corners, SOT, either-half,
-    or-markets): **power method** — solve `Σ p_i^k = 1` for `k` (bisection, 1e-10 tol). Research:
+    or-markets): **power method**: solve `Σ p_i^k = 1` for `k` (bisection, 1e-10 tol). Research:
     the power method outperforms multiplicative and matches or beats Shin across bookmakers, and
-    assigns favourites more of the true probability, which matches the favourite–longshot bias
+    assigns favourites more of the true probability, which matches the favourite-longshot bias
     ([Clarke et al. 2017, *Adjusting bookmaker's odds to allow for overround*](https://outlier.bet/wp-content/uploads/2023/08/2017-clarke-adjusting_bookmakers_odds.pdf);
     [pena.lt 2025 review](https://pena.lt/y/2025/09/14/from-biased-odds-to-fair-probabilities/)).
   - 1X2: keep **Shin** (designed for informed/uninformed bettor mix on multi-way books).
@@ -435,12 +435,12 @@ TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. 
 
 #### E3. Expected-goals (λ) construction
 - **Problems:** λ can be wildly off the market (Ranheim engine μ 6.95 vs book 3.82; Rosenborg
-  league-baseline 2.58 vs book 4.11); thin samples (n = 1–2) are used as season evidence.
+  league-baseline 2.58 vs book 4.11); thin samples (n = 1-2) are used as season evidence.
 - **Fix (`core/lambda.ts`):**
   1. **Market λ**: fit `(λH, λA)` by weighted least squares to the de-vigged 1X2 (weights 2,1,2),
      O/U 1.5/2.5/3.5 (O2.5 weight 2), and both team-total ladders 0.5/1.5 on the Dixon-Coles grid
      (Nelder-Mead in log-space, start `(1.4, 1.1)`). This is the reference model's
-     `fit_market_lambda` — port it.
+     `fit_market_lambda`: port it.
   2. **Data λ** = weighted mean of available sources, each `(att_side + def_opp)/2`, with weights
      `w_src · n/(n + k)`, `k = 6`:
      | Source | w_src | n | notes |
@@ -448,7 +448,7 @@ TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. 
      | real xG (venue split if `venueN ≥ 4`) | 0.45 | xG match count | |
      | proxy xG (D5) | 0.20 | proxy n | |
      | season goals / standings (D2) | 0.30 | played | only if `n ≥ 5` |
-     | recent-5 (recency weights 0.40/0.25/0.15/0.12/0.08 — existing) | 0.20 | 5 | |
+     | recent-5 (recency weights 0.40/0.25/0.15/0.12/0.08, existing) | 0.20 | 5 | |
      | venue splits (scoringConceding) | 0.10 | its `matches` | |
      HFA: ×1.10 home / ×0.92 away **only** when no venue split was used (existing rule).
   3. **Clamp** data λ to market λ × [0.65, 1.35] per side (no data source may claim a
@@ -468,12 +468,12 @@ TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. 
 - **Fix:**
   - ρ per league from `RHO_BY_LEAGUE` (Python `oracle_indep_model.py:36`, currently empty) filled by
     `tools/fit_rho_byleague.py` when `n ≥ 100`; default ρ = −0.10 (TS currently −0.13).
-  - Half split share `FH = 0.44` default (empirical 0.431 on this slate; literature ≈ 0.44–0.45),
+  - Half split share `FH = 0.44` default (empirical 0.431 on this slate; literature ≈ 0.44-0.45),
     per-league override when the ledger has ≥ 150 matches with HT scores.
   - Halves are **not independent** in practice (score-state effects); apply a 2H draw sanity check:
     model 2H draw must be within ±6pp of the league empirical 2H draw rate when n ≥ 100, else
     blend 50/50 toward it.
-  - Optional diagonal inflation `θ` (Karlis–Ntzoufras) behind `ORACLE_DRAW_INFLATION` (shadow),
+  - Optional diagonal inflation `θ` (Karlis-Ntzoufras) behind `ORACLE_DRAW_INFLATION` (shadow),
     fit θ per league family from the ledger.
 - **Tests:** grid sums to 1; with ρ = −0.10, λ = (1.4, 1.2): P(draw) ≥ independent-Poisson P(draw);
   2H DC "Home or Away" on golden Ranheim ≤ 0.72 (engine shipped 0.823).
@@ -482,7 +482,7 @@ TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. 
 - **Python bug (engine #2):** `p_s = 0.5 + (p − 0.5)·0.40` (`oracle_indep_run.py:59,365,565`)
   shrinks toward a coin flip, killing every short-priced market. **Replace** with shrink toward the
   market: `p_s = q + α·(p − q)`, `α = 0.5` until calibrated.
-- **Both engines:** `core/calibrate.ts|py` — per market family, isotonic regression of
+- **Both engines:** `core/calibrate.ts|py`: per market family, isotonic regression of
   realised outcome on `p_blend` once the ledger has `n ≥ 200` settled rows for that family (else
   identity). Calibration-optimised selection is materially more profitable than accuracy-optimised
   selection in betting ([Walsh & Joshi 2024, *ML for sports betting: accuracy or calibration?*](https://arxiv.org/pdf/2303.06021)),
@@ -516,14 +516,14 @@ TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. 
 #### E7. Markets that are not modelled or have no usable data
 | Market | Today | Fix |
 |---|---|---|
-| Corners total 6.5 / 12.5 | MarketType has 7.5–11.5 only | Add `corners_over_6_5`, `corners_over_12_5` (+unders for pivot logs); NB model mean = `0.6·market-fit + 0.4·data` with dispersion fitted per league (default var = 1.3·mean). Corners are over-dispersed; NB/geometric-Poisson beat Poisson ([arXiv 2112.13001](https://arxiv.org/pdf/2112.13001)). |
+| Corners total 6.5 / 12.5 | MarketType has 7.5-11.5 only | Add `corners_over_6_5`, `corners_over_12_5` (+unders for pivot logs); NB model mean = `0.6·market-fit + 0.4·data` with dispersion fitted per league (default var = 1.3·mean). Corners are over-dispersed; NB/geometric-Poisson beat Poisson ([arXiv 2112.13001](https://arxiv.org/pdf/2112.13001)). |
 | Team total corners (900300/900301) | not a MarketType | Add `team_home_corners_over_{L}` / `team_away_corners_over_{L}` for L ∈ {2.5…7.5}; NB per team; data mean `(own for + opp against)/2`. |
 | Shots on target total/team (900393/900546/900547) | only `shots_over_*` (total shots) | Add `sot_over_{L}`, `team_home_sot_over_{L}`, `team_away_sot_over_{L}`; NB disp 1.4. |
 | 1H/2H team totals (69/70/91/92) | not modelled | Add `fh_team_{home,away}_over{05,15}`, `sh_team_…`; grid halves. |
 | Home/Away or Over 2.5 (854/858) | MarketType exists; catalogue scan must map desc `"Home Team or Over 2.5"` / `"Away or Over 2.5"` | Fix `scanCataloguePrices` keys; price from grid `(I>J)∪(I+J>2.5)`. |
 | 12 & Over 2.5 (DC & O/U 2.5) | `dc12_and_over25` exists | Map from catalogue market `"Double Chance & Over/Under 2.5"`; price joint on the grid (not product of legs). |
 | Asian Over 2.0 / 3.0 | `over20`, `over30` exist | Ensure push-aware EV (E2). |
-| Both Halves U1.5 – No | `bh_under15_no` exists | Price with half grids; corroboration E6. |
+| Both Halves U1.5, No | `bh_under15_no` exists | Price with half grids; corroboration E6. |
 | **Top assist / score-or-assist** | no data, no type | **Shadow only** (never ships until ledger n ≥ 100): `P(player involved) = 1 − exp(−λ_team · share)`, `share = (goals + assists)/team goals` from D6 top-5 lists; price "To Score or Assist" (800289) outcomes. Rendered in a "Player watch" panel. |
 - **Tests:** each new type has a catalogue-scan test against the golden (e.g. Belgium v Turkiye
   `sr:match:68931482`: home team corners (id 900300, total=4.5) O 1.46 / U 2.65; SOT total
@@ -542,7 +542,7 @@ TS live pricer (`oracleBetMarketEngine.ts`) and the Python engine both call it. 
 
 ---
 
-### PHASE 3 — Selection policy v3 (~1.5 d)
+### PHASE 3: Selection policy v3 (~1.5 d)
 
 Single module `packages/engine/src/marketsV3/selectionV3.ts` (+ Python mirror). Flag
 `ORACLE_SELECTION_V3` (`off|shadow|on`, default `on` after G3 passes).
@@ -555,9 +555,9 @@ supporting corroboration sources (E6), `X` = contradicting sources.
 
 | Parameter | Value track | Banker track (low-variance) | Rationale |
 |---|---|---|---|
-| Odds band | 1.15 – 3.50 | 1.15 – 1.45 | > 3.5 = lottery; banker = low variance by definition |
+| Odds band | 1.15, 3.50 | 1.15, 1.45 | > 3.5 = lottery; banker = low variance by definition |
 | Probability | p ≥ 0.50 | **p ≥ 0.78** | banker = high hit-rate |
-| EV floor (by odds) | [1.15,1.40): **+1.0%**; [1.40,2.00): **+2.0%**; [2.00,3.50]: **+3.5%** | **≥ −0.5%** (OD-1) | required edge scales with return variance; short prices are most efficient (favourite–longshot) so smaller real edges are credible there |
+| EV floor (by odds) | [1.15,1.40): **+1.0%**; [1.40,2.00): **+2.0%**; [2.00,3.50]: **+3.5%** | **≥ −0.5%** (OD-1) | required edge scales with return variance; short prices are most efficient (favourite-longshot) so smaller real edges are credible there |
 | Edge vs fair | ≥ **+1.5pp** | ≥ **+1.0pp** | model must sit above the margin-free price, not the raw price |
 | Corroboration | C ≥ 2, X = 0 | **C ≥ 3, X = 0**, each n ≥ 5 | banker carries the least margin for error |
 | Market margin | m ≤ 12% | m ≤ 10% | > 12% is a stale/error quote or a market not worth playing |
@@ -568,7 +568,7 @@ supporting corroboration sources (E6), `X` = contradicting sources.
 Ranking inside the board: Value rows first (by EV desc, tie-break edge), then Banker rows (by p
 desc). The **report** labels the track on every row.
 
-Why not simply delete the EV floor: margins of 6–11% compound; any leg with negative EV makes an
+Why not simply delete the EV floor: margins of 6-11% compound; any leg with negative EV makes an
 accumulator worse multiplicatively ([Whelan, *Why bookmakers love multi-leg bets*](https://finemarginskarlwhelan.substack.com/p/why-bookmakers-love-multi-leg-bets)).
 The banker tolerance (−0.5%) is the smallest concession that admits fair-priced high-probability
 legs; it is tracked separately in the ledger and can be set to 0 (OD-1).
@@ -615,10 +615,10 @@ legs; it is tracked separately in the ledger and can be set to 0 (OD-1).
   5. Stamp `pivotedFrom: "<Under label>"`, `strength: S`, components, and record the original
      Under in the shadow ledger (`shadowUnder: true`) so its real hit-rate is measured.
 - **Golden expectations:**
-  - Eldense–Oviedo (U2.5 @1.50, p 0.698) ⇒ **Oviedo AH +0.5 @1.52**, p ≈ 0.70, fair 0.612, EV ≈ +6.8%.
-  - Seekirchen–Gurten (U3.5) ⇒ Seekirchen AH +0.5 @1.67 EV ≈ +1.9%. Fails the Value floor for
-    1.40–2.00 (+2.0%), so **no pick** unless the strength score flips the side.
-  - Hungary–Georgia ⇒ Georgia AH +1.0 @1.31 must be evaluated push-aware (22% push); expected
+  - Eldense-Oviedo (U2.5 @1.50, p 0.698) ⇒ **Oviedo AH +0.5 @1.52**, p ≈ 0.70, fair 0.612, EV ≈ +6.8%.
+  - Seekirchen-Gurten (U3.5) ⇒ Seekirchen AH +0.5 @1.67 EV ≈ +1.9%. Fails the Value floor for
+    1.40-2.00 (+2.0%), so **no pick** unless the strength score flips the side.
+  - Hungary-Georgia ⇒ Georgia AH +1.0 @1.31 must be evaluated push-aware (22% push); expected
     no pick.
 - **Tests:** unit tests for strength-score sign on synthetic data; golden assertions above.
 
@@ -633,7 +633,7 @@ legs; it is tracked separately in the ledger and can be set to 0 (OD-1).
 #### S5. Kickoff lead time
 - Ship only fixtures with KO ≥ delivery time + **60 min** (today a pick with KO 10:00 UTC was
   delivered 08:59 with "bettable by 09:15"). Rows with KO between +15 and +60 min may appear in the
-  table as "late — single only", never in a slip.
+  table as "late, single only", never in a slip.
 
 #### S6. Staking
 - Quarter-Kelly on `p_ship`, cap 2% (Value); flat 0.5% (Banker); 0.25% for pivots until ledger
@@ -642,7 +642,7 @@ legs; it is tracked separately in the ledger and can be set to 0 (OD-1).
 
 ---
 
-### PHASE 4 — The three engines working as one (~1.5 d)
+### PHASE 4: The three engines working as one (~1.5 d)
 
 #### T1. Parity contract (TS engine #1 ≡ Python engine #2)
 - `packages/engine/test/coreParity.test.ts` + `tools/oracle_engine/test_core_parity.py` read
@@ -673,7 +673,7 @@ legs; it is tracked separately in the ledger and can be set to 0 (OD-1).
 
 ---
 
-### PHASE 5 — Booking slips & Telegram delivery (~0.5 d)
+### PHASE 5: Booking slips & Telegram delivery (~0.5 d)
 
 #### B1. Exactly four booking codes (R2)
 In `packages/runtime/src/slipPolicy.ts`:
@@ -682,19 +682,19 @@ In `packages/runtime/src/slipPolicy.ts`:
   the "policy ticket" labels, the `EP2_SLIP_*` singles constants that become unused, and their
   tests; update `docs/PIPELINE_MAP.md` and `handoff.md` P3.1 row.
 - `buildBookingCodes(boardRows)` returns, in this order:
-  1. **Full Board** — all bookable board rows (≤ 39), board order. Label `Full Board (N)`.
-  2. **Goals Only** — rows whose bucket is `goals`. Bucket map:
+  1. **Full Board**: all bookable board rows (≤ 39), board order. Label `Full Board (N)`.
+  2. **Goals Only**: rows whose bucket is `goals`. Bucket map:
      - all totals overs, team totals overs, 1H/2H overs and team overs, Asian O2/O3
      - BTTS Y/N, Both-Halves-U1.5-No, Home/Away or O2.5, 12 & O2.5
      - corners and SOT (goal-adjacent volume markets; documented decision)
-  3. **DC Only** — `dc_1x`, `dc_12`, `dc_x2` (full-time). OD-2 controls `sh_dc_*` (default
+  3. **DC Only**: `dc_1x`, `dc_12`, `dc_x2` (full-time). OD-2 controls `sh_dc_*` (default
      excluded). Label `DC Only (1X/12/X2)`.
-  4. **ACCA Builder** — top **5** board rows by `EV_ship` desc, tie-break edge desc, with:
+  4. **ACCA Builder**: top **5** board rows by `EV_ship` desc, tie-break edge desc, with:
      each leg EV ≥ +2%, odds ≥ 1.20, ≤ 2 legs per league family, KO ≥ +60 min. Fewer than 5
      qualifying ⇒ build with what qualifies if ≥ 3, else omit (stated in caption).
      Label `ACCA Builder (5)`.
   - AH / DNB / 1X2 / 2H-DC rows ride Full Board only. Unmapped family still throws (existing
-    safety), but the bucket map is now exhaustive over `MarketType` — add a compile-time
+    safety), but the bucket map is now exhaustive over `MarketType`: add a compile-time
     exhaustiveness test (`satisfies Record<MarketType, Bucket>`).
 - Each code carries `{kind, label, legs, combinedOdds, hitProbModel (Π p_ship), hitProbFair (Π q),
   evModel (Π p·o − 1)}`.
@@ -715,26 +715,26 @@ In `packages/runtime/src/slipPolicy.ts`:
   Template (≤ 1024 chars, Telegram's caption limit; `truncateCaption` already exists):
   ```
   ORACLE · Fri 2 Oct 2026 · 14 picks (max 39) · 9 value · 4 banker · 1 AH-pivot
-  🎟 Full Board (14) — ABC123 · @38.40
-  ⚽ Goals Only (6) — DEF456 · @4.10
-  🛡 DC Only (3) — GHI789 · @2.05
-  🎯 ACCA Builder (5) — JKL012 · @7.92 · model hit ≈ 31%
-  ⭐ Best value: Eldense v Oviedo — Oviedo AH +0.5 @1.52 (EV +6.8%)
+  🎟 Full Board (14): ABC123 · @38.40
+  ⚽ Goals Only (6): DEF456 · @4.10
+  🛡 DC Only (3): GHI789 · @2.05
+  🎯 ACCA Builder (5): JKL012 · @7.92 · model hit ≈ 31%
+  ⭐ Best value: Eldense v Oviedo, Oviedo AH +0.5 @1.52 (EV +6.8%)
   Data: xG 172/224 · goals 151/224 · ⚠ coverage alerts: none
   Results yesterday: 8W 3L 1P · ROI +6.2%
   ```
-  Missing code ⇒ `— not booked (reason)`. Multi-part HTML ⇒ codes only on part 1.
+  Missing code ⇒ `, not booked (reason)`. Multi-part HTML ⇒ codes only on part 1.
 - **Tests:** snapshot test of the caption; length ≤ 1024 with 39 picks and long team names; 0-pick
   day text.
 
 #### B4. NO-BET day
-- 0 qualifying picks ⇒ render the card (slips section says "No bet today — 0 of N fixtures cleared
-  the bars"; top 10 near-misses listed) and caption `ORACLE · NO BET today (0 qualified of 224) —
+- 0 qualifying picks ⇒ render the card (slips section says "No bet today, 0 of N fixtures cleared
+  the bars"; top 10 near-misses listed) and caption `ORACLE · NO BET today (0 qualified of 224)
   near-misses inside`. This is a successful delivery (stamp `fixtureReportDelivered`).
 
 ---
 
-### PHASE 6 — HTML report redesign (~1 d)
+### PHASE 6: HTML report redesign (~1 d)
 
 Renderer: `packages/runtime/scripts/render_top39_html.py` (2,495 lines). Tests:
 `tools/test_render_top39_html.py`.
@@ -742,7 +742,7 @@ Renderer: `packages/runtime/scripts/render_top39_html.py` (2,495 lines). Tests:
 #### R1. Information architecture (top to bottom, one consistent order everywhere)
 1. **Header bar** (sticky): date, generated time (UTC + WAT), "N picks (max 39)", value/banker/pivot
    counts, data-health chip (green/amber/red from D8), single-engine warning if T2 fell back.
-2. **Booking slips** — 4 cards: code (tap-to-copy), "Open slip" link, legs, total odds, model hit
+2. **Booking slips**: 4 cards: code (tap-to-copy), "Open slip" link, legs, total odds, model hit
    %, fair hit %, EV; expandable leg list. Rationale: this is what the owner acts on first.
 3. **Picks table** (≤ 39), columns:
    `# · KO (WAT) · Fixture/League · Market · Track (Value/Banker/Pivot) · Odds · Fair p · Model p ·
@@ -758,11 +758,11 @@ Renderer: `packages/runtime/scripts/render_top39_html.py` (2,495 lines). Tests:
    - pivot provenance (Under label + strength components);
    - raw last-5 boxes for both teams.
 5. **Near misses / watchlist** (top 15) with the single bar each failed.
-6. **Yesterday's results** — each pick W/L/P, P&L, running 30-day ROI, CLV (closing-line value)
+6. **Yesterday's results**: each pick W/L/P, P&L, running 30-day ROI, CLV (closing-line value)
    where captured. Accountability is the strongest trust signal for the reader.
-7. **Calibration** — claimed vs realised hit-rate per family (30d, n shown, cells with n < 30 marked
+7. **Calibration**: claimed vs realised hit-rate per family (30d, n shown, cells with n < 30 marked
    "insufficient").
-8. **Data health** — D8 coverage table (today vs 7-day median), xG coverage, typed-odds coverage,
+8. **Data health**: D8 coverage table (today vs 7-day median), xG coverage, typed-odds coverage,
    endpoint alerts.
 9. **Diagnostics** (collapsed): veto census, governance, price integrity, null map (fixed, X1).
 10. **All fixtures** (collapsed, lazy): one row per fixture with status and reason; full catalogue
@@ -784,7 +784,7 @@ Renderer: `packages/runtime/scripts/render_top39_html.py` (2,495 lines). Tests:
 
 #### R4. Copy rules
 - Every number on a row states what it is (no bare "Score 71"). Remove "Prob Score", "Strongly
-  Rec" bar text when its basis is < 100 settled rows (show "calibrating — n = 36").
+  Rec" bar text when its basis is < 100 settled rows (show "calibrating, n = 36").
 
 #### R5. Tests
 - Renderer unit tests:
@@ -796,7 +796,7 @@ Renderer: `packages/runtime/scripts/render_top39_html.py` (2,495 lines). Tests:
 
 ---
 
-### PHASE 7 — Settlement, calibration and monitoring (~1 d)
+### PHASE 7: Settlement, calibration and monitoring (~1 d)
 
 #### C1. Daily settlement
 - 10:00 job `resolve yesterday` (exists) must settle **every shipped row and every slip**:
@@ -826,7 +826,7 @@ Renderer: `packages/runtime/scripts/render_top39_html.py` (2,495 lines). Tests:
 
 ---
 
-### PHASE 8 — Independent fix list (audit findings not already itemised)
+### PHASE 8: Independent fix list (audit findings not already itemised)
 
 Tagged with the phase PR they ride in.
 
@@ -837,12 +837,12 @@ Tagged with the phase PR they ride in.
 | X3 | Unconsumed / under-consumed fields (see list below) | Wire each per the table in §6 | P2/P3 |
 | X4 | "Model vs Market" column = raw implied | Show fair p + margin (R1) | P6 |
 | X5 | "Pre-Final Validation ❌ Side picks data-backed (no single-side flood)" shipped anyway | A ❌ in pre-final validation blocks the offending rows (quarantine) instead of decorating the report | P4 (T3) |
-| X6 | "Mispricing Report" labels model bias as "most exploitable" book error | Rename to "Model–market divergence"; add realised hit-rate per group once n ≥ 30; never call it exploitable without settled evidence | P6 |
+| X6 | "Mispricing Report" labels model bias as "most exploitable" book error | Rename to "Model-market divergence"; add realised hit-rate per group once n ≥ 30; never call it exploitable without settled evidence | P6 |
 | X7 | WEB-GATE: all 8 providers failed, consensus zeroed | Either fix providers via the Playwright tier (rule 6) or remove consensus from the rank key; today it silently changes ranking inputs day to day | P4 |
 | X8 | Kickoff gate allowed a pick bettable for only 15 min after delivery | S5 (+60 min lead) | P3 |
 | X9 | Mixed caption/report naming ("Top-50", "Top-39", "Top 50 Value Picks") | R3 rename | P6 |
 | X10 | 20 MB HTML | R2 | P6 |
-| X11 | Python engine edits require manifest update — easy to forget | Add a pre-commit hook check that runs `tools/oracle_engine/test_manifest.py` when that folder is staged | P4 |
+| X11 | Python engine edits require manifest update, easy to forget | Add a pre-commit hook check that runs `tools/oracle_engine/test_manifest.py` when that folder is staged | P4 |
 | X12 | `calibFactor` multiplies stakes AND Elo weight (double use) | After E5, stakes use calibrated p only; keep the drift guard as an alarm, not a multiplier | P3 |
 | X13 | `closing_odds_snapshot.py` snapshots the broken `dnb/ah/btts` typed fields | Snapshot `ahLadder` + fixed fields (D1) | P1 |
 | X14 | `dnbDetector.ts`, `selectFixtures.ts:1240`, `clvLedger.ts:83-84` read broken typed DNB | Covered by D1 consumer list; add tests | P1 |
@@ -869,9 +869,9 @@ Tagged with the phase PR they ride in.
 | `squadAverages` | 208 | height nudge (corners) | keep; age only as report context |
 | `disciplinary` | 200 | card factor (buggy) | cards markets shadow + variance damping (E1, fixed) |
 | `commentary` facts | 70 | flags | numeric streak parser ("haven't won in 17") ⇒ corroboration source, capped weight |
-| `teamProfiles.manager` + `positionHistory` | 216 / report-only | context | manager change in last 30 days flag (new-manager effect) — report + small data-weight reduction |
-| `venue.capacity` | 132 | report only | HFA scaling tier (≤ 5k: ×1.06, 5–20k: ×1.10, > 20k: ×1.12) when no venue split |
-| full catalogue ladders (O/U 0.5–5.5, team totals, corners, SOT) | 224 | partial | market λ fit uses the **whole** ladder (E3), corners/SOT market means (E7) |
+| `teamProfiles.manager` + `positionHistory` | 216 / report-only | context | manager change in last 30 days flag (new-manager effect), report + small data-weight reduction |
+| `venue.capacity` | 132 | report only | HFA scaling tier (≤ 5k: ×1.06, 5-20k: ×1.10, > 20k: ×1.12) when no venue split |
+| full catalogue ladders (O/U 0.5-5.5, team totals, corners, SOT) | 224 | partial | market λ fit uses the **whole** ladder (E3), corners/SOT market means (E7) |
 | `statscoverage` flags | 224 | DQS breadth | denominators for D8 coverage (eligible vs present) |
 | `odds.combo`, half markets | 224 | partial | book-internal consistency checks (gate 5) |
 | `lineup` | 21 | confidence context | when confirmed XI present and ≥ 2 regular starters absent (vs last-5 XI), data weight ×0.7 for that side |
@@ -884,7 +884,7 @@ Tagged with the phase PR they ride in.
    - 0 rows with p lifted above the blend
    - 0 reference-"Avoid" rows
    - ≥ 3 of the 6 reference picks recovered
-   - board 5–30
+   - board 5-30
    - DC share ≤ 35%
    - 4 slip kinds only
    - caption ≤ 1024 chars with the codes
@@ -899,7 +899,7 @@ Tagged with the phase PR they ride in.
    - The worker log shows `[coverage]` with no alerts, and `[pipeline]` with dual-key and audit-gate
      counts.
 5. Day 7: calibration panel populated; per-family claimed-vs-realised gap reported (no target can be
-   claimed before n ≥ 50 per family — state it).
+   claimed before n ≥ 50 per family, state it).
 
 ---
 
@@ -908,14 +908,14 @@ Tagged with the phase PR they ride in.
 | Phase | Scope | Est. agent time | Risk |
 |---|---|---|---|
 | P0 | golden harness, baseline, acceptance oracle | 3 h | low |
-| P1 | scraper D1–D9 | 1.5 d | medium (live endpoint shapes — probe first) |
-| P2 | probability core E1–E8 | 2 d | high (core maths; parity matters) |
-| P3 | selection v3 S1–S6 | 1.5 d | medium |
-| P4 | three-engine orchestration T1–T3 | 1.5 d | medium |
-| P5 | slips + caption B1–B4 | 0.5 d | low |
-| P6 | HTML R1–R5 | 1 d | low |
-| P7 | settlement/calibration C1–C4 | 1 d | low |
-| **Total** | | **≈ 9–10 agent-days** | |
+| P1 | scraper D1-D9 | 1.5 d | medium (live endpoint shapes, probe first) |
+| P2 | probability core E1-E8 | 2 d | high (core maths; parity matters) |
+| P3 | selection v3 S1-S6 | 1.5 d | medium |
+| P4 | three-engine orchestration T1-T3 | 1.5 d | medium |
+| P5 | slips + caption B1-B4 | 0.5 d | low |
+| P6 | HTML R1-R5 | 1 d | low |
+| P7 | settlement/calibration C1-C4 | 1 d | low |
+| **Total** | | **≈ 9-10 agent-days** | |
 
 Fastest path to a better board tomorrow: **D1 + E1 + E8 + S4 + B1 + B3** (≈ 1 day). These remove
 the inflation bug, fix DNB/AH/BTTS prices, stop padding, and deliver the 4 slips with the caption.
@@ -925,10 +925,10 @@ Everything else compounds on top.
 
 ## 9. Research sources (consulted 2026-10-02; cross-check before changing a parameter)
 
-- De-vig methods: [Clarke, Kovalchik & Ingram 2017 — Adjusting bookmaker's odds to allow for overround](https://outlier.bet/wp-content/uploads/2023/08/2017-clarke-adjusting_bookmakers_odds.pdf) · [pena.lt (2025) — From biased odds to fair probabilities](https://pena.lt/y/2025/09/14/from-biased-odds-to-fair-probabilities/) · [Favourite–longshot bias](https://en.wikipedia.org/wiki/Favourite-longshot_bias)
-- Draw modelling: [Karlis & Ntzoufras 2003 — bivariate Poisson / diagonal inflation](http://www2.stat-athens.aueb.gr/~jbn/papers2/08_Karlis_Ntzoufras_2003_RSSD.pdf) · [arXiv 2103.07272 — dependence in football outcomes](https://arxiv.org/pdf/2103.07272) · [arXiv 2307.02139 — extending Dixon-Coles](https://arxiv.org/pdf/2307.02139)
-- Corners: [arXiv 2112.13001 — over-dispersed corner counts (NB / geometric-Poisson)](https://arxiv.org/pdf/2112.13001) · [Lund thesis — forecasting corner odds](https://lup.lub.lu.se/student-papers/record/9127007/file/9127013.pdf)
-- Calibration: [Walsh & Joshi 2024 — accuracy vs calibration for betting](https://arxiv.org/pdf/2303.06021) · [ML in sports betting systematic review](https://arxiv.org/html/2410.21484v1)
-- Totals bias: [Wheatcroft — profitable O/U model using shots & corners (LSE)](https://eprints.lse.ac.uk/103712/1/Predict_total_goals_LSE.pdf) · [Bettor preferences in totals markets](https://link.springer.com/article/10.1007/BF02761585)
-- Shots-based forecasting / xG proxy: [Wheatcroft 2020 — forecasting by predicting match statistics (arXiv 2001.09097)](https://arxiv.org/pdf/2001.09097)
-- Accumulator margin compounding: [Whelan — Why bookmakers love multi-leg bets](https://finemarginskarlwhelan.substack.com/p/why-bookmakers-love-multi-leg-bets) · [football-bet-prediction — multibet maths](https://football-bet-prediction.com/articles/football-accumulator-betting-strategy-math/)
+- De-vig methods: [Clarke, Kovalchik & Ingram 2017, Adjusting bookmaker's odds to allow for overround](https://outlier.bet/wp-content/uploads/2023/08/2017-clarke-adjusting_bookmakers_odds.pdf) · [pena.lt (2025), From biased odds to fair probabilities](https://pena.lt/y/2025/09/14/from-biased-odds-to-fair-probabilities/) · [Favourite-longshot bias](https://en.wikipedia.org/wiki/Favourite-longshot_bias)
+- Draw modelling: [Karlis & Ntzoufras 2003, bivariate Poisson / diagonal inflation](http://www2.stat-athens.aueb.gr/~jbn/papers2/08_Karlis_Ntzoufras_2003_RSSD.pdf) · [arXiv 2103.07272, dependence in football outcomes](https://arxiv.org/pdf/2103.07272) · [arXiv 2307.02139, extending Dixon-Coles](https://arxiv.org/pdf/2307.02139)
+- Corners: [arXiv 2112.13001, over-dispersed corner counts (NB / geometric-Poisson)](https://arxiv.org/pdf/2112.13001) · [Lund thesis, forecasting corner odds](https://lup.lub.lu.se/student-papers/record/9127007/file/9127013.pdf)
+- Calibration: [Walsh & Joshi 2024, accuracy vs calibration for betting](https://arxiv.org/pdf/2303.06021) · [ML in sports betting systematic review](https://arxiv.org/html/2410.21484v1)
+- Totals bias: [Wheatcroft, profitable O/U model using shots & corners (LSE)](https://eprints.lse.ac.uk/103712/1/Predict_total_goals_LSE.pdf) · [Bettor preferences in totals markets](https://link.springer.com/article/10.1007/BF02761585)
+- Shots-based forecasting / xG proxy: [Wheatcroft 2020, forecasting by predicting match statistics (arXiv 2001.09097)](https://arxiv.org/pdf/2001.09097)
+- Accumulator margin compounding: [Whelan, Why bookmakers love multi-leg bets](https://finemarginskarlwhelan.substack.com/p/why-bookmakers-love-multi-leg-bets) · [football-bet-prediction, multibet maths](https://football-bet-prediction.com/articles/football-accumulator-betting-strategy-math/)

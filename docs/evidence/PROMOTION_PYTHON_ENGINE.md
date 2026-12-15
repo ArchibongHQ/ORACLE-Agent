@@ -1,4 +1,4 @@
-# Promotion proof — `ORACLE_PYTHON_ENGINE=on`
+# Promotion proof: `ORACLE_PYTHON_ENGINE=on`
 
 Live since `16a8fc3` (2026-10-01, owner override). Previously `off`, with a
 tail-end best-effort shadow comparison.
@@ -6,7 +6,7 @@ tail-end best-effort shadow comparison.
 ## Hypothesis
 Running the canonical Python engine against the same sidecar and merging the
 two boards agreement-first produces a better-ordered board than the TypeScript
-board alone — falsified if the merged order does not beat the TS-only order on
+board alone, falsified if the merged order does not beat the TS-only order on
 CLV, or if the agreement rate is so low that the merge is decorative.
 
 ## Scope, stated precisely so it cannot be misread
@@ -17,7 +17,7 @@ path being healthy. If the Python run fails, times out, or returns an empty
 board, the pipeline falls back to TS-only and says so in the log.
 
 ## Primary metric
-**CLV**, slate-level, merged order vs TS-only order on the same slate — a
+**CLV**, slate-level, merged order vs TS-only order on the same slate, a
 paired comparison, which is the only honest way to read a reorder.
 
 ## Acceptance rule
@@ -35,7 +35,7 @@ operational gate: fallback rate must stay below the alert threshold
   problem.
 
 ## Verdict
-**PENDING — insufficient data.**
+**PENDING, insufficient data.**
 
 ## Rollback
 `ORACLE_PYTHON_ENGINE=shadow` (comparison only) or `=off` (TS-only).

@@ -134,7 +134,7 @@ the engine sets them in `run_pipeline` before pricing.
    exact detail sentences replace "gated legs exist but none survived..." and "no market could be priced from the snapshot".
    `method.coverage_floor` holds the list, the measured policy shadow counts and (slip mode) a labelled tier that is never booked.
 6. Renderer: the no-selection table shows the stage as the reason, the numbers, and every failed test in words; a candidate
-   without numbers never prints "@ —".
+   without numbers never prints "@, ".
 
 ## 7. Before / after on the 11-04 snapshot (verifier off)
 

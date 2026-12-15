@@ -1,4 +1,4 @@
-# STE inventory — every visible text site in the ORACLE report
+# STE inventory: every visible text site in the ORACLE report
 
 Generated from the source, not typed by hand. Regenerate with the script
 that produced this file if a line number moves.
@@ -70,62 +70,62 @@ grep finds source lines, and one source line can emit hundreds of nodes.
 | 23 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6931` | `G1 divergence ${(g1.diffPp * 100).toFixed(1)}pp` | `gate.divergence` | drafted |
 | 24 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6939` | `G2 1X2 model ≤ 50%` | `gate.model_below_half` | drafted |
 | 25 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6943` | `1X2 requires DQS ≥ 70 (got ${base.dqs})` | `gate.data_quality` | drafted |
-| 26 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6962` | `shadow` | `—` | todo |
+| 26 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6962` | `shadow` | `: ` | todo |
 | 27 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6977` | `1X2 requires DQS ≥ 70 (got ${base.dqs})` | `gate.data_quality` | drafted |
 | 28 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6996` | `G3 BTTS Yes vs Heavy Superior` | `gate.btts_yes_conflict` | drafted |
 | 29 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7004` | `G4 BTTS No vs O2.5 > 45%` | `gate.btts_no_conflict` | drafted |
 | 30 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7013` | `G6 Away Win long price` | `gate.long_price` | drafted |
 | 31 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7078` | `no-consensus-edge (${((consP - prob) * 100).toFixed(1)}pp short of consensus)` | `gate.no_consensus_edge` | drafted |
-| 32 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7830` | `VL-8 audit: model ${(c.modelProb * 100).toFixed(0)}% vs raw market ${(c.bookProb * 100).toFixed(0)}% (${gapPp.toFixed(0)}pp) — flagged, not dropped` | `gate.audit_flagged` | drafted |
+| 32 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7830` | `VL-8 audit: model ${(c.modelProb * 100).toFixed(0)}% vs raw market ${(c.bookProb * 100).toFixed(0)}% (${gapPp.toFixed(0)}pp), flagged, not dropped` | `gate.audit_flagged` | drafted |
 | | **engine.ladder** (5 sites) | | | | |
-| 33 | | `packages/engine/src/marketsV3/familyLadder.ts:182` | `no rung met its bar — never a below-bar pick` | `—` | todo |
-| 34 | | `packages/engine/src/marketsV3/familyLadder.ts:254` | `H-5 pivot-value-fail: received +1.0 at ${price.toFixed(2)} < 1.30` | `—` | todo |
-| 35 | | `packages/engine/src/marketsV3/familyLadder.ts:261` | `H-5 pivot-value-fail: +1.5 fallback at ${price.toFixed(2)} < 1.15` | `—` | todo |
-| 36 | | `packages/engine/src/marketsV3/familyLadder.ts:274` | `H-5 pivot-value-fail: +1.5 fallback W-or-D ${(input.winOrDrawRate * 100).toFixed(0)}% < 60%` | `—` | todo |
-| 37 | | `packages/engine/src/marketsV3/familyLadder.ts:281` | `H-5 pivot-value-fail: surfaced ${input.leg} is not a received +1.0/+1.5 pivot leg` | `—` | todo |
+| 33 | | `packages/engine/src/marketsV3/familyLadder.ts:182` | `no rung met its bar, never a below-bar pick` | `: ` | todo |
+| 34 | | `packages/engine/src/marketsV3/familyLadder.ts:254` | `H-5 pivot-value-fail: received +1.0 at ${price.toFixed(2)} < 1.30` | `: ` | todo |
+| 35 | | `packages/engine/src/marketsV3/familyLadder.ts:261` | `H-5 pivot-value-fail: +1.5 fallback at ${price.toFixed(2)} < 1.15` | `: ` | todo |
+| 36 | | `packages/engine/src/marketsV3/familyLadder.ts:274` | `H-5 pivot-value-fail: +1.5 fallback W-or-D ${(input.winOrDrawRate * 100).toFixed(0)}% < 60%` | `: ` | todo |
+| 37 | | `packages/engine/src/marketsV3/familyLadder.ts:281` | `H-5 pivot-value-fail: surfaced ${input.leg} is not a received +1.0/+1.5 pivot leg` | `: ` | todo |
 | | **engine.ladder.audit** (12 sites) | | | | |
-| 38 | | `packages/engine/src/marketsV3/familyLadder.ts:113` | `G${g}→goals` | `—` | todo |
-| 39 | | `packages/engine/src/marketsV3/familyLadder.ts:116` | `G${g}` | `—` | todo |
-| 40 | | `packages/engine/src/marketsV3/familyLadder.ts:129` | `S${supp}+priced→suppression` | `—` | todo |
-| 41 | | `packages/engine/src/marketsV3/familyLadder.ts:132` | `S${supp}!priced` | `—` | todo |
-| 42 | | `packages/engine/src/marketsV3/familyLadder.ts:133` | `S${supp}` | `—` | todo |
-| 43 | | `packages/engine/src/marketsV3/familyLadder.ts:142` | `H${h}→ht` | `—` | todo |
-| 44 | | `packages/engine/src/marketsV3/familyLadder.ts:148` | `H${h}` | `—` | todo |
-| 45 | | `packages/engine/src/marketsV3/familyLadder.ts:161` | `C${c}+priced→corners` | `—` | todo |
-| 46 | | `packages/engine/src/marketsV3/familyLadder.ts:164` | `C${c}!priced` | `—` | todo |
-| 47 | | `packages/engine/src/marketsV3/familyLadder.ts:165` | `C${c}` | `—` | todo |
-| 48 | | `packages/engine/src/marketsV3/familyLadder.ts:174` | `D${dir}→directional(half)` | `—` | todo |
-| 49 | | `packages/engine/src/marketsV3/familyLadder.ts:177` | `D${dir}` | `—` | todo |
+| 38 | | `packages/engine/src/marketsV3/familyLadder.ts:113` | `G${g}→goals` | `: ` | todo |
+| 39 | | `packages/engine/src/marketsV3/familyLadder.ts:116` | `G${g}` | `: ` | todo |
+| 40 | | `packages/engine/src/marketsV3/familyLadder.ts:129` | `S${supp}+priced→suppression` | `: ` | todo |
+| 41 | | `packages/engine/src/marketsV3/familyLadder.ts:132` | `S${supp}!priced` | `: ` | todo |
+| 42 | | `packages/engine/src/marketsV3/familyLadder.ts:133` | `S${supp}` | `: ` | todo |
+| 43 | | `packages/engine/src/marketsV3/familyLadder.ts:142` | `H${h}→ht` | `: ` | todo |
+| 44 | | `packages/engine/src/marketsV3/familyLadder.ts:148` | `H${h}` | `: ` | todo |
+| 45 | | `packages/engine/src/marketsV3/familyLadder.ts:161` | `C${c}+priced→corners` | `: ` | todo |
+| 46 | | `packages/engine/src/marketsV3/familyLadder.ts:164` | `C${c}!priced` | `: ` | todo |
+| 47 | | `packages/engine/src/marketsV3/familyLadder.ts:165` | `C${c}` | `: ` | todo |
+| 48 | | `packages/engine/src/marketsV3/familyLadder.ts:174` | `D${dir}→directional(half)` | `: ` | todo |
+| 49 | | `packages/engine/src/marketsV3/familyLadder.ts:177` | `D${dir}` | `: ` | todo |
 | | **engine.vetoedBy** (30 sites) | | | | |
 | 50 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6498` | `${raw.label}: under-ban (delivery rule)` | `veto.under_ban` | drafted |
 | 51 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6525` | `${raw.label}: half-total lacks fixture scoring basis${flatFallback ? " (flat fallback λ)" : ""}` | `veto.half_total_no_basis` | drafted |
-| 52 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6547` | `${raw.label}: deep total line needs real-xG λ (post-mortem F1 — fallback λ tails over-price 4+ goal lines)` | `veto.deep_total_no_xg` | drafted |
+| 52 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6547` | `${raw.label}: deep total line needs real-xG λ (post-mortem F1, fallback λ tails over-price 4+ goal lines)` | `veto.deep_total_no_xg` | drafted |
 | 53 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6740` | `${raw.label}: cross-market inconsistent quote (de-vigged ${(qFair * 100).toFixed(1)}% vs grid-derived ${(derived * 100).toFixed(1)}%, tol ${(gate5E…` | `veto.cross_market_quote` | drafted |
 | 54 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6756` | `${raw.label}: totals quote diverges ${(Math.abs(qFair - gridTotals) * 100).toFixed(1)}pp from real-xG grid (stale/error bar 15pp @ n=${gate5MinN})` | `veto.cross_market_quote` | drafted |
-| 55 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6780` | `${raw.label}: side-consistency — model makes ${pickSide} the favourite (${(Math.max(pHome, pAway) * 100).toFixed(1)}%) but the de-vigged 1X2 favour…` | `—` | todo |
-| 56 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6793` | `${raw.label}: DRI veto (defensive resilience ${(dri! * 100).toFixed(0)}, model μ ${(lH + lA).toFixed(2)} < 2.6 — low-scoring spot)` | `veto.implausible_edge` | drafted |
-| 57 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6811` | `${raw.label}: archetype filter — defensive league blocks goals-up markets without xG or strong scraped evidence` | `veto.archetype_defensive` | drafted |
-| 58 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6821` | `${raw.label}: archetype filter — chaotic league blocks deep handicap nets (red-card collapse risk)` | `veto.archetype_chaotic` | drafted |
-| 59 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6837` | `${raw.label}: insufficient data backing — fallback λ (${info.lambdaBasis}) with ${goalCorroborations}/2 quantitative corroborations (need ≥2: ${goa…` | `veto.insufficient_backing` | drafted |
-| 60 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6855` | `${raw.label}: combo decoupled — "${legCheck.leg}" leg fails its own edge test (ship the single leg instead)` | `veto.combo_decoupled` | drafted |
+| 55 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6780` | `${raw.label}: side-consistency, model makes ${pickSide} the favourite (${(Math.max(pHome, pAway) * 100).toFixed(1)}%) but the de-vigged 1X2 favour…` | `: ` | todo |
+| 56 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6793` | `${raw.label}: DRI veto (defensive resilience ${(dri! * 100).toFixed(0)}, model μ ${(lH + lA).toFixed(2)} < 2.6, low-scoring spot)` | `veto.implausible_edge` | drafted |
+| 57 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6811` | `${raw.label}: archetype filter, defensive league blocks goals-up markets without xG or strong scraped evidence` | `veto.archetype_defensive` | drafted |
+| 58 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6821` | `${raw.label}: archetype filter, chaotic league blocks deep handicap nets (red-card collapse risk)` | `veto.archetype_chaotic` | drafted |
+| 59 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6837` | `${raw.label}: insufficient data backing, fallback λ (${info.lambdaBasis}) with ${goalCorroborations}/2 quantitative corroborations (need ≥2: ${goa…` | `veto.insufficient_backing` | drafted |
+| 60 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6855` | `${raw.label}: combo decoupled, "${legCheck.leg}" leg fails its own edge test (ship the single leg instead)` | `veto.combo_decoupled` | drafted |
 | 61 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6890` | `${raw.label}: capped implausible edge ${rawEdgePp.toFixed(1)}pp` | `veto.implausible_edge` | drafted |
-| 62 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6900` | `${raw.label}: claimed EV ${(ev * 100).toFixed(1)}% without real-xG λ (post-mortem F3 — extreme edges are model error)` | `veto.negative_ev` | drafted |
+| 62 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:6900` | `${raw.label}: claimed EV ${(ev * 100).toFixed(1)}% without real-xG λ (post-mortem F3, extreme edges are model error)` | `veto.negative_ev` | drafted |
 | 63 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7039` | `${raw.label}: below min-edge (${adjustedEdgePp.toFixed(1)}pp < ${minEdgePp}pp bar)` | `veto.min_edge_waived` | drafted |
 | 64 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7059` | `${raw.label}: negative true EV at offered price (${(ev * 100).toFixed(1)}%) after market-prior blend` | `veto.negative_ev` | drafted |
 | 65 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7090` | `${raw.label}: no corroborating scraped signal` | `veto.no_corroborating_signal` | drafted |
 | 66 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7125` | `${raw.label}: goals-down profile (no high-scoring regime, H2H/O-U overs evidence < 45%)` | `veto.goals_down_profile` | drafted |
-| 67 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7167` | `${raw.label}: youth/reserve/women league pivot — goals-market only` | `veto.youth_league_pivot` | drafted |
-| 68 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7188` | `${raw.label}: contradicts the de-vigged market favourite (${favSide} at ${(Math.max(fair[0], fair[2]) * 100).toFixed(1)}%) — win-required market on…` | `veto.archetype_chaotic` | drafted |
-| 69 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7197` | `${raw.label}: longshot contradicts market favourite (${favSide}) — underdog H2H ${h2hRec.homeWins}-${h2hRec.draws}-${h2hRec.awayWins} @ n=${h2hRec.…` | `veto.archetype_chaotic` | drafted |
-| 70 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7216` | `${raw.label}: ${vetoReason}` | `—` | todo |
-| 71 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7227` | `${raw.label}: travelling favourite on straight -0.5 in high-variance league — away clean-sheet rate ${csRate == null ? "insufficient sample" : (csR…` | `veto.travelling_favourite` | drafted |
-| 72 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7244` | `${raw.label}: high-stakes deflator (${stakes.reason}) — environment cut 20%, fixture re-classified ${methodVerdict.tag}; Over/BTTS pivot to DNB/AH+` | `veto.insufficient_backing` | drafted |
+| 67 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7167` | `${raw.label}: youth/reserve/women league pivot, goals-market only` | `veto.youth_league_pivot` | drafted |
+| 68 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7188` | `${raw.label}: contradicts the de-vigged market favourite (${favSide} at ${(Math.max(fair[0], fair[2]) * 100).toFixed(1)}%), win-required market on…` | `veto.archetype_chaotic` | drafted |
+| 69 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7197` | `${raw.label}: longshot contradicts market favourite (${favSide}): underdog H2H ${h2hRec.homeWins}-${h2hRec.draws}-${h2hRec.awayWins} @ n=${h2hRec.…` | `veto.archetype_chaotic` | drafted |
+| 70 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7216` | `${raw.label}: ${vetoReason}` | `: ` | todo |
+| 71 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7227` | `${raw.label}: travelling favourite on straight -0.5 in high-variance league, away clean-sheet rate ${csRate == null? "insufficient sample": (csR…` | `veto.travelling_favourite` | drafted |
+| 72 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7244` | `${raw.label}: high-stakes deflator (${stakes.reason}): environment cut 20%, fixture re-classified ${methodVerdict.tag}; Over/BTTS pivot to DNB/AH+` | `veto.insufficient_backing` | drafted |
 | 73 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7283` | `${raw.label}: Gate-12 base-rate divergence (blended ${(probBlended * 100).toFixed(1)}% vs league O2.5 base ${(baseRate * 100).toFixed(1)}%)` | `veto.base_rate_divergence` | drafted |
 | 74 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7295` | `${raw.label}: Gate-12 early-season clamp (blended ${(probBlended * 100).toFixed(1)}% outside ±5pp of base ${(baseRate * 100).toFixed(1)}%, no xG, n…` | `veto.base_rate_early_season` | drafted |
 | 75 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7799` | `protocol VL-1 no-score H2H lock: combos banned (capped)` | `veto.min_edge` | drafted |
 | 76 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7838` | `protocol VL-5 low-λ side-pick gate (${before5 - top.length} dropped)` | `veto.min_edge` | drafted |
 | 77 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7905` | `or-side re-rank: ${c.marketType} (side win ${(sideP * 100).toFixed(0)}% < ${(VL_CONSTS.orSideMinWinProb * 100).toFixed(0)}%) → ${best.marketType}` | `veto.combo_decoupled` | drafted |
-| 78 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7961` | `side-data gate: ${c.marketType} side ${cSide} unsupported (data side ${dataSide ?? "none"}) — dropped, no data-backed alternative` | `veto.no_corroborating_signal` | drafted |
+| 78 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7961` | `side-data gate: ${c.marketType} side ${cSide} unsupported (data side ${dataSide?? "none"}): dropped, no data-backed alternative` | `veto.no_corroborating_signal` | drafted |
 | 79 | | `packages/engine/src/marketsV3/oracleBetMarketEngine.ts:7974` | `side-data gate: ${c.marketType} (no data side) → ${best.marketType}` | `veto.no_corroborating_signal` | drafted |
 | | **patterns** (12 sites) | | | | |
 | 80 | | `packages/runtime/src/reportPatterns.ts:181` | `heavy_superior: One side scores more goals and concedes fewer goals at this venue. This shows a real quality gap. The model leans on that side's As…` | `pattern.heavy_superior` | drafted |
@@ -146,27 +146,27 @@ grep finds source lines, and one source line can emit hundreds of nodes.
 | Block | What it emits | Phrasebook code | Status |
 |---|---|---|---|
 | report header | title + intro paragraph | `report.caveat` | wired |
-| Exec Summary | highlights, market-count line | `—` | wired |
+| Exec Summary | highlights, market-count line | `, ` | wired |
 | selection table | headers, chips, per-row rationale | `rationale.corroboration` | wired |
 | evidence block | _ste_sentence + corroborationReasons + raw quotes | `rationale.corroboration` | wired |
-| reserves | 'Just outside the Top-39' | `—` | wired |
+| reserves | 'Just outside the Top-39' | `, ` | wired |
 | vetoes / near-misses | vetoedBy read as veto-text (engine wording, verbatim) + gateReasons as codes | `veto.* / gate.*` | wired |
-| data-consumption audit | manifest key -> engine use | `—` | exempt: table cells |
+| data-consumption audit | manifest key -> engine use | `, ` | exempt: table cells |
 | Feed-Corruption Census | census table + absence line | `report.census_absence` | wired |
 | Price Integrity | panel title, tolerance, absence | `report.census_absence` | wired |
 | Mispricing Report | panel lead rewritten as sentences | `report.census_absence` | wired |
-| Structural patterns | cross-tab header + lead sentence | `—` | wired |
+| Structural patterns | cross-tab header + lead sentence | `, ` | wired |
 | Null Map | 'NO GOALS SOURCE' + absence | `report.census_absence` | wired |
 | Selection Policy v2 | shadow/on census + absence | `report.census_absence` | wired |
-| Staking / slip | builders, tickets, stake cap | `—` | wired |
-| Governance panel | coverage, quarantine, honesty statements | `—` | wired |
+| Staking / slip | builders, tickets, stake cap | `, ` | wired |
+| Governance panel | coverage, quarantine, honesty statements | `, ` | wired |
 | Kickoff gate | still-to-play split, bettable-by | `report.kickoff_gate` | wired |
 | Variance mix | band cells + absence | `report.variance_absence` | wired |
 | Booking Slip | per-leg line, code, total odds | `caption.booking_code` | wired |
-| all-fixtures / raw stats | 'INSUFFICIENT — not captured in scrape' | `report.raw_absence` | wired |
+| all-fixtures / raw stats | 'INSUFFICIENT, not captured in scrape' | `report.raw_absence` | wired |
 | news intelligence | headline rows + overflow row | `commentary.quote` | wired |
-| protocol trace | PROTOCOL line tagged data (engine diagnostic) | `—` | wired |
-| suppression ledger | VL rule reasons | `—` | wired |
+| protocol trace | PROTOCOL line tagged data (engine diagnostic) | `, ` | wired |
+| suppression ledger | VL rule reasons | `, ` | wired |
 | Glossary | section 4.4 panel, abbreviation coverage test | `glossary.*` | wired |
 | caption / Telegram | header, booking line, warning | `caption.*` | todo |
 | green-flag chips | commentary-backed chips quoted, model chips labelled | `labelCode` | wired |
@@ -197,7 +197,7 @@ review can overturn any of them.
 
 ## Open questions for the wording review
 
-1. **RESOLVED 2026-10-03 — 'ORACLE' is the subject.** The plan's rewrites
+1. **RESOLVED 2026-10-03, 'ORACLE' is the subject.** The plan's rewrites
    alternate between 'the engine' and 'ORACLE'. `normalise()` in
    `phrase.ts` rewrites the subject on the way out, in both languages, so
    the decision lives in one place and a template cannot reintroduce the
@@ -244,7 +244,7 @@ listed here so the coverage test in
 a forgotten one. A code is deleted once it is wired, or once its feature is
 cut.
 
-**Glossary panel (section 4.4) — reached by ste_glossary.TERMS**
+**Glossary panel (section 4.4): reached by ste_glossary.TERMS**
 
 - `glossary.asian_handicap_half`
 - `glossary.asian_handicap_one`
@@ -260,7 +260,7 @@ cut.
 - `glossary.model_probability`
 
 
-**Verdict stamps (section 4.2) — reached by ste_rows.verdict**
+**Verdict stamps (section 4.2): reached by ste_rows.verdict**
 
 - `verdict.best_selection`
 - `verdict.no_selection_below_threshold`
@@ -268,7 +268,7 @@ cut.
 - `verdict.pass`
 - `verdict.platform_unavailable`
 
-**Closing-line note (section 4.2) — reached by ste_rows.verdict**
+**Closing-line note (section 4.2): reached by ste_rows.verdict**
 
 - `clv.not_determinable`
 
@@ -278,7 +278,7 @@ cut.
 - `caption.header`
 - `caption.warning`
 
-**Scraped commentary parser (section 4.3) — reached by commentary_ste.PATTERNS**
+**Scraped commentary parser (section 4.3): reached by commentary_ste.PATTERNS**
 
 - `commentary.away_draw_streak`
 - `commentary.away_loss_streak`
@@ -432,10 +432,10 @@ These still push reader-facing text with no code beside it, so the renderer
 falls back to the string. The census shows them as `todo` in the table
 above.
 
-- **engine.ladder.audit** — 12 site(s)
-- **engine.ladder** — 5 site(s)
-- **engine.vetoedBy** — 2 site(s)
-- **engine.gateReasons** — 1 site(s)
+- **engine.ladder.audit**: 12 site(s)
+- **engine.ladder**: 5 site(s)
+- **engine.vetoedBy**: 2 site(s)
+- **engine.gateReasons**: 1 site(s)
 
 The family-ladder rows are the bulk of it (`engine.ladder`, 5 sites, and
 `engine.ladder.audit`, 12). Those strings are the trail the engine prints
